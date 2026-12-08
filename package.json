@@ -35,10 +35,11 @@
   "pnpm": {
     "overrides": {
       "tar": "^8.0.2",
-      "glob": "^14.0.6",
-      "minimatch": "^11.0.8",
-      "jsondiffpatch": "^0.7.6",
-      "undici": "^6.29.2"
+      "undici": "^6.29.2",
+      "@electron/asar": "^4.3.4",
+      "@electron/universal": "^3.0.6",
+      "app-builder-lib>minimatch": "^11.0.8",
+      "temp>rimraf": "^6.1.4"
     }
   }
 }
