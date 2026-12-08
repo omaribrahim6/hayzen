@@ -17,6 +17,7 @@ import {
   resolveEffectiveAssessmentState,
   resolveQuoteAnchor,
   selectToday,
+  tidyTitle,
   universityLetterGrade,
   verifyCitations,
 } from "./index.js";
@@ -70,6 +71,19 @@ describe("Brightspace title cleaning", () => {
     );
     expect(inferAssessmentKind("Midterm 1 (Brightspace Quiz)")).toBe("Exam");
     expect(inferAssessmentKind("Weekly Quiz 5")).toBe("Quiz");
+  });
+
+  it("never mistakes words ending in term-like digits for a term tag", () => {
+    for (const title of ["COMP 1405 HW25", "Deploy to AWS26", "Read PDF25", "Intro to OS25", "Chapter 3 Rainfall25"]) {
+      expect(tidyTitle(title)).toBe(title);
+    }
+    expect(tidyTitle("COMP 1405 Fall 2023")).toBe("COMP 1405");
+    expect(tidyTitle("Assignment 1 (F23)")).toBe("Assignment 1");
+  });
+
+  it("keeps a closing bracket that is not part of a trailing annotation", () => {
+    expect(cleanCourseTitle("[Sec A] Intro to CS]")).toBe("[Sec A] Intro to CS]");
+    expect(cleanCourseTitle("Intro to CS [Sec A]")).toBe("Intro to CS");
   });
 });
 

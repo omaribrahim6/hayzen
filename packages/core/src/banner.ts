@@ -54,21 +54,32 @@ function stripHtml(html: string): string {
 }
 
 /**
- * Text content of the first element whose opening tag marks `marker`, stopping at its own closing tag.
- * Uses index lookups so untrusted portal HTML can never drive a pathological regex.
+ * Text content of the first element whose opening tag carries `marker` in its class attribute,
+ * stopping at that element's own closing tag. Scans tags in one pass, so class names merely
+ * mentioned inside `<style>`/`<script>` text never stand in for the real element.
  */
 function extractElementTextAfterMarker(html: string, marker: string): string {
-  const idx = html.indexOf(marker);
-  if (idx === -1) return "";
-  const tagStart = html.lastIndexOf("<", idx);
-  const tagEnd = html.indexOf(">", idx);
-  if (tagStart === -1 || tagEnd === -1) return "";
-  const openTag = html.slice(tagStart, tagEnd + 1);
-  const name = /^<([a-z][a-z0-9:-]*)\b/i.exec(openTag)?.[1];
-  if (!name || !/class\s*=/i.test(openTag)) return "";
-  const close = new RegExp(`</${name}\\s*>`, "i").exec(html.slice(tagEnd + 1));
-  if (!close) return "";
-  return stripHtml(html.slice(tagEnd + 1, tagEnd + 1 + close.index));
+  const needle = marker.toLowerCase();
+  let index = 0;
+  while (index < html.length) {
+    const open = html.indexOf("<", index);
+    if (open === -1) return "";
+    const tagEnd = html.indexOf(">", open + 1);
+    if (tagEnd === -1) return "";
+    const tag = html.slice(open + 1, tagEnd);
+    const name = /^([a-z][a-z0-9:-]*)/i.exec(tag)?.[1];
+    if (name) {
+      const cls = /\bclass\s*=\s*(?:["']([^"']*)["']|([^\s>]+))/i.exec(tag);
+      const value = cls ? (cls[1] ?? cls[2] ?? "") : "";
+      if (value.toLowerCase().includes(needle)) {
+        const close = new RegExp(`</${name}\\s*>`, "i").exec(html.slice(tagEnd + 1));
+        if (!close) return "";
+        return stripHtml(html.slice(tagEnd + 1, tagEnd + 1 + close.index));
+      }
+    }
+    index = tagEnd + 1;
+  }
+  return "";
 }
 
 function validateIsoDate(year: string, month: string, day: string): IsoDate | undefined {
@@ -361,11 +372,17 @@ function hasLogoutMetaRefresh(html: string): boolean {
 }
 
 function hasLogoutScriptRedirect(html: string): boolean {
-  const start = html.search(/location(?:\.href|\.replace)?\s*[=(]/i);
-  if (start === -1) return false;
-  const rest = html.slice(start);
-  const stop = rest.search(/[;\n]/);
-  return /twbkwbis\.p_idm_logout/i.test(stop === -1 ? rest : rest.slice(0, stop));
+  const re = /location(?:\.href|\.replace)?\s*[=(]/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html)) !== null) {
+    // Banner statements are short; cap the window so every match stays O(1).
+    const statement = html.slice(m.index, m.index + 1024);
+    const stop = statement.search(/[;\n]/);
+    const target = stop === -1 ? statement : statement.slice(0, stop);
+    if (/twbkwbis\.p_idm_logout/i.test(target)) return true;
+    if (re.lastIndex <= m.index) re.lastIndex = m.index + 1;
+  }
+  return false;
 }
 
 export function isBannerSessionExpired(html: string): boolean {
@@ -985,7 +1002,7 @@ export function parseUAchieveLatestAuditLink(html: string): string | null {
   const re = /href\s*=\s*["']([^"']+)["']/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(html)) !== null) {
-    if (!m[1]!.includes("read.html")) continue;
+    if (!m[1]!.toLowerCase().includes("read.html")) continue;
     const safe = sanitizePortalRelativeOrHttpsUrl(m[1]);
     if (safe) return safe;
   }

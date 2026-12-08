@@ -8,10 +8,12 @@ function escapeRegExp(raw: string): string {
 export function cleanCourseTitle(raw: string, code = ""): string {
   let t = raw.replace(/\s+/g, " ").trim();
   // Strip a trailing "[...]" annotation with a linear scan instead of an ambiguous regex.
+  // Only the bracket pair that ends the title counts; an earlier "]" leaves the text intact.
   const end = t.trimEnd();
   if (end.endsWith("]")) {
-    const open = end.lastIndexOf("[", end.length - 2);
-    if (open !== -1) t = end.slice(0, open);
+    const previousClose = end.lastIndexOf("]", end.length - 2);
+    const open = end.indexOf("[", previousClose + 1);
+    if (open !== -1) t = end.slice(0, open).trimEnd();
   }
   t = t.replace(/^(merged?|combined)\s+/i, "");
   t = t
@@ -55,7 +57,7 @@ const NUMBERED =
   /\b(assignment|assn|lab(?:oratory)?|quiz|project|report|homework|hw|problem set|pset|test|midterm|deliverable|milestone|tutorial|devoir|laboratoire|examen)\s*(?:#\s*)?(\d+[a-z]?)\b/i;
 // Every quantifier is bounded or disjoint so untrusted LMS titles cannot trigger backtracking blowups.
 const TERM_TAG =
-  /(?:[ _]{0,8}[([]?(?:[FWS][23]\d\b|(?:Fall|Winter|Summer|Spring|Automne|Hiver|Été)[ _]{0,2}(?:20)?[23]\d\b)[)\]]?|[ _]{0,8}[(_][ _]{0,2}20[23]\d\)?)[ ._\-–]{0,4}$/i;
+  /(?:[ _]{0,8}[([]?\b(?:[FWS][23]\d\b|(?:Fall|Winter|Summer|Spring|Automne|Hiver|Été)[ _]{0,2}(?:20)?[23]\d\b)[)\]]?|[ _]{0,8}[(_][ _]{0,2}20[23]\d\)?)[ ._\-–]{0,4}$/i;
 
 const EDGE_PUNCTUATION = new Set(["-", "–", ":", "·"]);
 
