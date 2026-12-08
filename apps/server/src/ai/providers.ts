@@ -108,7 +108,7 @@ export const createLanguageModel: ModelFactory = async (spec) => {
         apiKey: "ollama",
         baseURL: baseUrl ?? "http://127.0.0.1:11434/v1",
       });
-      return ollama(spec.model);
+      return ollama.chat(spec.model);
     }
     case "openai_compat": {
       const { createOpenAI } = await import("@ai-sdk/openai");
@@ -117,7 +117,7 @@ export const createLanguageModel: ModelFactory = async (spec) => {
         apiKey: spec.apiKey ?? "",
         baseURL: base,
       });
-      return client(spec.model);
+      return client.chat(spec.model);
     }
     case "anthropic": {
       const { createAnthropic } = await import("@ai-sdk/anthropic");

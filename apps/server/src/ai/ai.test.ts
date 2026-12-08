@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import type { SecretStore, SemesterStore } from "../interfaces.js";
 import { CHATGPT_SECRET_KEY } from "./chatgpt-oauth.js";
 import { createAiService, providerKeySecret } from "./service.js";
-import type { ModelFactory } from "./providers.js";
+import { createLanguageModel, type ModelFactory } from "./providers.js";
 
 type Meta = {
   id: AiProviderId;
@@ -147,6 +147,15 @@ function scriptedModel(): ModelFactory {
 }
 
 describe("AiService providers", () => {
+  it("uses chat-completions models for Ollama and compatible endpoints", async () => {
+    const ollama = await createLanguageModel({ id: "ollama", model: "llama3.2" });
+    const compat = await createLanguageModel({ id: "openai_compat", model: "gpt-4.1-mini", apiKey: "k" });
+    const chatgpt = await createLanguageModel({ id: "chatgpt_oauth", model: "gpt-5-mini", apiKey: "k" });
+    expect(ollama.constructor.name).toBe("OpenAIChatLanguageModel");
+    expect(compat.constructor.name).toBe("OpenAIChatLanguageModel");
+    expect(chatgpt.constructor.name).toBe("OpenAIResponsesLanguageModel");
+  });
+
   it("never returns secrets — only hasKey", async () => {
     const secrets = memorySecrets();
     const { store } = fakeStore();

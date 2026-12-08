@@ -11,7 +11,7 @@ import type {
   ThreadId,
 } from "@hayzen/contracts";
 import { HayzenRpcError } from "@hayzen/contracts";
-import type { CoreUserMessage, ImagePart } from "ai";
+import type { ImagePart, UserModelMessage } from "ai";
 import { verifyCitations } from "@hayzen/core";
 import { z } from "zod";
 import type { AiService, SecretStore, SemesterStore } from "../interfaces.js";
@@ -513,7 +513,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
         const messages = [
           ...history.slice(-HISTORY_LIMIT).map((m) => ({ role: m.role, content: m.content })),
           canSee && images.length > 0
-            ? ({ role: "user", content: [{ type: "text", text: turnPrompt }, ...images] } satisfies CoreUserMessage)
+            ? ({ role: "user", content: [{ type: "text", text: turnPrompt }, ...images] } satisfies UserModelMessage)
             : { role: "user" as const, content: turnPrompt },
         ];
 
@@ -524,7 +524,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
           tools,
           stopWhen: stepCountIs(MAX_STEPS),
           abortSignal: controller.signal,
-          providerOptions: { openai: { strictSchemas: false } },
+          providerOptions: { openai: { strictJsonSchema: false } },
         });
 
         for await (const part of result.fullStream) {
@@ -547,6 +547,13 @@ export function createAiService(deps: AiServiceDeps): AiService {
                 proposedChangeIds.push(res.proposedChangeId);
                 yield { type: "change-proposed", threadId, changeId: res.proposedChangeId, summary };
               }
+              break;
+            }
+            case "tool-error": {
+              // v5 reports a thrown tool as a tool-error part instead of aborting the stream.
+              const summary = "Tool failed";
+              toolCalls.push({ id: part.toolCallId, name: part.toolName, input: part.input, outputSummary: summary });
+              yield { type: "tool-result", threadId, toolCallId: part.toolCallId, name: part.toolName, summary };
               break;
             }
             case "error":
