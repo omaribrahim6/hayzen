@@ -8,8 +8,8 @@ import type {
   SourceId,
   ThreadId,
 } from "@hayzen/contracts";
-import { MockLanguageModelV1, simulateReadableStream } from "ai/test";
-import type { LanguageModelV1, LanguageModelV1StreamPart } from "ai";
+import { MockLanguageModelV2, simulateReadableStream } from "ai/test";
+import type { LanguageModel } from "ai";
 import { describe, expect, it } from "vitest";
 import type { SecretStore, SemesterStore } from "../interfaces.js";
 import { CHATGPT_SECRET_KEY } from "./chatgpt-oauth.js";
@@ -108,39 +108,42 @@ async function collect(iter: AsyncIterable<ChatEvent>): Promise<ChatEvent[]> {
   return out;
 }
 
-const usage = { promptTokens: 1, completionTokens: 1 };
+const usage = { inputTokens: 1, outputTokens: 1, totalTokens: 2 };
+type StreamPart = Awaited<ReturnType<MockLanguageModelV2["doStream"]>> extends {
+  stream: ReadableStream<infer Part>;
+}
+  ? Part
+  : never;
 
 /** Step 1 calls get_source(src_real); step 2 answers citing a real and a fabricated source. */
 function scriptedModel(): ModelFactory {
   let call = 0;
   return async () =>
-    // Cast: MockLanguageModelV1's optional fields conflict with exactOptionalPropertyTypes.
-    new MockLanguageModelV1({
+    // Cast: the mock's optional fields conflict with exactOptionalPropertyTypes.
+    new MockLanguageModelV2({
       doStream: async () => {
         call++;
-        const chunks: LanguageModelV1StreamPart[] =
+        const chunks: StreamPart[] =
           call === 1
             ? [
                 {
                   type: "tool-call",
-                  toolCallType: "function",
                   toolCallId: "tc1",
                   toolName: "get_source",
-                  args: JSON.stringify({ sourceId: "src_real" }),
+                  input: JSON.stringify({ sourceId: "src_real" }),
                 },
                 { type: "finish", finishReason: "tool-calls", usage },
               ]
             : [
-                { type: "text-delta", textDelta: "The midterm is worth 25% [S:src_real]" },
-                { type: "text-delta", textDelta: " and the final is open book [S:src_fake]." },
+                { type: "text-start", id: "t1" },
+                { type: "text-delta", id: "t1", delta: "The midterm is worth 25% [S:src_real]" },
+                { type: "text-delta", id: "t1", delta: " and the final is open book [S:src_fake]." },
+                { type: "text-end", id: "t1" },
                 { type: "finish", finishReason: "stop", usage },
               ];
-        return {
-          stream: simulateReadableStream({ chunks }),
-          rawCall: { rawPrompt: null, rawSettings: {} },
-        };
+        return { stream: simulateReadableStream({ chunks }) };
       },
-    }) as unknown as LanguageModelV1;
+    }) as unknown as LanguageModel;
 }
 
 describe("AiService providers", () => {
@@ -290,17 +293,21 @@ describe("AiService chat", () => {
     const { store, threads } = fakeStore();
     const prompts: unknown[] = [];
     const seeing: ModelFactory = async () =>
-      new MockLanguageModelV1({
+      new MockLanguageModelV2({
         doStream: async (options) => {
           prompts.push(options.prompt);
           return {
             stream: simulateReadableStream({
-              chunks: [{ type: "text-delta", textDelta: "That says Mealy." }, { type: "finish", finishReason: "stop", usage }] as LanguageModelV1StreamPart[],
+              chunks: [
+                { type: "text-start", id: "t1" },
+                { type: "text-delta", id: "t1", delta: "That says Mealy." },
+                { type: "text-end", id: "t1" },
+                { type: "finish", finishReason: "stop", usage },
+              ] as StreamPart[],
             }),
-            rawCall: { rawPrompt: null, rawSettings: {} },
           };
         },
-      }) as unknown as LanguageModelV1;
+      }) as unknown as LanguageModel;
     const ai = createAiService({ store, secrets: memorySecrets(), modelFactory: seeing });
     await ai.saveProvider({ id: "anthropic", apiKey: "sk-test" });
     const image = `data:image/jpeg;base64,${Buffer.from("fake-jpeg").toString("base64")}`;
@@ -315,7 +322,7 @@ describe("AiService chat", () => {
     );
     expect(events.at(-1)?.type).toBe("done");
     const sent = JSON.stringify(prompts[0]);
-    expect(sent).toContain('"type":"image"');
+    expect(sent).toContain('"mediaType":"image/jpeg"');
     expect(sent).toContain("Area the student circled on Week 5 notes");
     expect(sent).toContain('Printed text inside it: \\"Moore vs\\"');
     const stored = threads.get(events.at(-1)!.threadId)!.messages[0]!;
@@ -360,15 +367,16 @@ describe("AiService chat", () => {
 /** Streams the given text chunks as one plain answer, with no tool calls. */
 function textModel(chunks: ReadonlyArray<string>): ModelFactory {
   return async () =>
-    new MockLanguageModelV1({
+    new MockLanguageModelV2({
       doStream: async () => ({
         stream: simulateReadableStream({
           chunks: [
-            ...chunks.map((textDelta): LanguageModelV1StreamPart => ({ type: "text-delta", textDelta })),
-            { type: "finish", finishReason: "stop", usage } as LanguageModelV1StreamPart,
+            { type: "text-start", id: "t1" },
+            ...chunks.map((delta): StreamPart => ({ type: "text-delta", id: "t1", delta })),
+            { type: "text-end", id: "t1" },
+            { type: "finish", finishReason: "stop", usage } as StreamPart,
           ],
         }),
-        rawCall: { rawPrompt: null, rawSettings: {} },
       }),
-    }) as unknown as LanguageModelV1;
+    }) as unknown as LanguageModel;
 }

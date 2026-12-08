@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 interface FakeWebContents extends EventEmitter {
   url: string;
@@ -8,7 +8,7 @@ interface FakeWebContents extends EventEmitter {
   isLoading: () => boolean;
   stop: () => void;
   setWindowOpenHandler: ReturnType<typeof vi.fn>;
-  executeJavaScript: ReturnType<typeof vi.fn>;
+  executeJavaScript: Mock<(script: string) => Promise<unknown>>;
 }
 
 interface FakeBrowserWindow extends EventEmitter {

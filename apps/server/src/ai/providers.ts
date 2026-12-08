@@ -1,5 +1,5 @@
 import type { AiCapabilities, AiProviderId } from "@hayzen/contracts";
-import type { LanguageModelV1 } from "ai";
+import type { LanguageModel } from "ai";
 import { isLocalCliProvider, probeLocalCli } from "./local-cli.js";
 
 /**
@@ -90,7 +90,7 @@ export interface ModelSpec {
   readonly baseUrl?: string | undefined;
 }
 
-export type ModelFactory = (spec: ModelSpec) => Promise<LanguageModelV1>;
+export type ModelFactory = (spec: ModelSpec) => Promise<LanguageModel>;
 
 const nonEmpty = (v: string | undefined): string | undefined => (v && v.trim() ? v.trim() : undefined);
 
@@ -107,18 +107,15 @@ export const createLanguageModel: ModelFactory = async (spec) => {
       const ollama = createOpenAI({
         apiKey: "ollama",
         baseURL: baseUrl ?? "http://127.0.0.1:11434/v1",
-        compatibility: "compatible",
       });
       return ollama(spec.model);
     }
     case "openai_compat": {
       const { createOpenAI } = await import("@ai-sdk/openai");
       const base = baseUrl ?? "https://api.openai.com/v1";
-      const isOpenAi = /^https:\/\/api\.openai\.com\//.test(base);
       const client = createOpenAI({
         apiKey: spec.apiKey ?? "",
         baseURL: base,
-        compatibility: isOpenAi ? "strict" : "compatible",
       });
       return client(spec.model);
     }
