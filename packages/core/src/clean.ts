@@ -7,12 +7,20 @@ function escapeRegExp(raw: string): string {
 /** Brightspace/Banner course names carry section, delivery and term noise: keep the human course name. */
 export function cleanCourseTitle(raw: string, code = ""): string {
   let t = raw.replace(/\s+/g, " ").trim();
-  t = t.replace(/\s*\[[^\]]*\]\s*$/, "");
+  // Strip a trailing "[...]" annotation with a linear scan instead of an ambiguous regex.
+  const end = t.replace(/[ \t]+$/, "");
+  if (end.endsWith("]")) {
+    const open = end.lastIndexOf("[", end.length - 2);
+    if (open !== -1) t = end.slice(0, open);
+  }
   t = t.replace(/^(merged?|combined)\s+/i, "");
-  t = t.replace(
-    /\s*\((?:LEC|LAB|TUT|SEM|DIS|PA|ONL|BLD|HYB|STU|WRK|IND|THE|REM|LECTURE|LABORATORY|TUTORIAL)\)\s*/gi,
-    " ",
-  );
+  t = t
+    .replace(
+      /\((?:LEC|LAB|TUT|SEM|DIS|PA|ONL|BLD|HYB|STU|WRK|IND|THE|REM|LECTURE|LABORATORY|TUTORIAL)\)/gi,
+      " ",
+    )
+    .replace(/\s+/g, " ")
+    .trim();
   t = t.replace(
     /\s*\b(?:Fall|Winter|Summer|Spring|Automne|Hiver|Été|Printemps)\s+(?:Term\s+)?\d{4}\b.*$/i,
     "",
@@ -21,7 +29,7 @@ export function cleanCourseTitle(raw: string, code = ""): string {
   const compact = code.replace(/\s+/g, "");
   const codePattern = compact
     ? (() => {
-        const split = /^([A-Za-z]+)(\d+)(.*)$/.exec(compact);
+        const split = /^([A-Za-z]+)(\d+)([^\d].*)?$/.exec(compact);
         const body = split
           ? `${escapeRegExp(split[1]!)}\\s?${escapeRegExp(split[2]!)}${escapeRegExp(split[3] ?? "")}`
           : escapeRegExp(compact);
@@ -37,9 +45,10 @@ export function cleanCourseTitle(raw: string, code = ""): string {
 const BOILERPLATE =
   /\b(?:upload|place|submit|submission|drop ?box|hand[- ]?in|solution|deposit|dépôt|remise)\b/i;
 const NUMBERED =
-  /\b(assignment|assn|lab(?:oratory)?|quiz|project|report|homework|hw|problem set|pset|test|midterm|deliverable|milestone|tutorial|devoir|laboratoire|examen)\s*#?\s*(\d+[a-z]?)\b/i;
+  /\b(assignment|assn|lab(?:oratory)?|quiz|project|report|homework|hw|problem set|pset|test|midterm|deliverable|milestone|tutorial|devoir|laboratoire|examen)\s*(?:#\s*)?(\d+[a-z]?)\b/i;
+// Every quantifier is bounded or disjoint so untrusted LMS titles cannot trigger backtracking blowups.
 const TERM_TAG =
-  /(?:[\s_]*[([]?\b(?:[FWS][23]\d|(?:Fall|Winter|Summer|Spring|Automne|Hiver|Été)[\s_]*(?:20)?[23]\d)\b[)\]]?|\s*[_(]\s*20[23]\d\)?)[\s_.\-–]*$/i;
+  /(?:[ _]*[([]?(?:[FWS][23]\d\b|(?:Fall|Winter|Summer|Spring|Automne|Hiver|Été)[ _]{0,2}(?:20)?[23]\d\b)[)\]]?|[ _]*[(_][ _]{0,2}20[23]\d\)?)[ ._\-–]{0,4}$/i;
 
 export function tidyTitle(raw: string): string {
   let t = raw.replace(/\s+/g, " ").trim();
@@ -83,7 +92,7 @@ export function cleanAssessmentTitle(raw: string): string {
           : match[1].charAt(0).toUpperCase() + match[1].slice(1).toLowerCase();
     return `${word} ${match[2].toUpperCase()}`;
   }
-  const head = (t.split(/\s*[_:|–—]\s*|\s+-\s+/)[0] ?? "").trim();
+  const head = (t.split(/[_:|–—]|\s+-\s+/)[0] ?? "").trim();
   return head.length >= 3 && !BOILERPLATE.test(head) ? head : t;
 }
 
@@ -100,7 +109,7 @@ export function inferAssessmentKind(title: string): AssessmentKind {
 export function htmlToPlainText(html: string): string {
   return html
     .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, " ")
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, " ")
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script[^>]*>/gi, " ")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(?:p|div|li|tr|h[1-6])\s*>/gi, "\n")
     .replace(/<[^>]+>/g, " ")

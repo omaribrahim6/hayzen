@@ -94,8 +94,10 @@ export function connectRpc(wsUrl: string, token: string, origin?: string): Promi
     const closed = new Promise<number>((resolveClosed) => ws.once("close", (code) => resolveClosed(code)));
     ws.on("message", (data) => {
       const frame = JSON.parse(String(data)) as RpcServerFrame;
-      if (frame.type === "response") waiting.get(frame.id)?.(frame);
-      else if (frame.type === "event") events.push(frame);
+      if (frame.type === "response") {
+        const resolveFrame = waiting.get(frame.id);
+        if (typeof resolveFrame === "function") resolveFrame(frame);
+      } else if (frame.type === "event") events.push(frame);
     });
     ws.once("unexpected-response", (_req, res) => reject(res.statusCode));
     ws.once("error", reject);

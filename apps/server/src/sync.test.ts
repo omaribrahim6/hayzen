@@ -977,7 +977,7 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
         return ok([]);
       },
       fetchPortalPage: async (_uni, opts) => {
-        if (opts.expectedOrigin.includes("uachieve.com")) {
+        if (opts.expectedOrigin === "https://carleton.uachieve.com") {
           auditEntryUrls.push(opts.entryUrl);
           return {
             status: 200,

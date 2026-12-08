@@ -300,7 +300,7 @@ export function cleanModuleFolderLabel(modulePath: string | undefined, courseCod
   const raw = (modulePath ?? "").trim();
   if (!raw) return "General";
   const parts = raw
-    .split(/\s*\/\s*/)
+    .split("/")
     .map((p) => p.trim())
     .filter(Boolean);
   if (parts.length === 0) return "General";
