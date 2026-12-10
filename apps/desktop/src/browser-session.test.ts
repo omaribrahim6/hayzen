@@ -14,8 +14,10 @@ interface FakeWebContents extends EventEmitter {
 interface FakeBrowserWindow extends EventEmitter {
   id: number;
   destroyed: boolean;
+  title: string;
   webContents: FakeWebContents;
   isDestroyed: () => boolean;
+  setTitle: (title: string) => void;
   destroy: () => void;
   close: () => void;
   focus: () => void;
@@ -29,6 +31,7 @@ let onLoadURLHook: ((win: FakeBrowserWindow, url: string) => void) | null = null
 class MockBrowserWindow extends EventEmitter {
   id = nextWinId++;
   destroyed = false;
+  title = "";
   webContents: FakeWebContents;
 
   constructor(_opts?: unknown) {
@@ -85,6 +88,10 @@ class MockBrowserWindow extends EventEmitter {
 
   focus() {}
 
+  setTitle(title: string) {
+    this.title = title;
+  }
+
   loadURL = vi.fn(async (url: string) => {
     this.webContents.url = url;
     onLoadURLHook?.(this as unknown as FakeBrowserWindow, url);
@@ -116,7 +123,7 @@ vi.mock("electron", () => ({
   },
 }));
 
-const { createElectronBrightspaceBridge } = await import("./browser-session.js");
+const { createElectronBrightspaceBridge, signInWindowTitle } = await import("./browser-session.js");
 
 beforeEach(() => {
   createdWindows.length = 0;
@@ -248,6 +255,57 @@ describe("openSignInWindow load errors", () => {
     expect(html).toContain("https://cufed.carleton.ca/adfs/ls/?SAMLRequest=stale123&amp;RelayState=%2fd2l%2fhome");
     expect(html).toMatch(/pause it or exclude Hayzen/);
     expect(html).toMatch(/personal VPN/);
+
+    win.close();
+    await signIn;
+  });
+});
+
+describe("sign-in window title", () => {
+  const base = "Sign in to Carleton — Hayzen";
+
+  it("names the site the page is on, in ASCII", () => {
+    expect(signInWindowTitle(base, "https://login.microsoftonline.com/common/oauth2/authorize?client_id=x")).toBe(
+      `login.microsoftonline.com · ${base}`,
+    );
+    expect(signInWindowTitle(base, "https://brightspace.carleton.ca:443/d2l/home")).toBe(`brightspace.carleton.ca · ${base}`);
+    // A Cyrillic look-alike of "carleton.ca" shows up as punycode, not as the real name.
+    expect(signInWindowTitle(base, "https://c\u0430rleton.ca/login")).toBe(`xn--crleton-2fg.ca · ${base}`);
+  });
+
+  it("flags plain http and leaves non-web pages alone", () => {
+    expect(signInWindowTitle(base, "http://login.example.edu/")).toBe(`Not secure: login.example.edu · ${base}`);
+    expect(signInWindowTitle(base, "about:blank")).toBe(base);
+    expect(signInWindowTitle(base, "data:text/html;charset=utf-8,%3Ch1%3Ehi%3C%2Fh1%3E")).toBe(base);
+    expect(signInWindowTitle(base, "")).toBe(base);
+  });
+
+  it("follows each navigation, ignores the page's own title, and covers SSO popups", async () => {
+    const bridge = createElectronBrightspaceBridge(() => null);
+    const signIn = bridge.openSignInWindow("carleton");
+    const win = await vi.waitFor(() => {
+      expect(createdWindows[0]?.loadURL).toHaveBeenCalled();
+      return createdWindows[0]!;
+    });
+
+    win.webContents.url = "https://cufed.carleton.ca/adfs/ls/?SAMLRequest=abc";
+    win.webContents.emit("did-navigate", {}, win.webContents.url);
+    expect(win.title).toBe(`cufed.carleton.ca · ${base}`);
+
+    // The page asks to rename the window: refused, and the site name stays.
+    const titleEvent = { preventDefault: vi.fn() };
+    win.emit("page-title-updated", titleEvent, "Carleton University: Sign in", true);
+    expect(titleEvent.preventDefault).toHaveBeenCalledTimes(1);
+    expect(win.title).toBe(`cufed.carleton.ca · ${base}`);
+
+    win.webContents.url = "https://login.example.net/phish";
+    win.webContents.emit("did-navigate", {}, win.webContents.url);
+    expect(win.title).toBe(`login.example.net · ${base}`);
+
+    const popup = new MockBrowserWindow() as unknown as FakeBrowserWindow;
+    popup.webContents.url = "https://api-1234.duosecurity.com/frame/prompt";
+    win.webContents.emit("did-create-window", popup, {});
+    expect(popup.title).toBe(`api-1234.duosecurity.com · ${base}`);
 
     win.close();
     await signIn;

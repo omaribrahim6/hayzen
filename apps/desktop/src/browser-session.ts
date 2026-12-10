@@ -64,6 +64,22 @@ function escapeHtml(raw: string): string {
     .replace(/'/g, "&#39;");
 }
 
+/**
+ * The sign-in window has no address bar, so its title names the site the student is typing a
+ * password into. The URL parser returns hostnames in ASCII (punycode), so a look-alike Unicode
+ * domain cannot read as the real one.
+ */
+export function signInWindowTitle(baseTitle: string, pageUrl: string): string {
+  try {
+    const url = new URL(pageUrl);
+    if (url.protocol === "https:" && url.hostname) return `${url.hostname} · ${baseTitle}`;
+    if (url.protocol === "http:" && url.hostname) return `Not secure: ${url.hostname} · ${baseTitle}`;
+  } catch {
+    // Not a web page (blank, data: error page): the plain title is right.
+  }
+  return baseTitle;
+}
+
 const ERR_CONNECTION_RESET = -101;
 
 /** Self-contained load-error view so a failed or crashed sign-in page never leaves a dead black window. */
@@ -1056,6 +1072,22 @@ export function createElectronBrightspaceBridge(
         },
       });
       activeSignInWindow = win;
+
+      // Keep the current site in the title bar of the sign-in window and any SSO popup it opens.
+      // The page's own <title> is ignored: it is the one thing a look-alike page fully controls.
+      const showSiteInTitle = (target: BrowserWindow) => {
+        const refresh = () => {
+          if (!target.isDestroyed()) target.setTitle(signInWindowTitle(windowTitle, target.webContents.getURL()));
+        };
+        target.on("page-title-updated", (evt) => {
+          evt.preventDefault();
+          refresh();
+        });
+        target.webContents.on("did-navigate", refresh);
+        refresh();
+      };
+      showSiteInTitle(win);
+      win.webContents.on("did-create-window", (popup) => showSiteInTitle(popup));
 
       // Allow Duo / Microsoft Entra / SSO popups in the same isolated persistent session.
       win.webContents.setWindowOpenHandler(({ url }) => {

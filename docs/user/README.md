@@ -19,7 +19,7 @@ The first time you open Hayzen, a one-page setup asks for two things: your unive
 To connect later, or to sign in again:
 
 1. Open **Settings → University** (or click the **University** status pill at the bottom of the sidebar) and choose your school.
-2. Click **Sign in & sync** to open your university's official login page (including Duo / MFA) and immediately run a sync once authenticated. Hayzen never sees or stores your university password.
+2. Click **Sign in & sync** to open your university's official login page (including Duo / MFA) and immediately run a sync once authenticated. Hayzen never sees or stores your university password. The sign-in window's title bar starts with the address of the site you are on, so you can check it is your university's login site before typing your password.
 3. On single-SSO schools like **Carleton University**, that one login automatically syncs:
    - **Brightspace** — active courses, assignments, quizzes, live gradebook, announcements, course content files, and syllabus excerpts
    - **Carleton Central** — weekly class timetable (buildings, rooms, instructors, CRNs), official exam schedule (including seat rows), official final grades & CGPA, academic standing, and holds
