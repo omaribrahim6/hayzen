@@ -5,10 +5,12 @@ import {
   classifyUrgency,
   cleanAssessmentTitle,
   cleanCourseTitle,
+  computeCgpaSummary,
   createDemoSemester,
   createQuoteAnchor,
   diffCalendarDays,
   evaluateCourseGrades,
+  getUniversity,
   inferAssessmentKind,
   isAssessmentMissed,
   KeyedLock,
@@ -17,6 +19,7 @@ import {
   resolveEffectiveAssessmentState,
   resolveQuoteAnchor,
   selectToday,
+  simulateCgpa,
   tidyTitle,
   universityLetterGrade,
   verifyCitations,
@@ -109,6 +112,65 @@ describe("deterministic grade simulator", () => {
     expect(blocked.examBlocked).toBe(true);
     expect(universityLetterGrade(86, "carleton")).toBe("A");
     expect(universityLetterGrade(84.6, "uottawa", true)).toBe("A");
+  });
+});
+
+describe("university grade scales", () => {
+  it("uses uOttawa's official numeric values (Academic Regulation A-3.1)", () => {
+    expect(getUniversity("uottawa").gradePoints).toEqual({
+      "A+": 10,
+      A: 9,
+      "A-": 8,
+      "B+": 7,
+      B: 6,
+      "C+": 5,
+      C: 4,
+      "D+": 3,
+      D: 2,
+      E: 1,
+      F: 0,
+    });
+  });
+
+  it("gives every letter a university awards a grade point, and no others", () => {
+    for (const id of ["carleton", "uottawa"] as const) {
+      const uni = getUniversity(id);
+      const awarded = [...uni.letterGrades.map(([letter]) => letter), "F"].sort();
+      expect(Object.keys(uni.gradePoints).sort()).toEqual(awarded);
+      const points = uni.letterGrades.map(([letter]) => uni.gradePoints[letter]!);
+      expect(points).toEqual([...points].sort((a, b) => b - a));
+      expect(new Set(points).size).toBe(points.length);
+      expect(points[0]).toBe(uni.gpaMaximum);
+    }
+  });
+
+  it("projects a uOttawa CGPA from those values, and treats B- as not a uOttawa grade", () => {
+    const sim = simulateCgpa(
+      [],
+      [
+        { credits: 3, expectedGrade: "C+" },
+        { credits: 3, expectedGrade: "E" },
+        { credits: 3, expectedGrade: "B-" },
+      ],
+      "uottawa",
+    );
+    // (5 × 3 + 1 × 3) / 6
+    expect(sim.projectedGpa).toBe(3);
+    expect(sim.unmappedGrades).toEqual(["B-"]);
+
+    const course = (courseCode: string, finalGrade: string) => ({
+      termCode: "202609",
+      termLabel: "Fall 2026",
+      courseCode,
+      title: courseCode,
+      finalGrade,
+      attemptedCredits: 3,
+      earnedCredits: 3,
+      gpaHours: 0,
+      qualityPoints: 0,
+    });
+    // No GPA hours on the transcript, so the letter grades decide: (9 + 2) / 2
+    expect(computeCgpaSummary([course("ITI 1120", "A"), course("MAT 1320", "D")], "uottawa").cumulativeGpa).toBe(5.5);
   });
 });
 

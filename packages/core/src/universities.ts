@@ -77,18 +77,18 @@ const CARLETON_GRADE_POINTS: Readonly<Record<string, number>> = {
   F: 0,
 };
 
+/** uOttawa Academic Regulation A-3.1: there is no B-, C- or D-, and E is worth 1. */
 const UOTTAWA_GRADE_POINTS: Readonly<Record<string, number>> = {
   "A+": 10,
   A: 9,
   "A-": 8,
   "B+": 7,
   B: 6,
-  "B-": 5,
-  "C+": 4,
-  C: 3,
-  "D+": 2,
-  D: 1,
-  E: 0,
+  "C+": 5,
+  C: 4,
+  "D+": 3,
+  D: 2,
+  E: 1,
   F: 0,
 };
 
