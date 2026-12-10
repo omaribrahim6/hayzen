@@ -106,7 +106,7 @@ function PairScreen({ message, onPaired }: { readonly message?: string | undefin
       <div className="w-full max-w-sm">
         <h1 className="text-xl font-semibold tracking-tight">Connect to Hayzen</h1>
         <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-          On your computer, open Hayzen → Settings → Devices and tap <span className="text-foreground">Show QR code</span>. Point the iPad's Camera at it.
+          On your computer, open Hayzen → Settings → iPad & Tablets and tap <span className="text-foreground">Show QR code</span>. Point the iPad's Camera at it.
         </p>
         {isStandalone() && (
           <form
