@@ -177,6 +177,22 @@ describe("AiService providers", () => {
     expect(list.find((p) => p.id === "ollama")?.requiresKey).toBe(false);
   });
 
+  it("defaults a new Anthropic key to claude-sonnet-5-5", async () => {
+    const { store } = fakeStore();
+    const ai = createAiService({ store, secrets: memorySecrets() });
+    // Anthropic retired claude-sonnet-4-5, the previous default, on 2026-11-30.
+    const saved = await ai.saveProvider({ id: "anthropic", apiKey: "sk-ant-test" });
+    expect(saved.model).toBe("claude-sonnet-5-5");
+  });
+
+  it("moves a key saved with the retired claude-sonnet-4-5 default onto the current default", async () => {
+    const { store } = fakeStore();
+    await store.saveProviderMeta("anthropic", { enabled: true, isDefault: true, model: "claude-sonnet-4-5" });
+    const ai = createAiService({ store, secrets: memorySecrets() });
+    const list = await ai.listProviders();
+    expect(list.find((p) => p.id === "anthropic")?.model).toBe("claude-sonnet-5-5");
+  });
+
   it("saves config, keeps key when omitted, and removes cleanly", async () => {
     const secrets = memorySecrets();
     const { store } = fakeStore();

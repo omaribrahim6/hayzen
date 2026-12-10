@@ -154,7 +154,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
     return {
       enabled: meta?.enabled ?? false,
       isDefault: meta?.isDefault ?? false,
-      model: meta?.model ?? entry.defaultModel,
+      model: meta?.model && !entry.retiredModels?.includes(meta.model) ? meta.model : entry.defaultModel,
       baseUrl: meta?.baseUrl,
       accountEmail: meta?.accountEmail,
     };

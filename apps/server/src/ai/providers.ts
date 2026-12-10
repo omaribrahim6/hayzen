@@ -12,6 +12,8 @@ export interface ProviderCatalogEntry {
   readonly label: string;
   readonly requiresKey: boolean;
   readonly defaultModel: string;
+  /** Model IDs the provider no longer serves; a saved one falls back to `defaultModel`. */
+  readonly retiredModels?: readonly string[];
   readonly defaultBaseUrl?: string;
   readonly capabilities: AiCapabilities;
 }
@@ -68,7 +70,10 @@ export const PROVIDER_CATALOG: Readonly<Record<AiProviderId, ProviderCatalogEntr
     id: "anthropic",
     label: "Claude (Anthropic API)",
     requiresKey: true,
-    defaultModel: "claude-sonnet-4-5",
+    // Keep in step with the Anthropic quick picks in apps/web/src/components/chat/providers.ts.
+    defaultModel: "claude-sonnet-5-5",
+    // The previous default, retired 2026-11-30; keys saved before then still have it stored.
+    retiredModels: ["claude-sonnet-4-5"],
     capabilities: cloud,
   },
   gemini: {
