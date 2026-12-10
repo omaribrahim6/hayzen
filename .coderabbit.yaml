@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit reviews every pull request. Maintainer notes: docs/operations/02_ai-review.md
+reviews:
+  auto_approvals:
+    # Only the maintainer's review approves a pull request (see CODEOWNERS). The reviewer
+    # leaves comments and never approves, even when asked to with `@coderabbitai approve`.
+    enabled: false
+  auto_review:
+    # Dependency bumps already have the Dependency review check. Skipping them keeps them
+    # from using up the free plan's per-hour review allowance.
+    ignore_usernames:
+      - "dependabot[bot]"

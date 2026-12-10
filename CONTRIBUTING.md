@@ -26,6 +26,9 @@ PRs are also labeled `size:XS` to `size:XXL` by changed lines. Smaller PRs get r
 
 PRs are squash-merged, so the PR title becomes the commit on `main`.
 
+### AI review
+[CodeRabbit](https://www.coderabbit.ai), an AI reviewer, may comment on your PR soon after you open it or push new commits. It reviews against the rules in [AGENTS.md](AGENTS.md). Treat its comments like any review feedback: fix the problem, or reply with why you disagree. It never approves a PR, and its `CodeRabbit` check does not affect merging. It skips some PRs, for example when the free plan's review limit is reached, so a missing review says nothing about your PR.
+
 ### 5 open PRs per person
 You can have 5 open PRs at a time, drafts included. A 6th is closed automatically when you open it. Once one of your PRs is merged or closed, reopen it.
 
