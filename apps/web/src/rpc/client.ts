@@ -85,6 +85,7 @@ const LONG_METHODS: ReadonlySet<string> = new Set([
   "data.export",
   "materials.import",
   "materials.download",
+  "quiz.generate",
 ]);
 const MAX_BACKOFF_MS = 15_000;
 

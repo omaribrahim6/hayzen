@@ -18,6 +18,7 @@ import type { AiService, SecretStore, SemesterStore } from "../interfaces.js";
 import { EAGER_HAYZEN_TOOLS, type HayzenToolDef, type ToolExecutionResult } from "../tools/registry.js";
 import { compactToolSchema } from "../tools/exposure.js";
 import { createChatGptOAuth, type ChatGptOAuth } from "./chatgpt-oauth.js";
+import { buildQuizPrompt, collectQuizPages, parseQuizReply, QUIZ_SYSTEM_PROMPT } from "./quiz.js";
 import { buildSemesterContext, isLocalCliProvider, streamLocalCliChat } from "./local-cli.js";
 import {
   PROVIDER_CATALOG,
@@ -328,6 +329,51 @@ export function createAiService(deps: AiServiceDeps): AiService {
       if (!controller) return false;
       controller.abort();
       return true;
+    },
+
+    async generateQuiz(input, signal) {
+      const providerId = await pickProvider();
+      if (!providerId) throw new HayzenRpcError("Unavailable", NO_PROVIDER_MESSAGE);
+      const pages = await collectQuizPages(store, input.materialIds);
+      if (pages.length === 0) {
+        throw new HayzenRpcError("Invalid", "Those files have no readable text yet. Download them first, or pick slides or notes with text.");
+      }
+      const spec = await resolveSpec(providerId);
+      const { context, prompt } = buildQuizPrompt(pages, input.questionCount);
+      let reply = "";
+      try {
+        const abortSignal = signal ?? new AbortController().signal;
+        if (isLocalCliProvider(providerId)) {
+          const stream = streamLocalCliChat({
+            id: providerId,
+            model: spec.model,
+            systemPrompt: QUIZ_SYSTEM_PROMPT,
+            contextText: context,
+            history: [],
+            prompt,
+            signal: abortSignal,
+          });
+          for await (const delta of stream) reply += delta;
+        } else {
+          const { streamText } = await import("ai");
+          const result = streamText({ model: await modelFactory(spec), system: QUIZ_SYSTEM_PROMPT, prompt: `${context}\n\n${prompt}`, abortSignal });
+          for await (const delta of result.textStream) reply += delta;
+        }
+      } catch (err) {
+        throw new HayzenRpcError("Unavailable", safeErrorMessage(err));
+      }
+      const { questions, dropped } = parseQuizReply(reply, pages, input.questionCount);
+      if (questions.length === 0) {
+        throw new HayzenRpcError("Unavailable", `${PROVIDER_CATALOG[providerId].label} didn't return usable questions. Try again, or pick another model in Settings → AI.`);
+      }
+      return {
+        ...(input.courseId ? { courseId: input.courseId } : {}),
+        ...(input.examId ? { examId: input.examId } : {}),
+        questions,
+        droppedCount: dropped,
+        model: spec.model,
+        createdAt: new Date().toISOString(),
+      };
     },
 
     close() {

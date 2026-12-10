@@ -10,14 +10,14 @@ import {
   type WorkloadWeekBucket,
 } from "@hayzen/core";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Flame, MapPin, Timer } from "lucide-react";
+import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Flame, ListChecks, MapPin, Timer } from "lucide-react";
 import { useMemo, useState } from "react";
 import { CourseTag, EmptyNote, HandInTag, PageHeader, Section, SourceChip, UrgencyTag } from "~/components/bits";
 import { Button } from "~/components/ui/button";
 import { COURSE_COLOR, countdownLabel, cx, daysBetween, durationLabel, formatDay, MEETING_KIND_SHORT, meetingOccursOn, WEEK_ORDER, weekdayOf, clockLabel, dueLabel, submittedLabel } from "~/lib/format";
 import { useCalendarExport } from "~/lib/calendarExport";
 import { examCourse } from "~/lib/schedule";
-import { useHayzen, useNow, useSemester } from "~/state/store";
+import { useHayzen, useNow, useSemester, useStudy } from "~/state/store";
 import { ExamConflictList, SubmitButton, useUpcomingExamConflicts } from "./today";
 
 interface DayPlan {
@@ -343,6 +343,7 @@ function CrunchStrip() {
 // ── Official exam schedule ───────────────────────────────────────────────────
 function ExamSchedule({ today }: { readonly today: IsoDate }) {
   const semester = useSemester();
+  const { openQuizTab } = useStudy();
   const exams = useMemo(
     () => [...(semester.exams ?? [])].sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime)),
     [semester.exams],
@@ -407,6 +408,11 @@ function ExamSchedule({ today }: { readonly today: IsoDate }) {
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-right">
                       <div className="flex items-center justify-end gap-1.5">
+                        {!past && (
+                          <Button size="xs" variant="ghost-muted" onClick={() => openQuizTab(course?.id, e.id)} title="Practice quiz from this course's files">
+                            <ListChecks /> Quiz me
+                          </Button>
+                        )}
                         {e.sourceIds[0] && <SourceChip sourceId={e.sourceIds[0]} label="Source" />}
                         {!past && <span className={cx("chip", days <= 7 ? "bg-warn-soft text-warn" : "bg-surface-2 text-fg-muted")}>{countdownLabel(days)}</span>}
                       </div>

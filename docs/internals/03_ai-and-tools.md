@@ -32,6 +32,10 @@ Local CLI providers (`claude_cli`, `agy_cli`, `codex_cli`) receive a determinist
 
 Every assistant message passes through `verifyCitations()` (`packages/core/src/citations.ts`) against the exact set of `SourceId`s returned by tools (or included in context) during that turn. Unknown `[S:...]` references are stripped and recorded as `unverifiedClaims: true`.
 
+## Practice Quizzes (`quiz.generate`, added 2026-12-10)
+
+The one AI call outside chat. `apps/server/src/ai/quiz.ts` gives the default provider evenly spaced page text (20k chars max, so `agy_cli` fits its Windows argument cap) and asks for JSON. `parseQuizReply()` then drops any question with a broken answer key, repeated choices, or a `materialId`/`pageNumber` it was not given, and never repairs one by guessing. Grading (`gradeQuiz`) and the flashcards made from misses (`quizMissToFlashcard`) are plain code in `packages/core/src/quiz.ts`, run in the renderer. Quizzes are not stored, and paired devices cannot call this method.
+
 ## Adding a New Tool or Provider
 
 1. **New tool:** Add a `defineTool(...)` entry in [`apps/server/src/tools/registry.ts`](../../apps/server/src/tools/registry.ts), keep all math inside `@hayzen/core`, mark `readOnly: true` unless it creates an Inbox proposal, update `buildSystemPrompt()` in `service.ts`, and add a test in `apps/server/src/server.test.ts`.

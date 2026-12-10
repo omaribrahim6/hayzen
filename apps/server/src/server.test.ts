@@ -42,6 +42,9 @@ const stubAi: AiService = {
     // noop
   },
   cancelChat: () => false,
+  generateQuiz: async () => {
+    throw new Error("not used");
+  },
 };
 
 describe("SqliteSemesterStore", () => {
@@ -245,6 +248,42 @@ describe("Loopback WS RPC security & MCP", () => {
       // 4. MCP is disabled by default (403)
       const mcpDisabled = await fetch(`${rpc.httpUrl}/mcp`, { method: "POST" });
       expect(mcpDisabled.status).toBe(403);
+    } finally {
+      await rpc.close();
+      await store.close();
+    }
+  });
+
+  it("routes quiz.generate to the AI service with the catalog's defaults applied", async () => {
+    const dir = makeTempDir();
+    const store = createSqliteSemesterStore({ dataDir: dir });
+    const seen: unknown[] = [];
+    const rpc = await startRpcServer({
+      version: "2.0.0-test",
+      store,
+      secrets: createDevFileSecretStore(dir),
+      brightspace: createBrightspaceService({ store, bridge: null }),
+      bridge: null,
+      ai: {
+        ...stubAi,
+        generateQuiz: async (input) => {
+          seen.push(input);
+          return { questions: [], droppedCount: 0, model: "m", createdAt: new Date().toISOString() } as never;
+        },
+      },
+    });
+    try {
+      const reply = await new Promise<RpcServerFrame>((resolve, reject) => {
+        const ws = new WebSocket(`${rpc.wsUrl}?token=${rpc.token}`, { headers: { Origin: "app://hayzen" } });
+        ws.once("error", reject);
+        ws.once("open", () => ws.send(JSON.stringify({ type: "request", id: "q", method: "quiz.generate", params: { materialIds: ["mat_1"] } })));
+        ws.once("message", (data) => {
+          ws.close();
+          resolve(JSON.parse(String(data)) as RpcServerFrame);
+        });
+      });
+      expect(reply).toMatchObject({ type: "response", ok: true, result: { model: "m" } });
+      expect(seen).toEqual([{ materialIds: ["mat_1"], questionCount: 8 }]);
     } finally {
       await rpc.close();
       await store.close();

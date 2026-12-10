@@ -1283,6 +1283,9 @@ async function dispatchUnary(
     case "flashcards.delete":
       return { deleted: await store.deleteFlashcard(input.id as never) };
 
+    case "quiz.generate":
+      return ai.generateQuiz(input as never);
+
     default:
       throw new HayzenRpcError("NotFound", `Unhandled RPC method: ${method}`);
   }

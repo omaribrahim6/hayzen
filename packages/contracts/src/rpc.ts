@@ -22,6 +22,7 @@ import {
   CourseIdSchema,
   CourseSchema,
   DueAtSchema,
+  ExamIdSchema,
   MessageIdSchema,
   ReceiptSchema,
   SemesterOriginSchema,
@@ -59,6 +60,7 @@ import {
   MaterialPageSchema,
   MaterialSearchHitSchema,
   NormalizedRectSchema,
+  QuizSchema,
 } from "./materials.js";
 import { AppSettingsPatchSchema, AppSettingsSchema, McpStatusSchema } from "./settings.js";
 import {
@@ -753,6 +755,18 @@ export const RPC_METHODS = {
     kind: "unary",
     input: z.object({ id: FlashcardIdSchema }),
     output: z.object({ deleted: z.boolean() }),
+  }),
+  /** Writes a multiple-choice quiz from the chosen course files with the student's AI provider. */
+  "quiz.generate": defineMethod({
+    name: "quiz.generate",
+    kind: "unary",
+    input: z.object({
+      courseId: CourseIdSchema.optional(),
+      examId: ExamIdSchema.optional(),
+      materialIds: z.array(MaterialIdSchema).min(1).max(12),
+      questionCount: z.number().int().min(3).max(15).default(8),
+    }),
+    output: QuizSchema,
   }),
 } as const;
 

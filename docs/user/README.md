@@ -38,6 +38,7 @@ Hayzen pairs your AI workspace with a resizable **Side View** (`Ctrl+J` / `⌘+J
 - **Supported course materials:** Import local **PDF, PPTX, DOCX, and Markdown** files—or open materials synced from Brightspace. Every document is indexed locally with **BM25 full-text search** so both you and your AI can find exact pages in milliseconds.
 - **Universal drag-and-drop:** Drag any supported file from your computer (or a course's files list) onto the Hayzen window or chat composer to import it, open it in the Side View, and attach it directly as an AI context chip.
 - **Semantic highlights & FSRS flashcards:** Highlight key passages while reading in the Side View, turn concepts into **FSRS spaced-repetition flashcards**, and review due cards directly in the Side View without leaving your workspace.
+- **Practice quizzes:** Click **Quiz me** next to an upcoming exam in **Calendar → Official exam schedule** (or **+ → Practice quiz** in the Side View), tick the files the exam covers, and your AI provider writes multiple-choice questions from those pages. Hayzen grades your answers itself, links each question to the page it came from, and adds every question you miss to your flashcards.
 - **Page-linked citations:** Click `[S:...]` or `[M:...:pN]` pills in any AI reply to jump straight to the exact source or document page in the Side View.
 
 ## 3. Pair an iPad over Local Wi-Fi (Zero App Store Needed)

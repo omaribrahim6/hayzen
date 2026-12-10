@@ -342,6 +342,8 @@ export class OfflinePreviewTransport implements RpcTransport {
       case "ai.chatgpt.signIn":
       case "ai.chatgpt.signOut":
         return this.unavailable("AI providers");
+      case "quiz.generate":
+        return this.unavailable("Practice quizzes");
       case "chat.thread.get":
       case "chat.cancel":
         return this.unavailable("Ask Hayzen");

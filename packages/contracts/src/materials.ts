@@ -224,6 +224,34 @@ export const FlashcardSchema = z.object({
 });
 export type Flashcard = z.infer<typeof FlashcardSchema>;
 
+// ── Exam prep quiz ───────────────────────────────────────────────────────────
+
+/**
+ * A multiple-choice question written by the AI from the student's own course pages. The answer
+ * key travels with it so grading is plain code; the cited page is one the model was actually given.
+ */
+export const QuizQuestionSchema = z.object({
+  id: z.string().min(1).max(40),
+  prompt: z.string().min(1).max(1000),
+  choices: z.array(z.string().min(1).max(400)).min(2).max(5),
+  answerIndex: z.number().int().min(0).max(4),
+  explanation: z.string().min(1).max(1500),
+  materialId: MaterialIdSchema,
+  pageNumber: z.number().int().min(1).max(100_000),
+});
+export type QuizQuestion = z.infer<typeof QuizQuestionSchema>;
+
+export const QuizSchema = z.object({
+  courseId: CourseIdSchema.optional(),
+  examId: ExamIdSchema.optional(),
+  questions: z.array(QuizQuestionSchema).min(1).max(20),
+  /** Questions the model wrote that were dropped (bad answer key or a page it wasn't given). */
+  droppedCount: z.number().int().min(0),
+  model: z.string().max(200),
+  createdAt: z.string().datetime({ offset: true }),
+});
+export type Quiz = z.infer<typeof QuizSchema>;
+
 // ── Drag-and-Drop AI Composer Context Chips ──────────────────────────────────
 
 /** A cropped picture of a lasso selection, so a vision model can read handwriting and diagrams. */

@@ -45,6 +45,7 @@ import type {
   NoteFolder,
   NormalizedRect,
   ProviderConfig,
+  Quiz,
   Receipt,
   SaveProviderInput,
   SemesterOrigin,
@@ -389,5 +390,15 @@ export interface AiService {
     signal: AbortSignal,
   ) => AsyncIterable<ChatEvent>;
   readonly cancelChat: (threadId: ThreadId) => boolean;
+  /** One-shot quiz from the chosen course files, written by the default provider. */
+  readonly generateQuiz: (
+    input: {
+      courseId?: CourseId | undefined;
+      examId?: ExamEvent["id"] | undefined;
+      materialIds: ReadonlyArray<MaterialId>;
+      questionCount: number;
+    },
+    signal?: AbortSignal,
+  ) => Promise<Quiz>;
   readonly close?: () => void;
 }

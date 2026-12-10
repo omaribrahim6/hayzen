@@ -1,6 +1,6 @@
 import type { CourseMaterial, DeskPane, DeskView, MaterialId, SourceId } from "@hayzen/contracts";
 import { isFlashcardDue, naturalCompare, organizeCourseMaterials } from "@hayzen/core";
-import { AppWindow, ChevronRight, FileSearch, Layers, Library, Maximize2, Minimize2, PanelRightClose, Plus, Upload } from "lucide-react";
+import { AppWindow, ChevronRight, FileSearch, Layers, Library, ListChecks, Maximize2, Minimize2, PanelRightClose, Plus, Upload } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { EvidencePanel } from "~/components/EvidenceMargin";
 import { Button } from "~/components/ui/button";
@@ -11,6 +11,7 @@ import { COURSE_COLOR, cx } from "~/lib/format";
 import { clampSideViewWidth, SIDE_VIEW_DEFAULT_WIDTH, useHayzen, useStudy, type SideTab, type WindowRect } from "~/state/store";
 import { beginWindowDrag, deskRects } from "./windowDrag";
 import { FlashcardsTab } from "./FlashcardsTab";
+import { QuizTab } from "./QuizTab";
 import { MaterialViewer } from "./MaterialViewer";
 import {
   defaultGroupOpen,
@@ -54,6 +55,7 @@ const MENU_PER_COURSE = 6;
 export function TabGlyph({ tab }: { readonly tab: SideTab }) {
   const { materials } = useStudy();
   if (tab.kind === "flashcards") return <Layers className="size-3 shrink-0" />;
+  if (tab.kind === "quiz") return <ListChecks className="size-3 shrink-0" />;
   if (tab.kind === "evidence") return <FileSearch className="size-3 shrink-0" />;
   const mat = materials.find((m) => m.id === tab.materialId);
   return <MaterialIcon material={mat ?? { mimeType: "text/plain" }} className="size-3" />;
@@ -149,7 +151,7 @@ function SideViewTab({ tab, active }: { readonly tab: SideTab; readonly active: 
 }
 
 function AddTabMenu({ onBrowseLibrary }: { readonly onBrowseLibrary: () => void }) {
-  const { openMaterialTab, openFlashcardsTab, importFiles } = useStudy();
+  const { openMaterialTab, openFlashcardsTab, openQuizTab, importFiles } = useStudy();
   const groups = useMaterialGroups();
   const fileInput = useRef<HTMLInputElement>(null);
   const total = groups.reduce((n, g) => n + g.items.length, 0);
@@ -163,6 +165,9 @@ function AddTabMenu({ onBrowseLibrary }: { readonly onBrowseLibrary: () => void 
         <MenuPopup align="start" side="bottom" sideOffset={6} className="max-w-72">
           <MenuItem onClick={() => openFlashcardsTab()}>
             <Layers /> Flashcards
+          </MenuItem>
+          <MenuItem onClick={() => openQuizTab()}>
+            <ListChecks /> Practice quiz
           </MenuItem>
           <MenuItem onClick={() => fileInput.current?.click()}>
             <Upload /> Import file…
@@ -568,6 +573,8 @@ export function TabContent({ tab, active }: { readonly tab: SideTab; readonly ac
       return <MaterialViewer tab={tab} />;
     case "flashcards":
       return <FlashcardsTab tab={tab} active={active} />;
+    case "quiz":
+      return <QuizTab tab={tab} />;
     case "evidence":
       return tab.sourceId ? <EvidencePanel sourceId={tab.sourceId as SourceId} /> : null;
   }

@@ -86,6 +86,7 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
         yield* svc.streamChat(input, signal);
       },
       cancelChat: (threadId) => resolved?.cancelChat(threadId) ?? false,
+      generateQuiz: async (input, signal) => (await ensure()).generateQuiz(input, signal),
       close: () => resolved?.close?.(),
     };
   }

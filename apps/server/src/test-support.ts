@@ -43,6 +43,9 @@ export const stubAi: AiService = {
     // noop
   },
   cancelChat: () => false,
+  generateQuiz: async () => {
+    throw new Error("not used");
+  },
 };
 
 export interface TestServer {

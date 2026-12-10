@@ -8,6 +8,7 @@ import type {
   ChatThread,
   Connection,
   CourseId,
+  ExamId,
   CourseMaterial,
   MaterialId,
   RpcInput,
@@ -250,7 +251,7 @@ export interface UiStore {
 }
 
 // ── Study workspace: materials, Side View tabs, composer context ──────────────
-export type SideTabKind = "material" | "flashcards" | "evidence";
+export type SideTabKind = "material" | "flashcards" | "quiz" | "evidence";
 
 export interface SideTab {
   readonly id: string;
@@ -259,8 +260,10 @@ export interface SideTab {
   readonly materialId?: MaterialId;
   readonly pageNumber?: number;
   readonly sourceId?: SourceId;
-  /** Flashcards tab: optional course filter it was opened with. */
+  /** Flashcards and quiz tabs: the course they were opened for. */
   readonly courseId?: CourseId;
+  /** Quiz tab: the exam it is practice for. */
+  readonly examId?: ExamId;
 }
 
 export interface WindowRect {
@@ -316,6 +319,7 @@ export interface StudyStore {
   /** `reveal: false` only moves an already-open tab's page, without raising or restoring its window (iPad follow). */
   readonly openMaterialTab: (materialId: MaterialId, pageNumber?: number, options?: { readonly reveal?: boolean }) => void;
   readonly openFlashcardsTab: (courseId?: CourseId) => void;
+  readonly openQuizTab: (courseId?: CourseId, examId?: ExamId) => void;
   readonly openEvidenceTab: (sourceId: SourceId) => void;
   readonly activateTab: (id: string) => void;
   readonly closeTab: (id: string) => void;
@@ -490,6 +494,22 @@ function useStudyState(transport: RpcTransport, ready: boolean, semester: Semest
     },
     [upsertTab],
   );
+  const openQuizTab = useCallback(
+    (courseId?: CourseId, examId?: ExamId) => {
+      const course = courseId ? semesterRef.current?.courses.find((c) => c.id === courseId) : undefined;
+      upsertTab(
+        (t) => t.kind === "quiz" && t.courseId === courseId && t.examId === examId,
+        () => ({
+          id: `quiz:${courseId ?? "any"}:${examId ?? ""}`,
+          kind: "quiz",
+          title: course ? `${course.code} quiz` : "Practice quiz",
+          ...(courseId ? { courseId } : {}),
+          ...(examId ? { examId } : {}),
+        }),
+      );
+    },
+    [upsertTab],
+  );
   const openEvidenceTab = useCallback(
     (sourceId: SourceId) => {
       const src = semesterRef.current?.sources.find((x) => x.id === sourceId);
@@ -623,6 +643,7 @@ function useStudyState(transport: RpcTransport, ready: boolean, semester: Semest
       setSideViewWidth,
       openMaterialTab,
       openFlashcardsTab,
+      openQuizTab,
       openEvidenceTab,
       activateTab,
       closeTab,
@@ -654,6 +675,7 @@ function useStudyState(transport: RpcTransport, ready: boolean, semester: Semest
       setSideViewWidth,
       openMaterialTab,
       openFlashcardsTab,
+      openQuizTab,
       openEvidenceTab,
       activateTab,
       closeTab,
