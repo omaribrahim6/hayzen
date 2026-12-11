@@ -19,6 +19,7 @@ import { NoteSheet, type NoteDraft } from "./NoteSheet";
 import type { PageStackHandle } from "./PageStack";
 import { pen } from "./palm";
 import { clampRatio, closePane, EmptyPane, PaneBar, PaneFrame, SplitDivider, toggleSplit, type Side } from "./Panes";
+import { TodayMenu } from "./TodayMenu";
 import { Toolbar, ToolButton } from "./Toolbar";
 
 const OPEN_KEY = "hayzen.ipad.open";
@@ -460,6 +461,9 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
               <span className="truncate max-lg:hidden">{deskDoc.title}</span>
               <span className="lg:hidden">From computer</span>
             </button>
+          )}
+          {semester && (
+            <TodayMenu transport={transport} semester={semester} today={today} nowMin={local.minutesOfDay} changes={semester.changes.filter((c) => c.status === "pending")} />
           )}
           <button
             type="button"
