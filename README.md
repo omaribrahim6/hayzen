@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="./.github/readme/hero.png" width="100%" alt="Hayzen on desktop answering whether you're on track for an A- in a course, next to the iPad app with a lecture beside handwritten notes" />
+  <img src="./.github/readme/hero.png" width="100%" alt="Hayzen on desktop answering whether you're on track for an A- in a course, with the folder mascot thinking about a follow-up, next to the iPad app with a lecture beside handwritten notes" />
 </p>
 
 Hayzen brings your courses, grades, timetable, exams, course files and degree audit onto your own laptop, then lets any AI model you already use answer questions about them. Sign in once through your university's own login. Nothing leaves your computer unless you send it to a model.
