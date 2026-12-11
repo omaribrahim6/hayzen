@@ -2,6 +2,7 @@ import { Loader2, Share, SquarePlus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { LiveRpcClient } from "~/rpc/client";
 import { cleanUrl, clearToken, getToken, isStandalone, prepareInstall, redeem, shouldOfferInstall, skipInstall } from "./session";
+import { PhoneApp, usePhone } from "./Phone";
 import { Workspace } from "./Workspace";
 
 type Phase =
@@ -77,7 +78,8 @@ function Session({ token, onUnpaired }: { readonly token: string; readonly onUnp
       transport.stop();
     };
   }, [transport, onUnpaired]);
-  return <Workspace transport={transport} />;
+  const phone = usePhone();
+  return phone ? <PhoneApp transport={transport} /> : <Workspace transport={transport} />;
 }
 
 function Centered({ children }: { readonly children: ReactNode }) {
