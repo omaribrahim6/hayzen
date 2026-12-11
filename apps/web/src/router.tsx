@@ -54,8 +54,8 @@ const todayRedirectRoute = createRoute({
 const calendarRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/calendar",
-  validateSearch: (s: Record<string, unknown>): { view?: "week" | "agenda" } =>
-    s.view === "week" || s.view === "agenda" ? { view: s.view } : {},
+  validateSearch: (s: Record<string, unknown>): { view?: "week" | "month" | "agenda" } =>
+    s.view === "week" || s.view === "month" || s.view === "agenda" ? { view: s.view } : {},
   component: lazyRouteComponent(() => import("./routes/calendar")),
 });
 

@@ -389,7 +389,7 @@ function ComingUpMargin({ after }: { readonly after: string }) {
     <section className="mb-7">
       <h2 className={cx(MARGIN_LABEL, "flex items-center")}>
         Coming up
-        <Link to="/calendar" search={{ view: "week" }} className="ml-auto text-[0.6875rem] font-medium normal-case tracking-normal text-brand-ink hover:underline">
+        <Link to="/calendar" search={{ view: "month" }} className="ml-auto text-[0.6875rem] font-medium normal-case tracking-normal text-brand-ink hover:underline">
           Calendar
         </Link>
       </h2>
@@ -456,13 +456,14 @@ function YourTasks() {
   );
 }
 
-type PlanView = "timeline" | "week";
+type PlanView = "timeline" | "week" | "month";
 
-/** Today is the timeline; Week opens the calendar on that view. */
+/** Today is the timeline; Week and Month open the calendar on that view. */
 function ViewSwitch() {
   const views: ReadonlyArray<{ readonly id: PlanView; readonly label: string }> = [
     { id: "timeline", label: "Timeline" },
     { id: "week", label: "Week" },
+    { id: "month", label: "Month" },
   ];
   return (
     <div role="group" aria-label="View" className="flex flex-none items-center rounded-lg border border-line p-0.5 text-[0.75rem] font-medium">

@@ -261,7 +261,7 @@ export function CommandPalette() {
       },
       { id: "nav-today", group: "Go to", label: "Today", hint: `${MOD_KEY} 1`, icon: <Sun className="size-4" />, keywords: "home plan due next class", run: go(() => void navigate({ to: "/", search: {} })) },
       { id: "nav-assistant", group: "Go to", label: "Ask", hint: `${MOD_KEY} 2`, icon: <MessageSquare className="size-4" />, keywords: "ai chat assistant jobs", run: go(() => void navigate({ to: "/ask", search: {} })) },
-      { id: "nav-calendar", group: "Go to", label: "Schedule & Exams", hint: `${MOD_KEY} 3`, icon: <CalendarClock className="size-4" />, keywords: "calendar timetable exam week", run: go(() => void navigate({ to: "/calendar" })) },
+      { id: "nav-calendar", group: "Go to", label: "Calendar", hint: `${MOD_KEY} 3`, icon: <CalendarClock className="size-4" />, keywords: "schedule timetable exam week month", run: go(() => void navigate({ to: "/calendar" })) },
       { id: "nav-courses", group: "Go to", label: "Courses & Grades", hint: `${MOD_KEY} 4`, icon: <BookOpen className="size-4" />, keywords: "grades simulator", run: go(() => void navigate({ to: "/courses" })) },
       { id: "nav-degree", group: "Go to", label: "Degree & Transcript", hint: `${MOD_KEY} 5`, icon: <GraduationCap className="size-4" />, keywords: "cgpa gpa audit transcript program", run: go(() => void navigate({ to: "/degree" })) },
       { id: "nav-inbox", group: "Go to", label: "Inbox", hint: `${MOD_KEY} 6`, icon: <Inbox className="size-4" />, keywords: "changes approve review", run: go(() => void navigate({ to: "/inbox", search: {} })) },

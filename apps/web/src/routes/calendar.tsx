@@ -16,6 +16,7 @@ import { CourseTag, EmptyNote, HandInTag, PageHeader, Section, SourceChip, Urgen
 import { Button } from "~/components/ui/button";
 import { COURSE_COLOR, countdownLabel, cx, daysBetween, durationLabel, formatDay, MEETING_KIND_SHORT, meetingOccursOn, WEEK_ORDER, weekdayOf, clockLabel, dueLabel, submittedLabel } from "~/lib/format";
 import { useCalendarExport } from "~/lib/calendarExport";
+import { monthStart, monthWeeks } from "~/lib/month";
 import { examCourse } from "~/lib/schedule";
 import { useHayzen, useNow, useSemester } from "~/state/store";
 import { ExamConflictList, SubmitButton, useUpcomingExamConflicts } from "./today";
@@ -260,6 +261,75 @@ function Agenda({ start, today, courses }: { readonly start: IsoDate; readonly t
   );
 }
 
+// ── Month ────────────────────────────────────────────────────────────────────
+const MONTH_CELL_ITEMS = 3;
+
+/** Deadlines and exams on a month grid. Classes repeat every week, so they stay in the timetable. */
+function MonthGrid({ first, today, courses, onPickWeek }: { readonly first: IsoDate; readonly today: IsoDate; readonly courses: ReadonlyMap<string, Course>; readonly onPickWeek: (date: IsoDate) => void }) {
+  const weeks = monthWeeks(first);
+  const plan = usePlanner(weeks[0]![0]!, weeks.length * 7);
+  const semester = useSemester();
+  const byDate = new Map(plan.map((d) => [d.date, d]));
+  const month = first.slice(0, 7);
+  return (
+    <div className="card overflow-hidden">
+      <div className="grid grid-cols-7 border-b border-line bg-surface-2/50 text-[0.6875rem] font-semibold uppercase tracking-wide text-fg-subtle">
+        {WEEK_ORDER.map((d) => (
+          <div key={d} className="px-2 py-1.5">
+            {d}
+          </div>
+        ))}
+      </div>
+      {weeks.map((week) => (
+        <div key={week[0]} className="grid grid-cols-7 border-b border-line last:border-b-0">
+          {week.map((date) => {
+            const day = byDate.get(date);
+            const items = [
+              ...(day?.exams ?? []).map((e) => ({ key: e.id, exam: true, code: e.courseCode, label: e.examType, course: examCourse(semester, e), done: false })),
+              ...(day?.due ?? []).map((a) => ({ key: a.id, exam: false, code: courses.get(a.courseId)?.code, label: a.title, course: courses.get(a.courseId), done: isDone(a) })),
+            ];
+            const inMonth = date.startsWith(month);
+            return (
+              <div key={date} className={cx("min-h-[6.5rem] border-r border-line p-1.5 last:border-r-0", !inMonth && "bg-surface-2/40")}>
+                <button
+                  type="button"
+                  onClick={() => onPickWeek(date)}
+                  title="Open this week"
+                  className={cx(
+                    "nums mb-1 grid size-6 cursor-pointer place-items-center rounded-full text-[0.75rem] font-medium hover:bg-hover",
+                    date === today ? "bg-brand text-white hover:bg-brand" : inMonth ? "text-fg" : "text-fg-subtle",
+                  )}
+                >
+                  {Number(date.slice(8, 10))}
+                </button>
+                <ul className="space-y-0.5">
+                  {items.slice(0, MONTH_CELL_ITEMS).map((it) => (
+                    <li
+                      key={it.key}
+                      title={[it.code, it.label].filter(Boolean).join(" ")}
+                      className={cx(
+                        "flex items-center truncate rounded px-1 py-px text-[0.6875rem] leading-snug",
+                        it.exam ? "bg-warn-soft font-semibold text-warn" : it.course ? COURSE_COLOR[it.course.color].chip : "bg-surface-2 text-fg-muted",
+                        it.done && "line-through opacity-50",
+                      )}
+                    >
+                      <span className="truncate">
+                        {it.code && <span className="font-mono font-semibold">{it.code} </span>}
+                        {it.label}
+                      </span>
+                    </li>
+                  ))}
+                  {items.length > MONTH_CELL_ITEMS && <li className="px-1 text-[0.6875rem] text-fg-subtle">+{items.length - MONTH_CELL_ITEMS} more</li>}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // ── Upcoming crunch & exam conflicts ─────────────────────────────────────────
 const LEVEL_STYLE: Readonly<Record<WorkloadWeekBucket["level"], { readonly label: string; readonly chip: string; readonly bar: string }>> = {
   light: { label: "Light", chip: "bg-surface-2 text-fg-subtle", bar: "bg-line-strong" },
@@ -432,25 +502,31 @@ export default function CalendarPage() {
   const today = getLocalParts(now, settings?.timezone ?? "America/Toronto").date;
   const monday = addCalendarDays(today, -WEEK_ORDER.indexOf(weekdayOf(today)));
   const [offset, setOffset] = useState(0);
-  const step = view === "week" ? 7 : 14;
-  const start = view === "week" ? addCalendarDays(monday, offset * 7) : addCalendarDays(today, offset * 14);
+  const first = monthStart(today, offset);
+  const start = view === "week" ? addCalendarDays(monday, offset * 7) : view === "month" ? first : addCalendarDays(today, offset * 14);
   const weekPlan = usePlanner(start, 7);
-  const end = addCalendarDays(start, view === "week" ? (hasWeekendItems(weekPlan) ? 6 : 4) : step - 1);
+  const end = view === "week" ? addCalendarDays(start, hasWeekendItems(weekPlan) ? 6 : 4) : view === "month" ? addCalendarDays(monthStart(first, 1), -1) : addCalendarDays(start, 13);
   const courses = useMemo(() => new Map<string, Course>(semester.courses.map((c) => [c.id, c])), [semester.courses]);
   const { exportCalendar, exporting } = useCalendarExport();
 
-  const setView = (v: "week" | "agenda") => {
+  const setView = (v: "week" | "month" | "agenda") => {
     setOffset(0);
     void navigate({ search: { view: v } });
+  };
+  const pickWeek = (date: IsoDate) => {
+    setOffset(Math.floor(daysBetween(monday, date) / 7));
+    void navigate({ search: { view: "week" } });
   };
 
   return (
     <div className="enter">
       <PageHeader
-        title="Schedule & Exams"
+        title="Calendar"
         note={
           <span className="nums">
-            {formatDay(start, { month: "short", day: "numeric" })} – {formatDay(end, { month: "short", day: "numeric", year: "numeric" })}
+            {view === "month"
+              ? formatDay(first, { month: "long", year: "numeric" })
+              : `${formatDay(start, { month: "short", day: "numeric" })} – ${formatDay(end, { month: "short", day: "numeric", year: "numeric" })}`}
           </span>
         }
         actions={
@@ -458,7 +534,8 @@ export default function CalendarPage() {
             <div role="tablist" aria-label="Schedule view" className="flex rounded-md border border-line bg-surface p-0.5">
               {(
                 [
-                  ["week", "Timetable"],
+                  ["week", "Week"],
+                  ["month", "Month"],
                   ["agenda", "Agenda"],
                 ] as const
               ).map(([v, label]) => (
@@ -479,7 +556,7 @@ export default function CalendarPage() {
                 <ChevronLeft />
               </Button>
               <Button size="xs" variant="ghost" disabled={offset === 0} onClick={() => setOffset(0)}>
-                <CalendarDays /> {view === "week" ? "This week" : "Today"}
+                <CalendarDays /> {view === "week" ? "This week" : view === "month" ? "This month" : "Today"}
               </Button>
               <Button size="icon-xs" variant="ghost" aria-label="Later" onClick={() => setOffset((o) => o + 1)}>
                 <ChevronRight />
@@ -494,8 +571,14 @@ export default function CalendarPage() {
         }
       />
       <CrunchStrip />
-      <Section title={view === "week" ? "Weekly timetable" : "Next two weeks"}>
-        {view === "week" ? <Timetable start={start} today={today} courses={courses} /> : <Agenda start={start} today={today} courses={courses} />}
+      <Section title={view === "week" ? "Weekly timetable" : view === "month" ? "Deadlines and exams" : "Next two weeks"}>
+        {view === "week" ? (
+          <Timetable start={start} today={today} courses={courses} />
+        ) : view === "month" ? (
+          <MonthGrid first={first} today={today} courses={courses} onPickWeek={pickWeek} />
+        ) : (
+          <Agenda start={start} today={today} courses={courses} />
+        )}
       </Section>
       <ExamSchedule today={today} />
     </div>
