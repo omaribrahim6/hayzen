@@ -1,4 +1,5 @@
 import type { ChatContextItem, ChatMessage, MaterialId, ProviderConfig, SourceId, ThreadId } from "@hayzen/contracts";
+import { HayzenMark } from "~/components/HayzenMark";
 import { evaluateCourseGrades, getLocalParts, selectToday, universityLetterGrade } from "@hayzen/core";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
@@ -255,7 +256,7 @@ function ProposalCards({ items }: { readonly items: ReadonlyArray<{ readonly cha
 }
 
 function AssistantAvatar() {
-  return <img src="./icon.png" alt="" width={20} height={20} className="mt-0.5 size-5 flex-none rounded-[5px]" />;
+  return <HayzenMark className="mt-0.5 h-[18px] w-5 text-foreground" />;
 }
 
 function AssistantMessage({
@@ -435,7 +436,7 @@ function EmptyState({ onStarter, blocked }: { readonly onStarter: (prompt: strin
   const semester = useSemester();
   return (
     <div className="enter mx-auto flex w-full max-w-[var(--chat-width)] flex-col px-5 pb-6 pt-[min(12vh,96px)]">
-      <img src="./icon.png" alt="" width={36} height={36} className="mb-4 size-9 rounded-[9px]" />
+      <HayzenMark className="mb-4 h-8 w-9 text-foreground" />
       <h2 className="text-[1.4rem] font-semibold tracking-tight">What can I help you with?</h2>
       <p className="mt-1 text-[0.8125rem] text-fg-muted">
         Answers come from your {semester.termLabel || "semester"} data. Every cited fact links to its source, and any edit lands in your Inbox for approval.

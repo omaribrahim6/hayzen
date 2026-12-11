@@ -6,6 +6,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { ConnectSheet } from "./components/ConnectSheet";
 import { DemoBanner } from "./components/DemoBanner";
 import { DropOverlay } from "./components/DropOverlay";
+import { HayzenMark } from "./components/HayzenMark";
 import { ModeSwitch } from "./components/ModeSwitch";
 import { Sidebar, SyncStatus } from "./components/Sidebar";
 import { FloatingWindows } from "./components/sideview/FloatingWindows";
@@ -92,7 +93,7 @@ function Boot() {
   return (
     <div className="hz-stage grid h-full place-items-center bg-bg p-6">
       <div className="card w-full max-w-sm px-7 py-6 text-center">
-        <img src="./icon.png" alt="" width={36} height={36} className="mx-auto mb-3 size-9 rounded-[9px]" />
+        <HayzenMark className="mx-auto mb-3 h-8 w-9 text-foreground" />
         <h1 className="text-[0.95rem] font-semibold tracking-tight">{title}</h1>
         {body && <p className="mt-1.5 text-[0.8125rem] text-fg-muted">{body}</p>}
         <div className="mt-5 flex justify-center">

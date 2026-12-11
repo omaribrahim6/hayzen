@@ -33,6 +33,7 @@ import { useDesktopUpdate } from "~/lib/useDesktopUpdate";
 import { errorMessage } from "~/rpc/client";
 import { useHayzen, useNow, useUi } from "~/state/store";
 import { MOD_KEY } from "./bits";
+import { HayzenMark } from "./HayzenMark";
 
 type NavPath = "/" | "/calendar" | "/inbox";
 
@@ -643,7 +644,7 @@ export function Sidebar() {
         )}
       >
         <div className="drag-region flex h-(--titlebar-h) flex-none items-center gap-2 pl-(--titlebar-pad-left) pr-3">
-          <img src="./icon.png" alt="" width={20} height={20} className="size-5 rounded-[5px]" />
+          <HayzenMark className="h-[18px] w-5 text-sidebar-foreground" />
           <span className="text-sm font-semibold tracking-tight">Hayzen</span>
           <Button size="icon-sm" variant="ghost" className="ml-auto" onClick={() => setSidebarOpen(false)} aria-label="Collapse sidebar" title={`Collapse sidebar (${MOD_KEY}+B)`}>
             <PanelLeftClose />

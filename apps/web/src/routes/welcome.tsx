@@ -1,4 +1,5 @@
 import type { AiProviderId, ProviderConfig, UniversityId, UniversityManifestSummary } from "@hayzen/contracts";
+import { HayzenMark } from "~/components/HayzenMark";
 import { getUniversity } from "@hayzen/core";
 import { useNavigate } from "@tanstack/react-router";
 import { AlertCircle, Check, ChevronDown, GraduationCap, LogIn, Plus, RotateCw } from "lucide-react";
@@ -49,7 +50,7 @@ export default function WelcomeRoute() {
 
   return (
     <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pb-8 pt-10 sm:pt-16">
-      <img src="./icon.png" alt="" width={32} height={32} className="mb-5 size-8 rounded-[8px]" />
+      <HayzenMark className="mb-5 h-7 w-8 text-foreground" />
       <h1 className="text-2xl font-semibold tracking-tight text-foreground">Welcome to Hayzen</h1>
       <p className="mt-1.5 text-sm text-muted-foreground">
         Connect your university once, and Hayzen keeps your courses, deadlines and grades in one place.
