@@ -6,6 +6,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { ConnectSheet } from "./components/ConnectSheet";
 import { DemoBanner } from "./components/DemoBanner";
 import { DropOverlay } from "./components/DropOverlay";
+import { ModeSwitch } from "./components/ModeSwitch";
 import { Sidebar } from "./components/Sidebar";
 import { FloatingWindows } from "./components/sideview/FloatingWindows";
 import { SideView } from "./components/sideview/SideView";
@@ -16,6 +17,7 @@ import { Kbd, KbdGroup } from "./components/ui/kbd";
 import { useEffect, useRef, useState } from "react";
 import { PROVIDER_LABEL } from "./lib/connections";
 import { cx } from "./lib/format";
+import { modeOf } from "./lib/modes";
 import { parseNotificationRoute } from "./lib/notifications";
 import { resolveFirstRun, type FirstRunDecision } from "./lib/onboarding";
 import { useHayzen, useStudy, useUi } from "./state/store";
@@ -172,10 +174,9 @@ function TopBar() {
           <PanelLeftOpen />
         </Button>
       )}
-      <h1 className="min-w-0 truncate text-sm font-medium text-foreground">{title}</h1>
-      {semester?.termLabel && location.pathname !== "/" && (
-        <Badge variant="outline" size="sm" className="hidden sm:inline-flex">{semester.termLabel}</Badge>
-      )}
+      <ModeSwitch />
+      {/* Plan pages carry their own heading; in Ask the thread name is the only place it shows. */}
+      <h1 className={cx("min-w-0 truncate text-sm", modeOf(location.pathname) === "ask" ? "ml-1 font-medium text-muted-foreground" : "sr-only")}>{title}</h1>
       <button
         type="button"
         onClick={() => setPaletteOpen(true)}

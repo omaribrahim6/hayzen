@@ -1,16 +1,13 @@
 import type { ThreadId } from "@hayzen/contracts";
-import { getUniversity } from "@hayzen/core";
+import { getUniversity, selectToday } from "@hayzen/core";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   ArrowDownToLine,
-  BookOpen,
   CalendarClock,
   ChevronRight,
   GraduationCap,
   Inbox,
-  Library,
   LogIn,
-  MessageSquare,
   PanelLeftClose,
   Pencil,
   Pin,
@@ -25,25 +22,24 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { Kbd, KbdGroup } from "~/components/ui/kbd";
 import { CONNECTION_WORD, lastSyncAt, overallState, PROVIDER_LABEL, PROVIDER_ORDER, connectionOf, stateDot } from "~/lib/connections";
-import { cx, relativeTime } from "~/lib/format";
+import { COURSE_COLOR, cx, relativeTime } from "~/lib/format";
+import { modeOf } from "~/lib/modes";
 import { primaryUpdateAction, shouldShowUpdatePill } from "~/lib/updates";
 import { useDesktopUpdate } from "~/lib/useDesktopUpdate";
 import { errorMessage } from "~/rpc/client";
-import { useHayzen, useNow, useStudy, useUi } from "~/state/store";
+import { useHayzen, useNow, useUi } from "~/state/store";
 import { MOD_KEY } from "./bits";
 
-type NavPath = "/" | "/ask" | "/calendar" | "/courses" | "/degree" | "/inbox";
+type NavPath = "/" | "/calendar" | "/inbox";
 
+/** Plan's pages above the course list. Courses and the record have their own groups. */
 export const NAV: ReadonlyArray<{ readonly to: NavPath; readonly label: string; readonly icon: ReactNode }> = [
   { to: "/", label: "Today", icon: <Sun /> },
-  { to: "/ask", label: "Ask", icon: <MessageSquare /> },
   { to: "/calendar", label: "Schedule & Exams", icon: <CalendarClock /> },
-  { to: "/courses", label: "Courses & Grades", icon: <BookOpen /> },
-  { to: "/degree", label: "Degree & Transcript", icon: <GraduationCap /> },
   { to: "/inbox", label: "Inbox", icon: <Inbox /> },
 ];
 
@@ -66,29 +62,6 @@ function InboxBadge() {
     <span className="ml-auto inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary px-1.5 text-2xs font-semibold tabular-nums text-primary-foreground" aria-label={`${count} pending`}>
       {count}
     </span>
-  );
-}
-
-/** Opens the Side View on the student's library + flashcard deck. */
-function StudyRow() {
-  const { sideView, setSideViewOpen, materials } = useStudy();
-  const { setSidebarOpen } = useUi();
-  const open = sideView.open;
-  return (
-    <button
-      type="button"
-      aria-pressed={open}
-      onClick={() => {
-        setSideViewOpen(!open);
-        closeOnNarrow(setSidebarOpen);
-      }}
-      className={cx(ROW, open && ROW_ACTIVE)}
-      title={`${open ? "Close" : "Open"} the Side View (${MOD_KEY}+J)`}
-    >
-      <Library />
-      Materials & flashcards
-      {materials.length > 0 && <span className="ml-auto text-2xs tabular-nums text-sidebar-muted-foreground/70">{materials.length}</span>}
-    </button>
   );
 }
 
@@ -522,15 +495,145 @@ function UniversityBar() {
   );
 }
 
-export function Sidebar() {
-  const { sidebarOpen, setSidebarOpen, setPaletteOpen, requestNewChat } = useUi();
-  const navigate = useNavigate();
+/** The nearest deadline that should show on a course's tab, as a word. Nothing past tomorrow. */
+function useCourseDue(): ReadonlyMap<string, { readonly word: string; readonly tone: "brick" | "amber" }> {
+  const { semester, settings } = useHayzen();
+  const now = useNow();
+  const tz = settings?.timezone ?? "America/Toronto";
+  return useMemo(() => {
+    const out = new Map<string, { readonly word: string; readonly tone: "brick" | "amber" }>();
+    if (!semester) return out;
+    for (const a of selectToday(semester, now, tz).urgentAssessments) {
+      const id = a.course?.id;
+      if (!id || out.has(id)) continue;
+      if (a.status === "overdue") out.set(id, { word: "overdue", tone: "brick" });
+      else if (a.status === "due_today") out.set(id, { word: "today", tone: "brick" });
+      else if (a.status === "due_soon" && a.daysUntil === 1) out.set(id, { word: "tomorrow", tone: "amber" });
+    }
+    return out;
+  }, [semester, now, tz]);
+}
 
+/** Plan: the day, the courses as notebook tabs, and the student's record. */
+function PlanNav() {
+  const { semester } = useHayzen();
+  const { setSidebarOpen } = useUi();
+  const due = useCourseDue();
+  const courses = semester?.courses ?? [];
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-(--sidebar-content-inset) pb-2">
+      <ul className="flex flex-col gap-0.5">
+        {NAV.map((item) => (
+          <li key={item.to}>
+            <Link
+              to={item.to}
+              search={{}}
+              activeOptions={{ exact: item.to === "/", includeSearch: false }}
+              onClick={() => closeOnNarrow(setSidebarOpen)}
+              className={ROW}
+              activeProps={{ className: ROW_ACTIVE, "aria-current": "page" }}
+            >
+              {item.icon}
+              {item.label}
+              {item.to === "/inbox" && <InboxBadge />}
+            </Link>
+          </li>
+        ))}
+      </ul>
+
+      <Link
+        to="/courses"
+        activeOptions={{ exact: true }}
+        onClick={() => closeOnNarrow(setSidebarOpen)}
+        className={cx(GROUP_LABEL, "mt-4 mb-1 flex items-center rounded-md py-0.5 hover:text-sidebar-foreground")}
+        activeProps={{ className: "text-sidebar-foreground", "aria-current": "page" }}
+        title="All courses and grades"
+      >
+        Courses
+        <span className="ml-auto text-2xs font-normal">All grades</span>
+      </Link>
+      {courses.length === 0 ? (
+        <p className="px-(--sidebar-row-content-inset) py-1 text-xs text-sidebar-muted-foreground/70">Courses appear here after your first sync.</p>
+      ) : (
+        <ul className="flex flex-col gap-0.5">
+          {courses.map((c) => {
+            const d = due.get(c.id);
+            return (
+              <li key={c.id}>
+                <Link
+                  to="/courses/$courseId"
+                  params={{ courseId: c.id }}
+                  onClick={() => closeOnNarrow(setSidebarOpen)}
+                  className={cx(ROW, "h-auto items-start py-1.5")}
+                  activeProps={{ className: ROW_ACTIVE, "aria-current": "page" }}
+                  title={c.name}
+                >
+                  <span aria-hidden className={cx("mt-0.5 h-7 w-[3px] flex-none rounded-full", COURSE_COLOR[c.color].bar)} />
+                  <span className="min-w-0 flex-1 leading-tight">
+                    <span className="block truncate font-mono text-[0.8125rem] font-medium text-sidebar-foreground">{c.code}</span>
+                    <span className="block truncate text-xs font-normal">{c.name}</span>
+                  </span>
+                  {d && (
+                    <span className={cx("mt-0.5 flex-none rounded px-1 text-2xs font-semibold", d.tone === "brick" ? "bg-bad-soft text-bad" : "bg-warn-soft text-warn")}>
+                      {d.word}
+                    </span>
+                  )}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <p className={cx(GROUP_LABEL, "mt-4 mb-1")}>You</p>
+      <Link
+        to="/degree"
+        onClick={() => closeOnNarrow(setSidebarOpen)}
+        className={ROW}
+        activeProps={{ className: ROW_ACTIVE, "aria-current": "page" }}
+      >
+        <GraduationCap />
+        Record
+        <span className="ml-auto text-2xs font-normal text-sidebar-muted-foreground/70">Degree, CGPA</span>
+      </Link>
+    </div>
+  );
+}
+
+/** Ask: start a job, find one, and the list of past jobs. */
+function AskNav() {
+  const { setSidebarOpen, setPaletteOpen, requestNewChat } = useUi();
+  const navigate = useNavigate();
   const newChat = () => {
     requestNewChat();
     void navigate({ to: "/ask", search: {} });
     closeOnNarrow(setSidebarOpen);
   };
+  return (
+    <>
+      <div className="flex flex-none flex-col gap-0.5 px-(--sidebar-content-inset)">
+        <button type="button" onClick={newChat} className={cx(ROW, "text-sidebar-foreground")}>
+          <SquarePen /> New job
+        </button>
+        <button type="button" onClick={() => setPaletteOpen(true)} className={ROW}>
+          <Search /> Search
+          <KbdGroup className="ml-auto">
+            <Kbd>{MOD_KEY}</Kbd>
+            <Kbd>K</Kbd>
+          </KbdGroup>
+        </button>
+      </div>
+      <div className="mx-(--sidebar-content-inset) my-2 h-px flex-none bg-sidebar-border" />
+      <div className="flex min-h-0 flex-1 flex-col px-(--sidebar-content-inset)">
+        <ThreadList />
+      </div>
+    </>
+  );
+}
+
+export function Sidebar() {
+  const { sidebarOpen, setSidebarOpen } = useUi();
+  const mode = useRouterState({ select: (s) => modeOf(s.location.pathname) });
 
   return (
     <>
@@ -554,45 +657,7 @@ export function Sidebar() {
           </Button>
         </div>
 
-        <div className="flex flex-none flex-col gap-0.5 px-(--sidebar-content-inset)">
-          <button type="button" onClick={newChat} className={cx(ROW, "text-sidebar-foreground")}>
-            <SquarePen /> New chat
-          </button>
-          <button type="button" onClick={() => setPaletteOpen(true)} className={ROW}>
-            <Search /> Search
-            <KbdGroup className="ml-auto">
-              <Kbd>{MOD_KEY}</Kbd>
-              <Kbd>K</Kbd>
-            </KbdGroup>
-          </button>
-        </div>
-
-        <div className="mx-(--sidebar-content-inset) my-2 h-px flex-none bg-sidebar-border" />
-
-        <ul className="flex flex-none flex-col gap-0.5 px-(--sidebar-content-inset)">
-          {NAV.map((item) => (
-            <li key={item.to}>
-              <Link
-                to={item.to}
-                activeOptions={{ exact: item.to === "/", includeSearch: false }}
-                onClick={() => closeOnNarrow(setSidebarOpen)}
-                className={ROW}
-                activeProps={{ className: ROW_ACTIVE, "aria-current": "page" }}
-              >
-                {item.icon}
-                {item.label}
-                {item.to === "/inbox" && <InboxBadge />}
-              </Link>
-            </li>
-          ))}
-          <li>
-            <StudyRow />
-          </li>
-        </ul>
-
-        <div className="flex min-h-0 flex-1 flex-col px-(--sidebar-content-inset)">
-          <ThreadList />
-        </div>
+        {mode === "ask" ? <AskNav /> : <PlanNav />}
 
         <UniversityBar />
       </nav>
