@@ -5,6 +5,7 @@ import { ChatMarkdown, type ChatMarkdownRenderers } from "~/components/chat/Chat
 import { cx } from "~/lib/format";
 import { recordAnswer } from "~/lib/starPrompt";
 import { errorMessage, type LiveRpcClient } from "~/rpc/client";
+import { Mascot } from "~/components/Mascot";
 
 interface Turn {
   readonly id: number;
@@ -129,7 +130,11 @@ export function AskPanel({
                 <Loader2 className="size-3.5 animate-spin" /> {t.working}
               </p>
             )}
-            {!t.done && !t.answer && !t.working && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+            {!t.done && !t.answer && !t.working && (
+              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Mascot pose="thinking" className="-my-2 size-10" /> Thinking…
+              </p>
+            )}
             {t.error && <p className="rounded-lg bg-error-surface px-3 py-2 text-xs text-destructive-foreground">{t.error}</p>}
           </div>
         ))}

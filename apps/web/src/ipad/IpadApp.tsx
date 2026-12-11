@@ -6,6 +6,7 @@ import { LiveRpcClient } from "~/rpc/client";
 import { cleanUrl, clearToken, getToken, isStandalone, prepareInstall, redeem, shouldOfferInstall, skipInstall } from "./session";
 import { PhoneApp, usePhone } from "./Phone";
 import { Workspace } from "./Workspace";
+import { Mascot } from "~/components/Mascot";
 
 type Phase =
   | { readonly kind: "booting" }
@@ -88,10 +89,10 @@ function Centered({ children }: { readonly children: ReactNode }) {
   return <div className="hz-safe-top flex h-full items-center justify-center p-8 text-foreground">{children}</div>;
 }
 
-function Title({ eyebrow, children }: { readonly eyebrow?: ReactNode; readonly children: ReactNode }) {
+function Title({ eyebrow, mark, children }: { readonly eyebrow?: ReactNode; readonly mark?: ReactNode; readonly children: ReactNode }) {
   return (
     <>
-      <HayzenMark className="h-8 w-[38px] text-foreground" />
+      {mark ?? <HayzenMark className="h-8 w-[38px] text-foreground" />}
       {eyebrow}
       <h1 className={cx("font-display text-[1.9rem] leading-tight font-bold", eyebrow ? "mt-1.5" : "mt-5")}>{children}</h1>
     </>
@@ -118,7 +119,9 @@ function PairScreen({ message, onPaired }: { readonly message?: string | undefin
   return (
     <Centered>
       <div className="w-full max-w-[470px]">
-        <Title>Connect to your computer</Title>
+        <Title mark={message ? <Mascot pose="reauth" className="-mb-2 -ml-3 size-24" /> : undefined}>
+          {message ? "Pair this iPad again" : "Connect to your computer"}
+        </Title>
         <ol className="mt-6 space-y-3.5 text-[0.9rem] text-foreground/85">
           <li className="flex items-center gap-3">
             <Step n={1} />

@@ -10,6 +10,7 @@ import { errorMessage, type LiveRpcClient } from "~/rpc/client";
 import { AskPanel } from "./AskPanel";
 import { ChangeRow } from "./TodayList";
 import { clockOf, useClock } from "./classMode";
+import { Mascot } from "~/components/Mascot";
 
 type Tab = "today" | "courses" | "ask";
 
@@ -134,7 +135,9 @@ function DayList({ title, entries, isToday }: { readonly title: string; readonly
     <section className="mt-4">
       <h2 className="mb-1 text-xs font-medium text-muted-foreground">{title}</h2>
       {shown.length === 0 ? (
-        <p className="py-2 text-sm text-muted-foreground">Nothing scheduled.</p>
+        <p className="flex items-center gap-3 py-2 text-sm text-muted-foreground">
+          {isToday && <Mascot pose="zen" className="size-16 flex-none" />} Nothing scheduled.
+        </p>
       ) : (
         <ul className="divide-y divide-border/70">
           {shown.map((e) => (
