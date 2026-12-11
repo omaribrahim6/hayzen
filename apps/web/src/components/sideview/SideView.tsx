@@ -214,12 +214,12 @@ function AddTabMenu({ onBrowseLibrary }: { readonly onBrowseLibrary: () => void 
   );
 }
 
-/** Empty Side View: the student's library and deck, one click from anywhere. */
-function Launcher() {
+/** The library: every course file, grouped by course. Flashcards show only once the student has made some. */
+export function StudyLibrary() {
   const groups = useMaterialGroups();
   const { openFlashcardsTab, materialsLoaded } = useStudy();
   const { transport, status, mode } = useHayzen();
-  const [due, setDue] = useState<number | null>(null);
+  const [cards, setCards] = useState<{ readonly total: number; readonly due: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [groupMode, setGroupMode] = useMaterialGroupMode();
@@ -228,8 +228,8 @@ function Launcher() {
     if (!connected) return;
     let alive = true;
     transport.call("flashcards.list", {}).then(
-      (cards) => alive && setDue(cards.filter((c) => isFlashcardDue(c)).length),
-      () => alive && setDue(null),
+      (list) => alive && setCards({ total: list.length, due: list.filter((c) => isFlashcardDue(c)).length }),
+      () => alive && setCards(null),
     );
     return () => {
       alive = false;
@@ -270,15 +270,17 @@ function Launcher() {
     <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6 pt-3">
       <div className="mb-2.5 flex items-center gap-1.5">
         <ImportButton label="Import files" size="xs" variant="outline" onError={setError} />
-        <button
-          type="button"
-          onClick={() => openFlashcardsTab()}
-          className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-        >
-          <Layers className="size-3.5 shrink-0" />
-          <span>Flashcards</span>
-          {due !== null && due > 0 && <span className="rounded bg-accent px-1.5 py-0.5 text-[0.68rem] tabular-nums text-foreground">{due} due</span>}
-        </button>
+        {cards !== null && cards.total > 0 && (
+          <button
+            type="button"
+            onClick={() => openFlashcardsTab()}
+            className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <Layers className="size-3.5 shrink-0" />
+            <span>Flashcards</span>
+            {cards.due > 0 && <span className="whitespace-nowrap rounded bg-accent px-1.5 py-0.5 text-[0.68rem] tabular-nums text-foreground">{cards.due} due</span>}
+          </button>
+        )}
       </div>
       {error && <p className="mb-3 rounded-md bg-error-surface px-2.5 py-1.5 text-xs text-destructive-foreground">{error}</p>}
       {groups.length === 0 ? (
@@ -573,17 +575,28 @@ export function TabContent({ tab, active }: { readonly tab: SideTab; readonly ac
   }
 }
 
+/** Study mode with nothing open yet. The library is in the sidebar. */
+function DeskEmpty() {
+  return (
+    <div className="flex flex-1 items-center justify-center p-8">
+      <p className="max-w-xs text-center text-sm text-muted-foreground">Open a lecture or your notes from the library. Two open side by side when your iPad is following.</p>
+    </div>
+  );
+}
+
 /**
- * Resizable multi-tab right panel: course materials, flashcards and citation evidence side by side
- * with the workspace. Layout & ergonomics adapted from t3code PreviewPanelShell + RightPanelTabs (MIT).
+ * Resizable multi-tab panel: course materials, flashcards and citation evidence beside Plan and Ask,
+ * or with `desk` the whole of Study mode.
+ * Layout & ergonomics adapted from t3code PreviewPanelShell + RightPanelTabs (MIT).
  */
-export function SideView() {
+export function SideView({ desk = false }: { readonly desk?: boolean }) {
   const { sideView, setSideViewOpen, setSideViewMaximized, setSideViewWidth, floatTab } = useStudy();
   const { mode } = useHayzen();
   const [liveWidth, setLiveWidth] = useState<number | null>(null);
-  const ipad = useIpadFollow(mode === "live" && sideView.open);
+  const open = desk || sideView.open;
+  const ipad = useIpadFollow(mode === "live" && open);
   const activeTab = sideView.tabs.find((t) => t.id === sideView.activeTabId);
-  useAnnounceDesktopView(mode === "live" && sideView.open, activeTab);
+  useAnnounceDesktopView(mode === "live" && open, activeTab);
   const stripRef = useRef<HTMLDivElement>(null);
   // "Browse all in library" shows the Launcher over the open tabs without closing them.
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -621,9 +634,9 @@ export function SideView() {
     }
   }, [sideView.open, sideView.maximized]);
 
-  if (!sideView.open) return null;
+  if (!open) return null;
   const width = liveWidth ?? sideView.width;
-  const maximized = sideView.maximized;
+  const maximized = desk || sideView.maximized;
   // Floating tabs keep their place in the strip but show in their own windows, not here.
   const docked = sideView.tabs.filter((t) => !sideView.windows[t.id]);
   const showLauncher = libraryOpen || !docked.some((t) => t.id === sideView.activeTabId);
@@ -645,14 +658,14 @@ export function SideView() {
 
   return (
     <aside
-      aria-label="Side View"
+      aria-label={desk ? "Desk" : "Side View"}
       data-side-view
       data-maximized={maximized || undefined}
       style={maximized ? undefined : ({ width: `${width}px` } as CSSProperties)}
       className={cx(
         "enter relative flex h-full min-h-0 min-w-0 flex-col bg-background",
         maximized ? "flex-1" : "shrink-0 border-l border-border",
-        "max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:w-full! max-lg:border-l-0 max-lg:shadow-lg/20",
+        !desk && "max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:w-full! max-lg:border-l-0 max-lg:shadow-lg/20",
       )}
     >
       {!maximized && !windowFilled && <ResizeHandle width={width} onLive={setLiveWidth} onCommit={setSideViewWidth} />}
@@ -675,25 +688,29 @@ export function SideView() {
               <AppWindow />
             </Button>
           )}
-          <Button
-            size="icon-xs"
-            variant="ghost-muted"
-            className="max-lg:hidden"
-            onClick={() => setSideViewMaximized(!maximized)}
-            aria-label={maximized ? "Restore Side View" : "Maximize Side View"}
-            title={maximized ? "Restore" : "Maximize"}
-          >
-            {maximized ? <Minimize2 /> : <Maximize2 />}
-          </Button>
-          <Button size="icon-xs" variant="ghost-muted" onClick={() => setSideViewOpen(false)} aria-label="Close Side View" title="Close Side View">
-            <PanelRightClose />
-          </Button>
+          {!desk && (
+            <>
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                className="max-lg:hidden"
+                onClick={() => setSideViewMaximized(!maximized)}
+                aria-label={maximized ? "Restore Side View" : "Maximize Side View"}
+                title={maximized ? "Restore" : "Maximize"}
+              >
+                {maximized ? <Minimize2 /> : <Maximize2 />}
+              </Button>
+              <Button size="icon-xs" variant="ghost-muted" onClick={() => setSideViewOpen(false)} aria-label="Close Side View" title="Close Side View">
+                <PanelRightClose />
+              </Button>
+            </>
+          )}
         </div>
       </div>
       {/* Iframes swallow pointer events; a shield keeps the resize drag smooth over PDFs. */}
       {liveWidth !== null && <div aria-hidden className="absolute inset-0 top-10 z-30 cursor-col-resize" />}
       <div className="flex min-h-0 flex-1 flex-col">
-        {showLauncher && <Launcher />}
+        {showLauncher && (desk && !libraryOpen ? <DeskEmpty /> : <StudyLibrary />)}
         {splitTabs.length === 2 && (
           <div className="@container flex min-h-0 flex-1 flex-col">
             <div className="flex min-h-0 flex-1 flex-col @xl:flex-row">

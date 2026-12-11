@@ -12,6 +12,10 @@ describe("modeOf", () => {
     }
   });
 
+  it("puts the desk in Study", () => {
+    expect(modeOf("/study")).toBe("study");
+  });
+
   it("does not mistake a lookalike path for Ask", () => {
     expect(modeOf("/asking")).toBe("plan");
   });

@@ -42,6 +42,13 @@ const assistantRoute = createRoute({
   component: lazyRouteComponent(() => import("./routes/assistant")),
 });
 
+// Study: the desk. Its library lives in the sidebar.
+const studyRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/study",
+  component: lazyRouteComponent(() => import("./routes/study")),
+});
+
 // Notifications and old links name `/today`.
 const todayRedirectRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -101,6 +108,7 @@ const welcomeRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   todayRoute,
   assistantRoute,
+  studyRoute,
   todayRedirectRoute,
   calendarRoute,
   coursesRoute,

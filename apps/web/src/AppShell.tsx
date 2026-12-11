@@ -113,6 +113,7 @@ function Boot() {
 const TITLES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/$/, "Today"],
   [/^\/ask/, "Ask"],
+  [/^\/study/, "Study"],
   [/^\/calendar/, "Calendar"],
   [/^\/courses\/.+/, "Course"],
   [/^\/courses/, "Courses & Grades"],
@@ -179,7 +180,7 @@ function TopBar() {
       <h1 className={cx("min-w-0 truncate text-sm", modeOf(location.pathname) === "ask" ? "ml-1 font-medium text-muted-foreground" : "sr-only")}>{title}</h1>
       <span className="ml-auto" />
       <SyncStatus />
-      <SideViewToggle />
+      {modeOf(location.pathname) !== "study" && <SideViewToggle />}
     </header>
   );
 }
@@ -251,7 +252,8 @@ export function AppShell() {
   if (!semester || firstRun === "pending" || welcomeOwnsHome) return <Boot />;
   if (location === "/welcome") return <WelcomeShell />;
   const isAssistant = location === "/ask";
-  const sideMaximized = sideView.open && sideView.maximized;
+  const isDesk = modeOf(location) === "study";
+  const sideMaximized = !isDesk && sideView.open && sideView.maximized;
   return (
     <div className="hz-stage flex h-full bg-bg">
       <Sidebar />
@@ -262,9 +264,9 @@ export function AppShell() {
         <div data-desk className="flex min-h-0 flex-1">
           <main
             id="main"
-            className={cx("min-h-0 min-w-0 flex-1", isAssistant ? "flex flex-col overflow-hidden" : "overflow-y-auto", sideMaximized && "lg:hidden")}
+            className={cx("min-h-0 min-w-0 flex-1", isAssistant || isDesk ? "flex flex-col overflow-hidden" : "overflow-y-auto", sideMaximized && "lg:hidden")}
           >
-            {isAssistant ? (
+            {isAssistant || isDesk ? (
               <Outlet />
             ) : (
               <div className="mx-auto w-full max-w-[1120px] px-5 pb-16 pt-7 md:px-8">
@@ -272,7 +274,7 @@ export function AppShell() {
               </div>
             )}
           </main>
-          <SideView />
+          {!isDesk && <SideView />}
         </div>
       </div>
       <FloatingWindows />

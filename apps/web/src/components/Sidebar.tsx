@@ -34,6 +34,7 @@ import { errorMessage } from "~/rpc/client";
 import { useHayzen, useNow, useUi } from "~/state/store";
 import { MOD_KEY } from "./bits";
 import { HayzenMark } from "./HayzenMark";
+import { StudyLibrary } from "./sideview/SideView";
 
 type NavPath = "/" | "/calendar" | "/inbox";
 
@@ -651,7 +652,7 @@ export function Sidebar() {
           </Button>
         </div>
 
-        {mode === "ask" ? <AskNav /> : <PlanNav />}
+        {mode === "ask" ? <AskNav /> : mode === "study" ? <StudyLibrary /> : <PlanNav />}
 
         <SidebarFooter />
       </nav>
