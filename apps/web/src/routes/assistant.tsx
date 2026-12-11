@@ -4,29 +4,22 @@ import { evaluateCourseGrades, getLocalParts, selectToday, universityLetterGrade
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   AlertTriangle,
-  BookOpenCheck,
-  CalendarClock,
+  ArrowRight,
   Check,
   ChevronDown,
   ChevronRight,
-  Clock,
   FileText,
-  GraduationCap,
   Inbox,
   Loader2,
-  MapPin,
   Pencil,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
-  Sparkles,
-  Target,
-  Timer,
   Wrench,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { InlineError, Stat } from "~/components/bits";
+import { InlineError } from "~/components/bits";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -45,9 +38,9 @@ import { PROVIDER_SHORT, useProviders } from "~/components/chat/providers";
 import { expandSlashCommand, filterSlashCommands, parseSlashQuery, type SlashCommand } from "~/components/chat/slashCommands";
 import { ScrollToEndButton, useTimelineFollow } from "~/components/chat/TimelineFollow";
 import { ChangeCard } from "~/components/ChangeCard";
-import { countdownLabel, cx, formatDay, clockLabel } from "~/lib/format";
+import { cx, formatDay } from "~/lib/format";
 import { recordAnswer } from "~/lib/starPrompt";
-import { findNextClass, minutesLabel, upcomingExams } from "~/lib/schedule";
+import { upcomingExams } from "~/lib/schedule";
 import { errorMessage } from "~/rpc/client";
 import { useHayzen, useNow, useSemester, useStudy, useUi } from "~/state/store";
 
@@ -339,10 +332,9 @@ function UserMessage({
 // Provider & model selection
 // ═════════════════════════════════════════════════════════════════════════════
 // ═════════════════════════════════════════════════════════════════════════════
-// Empty state: live student context + starters
+// Empty state: a few asks built from the student's own week
 // ═════════════════════════════════════════════════════════════════════════════
 interface Starter {
-  readonly icon: ReactNode;
   readonly title: string;
   readonly prompt: string;
 }
@@ -359,106 +351,55 @@ function useStarters(): Starter[] {
     const exam = upcomingExams(semester, localDate)[0];
     if (exam) {
       out.push({
-        icon: <Timer size={14} />,
-        title: `Study plan for ${exam.exam.courseCode}`,
+        title: `Plan my study days for the ${exam.exam.courseCode} exam`,
         prompt: `Build me a day-by-day study plan for my ${exam.exam.courseCode} ${exam.exam.examType.toLowerCase()} exam on ${formatDay(exam.exam.date, { weekday: "long", month: "long", day: "numeric" })}, using my free time around classes.`,
       });
     }
     const first = today.urgentAssessments[0] ?? today.upcomingAssessments[0];
     if (first?.course) {
-      out.push({ icon: <Clock size={14} />, title: `Plan ${first.assessment.title}`, prompt: `How should I plan my time for ${first.assessment.title} in ${first.course.code}?` });
+      out.push({ title: `Fit ${first.assessment.title} into my week`, prompt: `How should I plan my time for ${first.assessment.title} in ${first.course.code}?` });
     }
+    const change = today.pendingChanges[0];
+    if (change) out.push({ title: `Why did ${change.entityTitle} change?`, prompt: `Why did "${change.entityTitle}" change, and where does it say so?` });
     for (const course of semester.courses) {
       const items = semester.assessments.filter((a) => a.courseId === course.id);
       const res = evaluateCourseGrades(course, items);
       if (res.summary.complete && res.summary.currentPercent !== null && items.some((a) => a.score === null)) {
         const letter = universityLetterGrade(Math.min(90, res.summary.currentPercent + 5), course.universityId);
-        out.push({ icon: <Target size={14} />, title: `What do I need in ${course.code}?`, prompt: `What do I need on the rest of ${course.code} to finish with an ${letter}?` });
+        out.push({ title: `What do I need in ${course.code} for an ${letter}?`, prompt: `What do I need on the rest of ${course.code} to finish with an ${letter}?` });
         break;
       }
     }
     if (semester.degreeAudit && semester.degreeAudit.requirements.length > 0) {
-      out.push({ icon: <GraduationCap size={14} />, title: "What's left for my degree?", prompt: "Using my degree audit, which requirements are still incomplete and which courses should I take next term?" });
+      out.push({ title: "What's left for my degree?", prompt: "Using my degree audit, which requirements are still incomplete and which courses should I take next term?" });
     }
-    if ((semester.transcript ?? []).length > 0) {
-      out.push({ icon: <BookOpenCheck size={14} />, title: "CGPA what-if", prompt: "If I get an A- in every course this term, what will my CGPA be?" });
-    }
-    const change = today.pendingChanges[0];
-    if (change) out.push({ icon: <Inbox size={14} />, title: `Why did ${change.entityTitle} change?`, prompt: `Why did "${change.entityTitle}" change, and where does it say so?` });
-    if (semester.meetings.length > 0) out.push({ icon: <CalendarClock size={14} />, title: "Find study blocks this week", prompt: "Find my free study blocks this week around my class timetable." });
-    if (semester.courses.length > 0) out.push({ icon: <Sparkles size={14} />, title: "What's due this week?", prompt: "What's due in the next seven days, heaviest first?" });
-    return out.slice(0, 6);
+    if (semester.meetings.length > 0) out.push({ title: "Find study blocks this week", prompt: "Find my free study blocks this week around my class timetable." });
+    if (semester.courses.length > 0) out.push({ title: "What's due this week, heaviest first?", prompt: "What's due in the next seven days, heaviest first?" });
+    return out.slice(0, 4);
   }, [semester, now, tz]);
-}
-
-function ContextStrip() {
-  const semester = useSemester();
-  const now = useNow();
-  const { settings } = useHayzen();
-  const tz = settings?.timezone ?? "America/Toronto";
-  const localDate = getLocalParts(now, tz).date;
-  const next = useMemo(() => findNextClass(semester, now, tz), [semester, now, tz]);
-  const exam = useMemo(() => upcomingExams(semester, localDate)[0], [semester, localDate]);
-  const dueSoon = useMemo(() => selectToday(semester, now, tz).urgentAssessments.length, [semester, now, tz]);
-
-  const nextValue = next ? (next.course?.code ?? "Class") : "—";
-  const nextSub = next
-    ? next.status === "in_progress"
-      ? `Now · until ${clockLabel(next.meeting.endTime)}${next.meeting.location ? ` · ${next.meeting.location}` : ""}`
-      : next.status === "upcoming" && next.minutesUntil !== null
-        ? `${minutesLabel(next.minutesUntil)} · ${next.meeting.location ?? clockLabel(next.meeting.startTime)}`
-        : `${formatDay(next.date, { weekday: "short" })} ${clockLabel(next.meeting.startTime)}${next.meeting.location ? ` · ${next.meeting.location}` : ""}`
-    : "No classes this week";
-
-  return (
-    <div className="grid grid-cols-1 gap-px overflow-hidden rounded-[10px] border border-line bg-line sm:grid-cols-3">
-      <Link to="/" className="bg-surface px-3.5 py-3 transition-colors hover:bg-surface-2">
-        <Stat label="Next class" icon={<MapPin size={11} />} value={nextValue} sub={nextSub} tone={next?.status === "in_progress" ? "accent" : "default"} />
-      </Link>
-      <Link to="/calendar" className="bg-surface px-3.5 py-3 transition-colors hover:bg-surface-2">
-        <Stat
-          label="Next exam"
-          icon={<Timer size={11} />}
-          value={exam ? `${exam.exam.courseCode} · ${countdownLabel(exam.days)}` : "—"}
-          sub={exam ? `${formatDay(exam.exam.date)} ${clockLabel(exam.exam.startTime)}${exam.exam.location ? ` · ${exam.exam.location}` : ""}` : "No exams scheduled"}
-          tone={exam && exam.days <= 7 ? "warn" : "default"}
-        />
-      </Link>
-      <Link to="/" className="bg-surface px-3.5 py-3 transition-colors hover:bg-surface-2">
-        <Stat label="Due soon" icon={<Clock size={11} />} value={dueSoon === 0 ? "All clear" : `${dueSoon} item${dueSoon === 1 ? "" : "s"}`} sub="Next 3 days" tone={dueSoon > 0 ? "warn" : "ok"} />
-      </Link>
-    </div>
-  );
 }
 
 function EmptyState({ onStarter, blocked }: { readonly onStarter: (prompt: string) => void; readonly blocked: ReactNode | null }) {
   const starters = useStarters();
   const semester = useSemester();
   return (
-    <div className="enter mx-auto flex w-full max-w-[var(--chat-width)] flex-col px-5 pb-6 pt-[min(12vh,96px)]">
-      <HayzenMark className="mb-4 h-8 w-9 text-foreground" />
-      <h2 className="text-[1.4rem] font-semibold tracking-tight">What can I help you with?</h2>
-      <p className="mt-1 text-[0.8125rem] text-fg-muted">
-        Answers come from your {semester.termLabel || "semester"} data. Every cited fact links to its source, and any edit lands in your Inbox for approval.
-      </p>
-      <div className="mt-5">
-        <ContextStrip />
-      </div>
+    <div className="enter mx-auto flex w-full max-w-[var(--chat-width)] flex-col px-5 pb-6 pt-[min(16vh,128px)]">
+      <HayzenMark className="mb-4 h-7 w-8 text-foreground" />
+      <h2 className="text-[1.4rem] font-semibold tracking-tight">What should Hayzen do?</h2>
+      <p className="mt-1 text-[0.8125rem] text-fg-muted">Answers cite your {semester.termLabel || "semester"} data. Edits wait in your Inbox.</p>
       {blocked}
       {starters.length > 0 && !blocked && (
-        <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+        <ul className="mt-6 divide-y divide-line border-y border-line">
           {starters.map((s) => (
             <li key={s.title}>
               <button
                 type="button"
+                title={s.prompt}
                 onClick={() => onStarter(s.prompt)}
-                className="group flex h-full w-full items-start gap-2.5 rounded-[10px] border border-line bg-surface px-3 py-2.5 text-left transition-colors hover:border-line-strong hover:bg-surface-2"
+                className="group flex w-full items-center gap-2 py-2.5 text-left text-[0.8125rem] text-fg-muted transition-colors hover:text-foreground"
               >
-                <span className="mt-px flex-none text-fg-subtle transition-colors group-hover:text-brand-ink">{s.icon}</span>
-                <span className="min-w-0">
-                  <span className="block truncate text-[0.8125rem] font-medium">{s.title}</span>
-                  <span className="mt-0.5 line-clamp-2 block text-[0.72rem] text-fg-subtle">{s.prompt}</span>
-                </span>
+                <span className="min-w-0 flex-1 truncate">{s.title}</span>
+                <ArrowRight size={14} className="flex-none opacity-0 transition-opacity group-hover:opacity-100" />
               </button>
             </li>
           ))}
