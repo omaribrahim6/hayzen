@@ -941,14 +941,17 @@ export default function AssistantPage() {
                     <UserMessage content={turn.prompt} contextItems={turn.contextItems} />
                   </li>
                   <li aria-live="polite" aria-busy={turn.running} className="flex gap-3">
-                    <AssistantAvatar />
+                    {turn.running && !turn.stopping && !turn.text && turn.tools.length === 0 ? (
+                      <Mascot pose="thinking" className="-mx-2.5 -my-2 size-10 flex-none" />
+                    ) : (
+                      <AssistantAvatar />
+                    )}
                     <div className="min-w-0 flex-1">
                       <ToolActivityRow tools={turn.tools} running={turn.running} startedAt={turn.text ? undefined : turn.startedAt} />
                       {turn.text ? (
                         <MessageBody content={turn.text} verifiedIds={null} streaming={turn.running} />
                       ) : turn.running && turn.tools.length === 0 ? (
                         <p className="flex items-center gap-1.5 text-[0.8125rem]">
-                          {!turn.stopping && <Mascot pose="thinking" className="-my-2 size-10" />}
                           <span className="shimmer-text font-medium">{turn.stopping ? "Stopping…" : "Thinking…"}</span>
                           <Elapsed startedAt={turn.startedAt} />
                         </p>
