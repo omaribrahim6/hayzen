@@ -109,8 +109,8 @@ function Boot() {
 }
 
 const TITLES: ReadonlyArray<readonly [RegExp, string]> = [
-  [/^\/$/, "Assistant"],
-  [/^\/today/, "Today"],
+  [/^\/$/, "Today"],
+  [/^\/ask/, "Ask"],
   [/^\/calendar/, "Schedule & Exams"],
   [/^\/courses\/.+/, "Course"],
   [/^\/courses/, "Courses & Grades"],
@@ -148,7 +148,7 @@ function TopBar() {
     const course = semester?.courses.find((c) => c.id === id);
     if (course) title = `${course.code} · ${course.name}`;
   }
-  if (location.pathname === "/") {
+  if (location.pathname === "/ask") {
     const threadId = (location.search as { thread?: string }).thread;
     const thread = threadId ? threads.find((t) => t.id === threadId) : undefined;
     if (thread) title = thread.title || "Thread";
@@ -259,7 +259,7 @@ export function AppShell() {
 
   if (!semester || firstRun === "pending" || welcomeOwnsHome) return <Boot />;
   if (location === "/welcome") return <WelcomeShell />;
-  const isAssistant = location === "/";
+  const isAssistant = location === "/ask";
   const sideMaximized = sideView.open && sideView.maximized;
   return (
     <div className="hz-stage flex h-full bg-bg">

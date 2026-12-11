@@ -411,7 +411,7 @@ function ContextStrip() {
 
   return (
     <div className="grid grid-cols-1 gap-px overflow-hidden rounded-[10px] border border-line bg-line sm:grid-cols-3">
-      <Link to="/today" className="bg-surface px-3.5 py-3 transition-colors hover:bg-surface-2">
+      <Link to="/" className="bg-surface px-3.5 py-3 transition-colors hover:bg-surface-2">
         <Stat label="Next class" icon={<MapPin size={11} />} value={nextValue} sub={nextSub} tone={next?.status === "in_progress" ? "accent" : "default"} />
       </Link>
       <Link to="/calendar" className="bg-surface px-3.5 py-3 transition-colors hover:bg-surface-2">
@@ -423,7 +423,7 @@ function ContextStrip() {
           tone={exam && exam.days <= 7 ? "warn" : "default"}
         />
       </Link>
-      <Link to="/today" className="bg-surface px-3.5 py-3 transition-colors hover:bg-surface-2">
+      <Link to="/" className="bg-surface px-3.5 py-3 transition-colors hover:bg-surface-2">
         <Stat label="Due soon" icon={<Clock size={11} />} value={dueSoon === 0 ? "All clear" : `${dueSoon} item${dueSoon === 1 ? "" : "s"}`} sub="Next 3 days" tone={dueSoon > 0 ? "warn" : "ok"} />
       </Link>
     </div>
@@ -532,8 +532,8 @@ export default function AssistantPage() {
   const { newChatNonce, requestNewChat } = useUi();
   const { composerContext, clearContextItems, composerFocusNonce } = useStudy();
   const drop = useComposerDrop();
-  const search = useSearch({ from: "/" });
-  const navigate = useNavigate({ from: "/" });
+  const search = useSearch({ from: "/ask" });
+  const navigate = useNavigate({ from: "/ask" });
   const threadId = (search.thread ?? null) as ThreadId | null;
   const providerState = useProviders();
 

@@ -38,7 +38,7 @@ export default function WelcomeRoute() {
       // "Wipe all data" leaves an empty real semester behind; the sample has to be loaded back.
       if (how === "demo" && semester?.origin !== "demo") await mutate("demo.load");
       await updateSettings({ onboardingCompletedAt: new Date().toISOString() });
-      await navigate({ to: "/today", replace: true });
+      await navigate({ to: "/", replace: true });
     } catch (e) {
       setError(errorMessage(e));
       setFinishing(null);

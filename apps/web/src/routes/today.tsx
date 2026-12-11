@@ -847,7 +847,7 @@ export default function TodayPage() {
             <Button size="sm" variant="outline" onClick={() => setAddDialog("task")}>
               <Plus /> Task
             </Button>
-            <Link to="/" search={{ q: "What should I focus on today?", send: true }} className={buttonVariants({ size: "sm" })}>
+            <Link to="/ask" search={{ q: "What should I focus on today?", send: true }} className={buttonVariants({ size: "sm" })}>
               <Sparkles /> Plan my day
             </Link>
           </>

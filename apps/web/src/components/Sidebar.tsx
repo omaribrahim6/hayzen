@@ -36,11 +36,11 @@ import { errorMessage } from "~/rpc/client";
 import { useHayzen, useNow, useStudy, useUi } from "~/state/store";
 import { MOD_KEY } from "./bits";
 
-type NavPath = "/" | "/today" | "/calendar" | "/courses" | "/degree" | "/inbox";
+type NavPath = "/" | "/ask" | "/calendar" | "/courses" | "/degree" | "/inbox";
 
 export const NAV: ReadonlyArray<{ readonly to: NavPath; readonly label: string; readonly icon: ReactNode }> = [
-  { to: "/", label: "Assistant", icon: <MessageSquare /> },
-  { to: "/today", label: "Today", icon: <Sun /> },
+  { to: "/", label: "Today", icon: <Sun /> },
+  { to: "/ask", label: "Ask", icon: <MessageSquare /> },
   { to: "/calendar", label: "Schedule & Exams", icon: <CalendarClock /> },
   { to: "/courses", label: "Courses & Grades", icon: <BookOpen /> },
   { to: "/degree", label: "Degree & Transcript", icon: <GraduationCap /> },
@@ -139,7 +139,7 @@ function ThreadList() {
   const now = useNow();
   const navigate = useNavigate();
   const location = useRouterState({ select: (s) => s.location });
-  const activeThread = location.pathname === "/" ? (location.search as { thread?: string }).thread : undefined;
+  const activeThread = location.pathname === "/ask" ? (location.search as { thread?: string }).thread : undefined;
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   // null = follow the default (collapse a long Older bucket when newer chats exist).
@@ -159,7 +159,7 @@ function ThreadList() {
     setError(null);
     try {
       await deleteThread(id);
-      if (activeThread === id) void navigate({ to: "/", search: {} });
+      if (activeThread === id) void navigate({ to: "/ask", search: {} });
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -226,7 +226,7 @@ function ThreadList() {
     return (
       <li key={t.id} data-sidebar-row="true" className="group/thread relative">
         <Link
-          to="/"
+          to="/ask"
           search={{ thread: t.id }}
           aria-current={active ? "page" : undefined}
           onClick={() => closeOnNarrow(setSidebarOpen)}
@@ -310,7 +310,7 @@ function ThreadList() {
               if (e.key === "Escape") setQuery("");
               if (e.key === "Enter" && visible.length > 0) {
                 e.preventDefault();
-                void navigate({ to: "/", search: { thread: visible[0]!.id } });
+                void navigate({ to: "/ask", search: { thread: visible[0]!.id } });
                 closeOnNarrow(setSidebarOpen);
               }
             }}
@@ -528,7 +528,7 @@ export function Sidebar() {
 
   const newChat = () => {
     requestNewChat();
-    void navigate({ to: "/", search: {} });
+    void navigate({ to: "/ask", search: {} });
     closeOnNarrow(setSidebarOpen);
   };
 

@@ -971,7 +971,7 @@ export default function CourseDetailPage() {
             <Pencil />
           </Button>
           <Link
-            to="/"
+            to="/ask"
             search={{ q: `Give me a status report on ${course.code}: where I stand, what's next, and what I need on the rest.`, send: true }}
             className={buttonVariants({ size: "sm", variant: "outline" })}
             draggable

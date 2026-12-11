@@ -24,28 +24,31 @@ function assistantSearch(s: Record<string, unknown>): AssistantSearch {
 
 const rootRoute = createRootRoute({ component: AppShell });
 
-// The AI workspace is home.
-const assistantRoute = createRoute({
+// Plan is home: the day at a glance. Older builds kept chats at `/`, so `#/?thread=…` still opens Ask.
+const todayRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
+  validateSearch: assistantSearch,
+  beforeLoad: ({ search }) => {
+    if (search.thread || search.q) throw redirect({ to: "/ask", search });
+  },
+  component: lazyRouteComponent(() => import("./routes/today")),
+});
+
+const assistantRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/ask",
   validateSearch: assistantSearch,
   component: lazyRouteComponent(() => import("./routes/assistant")),
 });
 
-// Old deep links (`#/ask?thread=…`) keep working.
-const askRedirectRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/ask",
-  validateSearch: assistantSearch,
-  beforeLoad: ({ search }) => {
-    throw redirect({ to: "/", search });
-  },
-});
-
-const todayRoute = createRoute({
+// Notifications and old links name `/today`.
+const todayRedirectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/today",
-  component: lazyRouteComponent(() => import("./routes/today")),
+  beforeLoad: () => {
+    throw redirect({ to: "/", search: {} });
+  },
 });
 
 const calendarRoute = createRoute({
@@ -96,9 +99,9 @@ const welcomeRoute = createRoute({
 });
 
 const routeTree = rootRoute.addChildren([
-  assistantRoute,
-  askRedirectRoute,
   todayRoute,
+  assistantRoute,
+  todayRedirectRoute,
   calendarRoute,
   coursesRoute,
   courseDetailRoute,
