@@ -15,6 +15,7 @@ import type { SecretStore, SemesterStore } from "../interfaces.js";
 import { CHATGPT_SECRET_KEY } from "./chatgpt-oauth.js";
 import { createAiService, providerKeySecret } from "./service.js";
 import { createLanguageModel, type ModelFactory } from "./providers.js";
+import { effortArgs } from "./local-cli.js";
 
 type Meta = {
   id: AiProviderId;
@@ -405,3 +406,15 @@ function textModel(chunks: ReadonlyArray<string>): ModelFactory {
       }),
     }) as unknown as LanguageModel;
 }
+
+describe("local CLI reasoning effort", () => {
+  it("passes --effort to Claude Code and model_reasoning_effort to Codex", () => {
+    expect(effortArgs("claude_cli", "high")).toEqual(["--effort", "high"]);
+    expect(effortArgs("codex_cli", "low")).toEqual(["-c", "model_reasoning_effort=low"]);
+  });
+  it("caps Codex at xhigh and leaves the flag off when no effort is chosen", () => {
+    expect(effortArgs("codex_cli", "max")).toEqual(["-c", "model_reasoning_effort=xhigh"]);
+    expect(effortArgs("claude_cli", undefined)).toEqual([]);
+    expect(effortArgs("agy_cli", "high")).toEqual([]);
+  });
+});

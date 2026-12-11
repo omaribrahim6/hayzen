@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   AiProviderIdSchema,
+  ReasoningEffortSchema,
   ChatEventSchema,
   ChatGptAuthStatusSchema,
   ChatThreadDetailSchema,
@@ -415,6 +416,7 @@ export const RPC_METHODS = {
       prompt: z.string().min(1).max(16000),
       providerId: AiProviderIdSchema.optional(),
       model: z.string().min(1).max(160).optional(),
+      effort: ReasoningEffortSchema.optional(),
       contextItems: z.array(ChatContextItemSchema).max(12).optional(),
       /**
        * Regenerate / edit: this user message and everything after it are removed from the

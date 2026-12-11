@@ -14,6 +14,10 @@ export const AiProviderIdSchema = z.enum([
 ]);
 export type AiProviderId = z.infer<typeof AiProviderIdSchema>;
 
+/** How hard a model thinks before answering. Only some providers take it; the rest ignore it. */
+export const ReasoningEffortSchema = z.enum(["low", "medium", "high", "xhigh", "max"]);
+export type ReasoningEffort = z.infer<typeof ReasoningEffortSchema>;
+
 export const AiCapabilitiesSchema = z.object({
   tools: z.boolean(),
   streaming: z.boolean(),

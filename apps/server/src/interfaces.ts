@@ -1,5 +1,6 @@
 import type {
   AiProviderId,
+  ReasoningEffort,
   Announcement,
   AnnotationColor,
   AnnotationId,
@@ -382,6 +383,7 @@ export interface AiService {
       prompt: string;
       providerId?: AiProviderId | undefined;
       model?: string | undefined;
+      effort?: ReasoningEffort | undefined;
       contextItems?: ReadonlyArray<ChatContextItem> | undefined;
       /** Regenerate / edit: replace this user message and everything after it. */
       replaceFromMessageId?: MessageId | undefined;

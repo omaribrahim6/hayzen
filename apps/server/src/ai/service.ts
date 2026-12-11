@@ -466,6 +466,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
         const stream = streamLocalCliChat({
           id: providerId,
           model,
+          effort: input.effort,
           systemPrompt: buildSystemPrompt({ now: new Date(), timezone: settings.timezone }),
           contextText,
           history,
