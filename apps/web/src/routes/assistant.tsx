@@ -1,5 +1,6 @@
 import type { ChatContextItem, ChatMessage, MaterialId, ProviderConfig, SourceId, ThreadId } from "@hayzen/contracts";
 import { HayzenMark } from "~/components/HayzenMark";
+import { Mascot } from "~/components/Mascot";
 import { evaluateCourseGrades, getLocalParts, selectToday, universityLetterGrade } from "@hayzen/core";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
@@ -947,6 +948,7 @@ export default function AssistantPage() {
                         <MessageBody content={turn.text} verifiedIds={null} streaming={turn.running} />
                       ) : turn.running && turn.tools.length === 0 ? (
                         <p className="flex items-center gap-1.5 text-[0.8125rem]">
+                          {!turn.stopping && <Mascot pose="thinking" className="-my-2 size-10" />}
                           <span className="shimmer-text font-medium">{turn.stopping ? "Stopping…" : "Thinking…"}</span>
                           <Elapsed startedAt={turn.startedAt} />
                         </p>
