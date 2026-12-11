@@ -514,7 +514,7 @@ function Lead({ lead, date }: { readonly lead: TodayLead; readonly date: string 
   return (
     <header className="mb-7">
       <p className="nums text-[0.8125rem] text-fg-muted">{date}</p>
-      <h1 className="mt-1 max-w-[34ch] font-display text-[2rem] font-bold leading-[1.1] text-balance">
+      <h1 className="mt-1 max-w-[34ch] text-[1.75rem] font-semibold leading-[1.15] tracking-[-0.02em] text-balance folder:font-display folder:font-bold folder:tracking-normal folder:text-[2.1rem] folder:leading-[1.1]">
         {lead.headline}
         {lead.place && <span className="text-fg-muted"> in {lead.place}</span>}.
       </h1>
@@ -672,7 +672,7 @@ function DayTimeline({
   return (
     <section className="mb-7">
       <h2 className="mb-3 flex items-baseline gap-2">
-        <span className="text-[0.9375rem] font-semibold">{label}</span>
+        <span className="text-[0.9375rem] font-semibold folder:font-display folder:text-[1.15rem] folder:font-bold">{label}</span>
         <span className="text-[0.75rem] text-fg-subtle">{note}</span>
       </h2>
       {entries.length === 0 ? <p className="text-[0.8125rem] text-fg-muted">No classes or deadlines.</p> : <ol>{rows}</ol>}

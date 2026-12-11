@@ -166,7 +166,7 @@ function TopBar() {
   return (
     <header
       className={cx(
-        "drag-region flex h-(--titlebar-h) flex-none items-center gap-2 border-b border-line pl-3 pr-(--titlebar-pad-right)",
+        "drag-region flex h-(--titlebar-h) flex-none items-center gap-2 border-b border-line pl-3 pr-(--titlebar-pad-right) folder:border-b-[1.5px] folder:border-input",
         !sidebarOpen && "pl-(--titlebar-pad-left)",
       )}
     >

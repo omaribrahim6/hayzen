@@ -51,7 +51,7 @@ export default function WelcomeRoute() {
   return (
     <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pb-8 pt-10 sm:pt-16">
       <HayzenMark className="mb-5 h-7 w-8 text-foreground" />
-      <h1 className="font-display text-[1.75rem] font-bold text-foreground">Welcome to Hayzen</h1>
+      <h1 className="text-2xl font-semibold tracking-tight text-foreground folder:font-display folder:font-bold folder:tracking-normal folder:text-[2rem]">Welcome to Hayzen</h1>
       <p className="mt-1.5 text-sm text-muted-foreground">
         Connect your university once, and Hayzen keeps your courses, deadlines and grades in one place.
       </p>

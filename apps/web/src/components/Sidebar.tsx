@@ -47,10 +47,11 @@ export const NAV: ReadonlyArray<{ readonly to: NavPath; readonly label: string; 
 
 // Row styling from t3code apps/web/src/components/ui/sidebar.tsx sidebarMenuButtonVariants (MIT).
 const ROW =
-  "group relative flex h-8 w-full cursor-pointer items-center gap-(--sidebar-control-gap) overflow-hidden rounded-(--control-radius) px-(--sidebar-row-content-inset) py-1.5 text-left text-sm font-medium text-sidebar-muted-foreground/80 outline-hidden ring-ring transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset active:bg-sidebar-row-active [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-(--sidebar-icon-color) hover:[&>svg]:text-sidebar-foreground";
+  "group relative flex h-8 w-full cursor-pointer items-center gap-(--sidebar-control-gap) overflow-hidden rounded-(--control-radius) px-(--sidebar-row-content-inset) py-1.5 text-left text-sm font-medium text-sidebar-muted-foreground/80 outline-hidden ring-ring transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset active:bg-sidebar-row-active [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-(--sidebar-icon-color) hover:[&>svg]:text-sidebar-foreground folder:text-[0.9rem] folder:font-semibold folder:text-sidebar-foreground/80";
 const ROW_ACTIVE =
   "bg-sidebar-row-selected font-medium text-sidebar-foreground [&>svg]:text-sidebar-foreground";
-const GROUP_LABEL = "px-(--sidebar-row-content-inset) text-xs font-medium text-sidebar-muted-foreground/70";
+const GROUP_LABEL =
+  "px-(--sidebar-row-content-inset) text-xs font-medium text-sidebar-muted-foreground/70 folder:text-[0.6875rem] folder:font-bold folder:uppercase folder:tracking-[0.08em]";
 
 function closeOnNarrow(setSidebarOpen: (o: boolean) => void) {
   if (typeof window !== "undefined" && window.innerWidth < 768) setSidebarOpen(false);
@@ -545,7 +546,7 @@ function PlanNav() {
         title="All courses and grades"
       >
         Courses
-        <span className="ml-auto text-2xs font-normal">All grades</span>
+        <span className="ml-auto text-2xs font-normal folder:normal-case folder:tracking-normal">All grades</span>
       </Link>
       {courses.length === 0 ? (
         <p className="px-(--sidebar-row-content-inset) py-1 text-xs text-sidebar-muted-foreground/70">Courses appear here after your first sync.</p>
@@ -639,14 +640,14 @@ export function Sidebar() {
         aria-label="Main"
         data-open={sidebarOpen}
         className={cx(
-          "z-40 flex h-full w-[var(--sidebar-width)] flex-none flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground",
+          "z-40 flex h-full w-[var(--sidebar-width)] flex-none flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground folder:border-r-[1.5px]",
           "fixed inset-y-0 left-0 transition-transform duration-200 ease-[var(--ease-out-soft)] md:static md:transition-none",
           sidebarOpen ? "translate-x-0" : "-translate-x-full md:hidden",
         )}
       >
         <div className="drag-region flex h-(--titlebar-h) flex-none items-center gap-2 pl-(--titlebar-pad-left) pr-3">
-          <HayzenMark className="h-[22px] w-[26px] text-sidebar-foreground" />
-          <span className="font-display text-[1.2rem] font-bold leading-none">Hayzen</span>
+          <HayzenMark className="h-[18px] w-5 text-sidebar-foreground folder:h-[22px] folder:w-[26px]" />
+          <span className="text-sm font-semibold tracking-tight folder:font-display folder:font-bold folder:tracking-normal folder:text-[1.25rem] folder:leading-none">Hayzen</span>
           <Button size="icon-sm" variant="ghost" className="ml-auto" onClick={() => setSidebarOpen(false)} aria-label="Collapse sidebar" title={`Collapse sidebar (${MOD_KEY}+B)`}>
             <PanelLeftClose />
           </Button>

@@ -11,6 +11,8 @@ import { IpadApp } from "./IpadApp";
 import { installPenTracker } from "./palm";
 
 const root = document.getElementById("root");
+// The iPad and phone always wear the stock folder look.
+document.documentElement.toggleAttribute("data-folder", true);
 if (!root) throw new Error("Missing #root");
 
 // The chrome follows the iPad's appearance; pages stay white paper either way.

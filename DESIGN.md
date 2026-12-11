@@ -18,6 +18,7 @@
 - Flashcards are opt-in: they appear in the library only once the student has made some, and never as a page, tab or default Today section.
 - The iPad shows a class bar while a class is on. One tap opens the course's newest lecture beside today's notebook. On a phone-sized screen the same companion shows Today, Courses and Ask tabs instead of the writing desk.
 - The mark is a folder with a serif H, in black or white only (`apps/web/src/components/HayzenMark.tsx`, `apps/desktop/resources/icon.svg`).
+- Later the same day, the stock Hayzen palette took the look the mark implies: monochrome, Zilla Slab on page titles, the wordmark and the Plan/Study/Ask folder tabs, 1.5px rules, chunkier icons, and on dark no white fills except text, the mark and small controls. It is scoped to `html[data-folder]` and Tailwind's `folder:` variant. The original zinc and indigo look stays as the Classic palette.
 
 ## Every element earns its place
 
