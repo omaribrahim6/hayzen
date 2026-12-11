@@ -1,5 +1,5 @@
 import type { ChatContextItem, Course, CourseId, CourseMaterial, DeskView, MaterialAnnotation, MaterialId, NoteFolder, NotebookPaper, SemesterView } from "@hayzen/contracts";
-import { getLocalParts, selectToday } from "@hayzen/core";
+import { buildDayTimeline, clockToMinutes, getLocalParts, selectToday, type DayEntry } from "@hayzen/core";
 import { BookOpen, Columns2, LassoSelect, MonitorDown, PanelLeft, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { COURSE_COLOR, cx } from "~/lib/format";
@@ -8,7 +8,7 @@ import { acquirePdf, pageTextRuns } from "~/pdf/pdfjs";
 import { errorMessage, type LiveRpcClient, type TransportStatus } from "~/rpc/client";
 import { AnnotationSync, useAnnotations, usePendingCount } from "./annotations";
 import { AskPanel } from "./AskPanel";
-import { classBar, classMaterials, todaysNotebookTitle, useClock, type ClassBar } from "./classMode";
+import { classBar, classMaterials, clockOf, todaysNotebookTitle, useClock, type ClassBar } from "./classMode";
 import { useInkActions } from "./inkActions";
 import { useSystemUndo } from "./systemUndo";
 import { DEFAULT_TOOL, type Tool } from "./InkSurface";
@@ -256,6 +256,8 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
   const now = useClock();
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const bar = useMemo(() => (semester ? classBar(selectToday(semester, now, tz).nextClass, getLocalParts(now, tz).minutesOfDay) : null), [semester, now, tz]);
+  const local = getLocalParts(now, tz);
+  const today = useMemo(() => (semester ? buildDayTimeline(semester, local.date, now, tz) : []), [semester, local.date, now, tz]);
   const barCourse = bar?.class.course;
   const barPair = barCourse ? classMaterials(materials, barCourse.id, todaysNotebookTitle(now)) : null;
   const barOpen = Boolean(
@@ -423,10 +425,10 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
 
   return (
     <div className="relative flex h-full flex-col bg-background text-foreground">
-      <header className="hz-safe-top z-30 flex-none border-b border-border/70 bg-background/95 backdrop-blur">
-        <div className="flex h-14 items-center gap-1.5 px-2">
+      <header className="hz-safe-top relative z-30 flex-none border-b border-border/70 bg-background/95 backdrop-blur">
+        {bar?.kind === "now" && <span aria-hidden className={cx("absolute inset-y-0 left-0 w-1", bar.class.course && COURSE_COLOR[bar.class.course.color].bar)} />}
+        <div className={cx("flex items-center gap-1.5 px-2", bar ? "h-16" : "h-14")}>
           <ToolButton icon={PanelLeft} label="Library" onClick={() => setLibraryOpen(true)} />
-          <ToolButton icon={Columns2} label={split ? "Show one side" : "Lecture and notes side by side"} active={split} onClick={() => setSplit(!split)} />
           <div className="min-w-0 flex-1 pl-1">
             {single && (
               <>
@@ -436,7 +438,17 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
                 </p>
               </>
             )}
+            {!single && bar?.class.course && (
+              <p className="flex min-w-0 items-center gap-2 text-[0.95rem] leading-tight">
+                <span className={cx("flex-none rounded px-1.5 py-0.5 font-mono text-xs font-semibold", COURSE_COLOR[bar.class.course.color].chip)}>{bar.class.course.code}</span>
+                <span className="truncate font-semibold">
+                  {bar.class.course.name} {bar.class.meeting.kind.toLowerCase()}
+                </span>
+              </p>
+            )}
+            {bar && <ClassLine bar={bar} opened={barOpen} hasLecture={Boolean(barPair?.lecture)} onOpen={() => void openClass()} />}
           </div>
+          <NextUp today={today} nowMin={local.minutesOfDay} current={bar?.class.meeting.id} />
           {deskDoc && deskPane && !deskIsHere && (
             <button
               type="button"
@@ -449,10 +461,17 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
               <span className="lg:hidden">From computer</span>
             </button>
           )}
-          <ToolButton icon={Sparkles} label="Ask Hayzen" active={askOpen} onClick={() => setAskOpen(!askOpen)} />
+          <button
+            type="button"
+            onClick={() => setAskOpen(!askOpen)}
+            aria-pressed={askOpen}
+            className={cx("flex h-9 flex-none cursor-pointer items-center gap-1.5 rounded-lg border border-border px-3 text-sm font-medium hover:bg-accent", askOpen && "bg-accent")}
+          >
+            <Sparkles className="size-4" /> Ask
+          </button>
+          <ToolButton icon={Columns2} label={split ? "Show one side" : "Lecture and notes side by side"} active={split} onClick={() => setSplit(!split)} />
           <ConnectionDot status={status} pending={pending} />
         </div>
-        {bar && <ClassStrip bar={bar} opened={barOpen} hasLecture={Boolean(barPair?.lecture)} onOpen={() => void openClass()} />}
         {actionError && (
           <p className="border-t border-border/70 bg-error-surface px-4 py-1.5 text-xs text-destructive-foreground" role="alert">
             {actionError}
@@ -540,22 +559,47 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
   );
 }
 
-function ClassStrip({ bar, opened, hasLecture, onOpen }: { readonly bar: ClassBar; readonly opened: boolean; readonly hasLecture: boolean; readonly onOpen: () => void }) {
+/** Under the title while a class is on: where, when it ends, and the one tap that opens its lecture and notes. */
+function ClassLine({ bar, opened, hasLecture, onOpen }: { readonly bar: ClassBar; readonly opened: boolean; readonly hasLecture: boolean; readonly onOpen: () => void }) {
   const { meeting, course } = bar.class;
-  const color = course ? COURSE_COLOR[course.color] : null;
-  const when = bar.kind === "now" ? `${bar.minutesLeft} min left` : bar.startsIn <= 0 ? "starting" : `starts in ${bar.startsIn} min`;
   return (
-    <div className="flex h-10 items-center gap-2 border-t border-border/70 px-4 text-sm">
-      <span aria-hidden className={cx("h-4 w-1 flex-none rounded-full", color?.bar)} />
-      <span className={cx("font-mono font-semibold", color?.text)}>{course?.code}</span>
-      <span className="min-w-0 truncate text-muted-foreground">
+    <p className="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+      <span className={cx("flex flex-none items-center gap-1 rounded-full px-1.5 py-px font-medium", bar.kind === "now" ? "bg-success/12 text-success-foreground" : "bg-muted")}>
+        <span className={cx("size-1.5 rounded-full", bar.kind === "now" ? "bg-success" : "bg-muted-foreground")} />
+        {bar.kind === "now" ? "In class" : bar.startsIn <= 0 ? "Starting" : `In ${bar.startsIn} min`}
+      </span>
+      <span className="min-w-0 truncate tabular-nums">
+        {course && bar.kind === "soon" ? `${course.code} · ` : ""}
         {meeting.location ? `${meeting.location} · ` : ""}
-        <span className={cx("tabular-nums", bar.kind === "now" ? "text-foreground" : "")}>{when}</span>
+        ends {clockOf(clockToMinutes(meeting.endTime))}
+        {bar.kind === "now" ? ` · ${bar.minutesLeft} min left` : ""}
       </span>
       {!opened && (
-        <button type="button" onClick={onOpen} className="ml-auto flex h-8 flex-none cursor-pointer items-center rounded-lg px-3 text-[0.8rem] font-medium ring-1 ring-border hover:bg-accent">
-          {hasLecture ? "Open lecture and notes" : "Open today's notes"}
+        <button type="button" onClick={onOpen} className="flex-none cursor-pointer font-medium text-foreground underline-offset-2 hover:underline">
+          {hasLecture ? `Open ${course?.code ?? "class"} lecture and notes` : "Open today's notes"}
         </button>
+      )}
+    </p>
+  );
+}
+
+/** What follows: the next class today, and work due later today. */
+function NextUp({ today, nowMin, current }: { readonly today: ReadonlyArray<DayEntry>; readonly nowMin: number; readonly current: string | undefined }) {
+  const next = today.find((e): e is DayEntry & { kind: "class" } => e.kind === "class" && e.status === "upcoming" && e.meeting.id !== current);
+  const due = today.find((e): e is DayEntry & { kind: "due" } => e.kind === "due" && (e.atMin === null || e.atMin >= nowMin));
+  if (!next && !due) return null;
+  return (
+    <div className="max-w-72 min-w-0 flex-none pr-1 text-right text-xs leading-snug max-lg:hidden [&>p]:truncate">
+      {next && (
+        <p className="text-muted-foreground">
+          Next: <span className="font-medium text-foreground">{next.course?.code} {next.meeting.kind}</span> {clockOf(next.startMin)}
+          {next.meeting.location ? `, ${next.meeting.location}` : ""}
+        </p>
+      )}
+      {due && (
+        <p className="font-medium text-destructive-foreground">
+          {due.course?.code} {due.assessment.title} due {due.atMin === null ? "today" : due.atMin >= 17 * 60 ? "tonight" : `at ${clockOf(due.atMin)}`}
+        </p>
       )}
     </div>
   );

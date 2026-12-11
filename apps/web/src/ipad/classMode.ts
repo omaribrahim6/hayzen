@@ -36,6 +36,13 @@ export function classMaterials(
   return { lecture, notebook };
 }
 
+/** "1:05 PM" for minutes of the local day. */
+export function clockOf(minutes: number): string {
+  const h = Math.floor(minutes / 60) % 24;
+  const m = minutes % 60;
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+
 /** The current time, refreshed every 30 seconds: enough for a minutes-left label. */
 export function useClock(): Date {
   const [now, setNow] = useState(() => new Date());

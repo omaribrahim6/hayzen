@@ -8,7 +8,7 @@ import { findNextClass } from "~/lib/schedule";
 import { todayLead } from "~/lib/todayLead";
 import { errorMessage, type LiveRpcClient } from "~/rpc/client";
 import { AskPanel } from "./AskPanel";
-import { useClock } from "./classMode";
+import { clockOf, useClock } from "./classMode";
 
 type Tab = "today" | "courses" | "ask";
 
@@ -17,12 +17,6 @@ const TABS: ReadonlyArray<{ readonly id: Tab; readonly label: string; readonly i
   { id: "courses", label: "Courses", icon: BookOpen },
   { id: "ask", label: "Ask", icon: Sparkles },
 ];
-
-function clockOf(minutes: number): string {
-  const h = Math.floor(minutes / 60) % 24;
-  const m = minutes % 60;
-  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
-}
 
 const PHONE_QUERY = "(max-width: 700px)";
 
