@@ -4,6 +4,7 @@ import { useState } from "react";
 import { COURSE_COLOR, cx } from "~/lib/format";
 import { errorMessage, type LiveRpcClient } from "~/rpc/client";
 import { clockOf } from "./classMode";
+import { Mascot } from "~/components/Mascot";
 
 /** The rest of today, then the changes waiting for an OK, for the top of the library. */
 export function TodayList({
@@ -23,7 +24,11 @@ export function TodayList({
   return (
     <section className="px-2 text-sm">
       <p className="pt-1 text-[0.68rem] font-medium tracking-wide text-muted-foreground/80 uppercase">Today</p>
-      {rest.length + changes.length === 0 && <p className="py-2 text-muted-foreground">Nothing else today.</p>}
+      {rest.length + changes.length === 0 && (
+        <p className="flex items-center gap-3 py-2 text-muted-foreground">
+          <Mascot pose="zen" className="size-14 flex-none" /> Nothing else today.
+        </p>
+      )}
       <ul className="divide-y divide-border/70">
         {rest.map((e) => (
           <li key={e.kind === "class" ? e.meeting.id : e.kind === "due" ? e.assessment.id : e.startMin} className="flex items-baseline gap-3 py-2">
