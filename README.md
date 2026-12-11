@@ -17,12 +17,16 @@
 </p>
 
 <p align="center">
-  <img src="./.github/readme/hero.png" width="100%" alt="Hayzen on desktop answering whether you're on track for an A- in a course, with the folder mascot thinking about a follow-up, next to the iPad app with a lecture beside handwritten notes" />
+  <img src="./.github/readme/hero.png" width="100%" alt="Hayzen on desktop answering whether you're on track for an A- in a course, with the folder mascot thinking about a follow-up" />
 </p>
 
 Hayzen brings your courses, grades, timetable, exams, course files and degree audit onto your own laptop, then lets any AI model you already use answer questions about them. Sign in once through your university's own login. Nothing leaves your computer unless you send it to a model.
 
 On an iPad it becomes a notebook: the class you're in opens its lecture beside today's notes, and you write on both with Apple Pencil.
+
+<p align="center">
+  <img src="./.github/readme/ipad.png" width="100%" alt="Hayzen on an iPad during class, with the STAT 2507 lecture beside a handwritten notebook page, and on a phone showing tomorrow's classes" />
+</p>
 
 ## What you get
 
