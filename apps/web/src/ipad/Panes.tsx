@@ -59,10 +59,10 @@ export function PaneBar({
   const color = course ? COURSE_COLOR[course.color] : null;
   const count = material?.notebook?.pages.length ?? material?.pageCount ?? 0;
   return (
-    <div className="flex h-10 flex-none items-end border-b-[1.5px] border-input bg-background px-3">
+    <div className="flex h-8 flex-none items-end border-b-[1.5px] border-input bg-background px-3">
       <div
         className={cx(
-          "-mb-[1.5px] flex h-8 min-w-0 max-w-full items-center gap-2 rounded-t-[10px] border-[1.5px] border-b-0 pr-1.5 pl-3 text-[0.8rem]",
+          "-mb-[1.5px] flex h-[27px] min-w-0 max-w-full items-center gap-2 rounded-t-[9px] border-[1.5px] border-b-0 pr-1.5 pl-3 text-[0.8rem]",
           focused ? "hz-desk border-input text-foreground" : "border-transparent text-muted-foreground",
         )}
       >
@@ -73,7 +73,7 @@ export function PaneBar({
             {page} / {count}
           </span>
         )}
-        <button type="button" aria-label="Close this side" onClick={onClose} className="grid size-7 flex-none cursor-pointer place-items-center rounded-md text-muted-foreground/70 hover:bg-accent hover:text-foreground">
+        <button type="button" aria-label="Close this side" onClick={onClose} className="grid size-6 flex-none cursor-pointer place-items-center rounded-md text-muted-foreground/70 hover:bg-accent hover:text-foreground">
           <X className="size-3.5" />
         </button>
       </div>

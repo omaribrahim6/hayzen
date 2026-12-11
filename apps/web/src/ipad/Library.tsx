@@ -14,7 +14,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { COURSE_COLOR, cx } from "~/lib/format";
 
 /** What the iPad can open and write on. Slides and docs still open on the desktop. */
@@ -45,6 +45,7 @@ export function Library({
   activeId,
   downloading,
   onClose,
+  top,
   ...actions
 }: LibraryActions & {
   readonly courses: ReadonlyArray<Course>;
@@ -53,6 +54,7 @@ export function Library({
   readonly activeId: string | null;
   readonly downloading: ReadonlySet<string>;
   readonly onClose: () => void;
+  readonly top?: ReactNode;
 }) {
   const [query, setQuery] = useState("");
   const active = materials.find((m) => m.id === activeId);
@@ -95,6 +97,7 @@ export function Library({
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search notes and files" className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground" />
       </label>
       <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-6">
+        {!q && top}
         {sections.map(({ id, course }) => {
           const { notebooks = [], files = [] } = byCourse.get(id) ?? {};
           const courseFolders = folders.filter((f) => (f.courseId ?? "") === id);

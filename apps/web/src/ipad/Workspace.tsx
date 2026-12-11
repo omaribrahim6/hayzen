@@ -1,5 +1,5 @@
 import type { ChatContextItem, Course, CourseId, CourseMaterial, DeskView, MaterialAnnotation, MaterialId, NoteFolder, NotebookPaper, SemesterView } from "@hayzen/contracts";
-import { buildDayTimeline, getLocalParts, selectToday, type DayEntry } from "@hayzen/core";
+import { buildDayTimeline, getLocalParts, selectToday } from "@hayzen/core";
 import { CalendarDays, Columns2, LassoSelect, MonitorDown, PanelLeft, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { COURSE_COLOR, cx } from "~/lib/format";
@@ -11,7 +11,7 @@ import { HayzenMark } from "~/components/HayzenMark";
 import { AskPanel } from "./AskPanel";
 import { CalendarSheet } from "./CalendarSheet";
 import { DeskHome } from "./DeskHome";
-import { classBar, classMaterials, clockOf, todaysNotebookTitle, useClock, type ClassBar } from "./classMode";
+import { classBar, classMaterials, todaysNotebookTitle, useClock, type ClassBar } from "./classMode";
 import { useInkActions } from "./inkActions";
 import { useSystemUndo } from "./systemUndo";
 import { DEFAULT_TOOL, type Tool } from "./InkSurface";
@@ -22,7 +22,7 @@ import { NoteSheet, type NoteDraft } from "./NoteSheet";
 import type { PageStackHandle } from "./PageStack";
 import { pen } from "./palm";
 import { clampRatio, closePane, EmptyPane, PaneBar, PaneFrame, SplitDivider, toggleSplit, type Side } from "./Panes";
-import { TodayMenu } from "./TodayMenu";
+import { TodayList } from "./TodayList";
 import { Toolbar, ToolButton } from "./Toolbar";
 
 const OPEN_KEY = "hayzen.ipad.open";
@@ -433,18 +433,20 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
   }
 
   const writingOpen = Boolean(docs.left || docs.right);
-  const dayAhead = today.some((e) => (e.kind === "class" ? e.status !== "done" : e.kind === "due" && (e.atMin === null || e.atMin >= local.minutesOfDay)));
   const changes = semester?.changes.filter((c) => c.status === "pending") ?? [];
 
   return (
     <div className="relative flex h-full flex-col bg-background text-foreground">
       <header className="hz-safe-top relative z-30 flex-none border-b-[1.5px] border-border bg-card">
-        <div className="flex h-[54px] items-center gap-1.5 px-2.5">
+        <div className="flex h-[52px] items-center gap-1.5 px-2.5">
           <HayzenMark className="mr-1.5 ml-1 h-[19px] w-[22px] text-foreground" />
-          <ToolButton icon={PanelLeft} label="Library" onClick={() => setLibraryOpen(true)} />
+          <span className="relative flex-none">
+            <ToolButton icon={PanelLeft} label={changes.length > 0 ? `Library, today and ${changes.length} changes to approve` : "Library, today and calendar"} onClick={() => setLibraryOpen(true)} />
+            {changes.length > 0 && <span aria-hidden className="pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full bg-foreground ring-2 ring-card" />}
+          </span>
           <ToolButton icon={Columns2} label={split ? "Show one side" : "Lecture and notes side by side"} active={split} onClick={() => setSplit(!split)} />
-          <ToolButton icon={CalendarDays} label="Calendar" active={calendarOpen} onClick={() => setCalendarOpen(!calendarOpen)} />
-          <div className="flex min-w-0 flex-1 justify-center overflow-x-auto px-2 [scrollbar-width:none]">
+          {bar && <ClassStrip bar={bar} />}
+          <div className="flex min-w-0 flex-1 justify-center-safe px-4">
             {writingOpen && (
               <Toolbar
                 tool={tool}
@@ -485,26 +487,19 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
               <span className="truncate">From computer</span>
             </button>
           )}
+          {bar && !barOpen && (
+            <button
+              type="button"
+              onClick={() => void openClass()}
+              className="h-9 flex-none cursor-pointer rounded-[10px] border-[1.5px] border-(--button-edge) bg-(--surface-raised) px-3 text-[0.8rem] font-bold"
+            >
+              <span className="max-lg:hidden">{barPair?.lecture ? "Open lecture and notes" : "Open today's notes"}</span>
+              <span className="lg:hidden">Open class</span>
+            </button>
+          )}
           <ToolButton icon={Sparkles} label="Ask Hayzen" active={askOpen} onClick={() => setAskOpen(!askOpen)} />
           <ConnectionDot status={status} pending={pending} />
         </div>
-        {semester && (bar || dayAhead || changes.length > 0) && (
-          <div className="flex h-10 items-center gap-2.5 border-t-[1.5px] border-border pr-2 pl-4 text-[0.84rem]">
-            {bar ? <ClassStrip bar={bar} /> : <NextUp today={today} nowMin={local.minutesOfDay} current={undefined} />}
-            <span className="flex-1" />
-            {bar && !barOpen && (
-              <button
-                type="button"
-                onClick={() => void openClass()}
-                className="h-[30px] flex-none cursor-pointer rounded-[9px] border-[1.5px] border-(--button-edge) bg-(--surface-raised) px-3 text-[0.8rem] font-bold"
-              >
-                {barPair?.lecture ? "Open lecture and notes" : "Open today's notes"}
-              </button>
-            )}
-            {bar && <NextUp today={today} nowMin={local.minutesOfDay} current={bar.class.meeting.id} />}
-            <TodayMenu transport={transport} semester={semester} today={today} nowMin={local.minutesOfDay} changes={changes} />
-          </div>
-        )}
         {actionError && (
           <p className="border-t border-border/70 bg-error-surface px-4 py-1.5 text-xs text-destructive-foreground" role="alert">
             {actionError}
@@ -524,6 +519,23 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
             downloading={downloading}
             onOpen={(m) => void open(m)}
             onClose={() => setLibraryOpen(false)}
+            top={
+              semester && (
+                <div className="mb-2 border-b-[1.5px] border-border pb-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLibraryOpen(false);
+                      setCalendarOpen(true);
+                    }}
+                    className="flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 text-left text-sm font-medium hover:bg-accent/70"
+                  >
+                    <CalendarDays className="size-4.5 text-muted-foreground" /> Calendar
+                  </button>
+                  <TodayList transport={transport} semester={semester} today={today} nowMin={local.minutesOfDay} changes={changes} />
+                </div>
+              )
+            }
             onNewNotebook={(courseId, folderId) => newNotebook(courseId, folderId)}
             onNewFolder={(courseId) => setSheet({ kind: "folder", name: "", courseId })}
             onEditNotebook={(m) => setSheet({ kind: "notebook", id: m.id, title: m.title, courseId: m.courseId, folderId: m.folderId, paper: "lined" })}
@@ -556,41 +568,21 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
   );
 }
 
-/** One quiet line while a class is on or about to start: which, where, and how long. */
+/** The class on now or about to start, in the top bar: which, where (when there's room), and how long. */
 function ClassStrip({ bar }: { readonly bar: ClassBar }) {
   const { meeting, course } = bar.class;
   const color = course ? COURSE_COLOR[course.color] : null;
   return (
-    <>
+    <div className="ml-1.5 flex min-w-0 flex-none items-center gap-2 text-[0.8rem] whitespace-nowrap" title={meeting.location ?? undefined}>
       <span aria-hidden className={cx("h-4 w-1 flex-none rounded-full", color?.bar)} />
-      <span className={cx("flex-none font-mono text-[0.8rem] font-bold", color?.text)}>{course?.code}</span>
-      <span className="min-w-0 truncate text-muted-foreground">
-        {meeting.location ? `${meeting.location} · ` : ""}
-        {bar.kind === "soon" && (bar.startsIn <= 0 ? "starting now" : `starts in ${bar.startsIn} min`)}
-      </span>
-      {bar.kind === "now" && <span className="flex-none font-semibold tabular-nums">{bar.minutesLeft} min left</span>}
-    </>
-  );
-}
-
-/** What follows: the next class today, and work due later today. */
-function NextUp({ today, nowMin, current }: { readonly today: ReadonlyArray<DayEntry>; readonly nowMin: number; readonly current: string | undefined }) {
-  const next = today.find((e): e is DayEntry & { kind: "class" } => e.kind === "class" && e.status === "upcoming" && e.meeting.id !== current);
-  const due = today.find((e): e is DayEntry & { kind: "due" } => e.kind === "due" && (e.atMin === null || e.atMin >= nowMin));
-  if (!next && !due) return null;
-  return (
-    <p className="flex min-w-0 items-center gap-3 text-xs whitespace-nowrap max-lg:hidden [&>span]:truncate">
-      {next && (
-        <span className="text-muted-foreground">
-          Next: <span className="font-medium text-foreground">{next.course?.code} {next.meeting.kind}</span> {clockOf(next.startMin)}
-        </span>
+      <span className={cx("font-mono font-bold", color?.text)}>{course?.code}</span>
+      {meeting.location && <span className="text-muted-foreground max-xl:hidden">{meeting.location} ·</span>}
+      {bar.kind === "now" ? (
+        <span className="font-semibold tabular-nums">{bar.minutesLeft} min left</span>
+      ) : (
+        <span className="text-muted-foreground">{bar.startsIn <= 0 ? "starting now" : `in ${bar.startsIn} min`}</span>
       )}
-      {due && (
-        <span className="font-medium text-destructive-foreground">
-          {due.course?.code} {due.assessment.title} due {due.atMin === null ? "today" : due.atMin >= 17 * 60 ? "tonight" : `at ${clockOf(due.atMin)}`}
-        </span>
-      )}
-    </p>
+    </div>
   );
 }
 
@@ -604,7 +596,7 @@ function ConnectionDot({ status, pending }: { readonly status: TransportStatus; 
   return (
     <span className="flex flex-none items-center gap-1.5 px-2 text-xs text-muted-foreground" title={label} role="status" aria-label={label}>
       <span className={cx("size-2 rounded-full", online ? (pending > 0 ? "bg-amber-400" : "bg-emerald-500") : "bg-red-500")} />
-      {!online && <span className="hidden sm:inline">{pending > 0 ? `Offline · ${pending}` : "Offline"}</span>}
+      {!online && <span className="max-lg:hidden">{pending > 0 ? `Offline · ${pending}` : "Offline"}</span>}
     </span>
   );
 }

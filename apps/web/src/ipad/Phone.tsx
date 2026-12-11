@@ -8,7 +8,7 @@ import { findNextClass } from "~/lib/schedule";
 import { todayLead } from "~/lib/todayLead";
 import { errorMessage, type LiveRpcClient } from "~/rpc/client";
 import { AskPanel } from "./AskPanel";
-import { ChangeRow } from "./TodayMenu";
+import { ChangeRow } from "./TodayList";
 import { clockOf, useClock } from "./classMode";
 
 type Tab = "today" | "courses" | "ask";
