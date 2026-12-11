@@ -176,8 +176,8 @@ function TopBar() {
         </Button>
       )}
       <ModeSwitch />
-      {/* Plan pages carry their own heading; in Ask the thread name is the only place it shows. */}
-      <h1 className={cx("min-w-0 truncate text-sm", modeOf(location.pathname) === "ask" ? "ml-1 font-medium text-muted-foreground" : "sr-only")}>{title}</h1>
+      {/* Pages carry their own heading; this one is for screen readers and the window title. */}
+      <h1 className="sr-only">{title}</h1>
       <span className="ml-auto" />
       <SyncStatus />
       {modeOf(location.pathname) !== "study" && <SideViewToggle />}
