@@ -1,13 +1,16 @@
 import type { ChatContextItem, Course, CourseId, CourseMaterial, DeskView, MaterialAnnotation, MaterialId, NoteFolder, NotebookPaper, SemesterView } from "@hayzen/contracts";
-import { buildDayTimeline, clockToMinutes, getLocalParts, selectToday, type DayEntry } from "@hayzen/core";
-import { BookOpen, Columns2, LassoSelect, MonitorDown, PanelLeft, Sparkles } from "lucide-react";
+import { buildDayTimeline, getLocalParts, selectToday, type DayEntry } from "@hayzen/core";
+import { CalendarDays, Columns2, LassoSelect, MonitorDown, PanelLeft, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { COURSE_COLOR, cx } from "~/lib/format";
 import { isLassoSelection, lassoBounds, renderLassoImage, selectionContextItem, textInLasso, type LassoPoint } from "~/lib/lasso";
 import { acquirePdf, pageTextRuns } from "~/pdf/pdfjs";
 import { errorMessage, type LiveRpcClient, type TransportStatus } from "~/rpc/client";
 import { AnnotationSync, useAnnotations, usePendingCount } from "./annotations";
+import { HayzenMark } from "~/components/HayzenMark";
 import { AskPanel } from "./AskPanel";
+import { CalendarSheet } from "./CalendarSheet";
+import { DeskHome } from "./DeskHome";
 import { classBar, classMaterials, clockOf, todaysNotebookTitle, useClock, type ClassBar } from "./classMode";
 import { useInkActions } from "./inkActions";
 import { useSystemUndo } from "./systemUndo";
@@ -310,6 +313,7 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
 
   // ── Lasso → Ask Hayzen ──
   const [askOpen, setAskOpen] = useState(false);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [selection, setSelection] = useState<ChatContextItem | null>(null);
   const lasso = async (side: Side, m: CourseMaterial, page: number, points: ReadonlyArray<LassoPoint>) => {
     const scope = split ? document.querySelector(`[data-pane="${side}"]`) : document;
@@ -408,74 +412,99 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
       </div>
     );
   } else if (docs.left) {
-    body = renderDoc("left");
+    body = (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <PaneBar material={docs.left} course={courseOf(docs.left)} page={pages.left} focused onClose={() => show("left", null)} />
+        {renderDoc("left")}
+      </div>
+    );
   } else {
     body = (
-      <Notice>
-        <span className="flex flex-col items-center gap-3 text-center">
-          <BookOpen className="size-6" />
-          {loadError ?? "Open a lecture or notebook from the library."}
-        </span>
-      </Notice>
+      <DeskHome
+        course={barCourse}
+        courses={courses}
+        materials={materials}
+        message={loadError}
+        onOpen={(m) => void open(m, 1, "left")}
+        onNew={() => newNotebook(barCourse?.id)}
+        onLibrary={() => setLibraryOpen(true)}
+      />
     );
   }
 
-  const single = split ? null : docs.left;
-  const singleCourse = courseOf(single);
-  const color = singleCourse ? COURSE_COLOR[singleCourse.color] : null;
+  const writingOpen = Boolean(docs.left || docs.right);
+  const dayAhead = today.some((e) => (e.kind === "class" ? e.status !== "done" : e.kind === "due" && (e.atMin === null || e.atMin >= local.minutesOfDay)));
+  const changes = semester?.changes.filter((c) => c.status === "pending") ?? [];
 
   return (
     <div className="relative flex h-full flex-col bg-background text-foreground">
-      <header className="hz-safe-top relative z-30 flex-none border-b border-border/70 bg-background/95 backdrop-blur">
-        {bar?.kind === "now" && <span aria-hidden className={cx("absolute inset-y-0 left-0 w-1", bar.class.course && COURSE_COLOR[bar.class.course.color].bar)} />}
-        <div className={cx("flex items-center gap-1.5 px-2", bar ? "h-16" : "h-14")}>
+      <header className="hz-safe-top relative z-30 flex-none border-b-[1.5px] border-border bg-card">
+        <div className="flex h-[54px] items-center gap-1.5 px-2.5">
+          <HayzenMark className="mr-1.5 ml-1 h-[19px] w-[22px] text-foreground" />
           <ToolButton icon={PanelLeft} label="Library" onClick={() => setLibraryOpen(true)} />
-          <div className="min-w-0 flex-1 pl-1">
-            {single && (
-              <>
-                <p className="flex min-w-0 items-center gap-2 text-[0.95rem] leading-tight">
-                  {singleCourse && <span className={cx("flex-none rounded px-1.5 py-0.5 font-mono text-xs font-semibold", color?.chip)}>{singleCourse.code}</span>}
-                  <span className="truncate font-semibold">{single.title}</span>
-                </p>
-              </>
+          <ToolButton icon={Columns2} label={split ? "Show one side" : "Lecture and notes side by side"} active={split} onClick={() => setSplit(!split)} />
+          <ToolButton icon={CalendarDays} label="Calendar" active={calendarOpen} onClick={() => setCalendarOpen(!calendarOpen)} />
+          <div className="flex min-w-0 flex-1 justify-center overflow-x-auto px-2 [scrollbar-width:none]">
+            {writingOpen && (
+              <Toolbar
+                tool={tool}
+                onTool={setTool}
+                penColor={penColor}
+                penWidth={penWidth}
+                highlighter={highlighter}
+                onPen={(c, w) => {
+                  setPenColor(c);
+                  setPenWidth(w);
+                  setTool({ kind: "pen", color: c, width: w });
+                }}
+                onHighlighter={(i) => {
+                  setHighlighter(i);
+                  setTool({ kind: "highlighter", index: i });
+                }}
+                fingerDraws={fingerDraws}
+                onFingerDraws={(on) => {
+                  setFingerDraws(on);
+                  writePref(FINGER_KEY, on ? "1" : "0");
+                }}
+                canUndo={ink.canUndo}
+                canRedo={ink.canRedo}
+                onUndo={ink.undo}
+                onRedo={ink.redo}
+                extraTools={<ToolButton icon={LassoSelect} label="Lasso: circle anything to ask about it" active={tool.kind === "lasso"} onClick={() => setTool({ kind: "lasso" })} />}
+              />
             )}
-            {!single && bar?.class.course && (
-              <p className="flex min-w-0 items-center gap-2 text-[0.95rem] leading-tight">
-                <span className={cx("flex-none rounded px-1.5 py-0.5 font-mono text-xs font-semibold", COURSE_COLOR[bar.class.course.color].chip)}>{bar.class.course.code}</span>
-                <span className="truncate font-semibold">
-                  {bar.class.course.name} {bar.class.meeting.kind.toLowerCase()}
-                </span>
-              </p>
-            )}
-            {bar && <ClassLine bar={bar} opened={barOpen} hasLecture={Boolean(barPair?.lecture)} onOpen={() => void openClass()} />}
           </div>
-          <NextUp today={today} nowMin={local.minutesOfDay} current={bar?.class.meeting.id} />
           {deskDoc && deskPane && !deskIsHere && (
             <button
               type="button"
               onClick={() => void open(deskDoc, deskPane.pageNumber)}
               title={`Open ${deskDoc.title}, page ${deskPane.pageNumber}, from your computer`}
-              className="flex h-9 max-w-56 flex-none cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground ring-1 ring-border hover:bg-accent hover:text-foreground"
+              className="flex h-9 max-w-48 flex-none cursor-pointer items-center gap-1.5 rounded-[10px] border-[1.5px] border-border px-2.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
             >
               <MonitorDown className="size-4 flex-none" />
-              <span className="truncate max-lg:hidden">{deskDoc.title}</span>
-              <span className="lg:hidden">From computer</span>
+              <span className="truncate">From computer</span>
             </button>
           )}
-          {semester && (
-            <TodayMenu transport={transport} semester={semester} today={today} nowMin={local.minutesOfDay} changes={semester.changes.filter((c) => c.status === "pending")} />
-          )}
-          <button
-            type="button"
-            onClick={() => setAskOpen(!askOpen)}
-            aria-pressed={askOpen}
-            className={cx("flex h-9 flex-none cursor-pointer items-center gap-1.5 rounded-lg border border-border px-3 text-sm font-medium hover:bg-accent", askOpen && "bg-accent")}
-          >
-            <Sparkles className="size-4" /> Ask
-          </button>
-          <ToolButton icon={Columns2} label={split ? "Show one side" : "Lecture and notes side by side"} active={split} onClick={() => setSplit(!split)} />
+          <ToolButton icon={Sparkles} label="Ask Hayzen" active={askOpen} onClick={() => setAskOpen(!askOpen)} />
           <ConnectionDot status={status} pending={pending} />
         </div>
+        {semester && (bar || dayAhead || changes.length > 0) && (
+          <div className="flex h-10 items-center gap-2.5 border-t-[1.5px] border-border pr-2 pl-4 text-[0.84rem]">
+            {bar ? <ClassStrip bar={bar} /> : <NextUp today={today} nowMin={local.minutesOfDay} current={undefined} />}
+            <span className="flex-1" />
+            {bar && !barOpen && (
+              <button
+                type="button"
+                onClick={() => void openClass()}
+                className="h-[30px] flex-none cursor-pointer rounded-[9px] border-[1.5px] border-(--button-edge) bg-(--surface-raised) px-3 text-[0.8rem] font-bold"
+              >
+                {barPair?.lecture ? "Open lecture and notes" : "Open today's notes"}
+              </button>
+            )}
+            {bar && <NextUp today={today} nowMin={local.minutesOfDay} current={bar.class.meeting.id} />}
+            <TodayMenu transport={transport} semester={semester} today={today} nowMin={local.minutesOfDay} changes={changes} />
+          </div>
+        )}
         {actionError && (
           <p className="border-t border-border/70 bg-error-surface px-4 py-1.5 text-xs text-destructive-foreground" role="alert">
             {actionError}
@@ -484,44 +513,6 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
       </header>
 
       {body}
-
-      {(docs.left || docs.right) && (
-        <div className="hz-safe-bottom pointer-events-none absolute inset-x-0 bottom-0 z-30 flex justify-center px-3 pb-4">
-          <div className="pointer-events-auto max-w-full overflow-x-auto rounded-2xl border border-border bg-background/95 px-1.5 py-1 shadow-lg backdrop-blur [scrollbar-width:none]">
-                <Toolbar
-                  tool={tool}
-                  onTool={setTool}
-                  penColor={penColor}
-                  penWidth={penWidth}
-                  highlighter={highlighter}
-                  onPen={(c, w) => {
-                    setPenColor(c);
-                    setPenWidth(w);
-                    setTool({ kind: "pen", color: c, width: w });
-                  }}
-                  onHighlighter={(i) => {
-                    setHighlighter(i);
-                    setTool({ kind: "highlighter", index: i });
-                  }}
-                  fingerDraws={fingerDraws}
-                  onFingerDraws={(on) => {
-                    setFingerDraws(on);
-                    writePref(FINGER_KEY, on ? "1" : "0");
-                  }}
-                  canUndo={ink.canUndo}
-                  canRedo={ink.canRedo}
-                  onUndo={ink.undo}
-                  onRedo={ink.redo}
-                  extraTools={<ToolButton icon={LassoSelect} label="Lasso: circle anything to ask about it" active={tool.kind === "lasso"} onClick={() => setTool({ kind: "lasso" })} />}
-                />
-          </div>
-        </div>
-      )}
-      {single && (
-        <span className="pointer-events-none absolute bottom-5 left-4 z-30 rounded-full border border-border bg-background/95 px-3 py-1 text-xs tabular-nums text-muted-foreground shadow-sm">
-          {pages.left} / {single.notebook?.pages.length ?? (single.pageCount || "?")}
-        </span>
-      )}
 
       {libraryOpen && (
         <div className="absolute inset-0 z-40 flex">
@@ -541,6 +532,8 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
           <button type="button" aria-label="Close library" className="flex-1 cursor-default bg-black/25" onClick={() => setLibraryOpen(false)} />
         </div>
       )}
+
+      {calendarOpen && semester && <CalendarSheet semester={semester} now={now} tz={tz} onClose={() => setCalendarOpen(false)} />}
 
       {askOpen && (
         <AskPanel
@@ -563,27 +556,20 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
   );
 }
 
-/** Under the title while a class is on: where, when it ends, and the one tap that opens its lecture and notes. */
-function ClassLine({ bar, opened, hasLecture, onOpen }: { readonly bar: ClassBar; readonly opened: boolean; readonly hasLecture: boolean; readonly onOpen: () => void }) {
+/** One quiet line while a class is on or about to start: which, where, and how long. */
+function ClassStrip({ bar }: { readonly bar: ClassBar }) {
   const { meeting, course } = bar.class;
+  const color = course ? COURSE_COLOR[course.color] : null;
   return (
-    <p className="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-      <span className={cx("flex flex-none items-center gap-1 rounded-full px-1.5 py-px font-medium", bar.kind === "now" ? "bg-success/12 text-success-foreground" : "bg-muted")}>
-        <span className={cx("size-1.5 rounded-full", bar.kind === "now" ? "bg-success" : "bg-muted-foreground")} />
-        {bar.kind === "now" ? "In class" : bar.startsIn <= 0 ? "Starting" : `In ${bar.startsIn} min`}
-      </span>
-      <span className="min-w-0 truncate tabular-nums">
-        {course && bar.kind === "soon" ? `${course.code} · ` : ""}
+    <>
+      <span aria-hidden className={cx("h-4 w-1 flex-none rounded-full", color?.bar)} />
+      <span className={cx("flex-none font-mono text-[0.8rem] font-bold", color?.text)}>{course?.code}</span>
+      <span className="min-w-0 truncate text-muted-foreground">
         {meeting.location ? `${meeting.location} · ` : ""}
-        ends {clockOf(clockToMinutes(meeting.endTime))}
-        {bar.kind === "now" ? ` · ${bar.minutesLeft} min left` : ""}
+        {bar.kind === "soon" && (bar.startsIn <= 0 ? "starting now" : `starts in ${bar.startsIn} min`)}
       </span>
-      {!opened && (
-        <button type="button" onClick={onOpen} className="flex-none cursor-pointer font-medium text-foreground underline-offset-2 hover:underline">
-          {hasLecture ? `Open ${course?.code ?? "class"} lecture and notes` : "Open today's notes"}
-        </button>
-      )}
-    </p>
+      {bar.kind === "now" && <span className="flex-none font-semibold tabular-nums">{bar.minutesLeft} min left</span>}
+    </>
   );
 }
 
@@ -593,19 +579,18 @@ function NextUp({ today, nowMin, current }: { readonly today: ReadonlyArray<DayE
   const due = today.find((e): e is DayEntry & { kind: "due" } => e.kind === "due" && (e.atMin === null || e.atMin >= nowMin));
   if (!next && !due) return null;
   return (
-    <div className="max-w-72 min-w-0 flex-none pr-1 text-right text-xs leading-snug max-lg:hidden [&>p]:truncate">
+    <p className="flex min-w-0 items-center gap-3 text-xs whitespace-nowrap max-lg:hidden [&>span]:truncate">
       {next && (
-        <p className="text-muted-foreground">
+        <span className="text-muted-foreground">
           Next: <span className="font-medium text-foreground">{next.course?.code} {next.meeting.kind}</span> {clockOf(next.startMin)}
-          {next.meeting.location ? `, ${next.meeting.location}` : ""}
-        </p>
+        </span>
       )}
       {due && (
-        <p className="font-medium text-destructive-foreground">
+        <span className="font-medium text-destructive-foreground">
           {due.course?.code} {due.assessment.title} due {due.atMin === null ? "today" : due.atMin >= 17 * 60 ? "tonight" : `at ${clockOf(due.atMin)}`}
-        </p>
+        </span>
       )}
-    </div>
+    </p>
   );
 }
 

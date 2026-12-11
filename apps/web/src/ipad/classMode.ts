@@ -36,6 +36,22 @@ export function classMaterials(
   return { lecture, notebook };
 }
 
+/**
+ * What the empty desk offers: recent notebooks and the newest lecture files, for one class or,
+ * with no class, across all of them.
+ */
+export function deskShelf(
+  materials: ReadonlyArray<CourseMaterial>,
+  courseId: CourseId | null,
+  limit = 5,
+): { readonly notes: ReadonlyArray<CourseMaterial>; readonly lectures: ReadonlyArray<CourseMaterial> } {
+  const mine = courseId ? materials.filter((m) => m.courseId === courseId) : materials;
+  return {
+    notes: mine.filter((m) => m.sourceKind === "notebook").toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, limit),
+    lectures: mine.filter((m) => m.sourceKind !== "notebook" && isWritable(m)).toSorted((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit),
+  };
+}
+
 /** "1:05 PM" for minutes of the local day. */
 export function clockOf(minutes: number): string {
   const h = Math.floor(minutes / 60) % 24;

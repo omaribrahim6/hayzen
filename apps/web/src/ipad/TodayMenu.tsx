@@ -29,7 +29,7 @@ export function TodayMenu({
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        className={cx("flex h-9 cursor-pointer items-center gap-1 rounded-lg border border-border px-3 text-sm font-medium hover:bg-accent", open && "bg-accent")}
+        className={cx("flex h-[30px] cursor-pointer items-center gap-1 rounded-[9px] border-[1.5px] border-border px-2.5 text-[0.8rem] font-medium hover:bg-accent", open && "bg-accent")}
       >
         Today
         {changes.length > 0 && <span className="grid size-4.5 place-items-center rounded-full bg-primary text-[0.65rem] text-primary-foreground tabular-nums">{changes.length}</span>}
@@ -38,7 +38,7 @@ export function TodayMenu({
       {open && (
         <>
           <button type="button" aria-label="Close Today" className="fixed inset-0 z-40 cursor-default" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 top-11 z-50 w-[min(24rem,90vw)] rounded-xl border border-border bg-popover p-3 text-sm shadow-xl">
+          <div className="absolute right-0 top-9 z-50 w-[min(24rem,90vw)] rounded-xl border border-border bg-popover p-3 text-sm shadow-xl">
             <p className="mb-1 text-[0.6875rem] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Today</p>
             {count === 0 && <p className="py-2 text-muted-foreground">Nothing else today.</p>}
             <ul className="divide-y divide-border/70">

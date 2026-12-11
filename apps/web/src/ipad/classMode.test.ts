@@ -1,7 +1,7 @@
 import type { ClassMeeting, CourseId, CourseMaterial, MaterialId, MeetingId } from "@hayzen/contracts";
 import { createDemoSemester, type TodayMeeting } from "@hayzen/core";
 import { describe, expect, it } from "vitest";
-import { classBar, classMaterials } from "./classMode";
+import { classBar, classMaterials, deskShelf } from "./classMode";
 
 const course = createDemoSemester(new Date("2026-11-18T14:40:00.000Z")).courses[0]!;
 
@@ -63,5 +63,26 @@ describe("classMaterials", () => {
 
   it("leaves the notebook to be made when there isn't one for today", () => {
     expect(classMaterials([material("week4", {})], c1, "Nov 18 notes").notebook).toBeNull();
+  });
+});
+
+describe("deskShelf", () => {
+  const list = [
+    material("old-notes", { sourceKind: "notebook", mimeType: "application/x-hayzen-notebook", updatedAt: "2026-11-02T00:00:00.000Z" }),
+    material("new-notes", { sourceKind: "notebook", mimeType: "application/x-hayzen-notebook", updatedAt: "2026-11-09T00:00:00.000Z" }),
+    material("week-1", { createdAt: "2026-09-08T00:00:00.000Z" }),
+    material("week-9", { createdAt: "2026-11-03T00:00:00.000Z" }),
+    material("syllabus.docx", { mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }),
+    material("other-class", { courseId: "c2" as CourseId, createdAt: "2026-11-20T00:00:00.000Z" }),
+  ];
+
+  it("lists one class's newest notes and writable lectures first", () => {
+    const shelf = deskShelf(list, "c1" as CourseId);
+    expect(shelf.notes.map((m) => m.id)).toEqual(["new-notes", "old-notes"]);
+    expect(shelf.lectures.map((m) => m.id)).toEqual(["week-9", "week-1"]);
+  });
+
+  it("spans every class when none is on, up to the limit", () => {
+    expect(deskShelf(list, null, 2).lectures.map((m) => m.id)).toEqual(["other-class", "week-9"]);
   });
 });

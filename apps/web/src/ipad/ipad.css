@@ -33,3 +33,19 @@ textarea {
 .hz-desk {
   background: color-mix(in srgb, var(--muted) 70%, var(--background));
 }
+
+/* Paper: white in light mode, a dimmed warm sheet in dark mode so it doesn't glare. */
+:root {
+  --hz-paper: #fff;
+}
+.dark {
+  --hz-paper: #e9e6dd;
+}
+.hz-paper,
+.hz-desk .hz-pdf-page {
+  background: var(--hz-paper);
+}
+.dark .hz-desk .hz-pdf-page canvas[data-pdf-canvas],
+.dark .hz-paper > img {
+  mix-blend-mode: multiply;
+}

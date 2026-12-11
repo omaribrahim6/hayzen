@@ -46,7 +46,7 @@ export function Toolbar({
   const writing = tool.kind === inkKind;
   return (
     <div className="flex items-center gap-1.5">
-      <div className="flex items-center rounded-xl bg-muted/70 p-0.5">
+      <div className="flex items-center gap-0.5 rounded-[13px] border-[1.5px] border-border bg-muted p-0.5">
         <ToolButton icon={PenLine} label="Pen" active={tool.kind === "pen"} onClick={() => onTool({ kind: "pen", color: penColor, width: penWidth })} />
         <ToolButton icon={Highlighter} label="Highlighter" active={tool.kind === "highlighter"} onClick={() => onTool({ kind: "highlighter", index: highlighter })} />
         <ToolButton icon={Eraser} label="Eraser" active={tool.kind === "eraser"} onClick={() => onTool({ kind: "eraser" })} />
@@ -61,7 +61,7 @@ export function Toolbar({
           {PEN_COLORS.map((c) => (
             <Swatch key={c} color={c} active={penColor === c} label="Pen colour" onClick={() => onPen(c, penWidth)} />
           ))}
-          <span aria-hidden className="mx-1 h-5 w-px bg-border" />
+          <span aria-hidden className="mx-1 h-6 w-[1.5px] bg-border" />
           {PEN_WIDTHS.map((w, i) => (
             <button
               key={w}
@@ -69,9 +69,9 @@ export function Toolbar({
               aria-label={["Fine", "Medium", "Bold"][i]}
               aria-pressed={penWidth === w}
               onClick={() => onPen(penColor, w)}
-              className={cx("grid size-9 cursor-pointer place-items-center rounded-lg", penWidth === w ? "bg-accent" : "hover:bg-accent/60")}
+              className={cx("grid size-9 cursor-pointer place-items-center rounded-[9px]", penWidth === w ? "bg-(--surface-raised) ring-[1.5px] ring-input ring-inset" : "hover:bg-accent/60")}
             >
-              <span className="rounded-full bg-foreground" style={{ width: 4 + i * 3, height: 4 + i * 3 }} />
+              <span className="rounded-full bg-foreground/80" style={{ width: 4 + i * 3, height: 4 + i * 3 }} />
             </button>
           ))}
         </div>
@@ -82,7 +82,7 @@ export function Toolbar({
         </div>
       </div>
 
-      <span aria-hidden className="mx-1 h-6 w-px bg-border" />
+      <span aria-hidden className="mx-1 h-6 w-[1.5px] bg-border" />
       <ToolButton icon={Undo2} label="Undo" disabled={!canUndo} onClick={onUndo} />
       <ToolButton icon={Redo2} label="Redo" disabled={!canRedo} onClick={onRedo} />
       <ToolButton icon={Hand} label={fingerDraws ? "Finger writes (tap to scroll with finger)" : "Finger scrolls (tap to write with finger)"} active={fingerDraws} onClick={() => onFingerDraws(!fingerDraws)} />
@@ -112,8 +112,8 @@ export function ToolButton({
       disabled={disabled}
       onClick={onClick}
       className={cx(
-        "grid size-9 cursor-pointer place-items-center rounded-[10px] transition-colors disabled:cursor-default disabled:opacity-35",
-        active ? "bg-background text-foreground shadow-xs ring-1 ring-border/60" : "text-muted-foreground hover:text-foreground",
+        "grid size-9 cursor-pointer place-items-center rounded-[10px] border-[1.5px] transition-colors disabled:cursor-default disabled:opacity-35",
+        active ? "border-input bg-(--surface-raised) text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
       )}
     >
       <Icon className="size-[18px]" />
@@ -125,7 +125,7 @@ function Swatch({ color, active, label, title, onClick }: { readonly color: stri
   return (
     <button type="button" aria-label={label} title={title} aria-pressed={active} onClick={onClick} className="grid size-9 cursor-pointer place-items-center rounded-lg">
       <span
-        className={cx("size-5 rounded-full ring-offset-2 ring-offset-background", active ? "ring-2 ring-foreground/70" : "ring-1 ring-black/10")}
+        className={cx("size-5 rounded-full", active ? "ring-[1.5px] ring-foreground/75 ring-offset-2 ring-offset-card" : "ring-[1.5px] ring-input")}
         style={{ background: color }}
       />
     </button>

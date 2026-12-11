@@ -69,7 +69,7 @@ export function NotebookDocument({
       renderPage={(n, width, near) => {
         const onPage = byPage.get(n) ?? NONE;
         return (
-          <div className="relative size-full bg-white" style={paperBackground(pages[n - 1]?.paper ?? "blank", width)}>
+          <div className="hz-paper relative size-full" style={paperBackground(pages[n - 1]?.paper ?? "blank", width)}>
             {near && (
               <InkSurface
                 annotations={onPage}
@@ -100,7 +100,7 @@ export function NotebookDocument({
               >
                 <span
                   className={cx(
-                    "block h-[4.5rem] w-14 rounded-[3px] bg-white shadow-sm ring-1 transition-transform group-active:scale-95",
+                    "block h-[4.5rem] w-14 hz-paper rounded-[3px] shadow-sm ring-1 transition-transform group-active:scale-95",
                     paper === lastPaper ? "ring-2 ring-primary" : "ring-black/10",
                   )}
                   style={paperBackground(paper, 56)}
@@ -149,7 +149,7 @@ function PdfDocument({ fileUrl, ...writing }: WritingProps & { readonly fileUrl:
         near ? (
           <PdfStackPage doc={doc} n={n} width={width} onAspect={noteAspect} onPage={byPage.get(n) ?? NONE} writing={writing} setPenDown={setPenDown} />
         ) : (
-          <div className="size-full bg-white" />
+          <div className="hz-paper size-full" />
         )
       }
     />
@@ -210,7 +210,7 @@ function ImageDocument({ fileUrl, ...writing }: WritingProps & { readonly fileUr
       handleRef={writing.handleRef}
       initialPage={writing.initialPage}
       renderPage={(_n, width) => (
-        <div className="relative size-full bg-white">
+        <div className="hz-paper relative size-full">
           <img
             src={fileUrl}
             alt=""
