@@ -258,7 +258,10 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
   const bar = useMemo(() => (semester ? classBar(selectToday(semester, now, tz).nextClass, getLocalParts(now, tz).minutesOfDay) : null), [semester, now, tz]);
   const barCourse = bar?.class.course;
   const barPair = barCourse ? classMaterials(materials, barCourse.id, todaysNotebookTitle(now)) : null;
-  const barOpen = Boolean(barPair && (!barPair.lecture || ids.left === barPair.lecture.id) && barPair.notebook && split && ids.right === barPair.notebook.id);
+  const barOpen = Boolean(
+    barPair?.notebook &&
+      (barPair.lecture ? ids.left === barPair.lecture.id && split && ids.right === barPair.notebook.id : ids.left === barPair.notebook.id),
+  );
   const openClass = async () => {
     if (!barCourse || !barPair) return;
     setActionError(null);
@@ -427,13 +430,9 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
           <div className="min-w-0 flex-1 pl-1">
             {single && (
               <>
-                <p className="truncate text-[0.9rem] font-medium leading-tight">{single.title}</p>
-                <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-                  {singleCourse && <span className={cx("font-mono font-medium", color?.text)}>{singleCourse.code}</span>}
-                  <span className="tabular-nums">
-                    Page {pages.left}
-                    {single.pageCount > 0 ? ` of ${single.pageCount}` : ""}
-                  </span>
+                <p className="flex min-w-0 items-center gap-2 text-[0.95rem] leading-tight">
+                  {singleCourse && <span className={cx("flex-none rounded px-1.5 py-0.5 font-mono text-xs font-semibold", color?.chip)}>{singleCourse.code}</span>}
+                  <span className="truncate font-semibold">{single.title}</span>
                 </p>
               </>
             )}
@@ -450,34 +449,6 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
               <span className="lg:hidden">From computer</span>
             </button>
           )}
-          {(docs.left || docs.right) && (
-            <Toolbar
-              tool={tool}
-              onTool={setTool}
-              penColor={penColor}
-              penWidth={penWidth}
-              highlighter={highlighter}
-              onPen={(c, w) => {
-                setPenColor(c);
-                setPenWidth(w);
-                setTool({ kind: "pen", color: c, width: w });
-              }}
-              onHighlighter={(i) => {
-                setHighlighter(i);
-                setTool({ kind: "highlighter", index: i });
-              }}
-              fingerDraws={fingerDraws}
-              onFingerDraws={(on) => {
-                setFingerDraws(on);
-                writePref(FINGER_KEY, on ? "1" : "0");
-              }}
-              canUndo={ink.canUndo}
-              canRedo={ink.canRedo}
-              onUndo={ink.undo}
-              onRedo={ink.redo}
-              extraTools={<ToolButton icon={LassoSelect} label="Lasso: circle anything to ask about it" active={tool.kind === "lasso"} onClick={() => setTool({ kind: "lasso" })} />}
-            />
-          )}
           <ToolButton icon={Sparkles} label="Ask Hayzen" active={askOpen} onClick={() => setAskOpen(!askOpen)} />
           <ConnectionDot status={status} pending={pending} />
         </div>
@@ -490,6 +461,44 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
       </header>
 
       {body}
+
+      {(docs.left || docs.right) && (
+        <div className="hz-safe-bottom pointer-events-none absolute inset-x-0 bottom-0 z-30 flex justify-center px-3 pb-4">
+          <div className="pointer-events-auto max-w-full overflow-x-auto rounded-2xl border border-border bg-background/95 px-1.5 py-1 shadow-lg backdrop-blur [scrollbar-width:none]">
+                <Toolbar
+                  tool={tool}
+                  onTool={setTool}
+                  penColor={penColor}
+                  penWidth={penWidth}
+                  highlighter={highlighter}
+                  onPen={(c, w) => {
+                    setPenColor(c);
+                    setPenWidth(w);
+                    setTool({ kind: "pen", color: c, width: w });
+                  }}
+                  onHighlighter={(i) => {
+                    setHighlighter(i);
+                    setTool({ kind: "highlighter", index: i });
+                  }}
+                  fingerDraws={fingerDraws}
+                  onFingerDraws={(on) => {
+                    setFingerDraws(on);
+                    writePref(FINGER_KEY, on ? "1" : "0");
+                  }}
+                  canUndo={ink.canUndo}
+                  canRedo={ink.canRedo}
+                  onUndo={ink.undo}
+                  onRedo={ink.redo}
+                  extraTools={<ToolButton icon={LassoSelect} label="Lasso: circle anything to ask about it" active={tool.kind === "lasso"} onClick={() => setTool({ kind: "lasso" })} />}
+                />
+          </div>
+        </div>
+      )}
+      {single && (
+        <span className="pointer-events-none absolute bottom-5 left-4 z-30 rounded-full border border-border bg-background/95 px-3 py-1 text-xs tabular-nums text-muted-foreground shadow-sm">
+          {pages.left} / {single.notebook?.pages.length ?? (single.pageCount || "?")}
+        </span>
+      )}
 
       {libraryOpen && (
         <div className="absolute inset-0 z-40 flex">
