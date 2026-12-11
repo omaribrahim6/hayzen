@@ -23,12 +23,15 @@ const QUICK = ["Explain this", "Summarize this", "Quiz me on this"] as const;
  * desktop (it knows your courses), and the conversation lands there too.
  */
 export function AskPanel({
+  full = false,
   transport,
   selection,
   onSelectionUsed,
   onOpenMaterial,
   onClose,
 }: {
+  /** Fill the screen, as the phone's Ask tab, instead of sliding over a page. */
+  readonly full?: boolean;
   readonly transport: LiveRpcClient;
   /** The newest lasso, waiting to be asked about. */
   readonly selection: ChatContextItem | null;
@@ -94,18 +97,25 @@ export function AskPanel({
   };
 
   return (
-    <aside className="hz-safe-top absolute inset-y-0 right-0 z-40 flex w-[min(27rem,94vw)] flex-col border-l border-border bg-background shadow-2xl">
+    <aside
+      className={cx(
+        "hz-safe-top absolute inset-y-0 right-0 z-40 flex flex-col bg-background",
+        full ? "left-0" : "w-[min(27rem,94vw)] border-l border-border shadow-2xl",
+      )}
+    >
       <div className="flex h-12 flex-none items-center gap-2 px-3">
         <Sparkles className="size-4 text-primary" />
         <h2 className="flex-1 text-[0.95rem] font-semibold tracking-tight">Ask Hayzen</h2>
-        <button type="button" onClick={onClose} aria-label="Close" className="grid size-9 cursor-pointer place-items-center rounded-lg text-muted-foreground hover:bg-accent">
-          <X className="size-4.5" />
-        </button>
+        {!full && (
+          <button type="button" onClick={onClose} aria-label="Close" className="grid size-9 cursor-pointer place-items-center rounded-lg text-muted-foreground hover:bg-accent">
+            <X className="size-4.5" />
+          </button>
+        )}
       </div>
 
       <div ref={scroller} className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 pb-4">
         {turns.length === 0 && !selection && (
-          <p className="pt-6 text-center text-sm text-muted-foreground">Pick the lasso and circle anything, a slide or your own notes, to ask about it.</p>
+          <p className="pt-6 text-center text-sm text-muted-foreground">{full ? "Ask about your deadlines, grades or anything in your course files." : "Pick the lasso and circle anything, a slide or your own notes, to ask about it."}</p>
         )}
         {turns.map((t) => (
           <div key={t.id} className="space-y-2.5">

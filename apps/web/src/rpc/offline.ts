@@ -34,7 +34,7 @@ export function readOfflineLook(raw: string | null): Partial<OfflineLook> {
           .slice(0, THEME_PACK_MAX_INSTALLED)
       : [];
     const themePackId = typeof v.themePackId === "string" && installedThemes.some((t) => t.id === v.themePackId) ? v.themePackId : null;
-    const stock = ["hayzen", "paper", "grove", "ocean", "ember", "iris", "rose"] as const;
+    const stock = ["hayzen", "classic", "paper", "grove", "ocean", "ember", "iris", "rose"] as const;
     const themeId = stock.find((id) => id === v.themeId);
     return { installedThemes, themePackId, ...(themeId ? { themeId } : {}) };
   } catch {

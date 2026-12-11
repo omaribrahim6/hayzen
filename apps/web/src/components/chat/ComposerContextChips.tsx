@@ -128,7 +128,7 @@ export function useAttachToAi(): (item: ChatContextItem) => boolean {
     (item: ChatContextItem) => {
       const ok = addContextItem(item);
       if (!ok) return false;
-      if (pathname !== "/") void navigate({ to: "/", search: {} });
+      if (pathname !== "/ask") void navigate({ to: "/ask", search: {} });
       requestComposerFocus();
       return true;
     },

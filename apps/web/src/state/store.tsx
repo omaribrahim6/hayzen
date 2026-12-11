@@ -154,8 +154,10 @@ function applyPalette(): void {
   // Never set data-theme-id: t3code.css maps html[data-theme-id] to --app-theme-* vars Hayzen does not define.
   delete root.dataset.themeId;
   if (activePack) root.dataset.palette = "pack";
-  else if (lastAppearance.themeId === "hayzen") delete root.dataset.palette;
+  else if (lastAppearance.themeId === "hayzen" || lastAppearance.themeId === "classic") delete root.dataset.palette;
   else root.dataset.palette = lastAppearance.themeId;
+  // The folder look (styles/themes.css, the `folder:` variant) belongs to the stock palette only.
+  root.toggleAttribute("data-folder", !activePack && lastAppearance.themeId === "hayzen");
 }
 
 /** Applies palette, contrast and text size (styles/themes.css) and caches them for the next launch. */

@@ -1,10 +1,12 @@
 import type { AiProviderId, ProviderConfig, UniversityId, UniversityManifestSummary } from "@hayzen/contracts";
+import { HayzenMark } from "~/components/HayzenMark";
 import { getUniversity } from "@hayzen/core";
 import { useNavigate } from "@tanstack/react-router";
 import { AlertCircle, Check, ChevronDown, GraduationCap, LogIn, Plus, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useUniversities } from "~/components/ConnectSheet";
 import { isReady, PROVIDER_SHORT } from "~/components/chat/providers";
+import { ProviderLogo } from "~/components/ProviderLogo";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { Input } from "~/components/ui/input";
@@ -38,7 +40,7 @@ export default function WelcomeRoute() {
       // "Wipe all data" leaves an empty real semester behind; the sample has to be loaded back.
       if (how === "demo" && semester?.origin !== "demo") await mutate("demo.load");
       await updateSettings({ onboardingCompletedAt: new Date().toISOString() });
-      await navigate({ to: "/today", replace: true });
+      await navigate({ to: "/", replace: true });
     } catch (e) {
       setError(errorMessage(e));
       setFinishing(null);
@@ -49,8 +51,8 @@ export default function WelcomeRoute() {
 
   return (
     <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pb-8 pt-10 sm:pt-16">
-      <img src="./icon.png" alt="" width={32} height={32} className="mb-5 size-8 rounded-[8px]" />
-      <h1 className="text-2xl font-semibold tracking-tight text-foreground">Welcome to Hayzen</h1>
+      <HayzenMark className="mb-5 h-7 w-8 text-foreground" />
+      <h1 className="text-2xl font-semibold tracking-tight text-foreground folder:font-display folder:font-bold folder:tracking-normal folder:text-[2rem]">Welcome to Hayzen</h1>
       <p className="mt-1.5 text-sm text-muted-foreground">
         Connect your university once, and Hayzen keeps your courses, deadlines and grades in one place.
       </p>
@@ -512,7 +514,12 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
       <div key={id}>
         <Row
           icon={p && isReady(p) ? <ReadyDot /> : <EmptyDot />}
-          title={PROVIDER_SHORT[id]}
+          title={
+            <span className="flex items-center gap-2">
+              <ProviderLogo id={id} />
+              {PROVIDER_SHORT[id]}
+            </span>
+          }
           detail={detailFor(id)}
           action={actionFor(id)}
         />

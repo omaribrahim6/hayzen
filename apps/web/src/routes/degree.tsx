@@ -602,7 +602,7 @@ export default function DegreePage() {
       <PageHeader
         title="Degree & Transcript"
         actions={
-          <Link to="/" search={{ q: "Using my degree audit and transcript, what should I take next term to stay on track?", send: true }} className={buttonVariants({ size: "sm", variant: "outline" })}>
+          <Link to="/ask" search={{ q: "Using my degree audit and transcript, what should I take next term to stay on track?", send: true }} className={buttonVariants({ size: "sm", variant: "outline" })}>
             <Sparkles size={13} /> Plan next term
           </Link>
         }

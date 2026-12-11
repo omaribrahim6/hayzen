@@ -1,7 +1,10 @@
 import { Loader2, Share, SquarePlus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { HayzenMark } from "~/components/HayzenMark";
+import { cx } from "~/lib/format";
 import { LiveRpcClient } from "~/rpc/client";
 import { cleanUrl, clearToken, getToken, isStandalone, prepareInstall, redeem, shouldOfferInstall, skipInstall } from "./session";
+import { PhoneApp, usePhone } from "./Phone";
 import { Workspace } from "./Workspace";
 
 type Phase =
@@ -77,11 +80,22 @@ function Session({ token, onUnpaired }: { readonly token: string; readonly onUnp
       transport.stop();
     };
   }, [transport, onUnpaired]);
-  return <Workspace transport={transport} />;
+  const phone = usePhone();
+  return phone ? <PhoneApp transport={transport} /> : <Workspace transport={transport} />;
 }
 
 function Centered({ children }: { readonly children: ReactNode }) {
   return <div className="hz-safe-top flex h-full items-center justify-center p-8 text-foreground">{children}</div>;
+}
+
+function Title({ eyebrow, children }: { readonly eyebrow?: ReactNode; readonly children: ReactNode }) {
+  return (
+    <>
+      <HayzenMark className="h-8 w-[38px] text-foreground" />
+      {eyebrow}
+      <h1 className={cx("font-display text-[1.9rem] leading-tight font-bold", eyebrow ? "mt-1.5" : "mt-5")}>{children}</h1>
+    </>
+  );
 }
 
 function PairScreen({ message, onPaired }: { readonly message?: string | undefined; readonly onPaired: () => void }) {
@@ -103,14 +117,28 @@ function PairScreen({ message, onPaired }: { readonly message?: string | undefin
   };
   return (
     <Centered>
-      <div className="w-full max-w-sm">
-        <h1 className="text-xl font-semibold tracking-tight">Connect to Hayzen</h1>
-        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-          On your computer, open Hayzen → Settings → iPad & Tablets and tap <span className="text-foreground">Show QR code</span>. Point the iPad's Camera at it.
-        </p>
+      <div className="w-full max-w-[470px]">
+        <Title>Connect to your computer</Title>
+        <ol className="mt-6 space-y-3.5 text-[0.9rem] text-foreground/85">
+          <li className="flex items-center gap-3">
+            <Step n={1} />
+            <span>
+              On your computer, open Hayzen, then <span className="font-bold text-foreground">Settings → iPad & Tablets</span>
+            </span>
+          </li>
+          <li className="flex items-center gap-3">
+            <Step n={2} />
+            <span>
+              Click <span className="font-bold text-foreground">Show QR code</span>
+            </span>
+          </li>
+          <li className="flex items-center gap-3">
+            <Step n={3} /> Point this iPad's Camera at it
+          </li>
+        </ol>
         {isStandalone() && (
           <form
-            className="mt-6 space-y-2"
+            className="mt-8 space-y-2"
             onSubmit={(e) => {
               e.preventDefault();
               void submit();
@@ -130,12 +158,12 @@ function PairScreen({ message, onPaired }: { readonly message?: string | undefin
               autoCapitalize="off"
               autoCorrect="off"
               spellCheck={false}
-              className="h-10 w-full rounded-lg border border-input bg-background px-3 font-mono text-sm tracking-widest outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 w-full rounded-[10px] border-[1.5px] border-input bg-background px-3 font-mono text-base tracking-widest outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
             <button
               type="submit"
               disabled={busy || !code.trim()}
-              className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-primary text-sm font-medium text-primary-foreground disabled:opacity-60"
+              className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] border-[1.5px] border-(--button-edge) bg-(--button) text-sm font-semibold text-(--button-foreground) disabled:opacity-60"
             >
               {busy && <Loader2 className="size-4 animate-spin" />} Connect
             </button>
@@ -154,16 +182,21 @@ function InstallScreen({ token, onSkip }: { readonly token: string; readonly onS
   }, [token]);
   return (
     <Centered>
-      <div className="w-full max-w-sm">
-        <p className="text-sm font-medium text-success-foreground">Paired with your computer</p>
-        <h1 className="mt-1 text-xl font-semibold tracking-tight">Add Hayzen to your Home Screen</h1>
-        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">It opens full screen, without Safari's address bar, and stays paired.</p>
-        <ol className="mt-6 space-y-3 text-sm">
+      <div className="w-full max-w-[470px]">
+        <Title eyebrow={<p className="mt-5 text-sm font-semibold text-success-foreground">Paired with your computer</p>}>Add Hayzen to your Home Screen</Title>
+        <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">It opens full screen, without Safari's address bar, and stays paired.</p>
+        <ol className="mt-6 space-y-3.5 text-[0.9rem] text-foreground/85">
           <li className="flex items-center gap-3">
-            <Step n={1} /> Tap <Share className="size-4" aria-label="Share" /> in Safari's toolbar
+            <Step n={1} />
+            <span>
+              Tap <Share className="mx-0.5 inline size-4 align-[-3px]" aria-label="Share" /> in Safari's toolbar
+            </span>
           </li>
           <li className="flex items-center gap-3">
-            <Step n={2} /> Choose <SquarePlus className="size-4" aria-hidden /> <span className="font-medium">Add to Home Screen</span>
+            <Step n={2} />
+            <span>
+              Choose <SquarePlus className="mx-0.5 inline size-4 align-[-3px]" aria-hidden /> <span className="font-bold text-foreground">Add to Home Screen</span>
+            </span>
           </li>
           <li className="flex items-center gap-3">
             <Step n={3} /> Open Hayzen from your Home Screen
@@ -181,7 +214,7 @@ function InstallScreen({ token, onSkip }: { readonly token: string; readonly onS
             skipInstall();
             onSkip();
           }}
-          className="mt-8 cursor-pointer text-sm text-muted-foreground underline-offset-4 hover:underline"
+          className="mt-9 cursor-pointer text-sm text-muted-foreground underline-offset-4 hover:underline"
         >
           Keep using it in Safari
         </button>
@@ -191,5 +224,5 @@ function InstallScreen({ token, onSkip }: { readonly token: string; readonly onS
 }
 
 function Step({ n }: { readonly n: number }) {
-  return <span className="grid size-6 flex-none place-items-center rounded-full bg-muted text-xs font-semibold tabular-nums">{n}</span>;
+  return <span className="grid size-[26px] flex-none place-items-center rounded-lg border-[1.5px] border-input bg-(--surface-raised) text-xs font-bold tabular-nums">{n}</span>;
 }

@@ -1,21 +1,23 @@
 import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { AlertTriangle, Loader2, PanelLeftOpen, PanelRight, PanelRightClose, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, Loader2, PanelLeftOpen, PanelRight, PanelRightClose, RefreshCw } from "lucide-react";
 import { AddDialogs } from "./components/AddDialogs";
 import { MOD_KEY } from "./components/bits";
 import { CommandPalette } from "./components/CommandPalette";
 import { ConnectSheet } from "./components/ConnectSheet";
 import { DemoBanner } from "./components/DemoBanner";
 import { DropOverlay } from "./components/DropOverlay";
-import { Sidebar } from "./components/Sidebar";
+import { HayzenMark } from "./components/HayzenMark";
+import { ModeSwitch } from "./components/ModeSwitch";
+import { Sidebar, SyncStatus } from "./components/Sidebar";
 import { FloatingWindows } from "./components/sideview/FloatingWindows";
 import { SideView } from "./components/sideview/SideView";
 import { Toaster } from "./components/Toaster";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
-import { Kbd, KbdGroup } from "./components/ui/kbd";
 import { useEffect, useRef, useState } from "react";
 import { PROVIDER_LABEL } from "./lib/connections";
 import { cx } from "./lib/format";
+import { modeOf } from "./lib/modes";
 import { parseNotificationRoute } from "./lib/notifications";
 import { resolveFirstRun, type FirstRunDecision } from "./lib/onboarding";
 import { useHayzen, useStudy, useUi } from "./state/store";
@@ -91,7 +93,7 @@ function Boot() {
   return (
     <div className="hz-stage grid h-full place-items-center bg-bg p-6">
       <div className="card w-full max-w-sm px-7 py-6 text-center">
-        <img src="./icon.png" alt="" width={36} height={36} className="mx-auto mb-3 size-9 rounded-[9px]" />
+        <HayzenMark className="mx-auto mb-3 h-8 w-9 text-foreground" />
         <h1 className="text-[0.95rem] font-semibold tracking-tight">{title}</h1>
         {body && <p className="mt-1.5 text-[0.8125rem] text-fg-muted">{body}</p>}
         <div className="mt-5 flex justify-center">
@@ -109,9 +111,10 @@ function Boot() {
 }
 
 const TITLES: ReadonlyArray<readonly [RegExp, string]> = [
-  [/^\/$/, "Assistant"],
-  [/^\/today/, "Today"],
-  [/^\/calendar/, "Schedule & Exams"],
+  [/^\/$/, "Today"],
+  [/^\/ask/, "Ask"],
+  [/^\/study/, "Study"],
+  [/^\/calendar/, "Calendar"],
   [/^\/courses\/.+/, "Course"],
   [/^\/courses/, "Courses & Grades"],
   [/^\/degree/, "Degree & Transcript"],
@@ -139,7 +142,7 @@ function SideViewToggle() {
 }
 
 function TopBar() {
-  const { sidebarOpen, setSidebarOpen, setPaletteOpen } = useUi();
+  const { sidebarOpen, setSidebarOpen } = useUi();
   const { semester, threads } = useHayzen();
   const location = useRouterState({ select: (s) => s.location });
   let title = TITLES.find(([re]) => re.test(location.pathname))?.[1] ?? "Hayzen";
@@ -148,7 +151,7 @@ function TopBar() {
     const course = semester?.courses.find((c) => c.id === id);
     if (course) title = `${course.code} · ${course.name}`;
   }
-  if (location.pathname === "/") {
+  if (location.pathname === "/ask") {
     const threadId = (location.search as { thread?: string }).thread;
     const thread = threadId ? threads.find((t) => t.id === threadId) : undefined;
     if (thread) title = thread.title || "Thread";
@@ -163,7 +166,7 @@ function TopBar() {
   return (
     <header
       className={cx(
-        "drag-region flex h-(--titlebar-h) flex-none items-center gap-2 border-b border-line pl-3 pr-(--titlebar-pad-right)",
+        "drag-region flex h-(--titlebar-h) flex-none items-center gap-2 border-b border-line pl-3 pr-(--titlebar-pad-right) folder:border-b-[1.5px] folder:border-input",
         !sidebarOpen && "pl-(--titlebar-pad-left)",
       )}
     >
@@ -172,23 +175,12 @@ function TopBar() {
           <PanelLeftOpen />
         </Button>
       )}
-      <h1 className="min-w-0 truncate text-sm font-medium text-foreground">{title}</h1>
-      {semester?.termLabel && location.pathname !== "/" && (
-        <Badge variant="outline" size="sm" className="hidden sm:inline-flex">{semester.termLabel}</Badge>
-      )}
-      <button
-        type="button"
-        onClick={() => setPaletteOpen(true)}
-        className="ml-auto flex h-7 w-[min(260px,40vw)] cursor-pointer items-center gap-2 rounded-(--control-radius) border border-input bg-popover px-2 text-sm text-muted-foreground shadow-xs/5 transition-colors hover:bg-accent/50 hover:text-foreground sm:text-xs dark:bg-input/32"
-      >
-        <Search className="size-3.5" />
-        <span className="truncate">Search or ask…</span>
-        <KbdGroup className="ml-auto">
-          <Kbd>{MOD_KEY}</Kbd>
-          <Kbd>K</Kbd>
-        </KbdGroup>
-      </button>
-      <SideViewToggle />
+      <ModeSwitch />
+      {/* Pages carry their own heading; this one is for screen readers and the window title. */}
+      <h1 className="sr-only">{title}</h1>
+      <span className="ml-auto" />
+      <SyncStatus />
+      {modeOf(location.pathname) !== "study" && <SideViewToggle />}
     </header>
   );
 }
@@ -259,8 +251,9 @@ export function AppShell() {
 
   if (!semester || firstRun === "pending" || welcomeOwnsHome) return <Boot />;
   if (location === "/welcome") return <WelcomeShell />;
-  const isAssistant = location === "/";
-  const sideMaximized = sideView.open && sideView.maximized;
+  const isAssistant = location === "/ask";
+  const isDesk = modeOf(location) === "study";
+  const sideMaximized = !isDesk && sideView.open && sideView.maximized;
   return (
     <div className="hz-stage flex h-full bg-bg">
       <Sidebar />
@@ -271,9 +264,9 @@ export function AppShell() {
         <div data-desk className="flex min-h-0 flex-1">
           <main
             id="main"
-            className={cx("min-h-0 min-w-0 flex-1", isAssistant ? "flex flex-col overflow-hidden" : "overflow-y-auto", sideMaximized && "lg:hidden")}
+            className={cx("min-h-0 min-w-0 flex-1", isAssistant || isDesk ? "flex flex-col overflow-hidden" : "overflow-y-auto", sideMaximized && "lg:hidden")}
           >
-            {isAssistant ? (
+            {isAssistant || isDesk ? (
               <Outlet />
             ) : (
               <div className="mx-auto w-full max-w-[1120px] px-5 pb-16 pt-7 md:px-8">
@@ -281,7 +274,7 @@ export function AppShell() {
               </div>
             )}
           </main>
-          <SideView />
+          {!isDesk && <SideView />}
         </div>
       </div>
       <FloatingWindows />

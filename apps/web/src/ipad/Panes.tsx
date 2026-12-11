@@ -39,7 +39,10 @@ export const MIN_RATIO = 0.28;
 export const MAX_RATIO = 0.72;
 export const clampRatio = (r: number) => Math.min(MAX_RATIO, Math.max(MIN_RATIO, r));
 
-/** The slim title strip over each half of the split, showing which half your next tap opens into. */
+/**
+ * A folder tab over each side. The side your next tap opens into wears an outlined tab joined to
+ * its pages; the other side's tab is quiet text.
+ */
 export function PaneBar({
   material,
   course,
@@ -54,18 +57,26 @@ export function PaneBar({
   readonly onClose: () => void;
 }) {
   const color = course ? COURSE_COLOR[course.color] : null;
+  const count = material?.notebook?.pages.length ?? material?.pageCount ?? 0;
   return (
-    <div className={cx("flex h-9 flex-none items-center gap-2 border-b px-3 text-xs", focused ? "border-primary/60 bg-background" : "border-border/70 bg-muted/40 text-muted-foreground")}>
-      {course && <span className={cx("font-mono font-semibold", color?.text)}>{course.code}</span>}
-      <span className={cx("min-w-0 flex-1 truncate", focused && "font-medium")}>{material?.title ?? "Empty"}</span>
-      {material && material.pageCount > 0 && (
-        <span className="tabular-nums text-muted-foreground">
-          {page}/{material.pageCount}
-        </span>
-      )}
-      <button type="button" aria-label="Close this side" onClick={onClose} className="-mr-1.5 grid size-7 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground">
-        <X className="size-3.5" />
-      </button>
+    <div className="flex h-8 flex-none items-end border-b-[1.5px] border-input bg-background px-3">
+      <div
+        className={cx(
+          "-mb-[1.5px] flex h-[27px] min-w-0 max-w-full items-center gap-2 rounded-t-[9px] border-[1.5px] border-b-0 pr-1.5 pl-3 text-[0.8rem]",
+          focused ? "hz-desk border-input text-foreground" : "border-transparent text-muted-foreground",
+        )}
+      >
+        {course && <span className={cx("flex-none font-mono text-xs font-bold", color?.text)}>{course.code}</span>}
+        <span className="min-w-0 truncate font-display text-sm font-bold">{material?.title ?? "Empty"}</span>
+        {material && count > 0 && (
+          <span className={cx("flex-none tabular-nums", focused ? "text-muted-foreground" : "text-muted-foreground/70")}>
+            {page} / {count}
+          </span>
+        )}
+        <button type="button" aria-label="Close this side" onClick={onClose} className="grid size-6 flex-none cursor-pointer place-items-center rounded-md text-muted-foreground/70 hover:bg-accent hover:text-foreground">
+          <X className="size-3.5" />
+        </button>
+      </div>
     </div>
   );
 }
@@ -89,19 +100,29 @@ export function EmptyPane({
   return (
     <div className="hz-desk flex flex-1 items-center justify-center p-6">
       <div className="w-full max-w-xs">
-        <p className="text-sm font-medium">{heading ?? (course ? `Notes for ${course.code}` : "Your notes")}</p>
-        <div className="mt-3 space-y-1">
-          {notebooks.slice(0, 5).map((m) => (
-            <button key={m.id} type="button" onClick={() => onOpen(m)} className="flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-lg bg-background px-3 text-left text-sm shadow-xs ring-1 ring-border/60">
-              <NotebookPen className="size-4 flex-none text-muted-foreground" />
-              <span className="min-w-0 flex-1 truncate">{m.title}</span>
-            </button>
-          ))}
-          <button type="button" onClick={onNew} className="flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 text-left text-sm font-medium text-primary hover:bg-background/70">
-            <Plus className="size-4 flex-none" /> New notebook
+        <p className="font-display text-xl font-bold">{heading ?? (course ? `Notes for ${course.code}` : "Your notes")}</p>
+        {notebooks.length > 0 && (
+          <ul className="mt-4 overflow-hidden rounded-xl border-[1.5px] border-border bg-card">
+            {notebooks.slice(0, 5).map((m) => (
+              <li key={m.id} className="border-b-[1.5px] border-border last:border-b-0">
+                <button type="button" onClick={() => onOpen(m)} className="flex min-h-12 w-full cursor-pointer items-center gap-3 px-3.5 text-left text-sm font-medium hover:bg-accent">
+                  <NotebookPen className="size-4 flex-none text-muted-foreground" />
+                  <span className="min-w-0 flex-1 truncate">{m.title}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={onNew}
+            className="flex h-10 cursor-pointer items-center gap-2 rounded-[10px] border-[1.5px] border-(--button-edge) bg-(--button) px-4 text-sm font-semibold text-(--button-foreground)"
+          >
+            <Plus className="size-4" /> New notebook
           </button>
-          <button type="button" onClick={onLibrary} className="flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 text-left text-sm font-medium text-foreground hover:bg-background/70">
-            <PanelLeft className="size-4 flex-none text-muted-foreground" /> Open from the library
+          <button type="button" onClick={onLibrary} className="flex h-10 cursor-pointer items-center gap-2 rounded-[10px] px-3 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-foreground">
+            <PanelLeft className="size-4" /> Library
           </button>
         </div>
       </div>

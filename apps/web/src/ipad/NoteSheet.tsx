@@ -123,7 +123,7 @@ export function NoteSheet({
                   className="flex cursor-pointer flex-col items-center gap-1 text-xs text-muted-foreground"
                 >
                   <span
-                    className={cx("block h-20 w-[3.9rem] rounded-[3px] bg-white shadow-sm ring-1", draft.paper === paper ? "ring-2 ring-primary" : "ring-black/10")}
+                    className={cx("block h-20 w-[3.9rem] hz-paper rounded-[3px] shadow-sm ring-1", draft.paper === paper ? "ring-2 ring-primary" : "ring-black/10")}
                     style={paperBackground(paper, 62)}
                   />
                   <span className={cx(draft.paper === paper && "font-medium text-foreground")}>{PAPER_LABEL[paper]}</span>

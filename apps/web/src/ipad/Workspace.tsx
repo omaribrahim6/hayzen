@@ -1,12 +1,17 @@
-import type { ChatContextItem, Course, CourseId, CourseMaterial, DeskView, MaterialAnnotation, MaterialId, NoteFolder, NotebookPaper } from "@hayzen/contracts";
-import { BookOpen, Columns2, LassoSelect, MonitorDown, PanelLeft, Sparkles } from "lucide-react";
+import type { ChatContextItem, Course, CourseId, CourseMaterial, DeskView, MaterialAnnotation, MaterialId, NoteFolder, NotebookPaper, SemesterView } from "@hayzen/contracts";
+import { buildDayTimeline, getLocalParts, selectToday } from "@hayzen/core";
+import { CalendarDays, Columns2, LassoSelect, MonitorDown, PanelLeft, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { COURSE_COLOR, cx } from "~/lib/format";
 import { isLassoSelection, lassoBounds, renderLassoImage, selectionContextItem, textInLasso, type LassoPoint } from "~/lib/lasso";
 import { acquirePdf, pageTextRuns } from "~/pdf/pdfjs";
 import { errorMessage, type LiveRpcClient, type TransportStatus } from "~/rpc/client";
 import { AnnotationSync, useAnnotations, usePendingCount } from "./annotations";
+import { HayzenMark } from "~/components/HayzenMark";
 import { AskPanel } from "./AskPanel";
+import { CalendarSheet } from "./CalendarSheet";
+import { DeskHome } from "./DeskHome";
+import { classBar, classMaterials, todaysNotebookTitle, useClock, type ClassBar } from "./classMode";
 import { useInkActions } from "./inkActions";
 import { useSystemUndo } from "./systemUndo";
 import { DEFAULT_TOOL, type Tool } from "./InkSurface";
@@ -17,6 +22,7 @@ import { NoteSheet, type NoteDraft } from "./NoteSheet";
 import type { PageStackHandle } from "./PageStack";
 import { pen } from "./palm";
 import { clampRatio, closePane, EmptyPane, PaneBar, PaneFrame, SplitDivider, toggleSplit, type Side } from "./Panes";
+import { TodayList } from "./TodayList";
 import { Toolbar, ToolButton } from "./Toolbar";
 
 const OPEN_KEY = "hayzen.ipad.open";
@@ -61,7 +67,8 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
   const pending = usePendingCount(sync);
 
   // ── Semester + files ──
-  const [courses, setCourses] = useState<ReadonlyArray<Course>>([]);
+  const [semester, setSemester] = useState<SemesterView | null>(null);
+  const courses: ReadonlyArray<Course> = semester?.courses ?? [];
   const [materials, setMaterials] = useState<ReadonlyArray<CourseMaterial>>([]);
   const [folders, setFolders] = useState<ReadonlyArray<NoteFolder>>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -72,7 +79,7 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
         transport.call("materials.list", {}),
         transport.call("folders.list", {}),
       ]);
-      setCourses(semester.courses);
+      setSemester(semester);
       setMaterials(list);
       setFolders(folderList);
       setLoadError(null);
@@ -249,6 +256,38 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
     }
   };
 
+  // ── Class mode: the class on now, and its lecture beside today's notes in one tap ──
+  const now = useClock();
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const bar = useMemo(() => (semester ? classBar(selectToday(semester, now, tz).nextClass, getLocalParts(now, tz).minutesOfDay) : null), [semester, now, tz]);
+  const local = getLocalParts(now, tz);
+  const today = useMemo(() => (semester ? buildDayTimeline(semester, local.date, now, tz) : []), [semester, local.date, now, tz]);
+  const barCourse = bar?.class.course;
+  const barPair = barCourse ? classMaterials(materials, barCourse.id, todaysNotebookTitle(now)) : null;
+  const barOpen = Boolean(
+    barPair?.notebook &&
+      (barPair.lecture ? ids.left === barPair.lecture.id && split && ids.right === barPair.notebook.id : ids.left === barPair.notebook.id),
+  );
+  const openClass = async () => {
+    if (!barCourse || !barPair) return;
+    setActionError(null);
+    try {
+      let notebook = barPair.notebook;
+      if (!notebook) {
+        notebook = await transport.call("notebooks.create", { title: todaysNotebookTitle(now), paper: "lined", courseId: barCourse.id });
+        replaceMaterial(notebook);
+      }
+      if (!barPair.lecture) {
+        applyPanes({ left: notebook.id, right: null, split: false, focus: "left" });
+        return;
+      }
+      await open(barPair.lecture, 1, "left");
+      applyPanes({ left: barPair.lecture.id, right: notebook.id, split: true, focus: "right" });
+    } catch (err) {
+      setActionError(`Couldn't open ${barCourse.code}: ${errorMessage(err)}`);
+    }
+  };
+
   // ── Tools ──
   const [tool, setTool] = useState<Tool>(DEFAULT_TOOL);
   const [penColor, setPenColor] = useState<string>(PEN_COLORS[0]);
@@ -274,6 +313,7 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
 
   // ── Lasso → Ask Hayzen ──
   const [askOpen, setAskOpen] = useState(false);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [selection, setSelection] = useState<ChatContextItem | null>(null);
   const lasso = async (side: Side, m: CourseMaterial, page: number, points: ReadonlyArray<LassoPoint>) => {
     const scope = split ? document.querySelector(`[data-pane="${side}"]`) : document;
@@ -372,40 +412,68 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
       </div>
     );
   } else if (docs.left) {
-    body = renderDoc("left");
+    body = (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <PaneBar material={docs.left} course={courseOf(docs.left)} page={pages.left} focused onClose={() => show("left", null)} />
+        {renderDoc("left")}
+      </div>
+    );
   } else {
     body = (
-      <Notice>
-        <span className="flex flex-col items-center gap-3 text-center">
-          <BookOpen className="size-6" />
-          {loadError ?? "Open a lecture or notebook from the library."}
-        </span>
-      </Notice>
+      <DeskHome
+        course={barCourse}
+        courses={courses}
+        materials={materials}
+        message={loadError}
+        onOpen={(m) => void open(m, 1, "left")}
+        onNew={() => newNotebook(barCourse?.id)}
+        onLibrary={() => setLibraryOpen(true)}
+      />
     );
   }
 
-  const single = split ? null : docs.left;
-  const singleCourse = courseOf(single);
-  const color = singleCourse ? COURSE_COLOR[singleCourse.color] : null;
+  const writingOpen = Boolean(docs.left || docs.right);
+  const changes = semester?.changes.filter((c) => c.status === "pending") ?? [];
 
   return (
     <div className="relative flex h-full flex-col bg-background text-foreground">
-      <header className="hz-safe-top z-30 flex-none border-b border-border/70 bg-background/95 backdrop-blur">
-        <div className="flex h-14 items-center gap-1.5 px-2">
-          <ToolButton icon={PanelLeft} label="Library" onClick={() => setLibraryOpen(true)} />
+      <header className="hz-safe-top relative z-30 flex-none border-b-[1.5px] border-border bg-card">
+        <div className="flex h-[52px] items-center gap-1.5 px-2.5">
+          <HayzenMark className="mr-1.5 ml-1 h-[19px] w-[22px] text-foreground" />
+          <span className="relative flex-none">
+            <ToolButton icon={PanelLeft} label={changes.length > 0 ? `Library, today and ${changes.length} changes to approve` : "Library, today and calendar"} onClick={() => setLibraryOpen(true)} />
+            {changes.length > 0 && <span aria-hidden className="pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full bg-foreground ring-2 ring-card" />}
+          </span>
           <ToolButton icon={Columns2} label={split ? "Show one side" : "Lecture and notes side by side"} active={split} onClick={() => setSplit(!split)} />
-          <div className="min-w-0 flex-1 pl-1">
-            {single && (
-              <>
-                <p className="truncate text-[0.9rem] font-medium leading-tight">{single.title}</p>
-                <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-                  {singleCourse && <span className={cx("font-mono font-medium", color?.text)}>{singleCourse.code}</span>}
-                  <span className="tabular-nums">
-                    Page {pages.left}
-                    {single.pageCount > 0 ? ` of ${single.pageCount}` : ""}
-                  </span>
-                </p>
-              </>
+          {bar && <ClassStrip bar={bar} />}
+          <div className="flex min-w-0 flex-1 justify-center-safe px-4">
+            {writingOpen && (
+              <Toolbar
+                tool={tool}
+                onTool={setTool}
+                penColor={penColor}
+                penWidth={penWidth}
+                highlighter={highlighter}
+                onPen={(c, w) => {
+                  setPenColor(c);
+                  setPenWidth(w);
+                  setTool({ kind: "pen", color: c, width: w });
+                }}
+                onHighlighter={(i) => {
+                  setHighlighter(i);
+                  setTool({ kind: "highlighter", index: i });
+                }}
+                fingerDraws={fingerDraws}
+                onFingerDraws={(on) => {
+                  setFingerDraws(on);
+                  writePref(FINGER_KEY, on ? "1" : "0");
+                }}
+                canUndo={ink.canUndo}
+                canRedo={ink.canRedo}
+                onUndo={ink.undo}
+                onRedo={ink.redo}
+                extraTools={<ToolButton icon={LassoSelect} label="Lasso: circle anything to ask about it" active={tool.kind === "lasso"} onClick={() => setTool({ kind: "lasso" })} />}
+              />
             )}
           </div>
           {deskDoc && deskPane && !deskIsHere && (
@@ -413,40 +481,21 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
               type="button"
               onClick={() => void open(deskDoc, deskPane.pageNumber)}
               title={`Open ${deskDoc.title}, page ${deskPane.pageNumber}, from your computer`}
-              className="flex h-9 max-w-56 flex-none cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground ring-1 ring-border hover:bg-accent hover:text-foreground"
+              className="flex h-9 max-w-48 flex-none cursor-pointer items-center gap-1.5 rounded-[10px] border-[1.5px] border-border px-2.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
             >
               <MonitorDown className="size-4 flex-none" />
-              <span className="truncate max-lg:hidden">{deskDoc.title}</span>
-              <span className="lg:hidden">From computer</span>
+              <span className="truncate">From computer</span>
             </button>
           )}
-          {(docs.left || docs.right) && (
-            <Toolbar
-              tool={tool}
-              onTool={setTool}
-              penColor={penColor}
-              penWidth={penWidth}
-              highlighter={highlighter}
-              onPen={(c, w) => {
-                setPenColor(c);
-                setPenWidth(w);
-                setTool({ kind: "pen", color: c, width: w });
-              }}
-              onHighlighter={(i) => {
-                setHighlighter(i);
-                setTool({ kind: "highlighter", index: i });
-              }}
-              fingerDraws={fingerDraws}
-              onFingerDraws={(on) => {
-                setFingerDraws(on);
-                writePref(FINGER_KEY, on ? "1" : "0");
-              }}
-              canUndo={ink.canUndo}
-              canRedo={ink.canRedo}
-              onUndo={ink.undo}
-              onRedo={ink.redo}
-              extraTools={<ToolButton icon={LassoSelect} label="Lasso: circle anything to ask about it" active={tool.kind === "lasso"} onClick={() => setTool({ kind: "lasso" })} />}
-            />
+          {bar && !barOpen && (
+            <button
+              type="button"
+              onClick={() => void openClass()}
+              className="h-9 flex-none cursor-pointer rounded-[10px] border-[1.5px] border-(--button-edge) bg-(--surface-raised) px-3 text-[0.8rem] font-bold"
+            >
+              <span className="max-lg:hidden">{barPair?.lecture ? "Open lecture and notes" : "Open today's notes"}</span>
+              <span className="lg:hidden">Open class</span>
+            </button>
           )}
           <ToolButton icon={Sparkles} label="Ask Hayzen" active={askOpen} onClick={() => setAskOpen(!askOpen)} />
           <ConnectionDot status={status} pending={pending} />
@@ -470,6 +519,23 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
             downloading={downloading}
             onOpen={(m) => void open(m)}
             onClose={() => setLibraryOpen(false)}
+            top={
+              semester && (
+                <div className="mb-2 border-b-[1.5px] border-border pb-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLibraryOpen(false);
+                      setCalendarOpen(true);
+                    }}
+                    className="flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 text-left text-sm font-medium hover:bg-accent/70"
+                  >
+                    <CalendarDays className="size-4.5 text-muted-foreground" /> Calendar
+                  </button>
+                  <TodayList transport={transport} semester={semester} today={today} nowMin={local.minutesOfDay} changes={changes} />
+                </div>
+              )
+            }
             onNewNotebook={(courseId, folderId) => newNotebook(courseId, folderId)}
             onNewFolder={(courseId) => setSheet({ kind: "folder", name: "", courseId })}
             onEditNotebook={(m) => setSheet({ kind: "notebook", id: m.id, title: m.title, courseId: m.courseId, folderId: m.folderId, paper: "lined" })}
@@ -478,6 +544,8 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
           <button type="button" aria-label="Close library" className="flex-1 cursor-default bg-black/25" onClick={() => setLibraryOpen(false)} />
         </div>
       )}
+
+      {calendarOpen && semester && <CalendarSheet semester={semester} now={now} tz={tz} onClose={() => setCalendarOpen(false)} />}
 
       {askOpen && (
         <AskPanel
@@ -500,6 +568,24 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
   );
 }
 
+/** The class on now or about to start, in the top bar: which, where (when there's room), and how long. */
+function ClassStrip({ bar }: { readonly bar: ClassBar }) {
+  const { meeting, course } = bar.class;
+  const color = course ? COURSE_COLOR[course.color] : null;
+  return (
+    <div className="ml-1.5 flex min-w-0 flex-none items-center gap-2 text-[0.8rem] whitespace-nowrap" title={meeting.location ?? undefined}>
+      <span aria-hidden className={cx("h-4 w-1 flex-none rounded-full", color?.bar)} />
+      <span className={cx("font-mono font-bold", color?.text)}>{course?.code}</span>
+      {meeting.location && <span className="text-muted-foreground max-xl:hidden">{meeting.location} ·</span>}
+      {bar.kind === "now" ? (
+        <span className="font-semibold tabular-nums">{bar.minutesLeft} min left</span>
+      ) : (
+        <span className="text-muted-foreground">{bar.startsIn <= 0 ? "starting now" : `in ${bar.startsIn} min`}</span>
+      )}
+    </div>
+  );
+}
+
 function ConnectionDot({ status, pending }: { readonly status: TransportStatus; readonly pending: number }) {
   const online = status.kind === "open";
   const label = online
@@ -510,7 +596,7 @@ function ConnectionDot({ status, pending }: { readonly status: TransportStatus; 
   return (
     <span className="flex flex-none items-center gap-1.5 px-2 text-xs text-muted-foreground" title={label} role="status" aria-label={label}>
       <span className={cx("size-2 rounded-full", online ? (pending > 0 ? "bg-amber-400" : "bg-emerald-500") : "bg-red-500")} />
-      {!online && <span className="hidden sm:inline">{pending > 0 ? `Offline · ${pending}` : "Offline"}</span>}
+      {!online && <span className="max-lg:hidden">{pending > 0 ? `Offline · ${pending}` : "Offline"}</span>}
     </span>
   );
 }

@@ -84,6 +84,7 @@ import { downloadText } from "~/lib/download";
 import { THEME_PRESETS, type ThemeSwatch } from "~/lib/themes";
 import { ThemeGallery } from "~/components/ThemeGallery";
 import { QrCode } from "~/components/QrCode";
+import { ProviderLogo } from "~/components/ProviderLogo";
 import { useThemeGallery } from "~/lib/useThemeGallery";
 import { themePreference, useHayzen, useNow, useStudy, useUi, type ThemePreference } from "~/state/store";
 
@@ -1093,6 +1094,7 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
           className={cx("size-3.5 flex-none text-muted-foreground transition-transform", open && "rotate-90")}
         />
         <span className={cx("size-1.5 flex-none rounded-full", ready ? "bg-success" : "border border-muted-foreground/60")} />
+        <ProviderLogo id={p.id} />
         <span className="text-sm font-medium text-foreground">{p.label}</span>
         <KeyBadge p={p} />
         {p.isDefault && (
@@ -1544,7 +1546,7 @@ function DevicesGroup() {
                 <div className="relative flex-none self-center sm:self-start">
                   <div
                     className={cx(
-                      "overflow-hidden rounded-xl bg-white p-2 shadow-xs ring-1 ring-border transition-opacity",
+                      "overflow-hidden rounded-xl bg-white p-2 shadow-xs ring-1 ring-border transition-opacity dark:folder:bg-[#e9e6dd] dark:folder:ring-0 dark:folder:[--qr-paper:#e9e6dd]",
                       grantExpired && "opacity-25",
                     )}
                   >
@@ -1561,20 +1563,24 @@ function DevicesGroup() {
                 </div>
 
                 <div className="min-w-0 flex-1 space-y-2.5 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium text-foreground">Scan with your iPad Camera</span>
-                    <span className="font-mono text-[0.72rem] text-muted-foreground">
-                      {grantExpired ? "Expired" : `Expires in ${formatCountdown(grantRemainingMs)}`}
-                    </span>
-                  </div>
+                  <span className="block font-medium text-foreground folder:font-display folder:text-base folder:font-bold">Scan with your iPad Camera</span>
 
-                  <ol className="list-decimal space-y-1 pl-4 text-muted-foreground">
-                    <li>Make sure your iPad is on the same Wi-Fi network.</li>
-                    <li>Point the Camera app at the QR code and tap the Safari banner.</li>
-                    <li>
-                      Tap <strong className="font-medium text-foreground">Share &rarr; Add to Home Screen</strong>, then open Hayzen from the Home Screen. It runs full screen and stays paired.
-                    </li>
+                  <ol className="list-decimal space-y-1 pl-4 text-muted-foreground folder:list-none folder:space-y-2.5 folder:pl-0 folder:text-[0.8125rem] folder:text-foreground/85">
+                    {[
+                      <>Make sure your iPad is on the same Wi-Fi network.</>,
+                      <>Point the Camera app at the QR code and tap the Safari banner.</>,
+                      <>
+                        Tap <strong className="font-medium text-foreground folder:font-bold">Share &rarr; Add to Home Screen</strong>, then open Hayzen from the Home Screen. It runs full screen and stays paired.
+                      </>,
+                    ].map((step, i) => (
+                      <li key={i} className="folder:flex folder:items-start folder:gap-3">
+                        <span className="hidden size-6 flex-none place-items-center rounded-[7px] border-[1.5px] border-input bg-(--surface-raised) text-[0.7rem] font-bold text-foreground folder:grid">{i + 1}</span>
+                        <span className="folder:pt-0.5">{step}</span>
+                      </li>
+                    ))}
                   </ol>
+
+                  <span className="block font-mono text-[0.72rem] text-muted-foreground">{grantExpired ? "Expired" : `Expires in ${formatCountdown(grantRemainingMs)}`}</span>
 
                   {targets.length > 1 && (
                     <div className="space-y-1 pt-0.5">
