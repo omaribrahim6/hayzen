@@ -79,7 +79,18 @@ function Code({ course }: { readonly course: Course | undefined }) {
   return <span className={cx("rounded px-1 py-px font-mono text-xs font-semibold", COURSE_COLOR[course.color].chip)}>{course.code}</span>;
 }
 
-function ChangeRow({ change, course, transport }: { readonly change: Change; readonly course: Course | undefined; readonly transport: LiveRpcClient }) {
+/** One change waiting for an OK, with Update and Keep current. */
+export function ChangeRow({
+  change,
+  course,
+  transport,
+  label = true,
+}: {
+  readonly change: Change;
+  readonly course: Course | undefined;
+  readonly transport: LiveRpcClient;
+  readonly label?: boolean;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const act = async (method: "change.approve" | "change.dismiss") => {
@@ -95,7 +106,7 @@ function ChangeRow({ change, course, transport }: { readonly change: Change; rea
   const isNew = change.field === "new_assessment" || change.field === "new_task";
   return (
     <li className="flex gap-3 py-2">
-      <span className="w-16 flex-none text-xs text-muted-foreground">Needs OK</span>
+      {label && <span className="w-16 flex-none text-xs text-muted-foreground">Needs OK</span>}
       <div className="min-w-0 flex-1">
         <p>
           <Code course={course} /> {change.entityTitle}

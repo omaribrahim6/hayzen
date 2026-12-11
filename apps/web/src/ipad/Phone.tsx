@@ -8,6 +8,7 @@ import { findNextClass } from "~/lib/schedule";
 import { todayLead } from "~/lib/todayLead";
 import { errorMessage, type LiveRpcClient } from "~/rpc/client";
 import { AskPanel } from "./AskPanel";
+import { ChangeRow } from "./TodayMenu";
 import { clockOf, useClock } from "./classMode";
 
 type Tab = "today" | "courses" | "ask";
@@ -61,7 +62,7 @@ export function PhoneApp({ transport }: { readonly transport: LiveRpcClient }) {
           {!semester ? (
             <p className="pt-16 text-center text-sm text-muted-foreground">{error ?? "Loading…"}</p>
           ) : tab === "today" ? (
-            <TodayTab semester={semester} />
+            <TodayTab semester={semester} transport={transport} />
           ) : (
             <CoursesTab semester={semester} />
           )}
@@ -85,7 +86,8 @@ export function PhoneApp({ transport }: { readonly transport: LiveRpcClient }) {
   );
 }
 
-function TodayTab({ semester }: { readonly semester: SemesterView }) {
+function TodayTab({ semester, transport }: { readonly semester: SemesterView; readonly transport: LiveRpcClient }) {
+  const changes = semester.changes.filter((c) => c.status === "pending");
   const now = useClock();
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const local = getLocalParts(now, tz);
@@ -110,6 +112,16 @@ function TodayTab({ semester }: { readonly semester: SemesterView }) {
         </h1>
         {lead.follow && <p className="mt-1.5 text-sm text-muted-foreground">{lead.follow}</p>}
       </header>
+      {changes.length > 0 && (
+        <section className="mt-2">
+          <h2 className="mb-1 text-xs font-medium text-muted-foreground">Needs your OK</h2>
+          <ul className="divide-y divide-border/70">
+            {changes.slice(0, 3).map((c) => (
+              <ChangeRow key={c.id} change={c} course={semester.courses.find((x) => x.id === c.courseId)} transport={transport} label={false} />
+            ))}
+          </ul>
+        </section>
+      )}
       <DayList title="Today" entries={today} isToday />
       <DayList title="Tomorrow" entries={next} isToday={false} />
     </>
