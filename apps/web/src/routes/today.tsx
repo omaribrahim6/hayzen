@@ -514,7 +514,7 @@ function Lead({ lead, date }: { readonly lead: TodayLead; readonly date: string 
   return (
     <header className="mb-7">
       <p className="nums text-[0.8125rem] text-fg-muted">{date}</p>
-      <h1 className="mt-1 max-w-[34ch] text-[1.75rem] font-semibold leading-[1.15] tracking-[-0.02em] text-balance">
+      <h1 className="mt-1 max-w-[34ch] font-display text-[2rem] font-bold leading-[1.1] text-balance">
         {lead.headline}
         {lead.place && <span className="text-fg-muted"> in {lead.place}</span>}.
       </h1>

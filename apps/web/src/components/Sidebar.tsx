@@ -645,8 +645,8 @@ export function Sidebar() {
         )}
       >
         <div className="drag-region flex h-(--titlebar-h) flex-none items-center gap-2 pl-(--titlebar-pad-left) pr-3">
-          <HayzenMark className="h-[18px] w-5 text-sidebar-foreground" />
-          <span className="text-sm font-semibold tracking-tight">Hayzen</span>
+          <HayzenMark className="h-[22px] w-[26px] text-sidebar-foreground" />
+          <span className="font-display text-[1.2rem] font-bold leading-none">Hayzen</span>
           <Button size="icon-sm" variant="ghost" className="ml-auto" onClick={() => setSidebarOpen(false)} aria-label="Collapse sidebar" title={`Collapse sidebar (${MOD_KEY}+B)`}>
             <PanelLeftClose />
           </Button>

@@ -110,7 +110,7 @@ function TodayTab({ semester }: { readonly semester: SemesterView }) {
       <header className="pb-5 pt-6">
         <HayzenMark className="mb-5 h-5 w-6" />
         <p className="text-xs text-muted-foreground">{formatDay(local.date, { weekday: "long", month: "long", day: "numeric" })}</p>
-        <h1 className="mt-1 text-[1.35rem] font-semibold leading-snug tracking-tight">
+        <h1 className="mt-1 font-display text-[1.6rem] font-bold leading-tight">
           {lead.headline}
           {lead.place && <span className="text-muted-foreground"> in {lead.place}.</span>}
         </h1>
@@ -182,7 +182,7 @@ function CoursesTab({ semester }: { readonly semester: SemesterView }) {
   );
   return (
     <>
-      <h1 className="pb-4 pt-6 text-[1.35rem] font-semibold tracking-tight">Courses</h1>
+      <h1 className="pb-4 pt-6 font-display text-[1.6rem] font-bold">Courses</h1>
       <ul className="divide-y divide-border/70">
         {rows.map(({ course, percent, next }) => (
           <li key={course.id} className="flex gap-3 py-3">

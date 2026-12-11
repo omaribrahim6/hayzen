@@ -385,7 +385,7 @@ function EmptyState({ onStarter, blocked }: { readonly onStarter: (prompt: strin
   return (
     <div className="enter mx-auto flex w-full max-w-[var(--chat-width)] flex-col px-5 pb-6 pt-[min(16vh,128px)]">
       <HayzenMark className="mb-4 h-7 w-8 text-foreground" />
-      <h2 className="text-[1.4rem] font-semibold tracking-tight">What should Hayzen do?</h2>
+      <h2 className="font-display text-[2.1rem] font-bold leading-tight">What should Hayzen do?</h2>
       <p className="mt-1 text-[0.8125rem] text-fg-muted">Answers cite your {semester.termLabel || "semester"} data. Edits wait in your Inbox.</p>
       {blocked}
       {starters.length > 0 && !blocked && (
