@@ -1,4 +1,5 @@
-import type { ChatContextItem, Course, CourseId, CourseMaterial, DeskView, MaterialAnnotation, MaterialId, NoteFolder, NotebookPaper } from "@hayzen/contracts";
+import type { ChatContextItem, Course, CourseId, CourseMaterial, DeskView, MaterialAnnotation, MaterialId, NoteFolder, NotebookPaper, SemesterView } from "@hayzen/contracts";
+import { getLocalParts, selectToday } from "@hayzen/core";
 import { BookOpen, Columns2, LassoSelect, MonitorDown, PanelLeft, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { COURSE_COLOR, cx } from "~/lib/format";
@@ -7,6 +8,7 @@ import { acquirePdf, pageTextRuns } from "~/pdf/pdfjs";
 import { errorMessage, type LiveRpcClient, type TransportStatus } from "~/rpc/client";
 import { AnnotationSync, useAnnotations, usePendingCount } from "./annotations";
 import { AskPanel } from "./AskPanel";
+import { classBar, classMaterials, todaysNotebookTitle, useClock, type ClassBar } from "./classMode";
 import { useInkActions } from "./inkActions";
 import { useSystemUndo } from "./systemUndo";
 import { DEFAULT_TOOL, type Tool } from "./InkSurface";
@@ -61,7 +63,8 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
   const pending = usePendingCount(sync);
 
   // ── Semester + files ──
-  const [courses, setCourses] = useState<ReadonlyArray<Course>>([]);
+  const [semester, setSemester] = useState<SemesterView | null>(null);
+  const courses: ReadonlyArray<Course> = semester?.courses ?? [];
   const [materials, setMaterials] = useState<ReadonlyArray<CourseMaterial>>([]);
   const [folders, setFolders] = useState<ReadonlyArray<NoteFolder>>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -72,7 +75,7 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
         transport.call("materials.list", {}),
         transport.call("folders.list", {}),
       ]);
-      setCourses(semester.courses);
+      setSemester(semester);
       setMaterials(list);
       setFolders(folderList);
       setLoadError(null);
@@ -246,6 +249,33 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
       requestAnimationFrame(() => stacks.current[side]?.scrollToPage(notebookPages.length));
     } catch (err) {
       setActionError(`Couldn't add a page: ${errorMessage(err)}`);
+    }
+  };
+
+  // ── Class mode: the class on now, and its lecture beside today's notes in one tap ──
+  const now = useClock();
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const bar = useMemo(() => (semester ? classBar(selectToday(semester, now, tz).nextClass, getLocalParts(now, tz).minutesOfDay) : null), [semester, now, tz]);
+  const barCourse = bar?.class.course;
+  const barPair = barCourse ? classMaterials(materials, barCourse.id, todaysNotebookTitle(now)) : null;
+  const barOpen = Boolean(barPair && (!barPair.lecture || ids.left === barPair.lecture.id) && barPair.notebook && split && ids.right === barPair.notebook.id);
+  const openClass = async () => {
+    if (!barCourse || !barPair) return;
+    setActionError(null);
+    try {
+      let notebook = barPair.notebook;
+      if (!notebook) {
+        notebook = await transport.call("notebooks.create", { title: todaysNotebookTitle(now), paper: "lined", courseId: barCourse.id });
+        replaceMaterial(notebook);
+      }
+      if (!barPair.lecture) {
+        applyPanes({ left: notebook.id, right: null, split: false, focus: "left" });
+        return;
+      }
+      await open(barPair.lecture, 1, "left");
+      applyPanes({ left: barPair.lecture.id, right: notebook.id, split: true, focus: "right" });
+    } catch (err) {
+      setActionError(`Couldn't open ${barCourse.code}: ${errorMessage(err)}`);
     }
   };
 
@@ -451,6 +481,7 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
           <ToolButton icon={Sparkles} label="Ask Hayzen" active={askOpen} onClick={() => setAskOpen(!askOpen)} />
           <ConnectionDot status={status} pending={pending} />
         </div>
+        {bar && <ClassStrip bar={bar} opened={barOpen} hasLecture={Boolean(barPair?.lecture)} onOpen={() => void openClass()} />}
         {actionError && (
           <p className="border-t border-border/70 bg-error-surface px-4 py-1.5 text-xs text-destructive-foreground" role="alert">
             {actionError}
@@ -496,6 +527,27 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
       )}
 
       {sheet && <NoteSheet draft={sheet} courses={courses} folders={folders} onSave={saveDraft} onDelete={deleteDraft} onClose={() => setSheet(null)} />}
+    </div>
+  );
+}
+
+function ClassStrip({ bar, opened, hasLecture, onOpen }: { readonly bar: ClassBar; readonly opened: boolean; readonly hasLecture: boolean; readonly onOpen: () => void }) {
+  const { meeting, course } = bar.class;
+  const color = course ? COURSE_COLOR[course.color] : null;
+  const when = bar.kind === "now" ? `${bar.minutesLeft} min left` : bar.startsIn <= 0 ? "starting" : `starts in ${bar.startsIn} min`;
+  return (
+    <div className="flex h-10 items-center gap-2 border-t border-border/70 px-4 text-sm">
+      <span aria-hidden className={cx("h-4 w-1 flex-none rounded-full", color?.bar)} />
+      <span className={cx("font-mono font-semibold", color?.text)}>{course?.code}</span>
+      <span className="min-w-0 truncate text-muted-foreground">
+        {meeting.location ? `${meeting.location} · ` : ""}
+        <span className={cx("tabular-nums", bar.kind === "now" ? "text-foreground" : "")}>{when}</span>
+      </span>
+      {!opened && (
+        <button type="button" onClick={onOpen} className="ml-auto flex h-8 flex-none cursor-pointer items-center rounded-lg px-3 text-[0.8rem] font-medium ring-1 ring-border hover:bg-accent">
+          {hasLecture ? "Open lecture and notes" : "Open today's notes"}
+        </button>
+      )}
     </div>
   );
 }
