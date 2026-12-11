@@ -10,13 +10,14 @@ import {
   type WorkloadWeekBucket,
 } from "@hayzen/core";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Flame, MapPin, Timer } from "lucide-react";
+import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, MapPin, Timer } from "lucide-react";
 import { useMemo, useState } from "react";
 import { CourseTag, EmptyNote, HandInTag, PageHeader, Section, SourceChip, UrgencyTag } from "~/components/bits";
 import { Button } from "~/components/ui/button";
 import { COURSE_COLOR, countdownLabel, cx, daysBetween, durationLabel, formatDay, MEETING_KIND_SHORT, meetingOccursOn, WEEK_ORDER, weekdayOf, clockLabel, dueLabel, submittedLabel } from "~/lib/format";
 import { useCalendarExport } from "~/lib/calendarExport";
 import { monthStart, monthWeeks } from "~/lib/month";
+import { workloadNote } from "~/lib/workload";
 import { examCourse } from "~/lib/schedule";
 import { useHayzen, useNow, useSemester } from "~/state/store";
 import { ExamConflictList, SubmitButton, useUpcomingExamConflicts } from "./today";
@@ -338,75 +339,28 @@ const LEVEL_STYLE: Readonly<Record<WorkloadWeekBucket["level"], { readonly label
   crunch: { label: "Crunch", chip: "bg-bad-soft text-bad", bar: "bg-bad" },
 };
 
-/**
- * The next four weeks of deadlines and exams, bucketed by `computeWorkloadHeatmap`, plus any
- * exam conflicts. Renders nothing when every week is light and no exams collide.
- */
-function CrunchStrip() {
+/** The coming weeks in one sentence, plus any exam conflicts. Nothing when every week is light. */
+function WorkloadLine() {
   const semester = useSemester();
   const now = useNow();
   const { settings } = useHayzen();
   const tz = settings?.timezone ?? "America/Toronto";
   const weeks = useMemo(() => computeWorkloadHeatmap(semester, now, tz, 4), [semester, now, tz]);
   const conflicts = useUpcomingExamConflicts();
-  const busy = weeks.some((w) => w.level === "heavy" || w.level === "crunch");
-  if (!busy && conflicts.length === 0) return null;
-
+  const note = workloadNote(weeks, (a, b) => `${formatDay(a, { month: "short", day: "numeric" })} – ${formatDay(b, { month: "short", day: "numeric" })}`);
+  if (!note && conflicts.length === 0) return null;
+  const style = note ? LEVEL_STYLE[note.level] : null;
   return (
-    <Section
-      title="Upcoming crunch & exam conflicts"
-      icon={<Flame size={13} />}
-      aside={<span>next 4 weeks</span>}
-    >
-      <div className="card overflow-hidden">
-        <ol className="grid grid-cols-2 gap-px bg-line lg:grid-cols-4">
-          {weeks.map((w, i) => {
-            const style = LEVEL_STYLE[w.level];
-            const quiet = w.level === "light" || w.level === "moderate";
-            const assessments = w.items.length - w.examCount;
-            return (
-              <li key={w.weekStart} className={cx("relative min-w-0 bg-surface px-3 py-2.5", quiet && "text-fg-muted")}>
-                <span aria-hidden className={cx("absolute inset-x-0 top-0 h-[2px]", style.bar, quiet && "opacity-40")} />
-                <div className="flex items-center gap-1.5">
-                  <span className="nums truncate text-[0.72rem] font-medium">
-                    {i === 0 ? "Next 7 days" : `${formatDay(w.weekStart, { month: "short", day: "numeric" })} – ${formatDay(w.weekEnd, { month: "short", day: "numeric" })}`}
-                  </span>
-                  <span className={cx("chip ml-auto flex-none", style.chip)}>{style.label}</span>
-                </div>
-                <p className="nums mt-1 text-[0.7rem] text-fg-subtle">
-                  {w.items.length === 0
-                    ? "Nothing due"
-                    : [
-                        assessments > 0 ? `${assessments} due` : null,
-                        w.examCount > 0 ? `${w.examCount} exam${w.examCount === 1 ? "" : "s"}` : null,
-                        w.totalWeight > 0 ? `${Math.round(w.totalWeight)}% of grades` : null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                </p>
-                {!quiet && (
-                  <ul className="mt-1.5 space-y-0.5">
-                    {w.items.slice(0, 3).map((item, j) => (
-                      <li key={`${item.date}:${item.courseCode}:${j}`} className="flex min-w-0 items-center gap-1.5 text-[0.7rem] leading-tight">
-                        <span className="nums w-8 flex-none text-fg-subtle">{weekdayOf(item.date)}</span>
-                        <span className={cx("flex-none font-mono font-semibold", item.kind === "exam" ? "text-warn" : "text-fg")}>{item.courseCode}</span>
-                        <span className="min-w-0 truncate text-fg-muted">{item.title}</span>
-                      </li>
-                    ))}
-                    {w.items.length > 3 && <li className="pl-[2.375rem] text-[0.68rem] text-fg-subtle">+{w.items.length - 3} more</li>}
-                  </ul>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-        {conflicts.length > 0 && (
-          <div className="border-t border-line px-3.5 py-2.5">
-            <ExamConflictList conflicts={conflicts} />
-          </div>
-        )}
-      </div>
-    </Section>
+    <div className="mb-6 space-y-2">
+      {note && style && (
+        <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[0.875rem]">
+          <span className={cx("chip flex-none self-center", style.chip)}>{style.label}</span>
+          <span>{note.now}</span>
+          {note.later && <span className="text-fg-muted">{note.later}</span>}
+        </p>
+      )}
+      {conflicts.length > 0 && <ExamConflictList conflicts={conflicts} />}
+    </div>
   );
 }
 
@@ -570,7 +524,7 @@ export default function CalendarPage() {
           </>
         }
       />
-      <CrunchStrip />
+      <WorkloadLine />
       <Section title={view === "week" ? "Weekly timetable" : view === "month" ? "Deadlines and exams" : "Next two weeks"}>
         {view === "week" ? (
           <Timetable start={start} today={today} courses={courses} />
