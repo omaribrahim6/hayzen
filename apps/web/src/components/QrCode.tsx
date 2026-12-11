@@ -48,7 +48,7 @@ export function QrCode({ value, size = 176, label = "Pairing QR code", className
       shapeRendering="crispEdges"
       className={className}
     >
-      <rect width={modules} height={modules} fill="#ffffff" />
+      <rect width={modules} height={modules} style={{ fill: "var(--qr-paper, #ffffff)" }} />
       <path d={path} fill="#111113" />
     </svg>
   );
