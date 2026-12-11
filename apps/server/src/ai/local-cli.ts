@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import type { ChatMessage, SourceId } from "@hayzen/contracts";
+import type { ChatMessage, ReasoningEffort, SourceId } from "@hayzen/contracts";
 import {
   computeCgpaSummary,
   describeAvailabilityWindow,
@@ -393,9 +393,18 @@ function extractDeltaFromJsonLine(id: LocalCliProviderId, parsed: Record<string,
  * Spawns the student's locally authenticated CLI (`claude`, `agy`, or `codex`) for a single turn,
  * streams response text deltas live, and kills the subprocess on completion or cancellation (0 MB idle RAM).
  */
+/** The flags that set reasoning effort on a CLI that takes one. Codex tops out at xhigh. */
+export function effortArgs(id: LocalCliProviderId, effort: ReasoningEffort | undefined): string[] {
+  if (!effort) return [];
+  if (id === "claude_cli") return ["--effort", effort];
+  if (id === "codex_cli") return ["-c", `model_reasoning_effort=${effort === "max" ? "xhigh" : effort}`];
+  return [];
+}
+
 export async function* streamLocalCliChat(input: {
   readonly id: LocalCliProviderId;
   readonly model: string;
+  readonly effort?: ReasoningEffort | undefined;
   readonly systemPrompt: string;
   readonly contextText: string;
   readonly history: ReadonlyArray<ChatMessage>;
@@ -445,6 +454,7 @@ export async function* streamLocalCliChat(input: {
       "--tools",
       "",
       ...(useModel ? ["--model", useModel] : []),
+      ...effortArgs(input.id, input.effort),
     ];
   } else if (input.id === "agy_cli") {
     if (bin.shell) {
@@ -475,6 +485,7 @@ export async function* streamLocalCliChat(input: {
       "--skip-git-repo-check",
       "--json",
       ...(useModel ? ["--model", useModel] : []),
+      ...effortArgs(input.id, input.effort),
       "-",
     ];
   }

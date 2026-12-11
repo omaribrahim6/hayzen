@@ -33,9 +33,11 @@ import { Elapsed } from "~/components/chat/Elapsed";
 import { citationOrder } from "~/components/chat/markdown";
 import { composerMainSurfaceClassName, ComposerSurface } from "~/components/chat/ComposerSurface";
 import { MessageCopyButton } from "~/components/chat/MessageCopyButton";
+import { AttachMenu } from "~/components/chat/AttachMenu";
 import { ModelPicker } from "~/components/chat/ModelPicker";
+import { modelFullName } from "~/components/chat/modelName";
 import { canRecall, PROMPT_HISTORY_IDLE, promptHistory, stepPromptHistory, type PromptHistoryState } from "~/components/chat/promptHistory";
-import { PROVIDER_SHORT, useProviders } from "~/components/chat/providers";
+import { EFFORTS, PROVIDER_SHORT, useProviders } from "~/components/chat/providers";
 import { expandSlashCommand, filterSlashCommands, parseSlashQuery, type SlashCommand } from "~/components/chat/slashCommands";
 import { ScrollToEndButton, useTimelineFollow } from "~/components/chat/TimelineFollow";
 import { ChangeCard } from "~/components/ChangeCard";
@@ -287,7 +289,7 @@ function AssistantMessage({
             <span className="flex min-w-0 items-center gap-1.5 truncate">
               {m.providerId && <ProviderLogo id={m.providerId} className="size-3" />}
               {providerLabel}
-              {m.model ? ` · ${m.model}` : ""}
+              {m.model && m.model !== "default" ? ` · ${modelFullName(m.model)}` : ""}
             </span>
           )}
           {m.stopped && <span className="flex-none text-fg-subtle">· Stopped early</span>}
@@ -499,6 +501,7 @@ export default function AssistantPage() {
   const turnThread = useRef<ThreadId | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const uploadRef = useRef<(() => void) | null>(null);
   const autoSent = useRef(false);
   const activeThreadRef = useRef(threadId);
   activeThreadRef.current = threadId;
@@ -658,6 +661,7 @@ export default function AssistantPage() {
       scrollToEnd();
       const selected = providerState.selected;
       const overrideModel = selected ? providerState.prefs.models[selected.id] : undefined;
+      const effort = selected && EFFORTS[selected.id] ? providerState.prefs.efforts[selected.id] : undefined;
       cancelRef.current = transport.stream(
         "chat.send",
         {
@@ -665,6 +669,7 @@ export default function AssistantPage() {
           ...(threadId ? { threadId } : {}),
           ...(selected ? { providerId: selected.id } : {}),
           ...(overrideModel ? { model: overrideModel } : {}),
+          ...(effort ? { effort } : {}),
           ...(contextItems.length > 0 ? { contextItems } : {}),
           ...(replace && threadId ? { replaceFromMessageId: replace.id } : {}),
         },
@@ -1072,6 +1077,11 @@ export default function AssistantPage() {
                           e.currentTarget.form?.requestSubmit();
                           return;
                         }
+                        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "u" && !running) {
+                          e.preventDefault();
+                          uploadRef.current?.();
+                          return;
+                        }
                         if (e.key === "Escape" && editing && !running) {
                           e.preventDefault();
                           cancelEdit();
@@ -1099,29 +1109,28 @@ export default function AssistantPage() {
                           ? "Choose an AI provider below to start…"
                           : composerContext.length > 0
                             ? "Ask about what you attached…"
-                            : "Ask about deadlines, exams, grades, your degree…"
+                            : "Ask anything. + to attach, / for commands"
                       }
                       aria-label={editing ? "Edit your message" : "Message Hayzen"}
                       className="block max-h-52 min-h-[calc(2lh)] w-full resize-none bg-transparent text-(length:--font-size-prompt,var(--text-sm)) leading-relaxed text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground"
                     />
                   </div>
                   <div data-chat-composer-footer="true" className="flex min-w-0 flex-nowrap items-center gap-2 px-2 pb-2">
-                    <div className="flex min-w-0 flex-1 items-center gap-0.5">
+                    <div className="flex min-w-0 flex-1 items-center">
+                      <AttachMenu disabled={running} uploadRef={uploadRef} />
+                    </div>
+                    <div className="flex min-w-0 items-center gap-1.5">
                       <ModelPicker
                         state={providerState}
                         disabled={running || providerState.providers === null || providerState.offline}
                       />
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      {!running && (
-                        <DictateButton
-                          disabled={providerReady === false || providerState.offline}
-                          onTranscript={(spoken) => {
-                            setDraft((prev) => (prev.trim() ? `${prev.trimEnd()} ${spoken}` : spoken));
-                            inputRef.current?.focus();
-                          }}
-                        />
-                      )}
+                      <DictateButton
+                        disabled={running || providerReady === false || providerState.offline}
+                        onTranscript={(spoken) => {
+                          setDraft((prev) => (prev.trim() ? `${prev.trimEnd()} ${spoken}` : spoken));
+                          inputRef.current?.focus();
+                        }}
+                      />
                       {running ? (
                         <StopButton onStop={stop} stopping={turn?.stopping ?? false} />
                       ) : (

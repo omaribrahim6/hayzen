@@ -85,6 +85,7 @@ import { THEME_PRESETS, type ThemeSwatch } from "~/lib/themes";
 import { ThemeGallery } from "~/components/ThemeGallery";
 import { QrCode } from "~/components/QrCode";
 import { ProviderLogo } from "~/components/ProviderLogo";
+import { modelFullName } from "~/components/chat/modelName";
 import { useThemeGallery } from "~/lib/useThemeGallery";
 import { themePreference, useHayzen, useNow, useStudy, useUi, type ThemePreference } from "~/state/store";
 
@@ -1132,12 +1133,12 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
               {modelOptions ? (
                 <Select value={model} onValueChange={(v) => v && setModel(v)}>
                   <SelectTrigger size="sm" aria-label="Default model">
-                    <SelectValue>{model}</SelectValue>
+                    <SelectValue>{modelFullName(model)}</SelectValue>
                   </SelectTrigger>
                   <SelectPopup>
                     {modelOptions.map((m) => (
                       <SelectItem key={m} value={m}>
-                        {m}
+                        {modelFullName(m)}
                       </SelectItem>
                     ))}
                   </SelectPopup>
