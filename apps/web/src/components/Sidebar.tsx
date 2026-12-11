@@ -570,7 +570,7 @@ function PlanNav() {
                     <span className="block truncate text-xs font-normal">{c.name}</span>
                   </span>
                   {d && (
-                    <span className={cx("mt-0.5 flex-none rounded px-1 text-2xs font-semibold", d.tone === "brick" ? "bg-bad-soft text-bad" : "bg-warn-soft text-warn")}>
+                    <span className={cx("mt-0.5 flex-none rounded px-1 text-2xs font-semibold folder:bg-transparent folder:px-0 folder:font-medium", d.tone === "brick" ? "bg-bad-soft text-bad" : "bg-warn-soft text-warn")}>
                       {d.word}
                     </span>
                   )}

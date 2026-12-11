@@ -56,7 +56,7 @@ export function TodayList({
 
 function Code({ course }: { readonly course: Course | undefined }) {
   if (!course) return null;
-  return <span className={cx("rounded px-1 py-px font-mono text-xs font-semibold", COURSE_COLOR[course.color].chip)}>{course.code}</span>;
+  return <span className={cx("font-mono text-xs font-bold", COURSE_COLOR[course.color].text)}>{course.code}</span>;
 }
 
 /** One change waiting for an OK, with Update and Keep current. */

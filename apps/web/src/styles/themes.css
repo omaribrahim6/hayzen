@@ -81,6 +81,11 @@ html[data-folder] :is(.card, [class*="bg-card"][class*="rounded-"], [data-slot="
 html[data-folder] svg.lucide {
   stroke-width: 2.25;
 }
+/* Pills read as coloured text, not tinted boxes: the course colour stays, the noise goes. */
+html[data-folder] .chip {
+  background: transparent;
+  padding-inline: 0;
+}
 
 html[data-palette="paper"] {
   /* Hayzen's original direction: warm notebook paper, graphite ink, lavender-ink highlight. */

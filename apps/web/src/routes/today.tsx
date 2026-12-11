@@ -7,7 +7,6 @@ import {
   dueSortKeyMs,
   getLocalParts,
   rankStudyRoi,
-  selectRecentAnnouncements,
   selectToday,
   type DayEntry,
   type ExamConflictFinding,
@@ -284,7 +283,7 @@ function NeedsYourOk() {
   return (
     <section className="mb-7">
       <h2 className={MARGIN_LABEL}>Needs your OK</h2>
-      <div className="space-y-2">
+      <div className="divide-y divide-line">
         {pending.slice(0, 2).map((c) => (
           <CompactChange key={c.id} change={c} />
         ))}
@@ -294,42 +293,6 @@ function NeedsYourOk() {
           {pending.length - 2} more in Inbox
         </Link>
       )}
-    </section>
-  );
-}
-
-/** New since the student last looked: unread feedback and the last two days of announcements, one line each. */
-function SinceYesterday() {
-  const semester = useSemester();
-  const now = useNow();
-  const courses = useMemo(() => new Map(semester.courses.map((c) => [c.id, c])), [semester.courses]);
-  const feedback = semester.courses.filter((c) => (c.lmsUpdates?.unreadFeedback ?? 0) > 0);
-  const announcements = useMemo(() => selectRecentAnnouncements(semester.announcements ?? [], now, 2), [semester.announcements, now]);
-  if (feedback.length === 0 && announcements.length === 0) return null;
-  const shown = announcements.slice(0, Math.max(0, 5 - feedback.length));
-  return (
-    <section className="mb-7">
-      <h2 className={MARGIN_LABEL}>Since yesterday</h2>
-      <ul className="space-y-1">
-        {feedback.map((c) => (
-          <li key={c.id}>
-            <Link to="/courses/$courseId" params={{ courseId: c.id }} className="flex items-start gap-2 rounded-md py-1 text-[0.8125rem] hover:text-brand-ink">
-              <CourseTag course={c} className="flex-none" />
-              <span>
-                <span className="nums font-medium">{c.lmsUpdates?.unreadFeedback}</span> new feedback
-              </span>
-            </Link>
-          </li>
-        ))}
-        {shown.map((a) => (
-          <li key={a.id}>
-            <Link to="/courses/$courseId" params={{ courseId: a.courseId }} title={a.body} className="flex items-start gap-2 rounded-md py-1 text-[0.8125rem] hover:text-brand-ink">
-              <CourseTag course={courses.get(a.courseId)} className="flex-none" />
-              <span className="line-clamp-2">{a.title}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
     </section>
   );
 }
@@ -397,10 +360,7 @@ function ComingUpMargin({ after }: { readonly after: string }) {
       <ul className="space-y-2.5">
         {items.map((it) => (
           <li key={it.key} className="flex items-start gap-3">
-            <span className="nums grid w-10 flex-none place-items-center rounded-md border border-line py-1 leading-none">
-              <span className="text-[0.95rem] font-semibold">{Number(it.date.slice(8, 10))}</span>
-              <span className="mt-0.5 text-[0.6rem] font-semibold uppercase text-fg-subtle">{formatDay(it.date, { month: "short" })}</span>
-            </span>
+            <span className="nums w-12 flex-none pt-px text-[0.75rem] text-fg-muted">{formatDay(it.date, { month: "short", day: "numeric" })}</span>
             <div className="min-w-0 text-[0.8125rem]">
               <div className="flex min-w-0 items-center gap-1.5">
                 <CourseTag course={it.course} code={it.code} className="flex-none" />
@@ -768,7 +728,6 @@ export default function TodayPage() {
       </div>
       <aside className="min-w-0 xl:border-l xl:border-line xl:pl-8">
         <NeedsYourOk />
-        <SinceYesterday />
         <ComingUpMargin after={tomorrow} />
         <YourTasks />
       </aside>
