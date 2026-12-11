@@ -23,7 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Button, buttonVariants } from "~/components/ui/button";
+import { Button } from "~/components/ui/button";
 import { Kbd, KbdGroup } from "~/components/ui/kbd";
 import { CONNECTION_WORD, lastSyncAt, overallState, PROVIDER_LABEL, PROVIDER_ORDER, connectionOf, stateDot } from "~/lib/connections";
 import { COURSE_COLOR, cx, relativeTime } from "~/lib/format";
@@ -39,7 +39,7 @@ type NavPath = "/" | "/calendar" | "/inbox";
 /** Plan's pages above the course list. Courses and the record have their own groups. */
 export const NAV: ReadonlyArray<{ readonly to: NavPath; readonly label: string; readonly icon: ReactNode }> = [
   { to: "/", label: "Today", icon: <Sun /> },
-  { to: "/calendar", label: "Schedule & Exams", icon: <CalendarClock /> },
+  { to: "/calendar", label: "Calendar", icon: <CalendarClock /> },
   { to: "/inbox", label: "Inbox", icon: <Inbox /> },
 ];
 
@@ -382,10 +382,10 @@ function UpdatePill() {
   );
 }
 
-/** Bottom card: active university, platform health, and the one action that makes sense right now. */
-function UniversityBar() {
-  const { semester, settings, syncAll, signInAndSync, syncing, lastSync, syncProgress, mode, status, retry } = useHayzen();
-  const { setConnectOpen, setSidebarOpen } = useUi();
+/** Title bar: how fresh the semester is, and the one connection action that makes sense right now. */
+export function SyncStatus() {
+  const { semester, settings, syncAll, signInAndSync, syncing, lastSync, syncProgress, mode } = useHayzen();
+  const { setConnectOpen } = useUi();
   const now = useNow();
   const uni = getUniversity(settings?.universityId ?? semester?.universityId ?? "carleton");
   const connections = semester?.connections;
@@ -393,28 +393,76 @@ function UniversityBar() {
   const last = lastSyncAt(connections);
   const progress = state === "syncing" && syncProgress && syncProgress.total > 0 ? `${syncProgress.done}/${syncProgress.total}` : null;
   // Nothing can sync until the student signs in, so offer the sign-in rather than a Sync button that can only fail.
-  const needsSignIn = !syncing && (state === "disconnected" || state === "needs_reauth" || state === "waiting_for_signin");
+  const needsSignIn = mode === "live" && !syncing && (state === "disconnected" || state === "needs_reauth" || state === "waiting_for_signin");
+
+  if (mode === "offline") {
+    return (
+      <span className="flex flex-none items-center gap-1.5 text-xs text-muted-foreground" title="No Hayzen server running. Demo data only; nothing is saved.">
+        <WifiOff className="size-3.5" /> Offline preview
+      </span>
+    );
+  }
+  if (needsSignIn && state !== "waiting_for_signin") {
+    return (
+      <Button
+        size="xs"
+        className="flex-none"
+        onClick={() => {
+          if (state === "needs_reauth") void signInAndSync(uni.id).catch(() => setConnectOpen(true));
+          else setConnectOpen(true);
+        }}
+      >
+        <LogIn />
+        {state === "needs_reauth" ? "Sign in & sync" : `Connect ${uni.shortName}`}
+      </Button>
+    );
+  }
 
   let line: string;
   if (state === "syncing") line = progress ? `Syncing ${progress}` : "Syncing…";
   else if (state === "waiting_for_signin") line = "Waiting for sign-in…";
-  else if (state === "needs_reauth") line = "Sign-in needed";
   else if (state === "error") line = "Sync problem";
   else if (lastSync && !lastSync.ok && now.getTime() - lastSync.at < 120_000) line = "Sync incomplete";
-  else if (last && state !== "disconnected") line = `Synced ${relativeTime(last, now)}`;
+  else if (last) line = `Synced ${relativeTime(last, now)}`;
   else line = CONNECTION_WORD[state];
 
   return (
+    <span className="flex flex-none items-center">
+      <button
+        type="button"
+        onClick={() => setConnectOpen(true)}
+        className="flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-xs tabular-nums text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        title={`${uni.shortName}: ${
+          PROVIDER_ORDER.flatMap((p) => {
+            const c = connectionOf(connections, p);
+            return c ? [`${PROVIDER_LABEL[p].name} ${CONNECTION_WORD[c.state].toLowerCase()}`] : [];
+          }).join(", ") || "manage connection"
+        }`}
+      >
+        <span aria-hidden className={cx("size-1.5 rounded-full", stateDot(state))} />
+        {line}
+      </button>
+      <Button
+        size="icon-xs"
+        variant="ghost"
+        disabled={syncing}
+        onClick={() => void syncAll().catch(() => undefined)}
+        aria-label="Sync now"
+        title="Sync every connected platform"
+      >
+        <RefreshCw className={syncing ? "animate-spin" : ""} />
+      </Button>
+    </span>
+  );
+}
+
+/** Bottom of the sidebar: updates, a lost connection, and Settings. */
+function SidebarFooter() {
+  const { mode, status, retry } = useHayzen();
+  const { setSidebarOpen } = useUi();
+  return (
     <div className="flex flex-col gap-2 px-(--sidebar-content-inset) pt-1 pb-(--sidebar-content-inset)">
       <UpdatePill />
-      {mode === "offline" && (
-        <div className="rounded-lg border border-dashed border-sidebar-border px-2.5 py-1.5 text-xs leading-snug text-sidebar-muted-foreground">
-          <span className="flex items-center gap-1.5 font-medium text-sidebar-foreground">
-            <WifiOff className="size-3" /> Offline preview
-          </span>
-          No Hayzen server running. Demo data only; nothing is saved.
-        </div>
-      )}
       {mode === "live" && status.kind !== "open" && (
         <div className="rounded-lg bg-warning-surface px-2.5 py-1.5 text-xs leading-snug text-warning-foreground" role="status">
           <span className="flex items-center gap-1.5 font-medium">
@@ -427,70 +475,15 @@ function UniversityBar() {
           </button>
         </div>
       )}
-      <div className="rounded-lg bg-sidebar-control-surface p-1 ring-1 ring-sidebar-border">
-        <button
-          type="button"
-          onClick={() => setConnectOpen(true)}
-          className="flex w-full cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-sidebar-row-hover"
-          title="Manage university connection"
-        >
-          <span className="grid size-6 flex-none place-items-center rounded-md bg-primary/12 text-2xs font-bold text-primary">
-            {uni.shortName.slice(0, 2).toUpperCase()}
-          </span>
-          <span className="min-w-0 flex-1 leading-tight">
-            <span className="block truncate text-sm font-medium text-sidebar-foreground">{uni.shortName}</span>
-            <span className="block truncate text-xs tabular-nums text-sidebar-muted-foreground">{line}</span>
-          </span>
-          <span className="flex flex-none items-center gap-1" aria-hidden>
-            {PROVIDER_ORDER.map((p) => {
-              const c = connectionOf(connections, p);
-              if (!c && p !== "brightspace") return null;
-              return <span key={p} title={`${PROVIDER_LABEL[p].name}: ${CONNECTION_WORD[c?.state ?? "disconnected"]}`} className={cx("size-1.5 rounded-full", stateDot(c?.state))} />;
-            })}
-          </span>
-        </button>
-        <div className="mt-1 flex items-center gap-1">
-          {needsSignIn ? (
-            <Button
-              size="sm"
-              className="flex-1"
-              disabled={mode === "offline"}
-              onClick={() => {
-                if (state === "needs_reauth") {
-                  void signInAndSync(uni.id).catch(() => setConnectOpen(true));
-                } else {
-                  setConnectOpen(true);
-                }
-              }}
-            >
-              <LogIn />
-              {state === "needs_reauth" ? "Sign in & sync" : `Connect ${uni.shortName}`}
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="flex-1 justify-start"
-              disabled={syncing || mode === "offline"}
-              onClick={() => void syncAll().catch(() => undefined)}
-              title={mode === "offline" ? "Syncing needs the Hayzen desktop app" : "Sync every connected platform"}
-            >
-              <RefreshCw className={syncing ? "animate-spin" : ""} />
-              {syncing ? "Syncing…" : "Sync now"}
-            </Button>
-          )}
-          <Link
-            to="/settings"
-            onClick={() => closeOnNarrow(setSidebarOpen)}
-            className={buttonVariants({ size: "icon-sm", variant: "ghost" })}
-            activeProps={{ "aria-current": "page", className: "bg-accent" }}
-            aria-label="Settings"
-            title="Settings"
-          >
-            <Settings />
-          </Link>
-        </div>
-      </div>
+      <Link
+        to="/settings"
+        onClick={() => closeOnNarrow(setSidebarOpen)}
+        className={ROW}
+        activeProps={{ className: ROW_ACTIVE, "aria-current": "page" }}
+      >
+        <Settings />
+        Settings
+      </Link>
     </div>
   );
 }
@@ -659,7 +652,7 @@ export function Sidebar() {
 
         {mode === "ask" ? <AskNav /> : <PlanNav />}
 
-        <UniversityBar />
+        <SidebarFooter />
       </nav>
     </>
   );

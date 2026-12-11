@@ -184,3 +184,36 @@ export function ChangeCard({
     </div>
   );
 }
+
+/** One pending change in a few lines: what moved, from what to what, and the two answers. */
+export function CompactChange({ change }: { readonly change: Change }) {
+  const semester = useSemester();
+  const { run, busy, error } = useChangeAction();
+  const course = change.courseId ? semester.courses.find((c) => c.id === change.courseId) : undefined;
+  const isNew = change.field === "new_assessment" || change.field === "new_task";
+  return (
+    <div className="rounded-lg border border-border/70 px-3 py-2.5">
+      <div className="flex min-w-0 items-center gap-1.5 text-[0.8125rem]">
+        <CourseTag course={course} className="flex-none" />
+        <span className="truncate font-medium text-foreground">{change.entityTitle}</span>
+      </div>
+      <p className="mt-1 text-[0.8125rem] tabular-nums">
+        <span className="text-muted-foreground">{FIELD_LABEL[change.field]}: </span>
+        {!isNew && <span className="text-muted-foreground line-through">{change.oldDisplay || "none"}</span>}
+        {!isNew && " → "}
+        <span className="font-semibold text-foreground">{change.newDisplay}</span>
+      </p>
+      {change.reason && <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{change.reason}</p>}
+      <div className="mt-2 flex items-center gap-1.5">
+        <Button size="xs" disabled={busy !== null} onClick={() => void run(change.id, "change.approve")}>
+          {busy?.endsWith("approve") ? "Applying…" : isNew ? "Add" : "Update"}
+        </Button>
+        <Button size="xs" variant="ghost" disabled={busy !== null} onClick={() => void run(change.id, "change.dismiss")}>
+          {isNew ? "Skip" : "Keep current"}
+        </Button>
+        {change.sourceIds[0] && <SourceChip sourceId={change.sourceIds[0]} label="Source" className="ml-auto" />}
+      </div>
+      {error && <p className="mt-1.5 text-xs text-destructive-foreground">{error}</p>}
+    </div>
+  );
+}

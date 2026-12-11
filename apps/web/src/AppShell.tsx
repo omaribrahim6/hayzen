@@ -1,5 +1,5 @@
 import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { AlertTriangle, Loader2, PanelLeftOpen, PanelRight, PanelRightClose, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, Loader2, PanelLeftOpen, PanelRight, PanelRightClose, RefreshCw } from "lucide-react";
 import { AddDialogs } from "./components/AddDialogs";
 import { MOD_KEY } from "./components/bits";
 import { CommandPalette } from "./components/CommandPalette";
@@ -7,13 +7,12 @@ import { ConnectSheet } from "./components/ConnectSheet";
 import { DemoBanner } from "./components/DemoBanner";
 import { DropOverlay } from "./components/DropOverlay";
 import { ModeSwitch } from "./components/ModeSwitch";
-import { Sidebar } from "./components/Sidebar";
+import { Sidebar, SyncStatus } from "./components/Sidebar";
 import { FloatingWindows } from "./components/sideview/FloatingWindows";
 import { SideView } from "./components/sideview/SideView";
 import { Toaster } from "./components/Toaster";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
-import { Kbd, KbdGroup } from "./components/ui/kbd";
 import { useEffect, useRef, useState } from "react";
 import { PROVIDER_LABEL } from "./lib/connections";
 import { cx } from "./lib/format";
@@ -113,7 +112,7 @@ function Boot() {
 const TITLES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/$/, "Today"],
   [/^\/ask/, "Ask"],
-  [/^\/calendar/, "Schedule & Exams"],
+  [/^\/calendar/, "Calendar"],
   [/^\/courses\/.+/, "Course"],
   [/^\/courses/, "Courses & Grades"],
   [/^\/degree/, "Degree & Transcript"],
@@ -141,7 +140,7 @@ function SideViewToggle() {
 }
 
 function TopBar() {
-  const { sidebarOpen, setSidebarOpen, setPaletteOpen } = useUi();
+  const { sidebarOpen, setSidebarOpen } = useUi();
   const { semester, threads } = useHayzen();
   const location = useRouterState({ select: (s) => s.location });
   let title = TITLES.find(([re]) => re.test(location.pathname))?.[1] ?? "Hayzen";
@@ -177,18 +176,8 @@ function TopBar() {
       <ModeSwitch />
       {/* Plan pages carry their own heading; in Ask the thread name is the only place it shows. */}
       <h1 className={cx("min-w-0 truncate text-sm", modeOf(location.pathname) === "ask" ? "ml-1 font-medium text-muted-foreground" : "sr-only")}>{title}</h1>
-      <button
-        type="button"
-        onClick={() => setPaletteOpen(true)}
-        className="ml-auto flex h-7 w-[min(260px,40vw)] cursor-pointer items-center gap-2 rounded-(--control-radius) border border-input bg-popover px-2 text-sm text-muted-foreground shadow-xs/5 transition-colors hover:bg-accent/50 hover:text-foreground sm:text-xs dark:bg-input/32"
-      >
-        <Search className="size-3.5" />
-        <span className="truncate">Search or ask…</span>
-        <KbdGroup className="ml-auto">
-          <Kbd>{MOD_KEY}</Kbd>
-          <Kbd>K</Kbd>
-        </KbdGroup>
-      </button>
+      <span className="ml-auto" />
+      <SyncStatus />
       <SideViewToggle />
     </header>
   );
