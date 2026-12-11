@@ -1,3 +1,5 @@
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import "@fontsource-variable/inter";
 import "./styles/theme.css";
 import { RouterProvider } from "@tanstack/react-router";
