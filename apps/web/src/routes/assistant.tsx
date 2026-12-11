@@ -38,6 +38,7 @@ import { PROVIDER_SHORT, useProviders } from "~/components/chat/providers";
 import { expandSlashCommand, filterSlashCommands, parseSlashQuery, type SlashCommand } from "~/components/chat/slashCommands";
 import { ScrollToEndButton, useTimelineFollow } from "~/components/chat/TimelineFollow";
 import { ChangeCard } from "~/components/ChangeCard";
+import { ProviderLogo } from "~/components/ProviderLogo";
 import { cx, formatDay } from "~/lib/format";
 import { recordAnswer } from "~/lib/starPrompt";
 import { upcomingExams } from "~/lib/schedule";
@@ -282,7 +283,8 @@ function AssistantMessage({
           <MessageCopyButton text={m.content} label="Copy answer" />
           {onRegenerate && <IconAction label="Regenerate answer" onClick={onRegenerate} icon={<RefreshCw className="size-3" />} />}
           {(providerLabel || m.model) && (
-            <span className="truncate">
+            <span className="flex min-w-0 items-center gap-1.5 truncate">
+              {m.providerId && <ProviderLogo id={m.providerId} className="size-3" />}
               {providerLabel}
               {m.model ? ` · ${m.model}` : ""}
             </span>

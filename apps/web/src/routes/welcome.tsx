@@ -6,6 +6,7 @@ import { AlertCircle, Check, ChevronDown, GraduationCap, LogIn, Plus, RotateCw }
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useUniversities } from "~/components/ConnectSheet";
 import { isReady, PROVIDER_SHORT } from "~/components/chat/providers";
+import { ProviderLogo } from "~/components/ProviderLogo";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { Input } from "~/components/ui/input";
@@ -513,7 +514,12 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
       <div key={id}>
         <Row
           icon={p && isReady(p) ? <ReadyDot /> : <EmptyDot />}
-          title={PROVIDER_SHORT[id]}
+          title={
+            <span className="flex items-center gap-2">
+              <ProviderLogo id={id} />
+              {PROVIDER_SHORT[id]}
+            </span>
+          }
           detail={detailFor(id)}
           action={actionFor(id)}
         />

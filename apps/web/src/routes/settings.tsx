@@ -84,6 +84,7 @@ import { downloadText } from "~/lib/download";
 import { THEME_PRESETS, type ThemeSwatch } from "~/lib/themes";
 import { ThemeGallery } from "~/components/ThemeGallery";
 import { QrCode } from "~/components/QrCode";
+import { ProviderLogo } from "~/components/ProviderLogo";
 import { useThemeGallery } from "~/lib/useThemeGallery";
 import { themePreference, useHayzen, useNow, useStudy, useUi, type ThemePreference } from "~/state/store";
 
@@ -1093,6 +1094,7 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
           className={cx("size-3.5 flex-none text-muted-foreground transition-transform", open && "rotate-90")}
         />
         <span className={cx("size-1.5 flex-none rounded-full", ready ? "bg-success" : "border border-muted-foreground/60")} />
+        <ProviderLogo id={p.id} />
         <span className="text-sm font-medium text-foreground">{p.label}</span>
         <KeyBadge p={p} />
         {p.isDefault && (

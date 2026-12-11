@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { cn } from "~/lib/utils";
 import { ComposerControl } from "./ComposerControl";
+import { ProviderLogo } from "~/components/ProviderLogo";
 import { isReady, MODEL_HINTS, PROVIDER_GROUP, PROVIDER_SHORT, type ProviderState } from "./providers";
 
 /**
@@ -69,7 +70,7 @@ export function ModelPicker({ state, disabled }: { readonly state: ProviderState
         }
       >
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
-          <SparklesIcon aria-hidden="true" className="size-4 text-primary" />
+          {selected ? <ProviderLogo id={selected.id} /> : <SparklesIcon aria-hidden="true" className="size-4 text-primary" />}
           <span data-composer-control-label className="min-w-0 truncate">
             {selected ? model || PROVIDER_SHORT[selected.id] : "Choose AI"}
           </span>
@@ -171,10 +172,7 @@ export function ModelPicker({ state, disabled }: { readonly state: ProviderState
                           current && "bg-accent",
                         )}
                       >
-                        <span
-                          aria-hidden="true"
-                          className={cn("size-1.5 shrink-0 rounded-full", ready ? "bg-success" : "border border-muted-foreground")}
-                        />
+                        <ProviderLogo id={p.id} className={cn("size-3.5", !ready && "opacity-45 grayscale")} />
                         <span className={cn("min-w-0 flex-1 truncate", !ready && "text-muted-foreground")}>
                           {PROVIDER_SHORT[p.id]}
                         </span>
