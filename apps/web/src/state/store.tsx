@@ -322,7 +322,7 @@ export interface StudyStore {
   readonly openMaterialTab: (materialId: MaterialId, pageNumber?: number, options?: { readonly reveal?: boolean }) => void;
   readonly openFlashcardsTab: (courseId?: CourseId) => void;
   readonly openEvidenceTab: (sourceId: SourceId) => void;
-  readonly activateTab: (id: string) => void;
+  readonly activateTab: (id: string | null) => void;
   readonly closeTab: (id: string) => void;
   readonly setTabPage: (id: string, pageNumber: number) => void;
   /** Tears a tab off into a window at `rect`, in front. */
@@ -527,7 +527,7 @@ function useStudyState(transport: RpcTransport, ready: boolean, semester: Semest
     [upsertTab],
   );
   const activateTab = useCallback(
-    (id: string) => setSideView((s) => (s.tabs.some((t) => t.id === id) && !s.windows[id] ? { ...s, activeTabId: id, open: true } : s)),
+    (id: string | null) => setSideView((s) => (id === null || (s.tabs.some((t) => t.id === id) && !s.windows[id]) ? { ...s, activeTabId: id, open: true } : s)),
     [],
   );
   const closeTab = useCallback((id: string) => {
@@ -538,7 +538,6 @@ function useStudyState(transport: RpcTransport, ready: boolean, semester: Semest
       const tabs = s.tabs.filter((t) => t.id !== id);
       const { [id]: _closed, ...windows } = s.windows;
       const activeTabId = s.activeTabId === id ? nextDocked(tabs, windows, index) : s.activeTabId;
-      // The last tab closing leaves the launcher (library + deck) rather than collapsing the panel.
       return { ...s, tabs, windows, activeTabId, ...(tabs.length === 0 ? { maximized: false } : {}) };
     });
   }, []);

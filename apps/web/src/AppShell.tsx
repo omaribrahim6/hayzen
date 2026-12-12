@@ -141,7 +141,7 @@ function SideViewToggle() {
       onClick={toggleSideView}
       aria-pressed={open}
       aria-label={open ? "Close Side View" : "Open Side View"}
-      title={`${open ? "Close" : "Open"} Side View — materials, flashcards & evidence (${MOD_KEY}+J)`}
+      title={`${open ? "Close" : "Open"} Side View (browser, course materials, notebooks & flashcards) (${MOD_KEY}+J)`}
       className="flex-none"
     >
       {open ? <PanelRightClose /> : <PanelRight />}

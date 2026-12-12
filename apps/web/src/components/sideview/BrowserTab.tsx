@@ -29,7 +29,13 @@ export function BrowserTab({tab, active}: {tab: SideTab; active: boolean}) {
     return dispose;
   },[tab.url,run,update]);
 
-  const ready = !!state;
+  useEffect(() => {
+    if (active && !tab.url && tab.id.startsWith("browser:") && !input.current?.value) {
+      input.current?.focus({ preventScroll: true });
+    }
+  }, [active, tab.id, tab.url]);
+
+  const ready = !!state?.url;
   useEffect(() => {
     const host = frame.current;
     const send = window.hayzen?.browser;

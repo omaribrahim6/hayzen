@@ -1,12 +1,12 @@
 import type { CourseMaterial, DeskPane, DeskView, MaterialId, SourceId } from "@hayzen/contracts";
 import { isFlashcardDue, naturalCompare, organizeCourseMaterials } from "@hayzen/core";
 import { BrowserTab } from "./BrowserTab";
-import { Globe, NotebookPen, AppWindow, ChevronRight, FileSearch, Layers, Library, Maximize2, Minimize2, PanelRightClose, Plus, Upload } from "lucide-react";
+import { AppWindow, ChevronRight, FileSearch, Globe, Layers, Maximize2, Minimize2, PanelRightClose, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { EvidencePanel } from "~/components/EvidenceMargin";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel } from "~/components/ui/collapsible";
-import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
+import { SurfaceLauncher } from "./SurfaceLauncher";
 import { PanelTabCloseButton } from "~/components/ui/panel-tab-close-button";
 import { COURSE_COLOR, cx } from "~/lib/format";
 import { clampSideViewWidth, SIDE_VIEW_DEFAULT_WIDTH, useHayzen, useStudy, type SideTab, type WindowRect } from "~/state/store";
@@ -48,9 +48,6 @@ function useMaterialGroups(): ReadonlyArray<CourseGroup> {
     return groups;
   }, [materials, semester?.courses]);
 }
-
-/** Files listed per course in the `+` menu before it points to the full library. */
-const MENU_PER_COURSE = 6;
 
 export function TabGlyph({ tab }: { readonly tab: SideTab }) {
   const { materials } = useStudy();
@@ -147,79 +144,6 @@ function SideViewTab({ tab, active }: { readonly tab: SideTab; readonly active: 
         {win && <AppWindow aria-label="In its own window" className="size-3 shrink-0 opacity-70" />}
       </button>
     </div>
-  );
-}
-
-function AddTabMenu({ onBrowseLibrary }: { readonly onBrowseLibrary: () => void }) {
-  const { openBrowser, openMaterialTab, openFlashcardsTab, importFiles, materials } = useStudy();
-  const groups = useMaterialGroups();
-  const fileInput = useRef<HTMLInputElement>(null);
-  const total = groups.reduce((n, g) => n + g.items.length, 0);
-  const truncated = groups.some((g) => g.items.length > MENU_PER_COURSE);
-  return (
-    <>
-      <Menu>
-        <MenuTrigger render={<Button aria-label="Open in Side View" title="Open a tab" className="shrink-0" size="icon-xs" variant="ghost-muted" />}>
-          <Plus className="size-3.5" />
-        </MenuTrigger>
-        <MenuPopup align="start" side="bottom" sideOffset={6} className="max-w-72">
-          <MenuItem onClick={() => openBrowser()}><Globe /> Browser</MenuItem>
-          <MenuItem onClick={onBrowseLibrary}><Library /> Course materials</MenuItem>
-          {materials.some(m => m.sourceKind === "notebook") && <MenuGroup>
-            <MenuGroupLabel>Notebooks</MenuGroupLabel>
-            {materials.filter(m => m.sourceKind === "notebook").map(m =>
-              <MenuItem key={m.id} onClick={() => openMaterialTab(m.id)}><NotebookPen />{m.title}</MenuItem>)}
-          </MenuGroup>}
-          <MenuItem onClick={() => openFlashcardsTab()}>
-            <Layers /> Flashcards
-          </MenuItem>
-          <MenuItem onClick={() => fileInput.current?.click()}>
-            <Upload /> Import file…
-          </MenuItem>
-          {truncated && (
-            <MenuItem onClick={onBrowseLibrary}>
-              <Library /> Browse all {total} in library…
-            </MenuItem>
-          )}
-          {groups.map((g) => (
-            <MenuGroup key={g.key}>
-              <MenuSeparator />
-              <MenuGroupLabel className="flex items-center gap-1.5 font-mono">
-                {g.color && <span aria-hidden className={cx("size-1.5 rounded-full", g.color)} />}
-                {g.label}
-              </MenuGroupLabel>
-              {g.items.slice(0, MENU_PER_COURSE).map((m) => (
-                <MenuItem key={m.id} onClick={() => openMaterialTab(m.id)}>
-                  <MaterialIcon material={m} />
-                  <span className="min-w-0 truncate">{m.fileName}</span>
-                </MenuItem>
-              ))}
-              {g.items.length > MENU_PER_COURSE && (
-                <MenuItem onClick={onBrowseLibrary} className="text-muted-foreground">
-                  <span aria-hidden className="size-4 shrink-0" />
-                  <span className="min-w-0 truncate">{g.items.length - MENU_PER_COURSE} more in {g.label}…</span>
-                </MenuItem>
-              )}
-            </MenuGroup>
-          ))}
-        </MenuPopup>
-      </Menu>
-      <input
-        ref={fileInput}
-        type="file"
-        multiple
-        hidden
-        onChange={(e) => {
-          const files = Array.from(e.target.files ?? []);
-          e.target.value = "";
-          if (files.length === 0) return;
-          void importFiles(files).then((res) => {
-            const first = res.imported[0];
-            if (first) openMaterialTab(first.id);
-          });
-        }}
-      />
-    </>
   );
 }
 
@@ -585,22 +509,13 @@ export function TabContent({ tab, active }: { readonly tab: SideTab; readonly ac
   }
 }
 
-/** Study mode with nothing open yet. The library is in the sidebar. */
-function DeskEmpty() {
-  return (
-    <div className="flex flex-1 items-center justify-center p-8">
-      <p className="max-w-xs text-center text-sm text-muted-foreground">Open a lecture or your notes from the library. Two open side by side when your iPad is following.</p>
-    </div>
-  );
-}
-
 /**
  * Resizable multi-tab panel: course materials, flashcards and citation evidence beside Plan and Ask,
  * or with `desk` the whole of Study mode.
  * Layout & ergonomics adapted from t3code PreviewPanelShell + RightPanelTabs (MIT).
  */
 export function SideView({ desk = false }: { readonly desk?: boolean }) {
-  const { sideView, setSideViewOpen, setSideViewMaximized, setSideViewWidth, floatTab } = useStudy();
+  const { sideView, setSideViewOpen, setSideViewMaximized, setSideViewWidth, floatTab, activateTab } = useStudy();
   const { mode } = useHayzen();
   const [liveWidth, setLiveWidth] = useState<number | null>(null);
   const open = desk || sideView.open;
@@ -608,19 +523,8 @@ export function SideView({ desk = false }: { readonly desk?: boolean }) {
   const activeTab = sideView.tabs.find((t) => t.id === sideView.activeTabId);
   useAnnounceDesktopView(mode === "live" && open, activeTab);
   const stripRef = useRef<HTMLDivElement>(null);
-  // "Browse all in library" shows the Launcher over the open tabs without closing them.
-  const [libraryOpen, setLibraryOpen] = useState(false);
-  const prevSideView = useRef(sideView);
-
-  // Any tab action (open, activate, close — even re-focusing the same tab) leaves the library;
-  // resizing or maximizing does not.
-  useEffect(() => {
-    const prev = prevSideView.current;
-    prevSideView.current = sideView;
-    // Moving, raising or minimizing a floating window isn't a tab action either.
-    const windowsOnly = prev.windows !== sideView.windows && prev.activeTabId === sideView.activeTabId && prev.tabs === sideView.tabs;
-    if (prev !== sideView && prev.width === sideView.width && prev.maximized === sideView.maximized && !windowsOnly) setLibraryOpen(false);
-  }, [sideView]);
+  const previousTab = useRef<string | null>(null);
+  const [launcherKey, setLauncherKey] = useState(0);
 
   // Keep the stored width inside the window when it shrinks.
   useEffect(() => {
@@ -649,7 +553,17 @@ export function SideView({ desk = false }: { readonly desk?: boolean }) {
   const maximized = desk || sideView.maximized;
   // Floating tabs keep their place in the strip but show in their own windows, not here.
   const docked = sideView.tabs.filter((t) => !sideView.windows[t.id]);
-  const showLauncher = libraryOpen || !docked.some((t) => t.id === sideView.activeTabId);
+  const showLauncher = !docked.some((t) => t.id === sideView.activeTabId);
+  const showSurfaces = () => {
+    if (!showLauncher) previousTab.current = sideView.activeTabId;
+    activateTab(null);
+    setLauncherKey(key => key + 1);
+  };
+  const dismissSurfaces = () => {
+    const tab = docked.find(t => t.id === previousTab.current) ?? docked.at(-1);
+    if (tab) activateTab(tab.id);
+    else if (!desk) setSideViewOpen(false);
+  };
   const popOut = () => {
     if (!sideView.activeTabId || showLauncher) return;
     floatTab(sideView.activeTabId, newWindowRect(sideView.width, undefined, Object.keys(sideView.windows).length % 6));
@@ -684,14 +598,16 @@ export function SideView({ desk = false }: { readonly desk?: boolean }) {
           ref={stripRef}
           role="tablist"
           aria-label="Side View tabs"
-          className="flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="flex h-full min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {sideView.tabs.map((tab) => (
             <SideViewTab key={tab.id} tab={tab} active={!showLauncher && tab.id === sideView.activeTabId} />
           ))}
-          <AddTabMenu onBrowseLibrary={() => setLibraryOpen(true)} />
         </div>
-        <div className="flex shrink-0 items-center gap-0.5">
+        <Button aria-label="Open a surface" title="Open a surface" size="icon-xs" variant="ghost-muted" className="shrink-0" onClick={showSurfaces}>
+          <Plus className="size-3.5" />
+        </Button>
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
           {ipad.view && <LiveDeviceControl view={ipad.view} follow={ipad.follow} onFollow={ipad.setFollow} pane={ipad.pane} onPane={ipad.setPane} />}
           {!showLauncher && splitTabs.length !== 2 && (
             <Button size="icon-xs" variant="ghost-muted" className="max-lg:hidden" onClick={popOut} aria-label="Open in its own window" title="Open in its own window (or drag the tab out)">
@@ -720,7 +636,7 @@ export function SideView({ desk = false }: { readonly desk?: boolean }) {
       {/* Iframes swallow pointer events; a shield keeps the resize drag smooth over PDFs. */}
       {liveWidth !== null && <div aria-hidden className="absolute inset-0 top-10 z-30 cursor-col-resize" />}
       <div className="flex min-h-0 flex-1 flex-col">
-        {showLauncher && (desk && !libraryOpen ? <DeskEmpty /> : <StudyLibrary />)}
+        {showLauncher && <SurfaceLauncher key={launcherKey} library={<StudyLibrary />} onDismiss={dismissSurfaces} />}
         {splitTabs.length === 2 && (
           <div className="@container flex min-h-0 flex-1 flex-col">
             <div className="flex min-h-0 flex-1 flex-col @xl:flex-row">
@@ -732,9 +648,7 @@ export function SideView({ desk = false }: { readonly desk?: boolean }) {
             </div>
           </div>
         )}
-        {/* Tabs stay mounted under the library so their viewer/review state survives a browse. */}
         {splitTabs.length !== 2 &&
-          (!showLauncher || libraryOpen) &&
           docked.map((tab) => {
             const active = !showLauncher && tab.id === sideView.activeTabId;
             return (

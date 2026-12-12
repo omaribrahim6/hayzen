@@ -516,6 +516,7 @@ export default function AssistantPage() {
   /** Focus the composer without stealing focus from sidebar rename/filter or open modals (t3code pattern, MIT). */
   const focusComposerIfSafe = useCallback(() => {
     const active = document.activeElement;
+    if (active?.closest("[data-side-view]")) return;
     if (active?.matches("[data-sidebar-row] input, [data-sidebar-filter]")) return;
     if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]:not(#composer-slash-menu)')) return;
     inputRef.current?.focus();
@@ -1038,7 +1039,6 @@ export default function AssistantPage() {
                       rows={1}
                       value={draft}
                       maxLength={16000}
-                      autoFocus
                       aria-expanded={slashOpen || undefined}
                       aria-controls={slashOpen ? "composer-slash-menu" : undefined}
                       aria-activedescendant={slashOpen && slashItems[slashIndex] ? `composer-slash-${slashItems[slashIndex].command}` : undefined}
