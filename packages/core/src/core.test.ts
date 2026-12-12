@@ -108,6 +108,10 @@ describe("Brightspace title cleaning", () => {
     );
     expect(cleanCourseTitle("PHIL 2001 Ethics - On Duty And Virtue", "PHIL 2001")).toBe("Ethics - On Duty and Virtue");
     expect(cleanCourseTitle("PSY1101E - Introduction to Psychology, - Fall 2026", "PSY 1101")).toBe("Introduction to Psychology");
+    // Full-year tags written with season letters go as a whole.
+    for (const name of ["CSI4900 - Honours Project - F2026/W2027", "CSI4900 - Honours Project - F2026-W2027", "CSI4900 Honours Project F2026-27"]) {
+      expect(cleanCourseTitle(name, "CSI 4900")).toBe("Honours Project");
+    }
   });
 
   it("cleans long hostile course names in linear time", () => {

@@ -13,8 +13,15 @@ const TITLE_CASE_ROMAN = /\b(Ii|Iii|Iv|Vi|Vii|Viii|Ix)\b/g;
 /** Brightspace/Banner course names carry section, delivery and term noise: keep the human course name. */
 export function cleanCourseTitle(raw: string, code = ""): string {
   let t = raw.replace(/\s+/g, " ").trim();
-  // Trailing term tags written as a PeopleSoft code ("20269") or season letter + year ("- F2026").
-  t = t.replace(/(?:^|\s)20[23]\d[159]$/, "").replace(/[\s,\-–]{0,6}\b(?:FA|WI|SP|SU|F|W|S)20[23]\d$/, "").trim();
+  // Trailing term tags written as a PeopleSoft code ("20269") or season letter + year ("- F2026",
+  // or a full-year "- F2026/W2027" / "F2026-27").
+  t = t
+    .replace(/(?:^|\s)20[23]\d[159]$/, "")
+    .replace(
+      /[\s,\-–]{0,6}\b(?:FA?20[23]\d\s{0,2}[-/]\s{0,2}(?:(?:WI?)?20[23]\d|[23]\d)|(?:FA|WI|SP|SU|F|W|S)20[23]\d)$/,
+      "",
+    )
+    .trim();
   // Strip a trailing "[...]" annotation with a linear scan instead of an ambiguous regex.
   // Only the bracket pair that ends the title counts; an earlier "]" leaves the text intact.
   const end = t.trimEnd();
