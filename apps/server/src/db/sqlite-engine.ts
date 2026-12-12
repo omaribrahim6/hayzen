@@ -530,6 +530,16 @@ export class SqliteEngine {
   }
 
   proposeChange(input: ProposeChangeInput): { change: Change; revision: number } {
+    if (input.field === "syllabus") {
+      const next = CourseSyllabusSchema.parse(input.newValue);
+      const previous = this.readAllJson<Change>("changes").find(c =>
+        c.entityId === input.entityId && c.field === "syllabus" &&
+        (c.newValue as { contentHash: string }).contentHash === next.contentHash);
+      if (previous) return { change: previous, revision: this.getRevision() };
+      for (const c of this.readAllJson<Change>("changes")) {
+        if (c.entityId === input.entityId && c.field === "syllabus" && c.status === "pending") this.dismissChange(c.id);
+      }
+    }
     const change: Change = {
       id: `chg_${randomUUID().slice(0, 12)}` as ChangeId,
       ...(input.courseId !== undefined ? { courseId: input.courseId } : {}),
@@ -555,16 +565,6 @@ export class SqliteEngine {
 
   /**
    * Single-transaction approve: applies the proposed change, records an immutable Receipt
-    if (input.field === "syllabus") {
-      const next = CourseSyllabusSchema.parse(input.newValue);
-      const previous = this.readAllJson<Change>("changes").find(c =>
-        c.entityId === input.entityId && c.field === "syllabus" &&
-        (c.newValue as { contentHash: string }).contentHash === next.contentHash);
-      if (previous) return { change: previous, revision: this.getRevision() };
-      for (const c of this.readAllJson<Change>("changes")) {
-        if (c.entityId === input.entityId && c.field === "syllabus" && c.status === "pending") this.dismissChange(c.id);
-      }
-    }
    * containing the exact prior snapshot, appends an outbox record, and bumps revision atomically.
    */
   approveChange(id: ChangeId): { change: Change; receipt: Receipt; revision: number } {
@@ -907,6 +907,7 @@ export class SqliteEngine {
         const merged: Course = {
           ...c,
           ...(prev ? { name: prev.name, color: prev.color } : {}),
+          ...(prev?.syllabus ? { syllabus: prev.syllabus } : {}),
           ...(!c.grading && prev?.grading ? { grading: prev.grading } : {}),
           ...(prev?.instructor ? { instructor: prev.instructor } : {}),
           ...(prev?.email ? { email: prev.email } : {}),
@@ -932,7 +933,6 @@ export class SqliteEngine {
         insSrc.run(s.id, s.courseId ?? null, s.contentHash ?? null, JSON.stringify(s));
       }
 
-          ...(prev?.syllabus ? { syllabus: prev.syllabus } : {}),
       if (payload.announcements !== undefined) {
         const dismissedByExt = new Set(
           (
