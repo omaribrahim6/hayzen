@@ -30,6 +30,7 @@ export interface CourseGradesResult {
   readonly simulation: GradeSimulation;
   readonly notes: ReadonlyArray<string>;
   readonly categoryMode: boolean;
+  readonly planInputs?: ReadonlyArray<{id:string; title:string; weight:number}>;
   readonly examBlocked: boolean;
   readonly effectiveWeights: Readonly<Record<string, number>>;
   /** IDs of assessments currently dropped under category drop-lowest rules (unattempted/missed work drops first). */

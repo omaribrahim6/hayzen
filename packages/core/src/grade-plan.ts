@@ -34,6 +34,13 @@ export function evaluateGradePlan(
     });
     return { name: c.name, rows, keep };
   });
+  const planInputs = groups.flatMap(g => g.rows.filter(i => i.actual === null).map(i => ({
+    id: i.a?.id ?? i.title, title: i.title, weight: i.weight,
+  })));
+  for (const c of plan.components) {
+    if (c.keepBest && c.keepBest < c.items.length) notes.push(c.name + ": best " + c.keepBest + " of " + c.items.length);
+  }
+  for (const rule of plan.minimums) notes.push(rule.components.join(" + ") + ": minimum " + rule.points + " points");
   const open = groups.flatMap(g => g.rows).filter(i => i.value === null).sort((x,y) => y.weight - x.weight);
   function calculate(score: number, actualOnly = false) {
     let total = 0, counted = 0;
@@ -71,8 +78,10 @@ export function evaluateGradePlan(
     else left = mid + 1;
   }
   const required = open.length ? left > 10000 ? 101 : left / 100 : null;
+  for (const item of planInputs) effectiveWeights[item.id] = item.weight;
   const openWeight = high.total - low.total;
   const result: CourseGradesResult = {
+    planInputs,
     summary: {
       totalWeight: 100, gradedWeight: actual.counted, earned: actual.total,
       currentPercent: actual.counted ? actual.total / actual.counted * 100 : null,

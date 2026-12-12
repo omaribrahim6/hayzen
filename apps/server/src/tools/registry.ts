@@ -290,6 +290,10 @@ const BASE_TOOLS = [
             status: current ? "consolidated" : prior?.status ?? "unread",
             ...(prior?.status === "pending" ? { proposed: prior.newValue } : {}) };
         });
+      const unread = outlines.find(m => m.status === "unread");
+      const outlinePages = unread ? (await store.readMaterialPages(unread.id, 1, 8)).map(p => ({
+        page: p.pageNumber, text: p.textContent.slice(0,4000), truncated: p.textContent.length > 4000,
+      })) : [];
       const sourceIdSet = new Set<SourceId>(sources.map((s) => s.id));
       const courseSourceIds = new Set(allSources.map((s) => s.id));
       for (const a of assessments) {
@@ -303,6 +307,7 @@ const BASE_TOOLS = [
         data: {
           course,
           outlines,
+          ...(unread ? { firstRead: { materialId: unread.id, pages: outlinePages } } : {}),
           meetings,
           assessments,
           announcements: announcements.map((ann) => ({
@@ -450,12 +455,13 @@ const BASE_TOOLS = [
       courseId: CourseIdSchema,
       targetPercent: z.number().min(0).max(100).default(85),
       plan: GradePlanSchema.optional().describe("Temporary full syllabus or hypothetical plan, including exams absent from the LMS"),
+      solveFor: z.string().max(240).optional().describe("Item title to isolate. Returns bounds if other scores are unknown."),
       scenarioScores: z
         .record(z.string(), z.number().min(0).max(100))
         .optional()
         .describe("Map of assessmentId or plan item title to hypothetical percent. Leave the item to solve for unset."),
     }),
-    async execute({ courseId, targetPercent, scenarioScores, plan }, store) {
+    async execute({ courseId, targetPercent, scenarioScores, plan, solveFor }, store) {
       const semester = await store.getSemester();
       const course = semester.courses.find((c) => c.id === courseId);
       if (!course) {
@@ -464,6 +470,15 @@ const BASE_TOOLS = [
       const assessments = semester.assessments.filter((a) => a.courseId === course.id);
       const selected = plan ?? course.syllabus?.plan;
       const projection = selected ? evaluateGradePlan(selected, assessments, targetPercent, scenarioScores) : undefined;
+      const other = projection?.openItems.filter(t => t !== solveFor) ?? [];
+      const bound = (score: number) => {
+        if (!selected) return null;
+        const assumed = Object.fromEntries(other.map(t => [t, score]));
+        const run = evaluateGradePlan(selected, assessments, targetPercent, {...scenarioScores, ...assumed});
+        return { achievable: run.attainable, needed: run.attainable ? run.simulation.requiredOnOpen : null };
+      };
+      const bounds = solveFor && projection?.openItems.includes(solveFor) && other.length
+        ? { solveFor, other, otherAtZero: bound(0), otherAtFull: bound(100) } : undefined;
       const result = projection ?? evaluateCourseGrades(course, assessments, targetPercent, scenarioScores ?? {});
       const sourceIds = semester.sources
         .filter((s) => s.courseId === course.id && s.kind === "syllabus")
@@ -474,7 +489,8 @@ const BASE_TOOLS = [
           universityId: course.universityId,
           targetPercent,
           targetLetter: universityLetterGrade(targetPercent, course.universityId),
-          estimate: Boolean(plan || Object.keys(scenarioScores ?? {}).length),
+          estimate: Boolean(bounds || plan || Object.keys(scenarioScores ?? {}).length),
+          ...(bounds ? { bounds } : {}),
           ...(projection ? { openItems: projection.openItems, attainable: projection.attainable,
             atRequiredScore: projection.atRequiredScore, componentPoints: projection.componentPoints,
             failedMinimumsAtBest: projection.failedMinimumsAtBest } : {}),

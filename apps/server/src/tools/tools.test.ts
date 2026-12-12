@@ -434,6 +434,8 @@ it("consolidates a course only once per outline and restores the previous rules 
       plan: {components:[{name:"Project",weight:30,items:[{title:"Project A"}]},
         {name:"Exam",weight:70,items:[{title:"Exam A"}]}]},
     });
+    const details = await HAYZEN_TOOLS.find(t=>t.name === "get_course")!.execute({courseId},store);
+    expect(details.data).toMatchObject({firstRead:{materialId:m.id,pages:[{page:1}]}});
     const r = await propose.execute(input, store);
     const read = async () => (await store.getSemester()).courses.find(c => c.id === courseId)!;
     expect((await read()).syllabus).toBeUndefined();
@@ -441,6 +443,12 @@ it("consolidates a course only once per outline and restores the previous rules 
     const change = (await store.getSemester()).changes.find(c => c.id === r.proposedChangeId)!;
     await store.approveChange(change.id);
     expect((await read()).syllabus?.contentHash).toBe(m.sha256);
+    const confirmed = await HAYZEN_TOOLS.find(t=>t.name === "get_course")!.execute({courseId},store);
+    expect(confirmed.data).not.toHaveProperty("firstRead");
+    const range = await HAYZEN_TOOLS.find(t=>t.name === "simulate_grade")!.execute({
+      courseId, targetPercent: 50, solveFor: "Exam A",
+    }, store);
+    expect(range.data).toMatchObject({bounds:{otherAtZero:{needed:71.43},otherAtFull:{needed:28.58}}});
     const sim = await HAYZEN_TOOLS.find(t=>t.name === "simulate_grade")!.execute({
       courseId, targetPercent: 50, scenarioScores: {"Project A": 50},
     },store);
