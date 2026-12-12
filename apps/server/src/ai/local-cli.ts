@@ -71,11 +71,18 @@ function resolveCandidatePaths(id: LocalCliProviderId): ReadonlyArray<string> {
 
 const execFileAsync = promisify(execFile);
 
+function cliEnvironment(command: string): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  delete env.CLAUDECODE;
+  delete env.ELECTRON_RUN_AS_NODE;
+  if (command === process.execPath && process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
+  return env;
+}
+
 interface ExecResult {
   readonly ok: boolean;
   readonly stdout: string;
   readonly stderr: string;
-  readonly error?: Error;
 }
 
 /**
@@ -92,20 +99,13 @@ async function execProbe(
       encoding: "utf8",
       timeout: options.timeout,
       windowsHide: true,
+      env: cliEnvironment(command),
       ...(options.shell ? { shell: true } : {}),
       ...(options.cwd ? { cwd: options.cwd } : {}),
     });
     return { ok: true, stdout, stderr };
-  } catch (err) {
-    const e = err as NodeJS.ErrnoException & { stdout?: string; stderr?: string; code?: unknown };
-    // A non-zero exit still ran the binary; only spawn failures (ENOENT, EACCES, timeout kill) are errors.
-    const ran = typeof e.code === "number";
-    return {
-      ok: false,
-      stdout: e.stdout ?? "",
-      stderr: e.stderr ?? "",
-      ...(ran ? {} : { error: e }),
-    };
+  } catch {
+    return { ok: false, stdout: "", stderr: "" };
   }
 }
 
@@ -138,8 +138,7 @@ export async function probeLocalCli(
       message: `Could not find \`${name}\` on this computer. Install and sign in to ${name} first.`,
     };
   }
-  const versionFlag = id === "agy_cli" ? "--help" : "--version";
-  const res = await execProbe(bin.command, [...bin.prefixArgs, versionFlag], {
+  const res = await execProbe(bin.command, [...bin.prefixArgs, "--version"], {
     timeout: 5000,
     shell: bin.shell,
     cwd: tmpdir(),
@@ -148,18 +147,16 @@ export async function probeLocalCli(
     .split(/\r?\n/)
     .map((l) => l.trim())
     .find((l) => l.length > 0);
-  if (res.error) {
-    return { ok: false, message: `Found ${bin.command}, but could not run it: ${res.error.message}` };
+  if (!res.ok) {
+    return { ok: false, message: "Found the CLI, but its version check failed. Check it in a terminal and retry." };
   }
   const models =
     id === "claude_cli"
       ? ["default", "sonnet", "opus", "haiku"]
-      : id === "agy_cli"
-        ? ["default", "gemini-2.5-pro", "gemini-2.5-flash"]
-        : ["default", "gpt-5", "gpt-5-mini"];
+      : ["default"];
   return {
     ok: true,
-    message: `Detected local subscription CLI (${firstLine ?? bin.command}).`,
+    message: `Detected local CLI (${firstLine ?? bin.command}). Sign-in is checked when you send a message.`,
     models,
   };
 }
@@ -494,14 +491,6 @@ export async function* streamLocalCliChat(input: {
     return;
   }
 
-  const childEnv = { ...process.env };
-  delete childEnv.CLAUDECODE;
-  delete childEnv.ELECTRON_RUN_AS_NODE;
-  // An unwrapped Windows .cmd shim runs its JS entrypoint through process.execPath. Inside the
-  // desktop app that binary is Hayzen.exe, which only behaves like `node` with this flag; without
-  // it the CLI would relaunch Hayzen (and hit the single-instance lock) instead of running.
-  if (bin.command === process.execPath && process.versions.electron) childEnv.ELECTRON_RUN_AS_NODE = "1";
-
   // With shell: true Node joins argv unquoted, so an empty value (claude's `--tools ""`) would vanish and a
   // command path with spaces would split. Every remaining arg is a fixed flag or SAFE_CLI_MODEL_RE-validated.
   const spawnCommand = bin.shell && /\s/.test(bin.command) ? `"${bin.command}"` : bin.command;
@@ -511,7 +500,7 @@ export async function* streamLocalCliChat(input: {
     shell: bin.shell,
     windowsHide: true,
     cwd: tmpdir(),
-    env: childEnv,
+    env: cliEnvironment(bin.command),
   });
 
   const queue: string[] = [];

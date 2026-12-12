@@ -148,8 +148,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
   const chatGpt = deps.chatGpt ?? createChatGptOAuth({ secrets, openBrowser: deps.openExternal, fetch: deps.fetch });
   const activeChats = new Map<ThreadId, AbortController>();
 
-  async function readMeta(id: AiProviderId): Promise<ProviderMeta> {
-    const meta = await store.getProviderMeta(id);
+  function normalizeMeta(id: AiProviderId, meta?: ProviderMeta | null): ProviderMeta {
     const entry = PROVIDER_CATALOG[id];
     return {
       enabled: meta?.enabled ?? false,
@@ -160,54 +159,79 @@ export function createAiService(deps: AiServiceDeps): AiService {
     };
   }
 
-  async function hasKey(id: AiProviderId): Promise<boolean> {
-    if (id === "chatgpt_oauth") return (await chatGpt.status()).signedIn;
-    if (!PROVIDER_CATALOG[id].requiresKey) return true;
-    return (await secrets.get(providerKeySecret(id))) !== null;
+  async function readMeta(id: AiProviderId): Promise<ProviderMeta> {
+    return normalizeMeta(id, await store.getProviderMeta(id));
   }
 
-  async function toConfig(id: AiProviderId): Promise<ProviderConfig> {
+  async function credentialStatus(id: AiProviderId): Promise<Pick<ProviderConfig, "hasKey" | "accountEmail" | "unavailable">> {
+    if (!PROVIDER_CATALOG[id].requiresKey) return { hasKey: true };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const status = id === "chatgpt_oauth"
+        ? chatGpt.status().then(s => ({ hasKey: s.signedIn, accountEmail: s.email }))
+        : secrets.get(providerKeySecret(id)).then(key => ({ hasKey: key !== null }));
+      return await Promise.race([
+        status,
+        new Promise<never>((_, reject) => { timer = setTimeout(reject, 1_500); }),
+      ]);
+    } catch {
+      return { hasKey: false, unavailable: true };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function toConfig(id: AiProviderId, meta: ProviderMeta): Promise<ProviderConfig> {
     const entry = PROVIDER_CATALOG[id];
-    const meta = await readMeta(id);
-    let accountEmail = meta.accountEmail;
-    if (id === "chatgpt_oauth") accountEmail = (await chatGpt.status()).email;
     const baseUrl = meta.baseUrl ?? entry.defaultBaseUrl;
     return {
       id,
       label: entry.label,
       enabled: meta.enabled,
       isDefault: meta.isDefault,
-      hasKey: await hasKey(id),
+      ...(await credentialStatus(id)),
       requiresKey: entry.requiresKey,
       model: meta.model,
       ...(baseUrl !== undefined ? { baseUrl } : {}),
-      ...(accountEmail !== undefined ? { accountEmail } : {}),
       capabilities: entry.capabilities,
     };
-  }
-
-  async function clearOtherDefaults(except: AiProviderId): Promise<void> {
-    for (const other of await store.listProviderMeta()) {
-      if (other.id !== except && other.isDefault) {
-        await store.saveProviderMeta(other.id, { ...other, isDefault: false });
-      }
-    }
-  }
-
-  async function writeMeta(id: AiProviderId, meta: ProviderMeta): Promise<void> {
-    if (meta.isDefault) await clearOtherDefaults(id);
-    await store.saveProviderMeta(id, meta);
   }
 
   async function hasAnyDefault(except: AiProviderId): Promise<boolean> {
     return (await store.listProviderMeta()).some((m) => m.id !== except && m.isDefault && m.enabled);
   }
 
+  type Catalog = Awaited<ReturnType<typeof probeProvider>>;
+  type AccountModels = { last?: Catalog; pending?: Promise<Catalog> };
+  let account: AccountModels = {};
+
+  async function chatGptModels(session = account): Promise<Catalog> {
+    session.pending ??= (async () => {
+      const apiKey = await chatGpt.getAccessToken();
+      const result = await probeProvider({ id: "chatgpt_oauth", model: "default", apiKey }, deps.fetch);
+      if (session !== account) throw new HayzenRpcError("Conflict", "ChatGPT account changed. Refresh models.");
+      if (result.models) session.last = result;
+      if (!result.ok && session.last?.ok) return { ...session.last, ok: false, message: result.message };
+      return result;
+    })().finally(() => { delete session.pending; });
+    return session.pending;
+  }
+
   async function resolveSpec(id: AiProviderId, modelOverride?: string): Promise<ModelSpec> {
     const meta = await readMeta(id);
     const model = modelOverride?.trim() || meta.model;
     if (id === "chatgpt_oauth") {
-      return { id, model, apiKey: await chatGpt.getAccessToken() };
+      const session = account;
+      const catalog = session.last?.ok ? session.last : await chatGptModels(session);
+      const choices = catalog.models ?? [];
+      if (modelOverride && !choices.includes(model) && choices.length) {
+        throw new HayzenRpcError("Unavailable", "That ChatGPT model is no longer available. Choose another model.");
+      }
+      const slug = choices.includes(model) ? model : choices[0];
+      if (!slug) throw new HayzenRpcError("Unavailable", catalog.message);
+      const apiKey = await chatGpt.getAccessToken();
+      if (session !== account) throw new HayzenRpcError("Conflict", "ChatGPT account changed. Try again.");
+      return { id, model: slug, apiKey };
     }
     const apiKey = PROVIDER_CATALOG[id].requiresKey
       ? ((await secrets.get(providerKeySecret(id))) ?? undefined)
@@ -217,19 +241,20 @@ export function createAiService(deps: AiServiceDeps): AiService {
 
   /** Explicit provider, else enabled default, else first enabled+usable provider. */
   async function pickProvider(requested?: AiProviderId): Promise<AiProviderId | null> {
-    if (requested) return (await hasKey(requested)) ? requested : null;
+    if (requested) return (await credentialStatus(requested)).hasKey ? requested : null;
     const metas = await store.listProviderMeta();
     const enabled = metas.filter((m) => m.enabled);
     const ordered = [...enabled.filter((m) => m.isDefault), ...enabled.filter((m) => !m.isDefault)];
     for (const m of ordered) {
-      if (await hasKey(m.id)) return m.id;
+      if ((await credentialStatus(m.id)).hasKey) return m.id;
     }
     return null;
   }
 
   const service: AiService = {
     async listProviders() {
-      return Promise.all(PROVIDER_IDS.map((id) => toConfig(id)));
+      const metas = await store.listProviderMeta();
+      return Promise.all(PROVIDER_IDS.map(id => toConfig(id, normalizeMeta(id, metas.find(m => m.id === id)))));
     },
 
     async saveProvider(input: SaveProviderInput) {
@@ -256,24 +281,28 @@ export function createAiService(deps: AiServiceDeps): AiService {
         else await secrets.delete(providerKeySecret(input.id));
       }
       const enabled = input.enabled ?? (input.apiKey ? true : current.enabled);
-      await writeMeta(input.id, {
+      const next = {
         enabled,
         isDefault: input.isDefault ?? (current.isDefault || (enabled && !(await hasAnyDefault(input.id)))),
         model: input.model?.trim() || current.model || entry.defaultModel,
         baseUrl,
         accountEmail: current.accountEmail,
-      });
-      return toConfig(input.id);
+      };
+      await store.saveProviderMeta(input.id, next);
+      return toConfig(input.id, normalizeMeta(input.id, next));
     },
 
     async testProvider(id) {
-      if (!(await hasKey(id))) {
+      const status = await credentialStatus(id);
+      if (status.unavailable) return { ok: false, message: "Couldn't check this connection. Try again." };
+      if (!status.hasKey) {
         return {
           ok: false,
           message: id === "chatgpt_oauth" ? "Sign in with ChatGPT first." : "Add an API key first.",
         };
       }
       try {
+        if (id === "chatgpt_oauth") return await chatGptModels();
         return await probeProvider(await resolveSpec(id), deps.fetch);
       } catch (err) {
         return { ok: false, message: safeErrorMessage(err) };
@@ -281,14 +310,16 @@ export function createAiService(deps: AiServiceDeps): AiService {
     },
 
     async removeProvider(id) {
-      if (id === "chatgpt_oauth") await chatGpt.signOut();
-      else await secrets.delete(providerKeySecret(id));
+      if (id === "chatgpt_oauth") {
+        await chatGpt.signOut();
+        account = {};
+      } else await secrets.delete(providerKeySecret(id));
       await store.saveProviderMeta(id, {
         enabled: false,
         isDefault: false,
         model: PROVIDER_CATALOG[id].defaultModel,
       });
-      return toConfig(id);
+      return toConfig(id, await readMeta(id));
     },
 
     chatGptStatus: () => chatGpt.status(),
@@ -296,8 +327,9 @@ export function createAiService(deps: AiServiceDeps): AiService {
     async chatGptSignIn() {
       const status = await chatGpt.signIn();
       if (status.signedIn) {
+        account = {};
         const current = await readMeta("chatgpt_oauth");
-        await writeMeta("chatgpt_oauth", {
+        await store.saveProviderMeta("chatgpt_oauth", {
           ...current,
           enabled: true,
           isDefault: current.isDefault || !(await hasAnyDefault("chatgpt_oauth")),
@@ -309,6 +341,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
 
     async chatGptSignOut() {
       const status = await chatGpt.signOut();
+      account = {};
       const current = await readMeta("chatgpt_oauth");
       await store.saveProviderMeta("chatgpt_oauth", {
         ...current,
@@ -525,7 +558,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
           tools,
           stopWhen: stepCountIs(MAX_STEPS),
           abortSignal: controller.signal,
-          providerOptions: { openai: { strictJsonSchema: false } },
+          providerOptions: { openai: { strictJsonSchema: false, ...(providerId === "chatgpt_oauth" ? { store: false } : {}) } },
         });
 
         for await (const part of result.fullStream) {

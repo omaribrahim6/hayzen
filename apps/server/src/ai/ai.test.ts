@@ -10,7 +10,7 @@ import type {
 } from "@hayzen/contracts";
 import { MockLanguageModelV2, simulateReadableStream } from "ai/test";
 import type { LanguageModel } from "ai";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SecretStore, SemesterStore } from "../interfaces.js";
 import { CHATGPT_SECRET_KEY } from "./chatgpt-oauth.js";
 import { createAiService, providerKeySecret } from "./service.js";
@@ -53,6 +53,7 @@ function fakeStore() {
       const clean: Meta = { id, enabled: meta.enabled, isDefault: meta.isDefault, model: meta.model };
       if (meta.baseUrl !== undefined) clean.baseUrl = meta.baseUrl;
       if (meta.accountEmail !== undefined) clean.accountEmail = meta.accountEmail;
+      if (meta.isDefault) for (const other of metas.values()) other.isDefault = false;
       metas.set(id, clean);
     },
     async listProviderMeta() {
@@ -148,6 +149,72 @@ function scriptedModel(): ModelFactory {
 }
 
 describe("AiService providers", () => {
+  it("keeps Claude available when Gemini stalls and another credential read fails", async () => {
+    const { store } = fakeStore();
+    const secrets = memorySecrets();
+    const ai = createAiService({ store, secrets: {
+      ...secrets,
+      async get(key) {
+        if (key === providerKeySecret("gemini")) return new Promise<never>(() => {});
+        if (key === providerKeySecret("anthropic")) throw new Error("keychain unavailable");
+        return secrets.get(key);
+      },
+    } });
+    await ai.saveProvider({ id: "claude_cli", enabled: true });
+    vi.useFakeTimers();
+    try {
+      const listing = ai.listProviders();
+      await vi.advanceTimersByTimeAsync(2_000);
+      const list = await listing;
+      expect(list).toHaveLength(8);
+      expect(list.find(p => p.id === "claude_cli")).toMatchObject({ enabled: true, isDefault: true });
+      expect(list.filter(p => p.unavailable).map(p => p.id)).toEqual(["anthropic", "gemini"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("uses only visible ChatGPT models in account order and sends the selected slug", async () => {
+    const { store } = fakeStore();
+    const secrets = memorySecrets();
+    secrets.data.set(CHATGPT_SECRET_KEY, JSON.stringify({
+      clientId: "test", accessToken: "fake-access", expiresAt: Date.now() + 3_600_000,
+    }));
+    await store.saveProviderMeta("chatgpt_oauth", { enabled: true, isDefault: true, model: "gpt-5-mini" });
+    const fetch = vi.fn(async () => Response.json({ models: [
+      { slug: "hidden", visibility: "hide" },
+      { slug: "test-b", display_name: "First", visibility: "list" },
+      { slug: "test-a", display_name: "Second", visibility: "list" },
+      { slug: "test-b", visibility: "list" },
+      { id: "wrong-shape" },
+    ] }));
+    const modelFactory = vi.fn(scriptedModel());
+    const ai = createAiService({ store, secrets, fetch, modelFactory });
+    expect((await ai.listProviders())[0]?.model).toBe("default");
+    expect(fetch).not.toHaveBeenCalled();
+    const catalog = await ai.testProvider("chatgpt_oauth");
+    expect(catalog).toMatchObject({ ok: true, models: ["test-b", "test-a"], modelNames: { "test-b": "First", "test-a": "Second" } });
+    expect(fetch).toHaveBeenCalledWith("https://api.openai.com/v1/models", expect.objectContaining({
+      headers: expect.objectContaining({ authorization: "Bearer fake-access" }),
+    }));
+    expect(JSON.stringify(catalog)).not.toContain("fake-access");
+    for (const model of [undefined, "test-a"]) {
+      await collect(ai.streamChat({ prompt: "hello", ...(model ? { model } : {}) }, new AbortController().signal));
+      expect(modelFactory).toHaveBeenLastCalledWith(expect.objectContaining({ model: model ?? "test-b" }));
+    }
+    fetch.mockImplementation(async () => new Response(null, { status: 503 }));
+    expect(await ai.testProvider("chatgpt_oauth")).toMatchObject({ ok: false, models: ["test-b", "test-a"] });
+    fetch.mockImplementation(async () => new Response(null, { status: 403 }));
+    expect(await ai.testProvider("chatgpt_oauth")).toMatchObject({ ok: false, models: [] });
+    fetch.mockImplementation(async () => Response.json({ models: [{ slug: "new", visibility: "list" }] }));
+    expect(await ai.testProvider("chatgpt_oauth")).toMatchObject({ ok: true, models: ["new"] });
+    const rejected = await collect(ai.streamChat({ prompt: "hello", model: "test-a" }, new AbortController().signal));
+    expect(rejected.at(-1)).toMatchObject({ type: "error", code: "Unavailable" });
+    expect(modelFactory).toHaveBeenCalledTimes(2);
+    await ai.chatGptSignOut();
+    expect((await ai.testProvider("chatgpt_oauth")).models).toBeUndefined();
+  });
+
   it("uses chat-completions models for Ollama and compatible endpoints", async () => {
     const ollama = await createLanguageModel({ id: "ollama", model: "llama3.2" });
     const compat = await createLanguageModel({ id: "openai_compat", model: "gpt-4.1-mini", apiKey: "k" });

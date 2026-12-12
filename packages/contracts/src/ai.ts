@@ -34,6 +34,7 @@ export const ProviderConfigSchema = z.object({
   isDefault: z.boolean(),
   /** True when an API key or OAuth token is stored in SecretStore (or not required, e.g. Ollama). */
   hasKey: z.boolean(),
+  unavailable: z.boolean().optional(),
   requiresKey: z.boolean(),
   model: z.string(),
   baseUrl: z.string().optional(),

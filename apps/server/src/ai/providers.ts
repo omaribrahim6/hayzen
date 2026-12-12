@@ -1,4 +1,4 @@
-import type { AiCapabilities, AiProviderId } from "@hayzen/contracts";
+import type { AiCapabilities, AiProviderId, RpcOutput } from "@hayzen/contracts";
 import type { LanguageModel } from "ai";
 import { isLocalCliProvider, probeLocalCli } from "./local-cli.js";
 
@@ -26,7 +26,8 @@ export const PROVIDER_CATALOG: Readonly<Record<AiProviderId, ProviderCatalogEntr
     id: "chatgpt_oauth",
     label: "ChatGPT",
     requiresKey: true,
-    defaultModel: "gpt-5-mini",
+    defaultModel: "default",
+    retiredModels: ["gpt-5-mini", "gpt-5"],
     capabilities: cloud,
   },
   claude_cli: {
@@ -143,7 +144,7 @@ export const createLanguageModel: ModelFactory = async (spec) => {
 export async function probeProvider(
   spec: ModelSpec,
   fetchImpl: typeof globalThis.fetch = globalThis.fetch,
-): Promise<{ ok: boolean; message: string; models?: string[] }> {
+): Promise<RpcOutput<"ai.provider.test">> {
   if (isLocalCliProvider(spec.id)) {
     return probeLocalCli(spec.id);
   }
@@ -185,14 +186,33 @@ export async function probeProvider(
     };
   }
   if (res.status === 401 || res.status === 403) {
+    if (spec.id === "chatgpt_oauth") {
+      return { ok: false, message: "ChatGPT denied model access. Sign in again in Settings.", models: [] };
+    }
     return { ok: false, message: "The provider rejected the credentials." };
   }
   if (!res.ok) {
-    // ChatGPT tokens may not be allowed to list models; a non-auth error still proves the token works.
-    if (spec.id === "chatgpt_oauth") return { ok: true, message: "Signed in with ChatGPT." };
     return { ok: false, message: `The provider responded with HTTP ${res.status}.` };
   }
   const body: unknown = await res.json().catch(() => null);
+  if (spec.id === "chatgpt_oauth") {
+    const choices = new Map<string, string>();
+    const list = (body as { models?: unknown } | null)?.models;
+    for (const item of Array.isArray(list) ? list : []) {
+      if (item?.visibility !== "list" || typeof item.slug !== "string") continue;
+      const id = item.slug.trim();
+      if (!id || id.length > 160 || choices.has(id)) continue;
+      const label = typeof item.display_name === "string" ? item.display_name.trim() : "";
+      choices.set(id, label || id);
+    }
+    if (!choices.size) return { ok: false, message: "ChatGPT returned no available models.", models: [] };
+    return {
+      ok: true,
+      message: "Connected to ChatGPT.",
+      models: [...choices.keys()],
+      modelNames: Object.fromEntries(choices),
+    };
+  }
   const models = extractModelIds(body);
   return {
     ok: true,

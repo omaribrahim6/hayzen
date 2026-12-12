@@ -368,6 +368,7 @@ export const RPC_METHODS = {
       ok: z.boolean(),
       message: z.string(),
       models: z.array(z.string()).optional(),
+      modelNames: z.record(z.string(), z.string()).optional(),
     }),
   }),
   "ai.provider.remove": defineMethod({

@@ -46,6 +46,7 @@ import type {
   NoteFolder,
   NormalizedRect,
   ProviderConfig,
+  RpcOutput,
   Receipt,
   SaveProviderInput,
   SemesterOrigin,
@@ -372,7 +373,7 @@ export interface AiService {
   readonly saveProvider: (input: SaveProviderInput) => Promise<ProviderConfig>;
   readonly testProvider: (
     id: AiProviderId,
-  ) => Promise<{ ok: boolean; message: string; models?: string[] }>;
+  ) => Promise<RpcOutput<"ai.provider.test">>;
   readonly removeProvider: (id: AiProviderId) => Promise<ProviderConfig>;
   readonly chatGptStatus: () => Promise<ChatGptAuthStatus>;
   readonly chatGptSignIn: () => Promise<ChatGptAuthStatus>;
