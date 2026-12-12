@@ -495,6 +495,8 @@ function Simulator({ course, items }: { readonly course: Course; readonly items:
   let headline: { text: string; tone: "ink" | "brick" | "ok" | "quiet"; sub: string };
   if (!sim.complete) {
     headline = { text: "Can't project yet", tone: "quiet", sub: "The grading scheme isn't complete enough to calculate honestly." };
+  } else if (result.examBlocked) {
+    headline = { text: "Minimum missed", tone: "brick", sub: "A required course minimum cannot be met with these scores." };
   } else if (sim.requiredOnOpen === null) {
     headline = sim.projectedFinal !== null
       ? { text: pct(sim.projectedFinal), tone: "ink", sub: `Projected final · ${universityLetterGrade(sim.projectedFinal, course.universityId, true)}` }

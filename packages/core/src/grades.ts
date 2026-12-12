@@ -1,3 +1,4 @@
+import { evaluateGradePlan } from "./grade-plan.js";
 import type { Assessment, AssessmentId, Course, GradeCategory } from "@hayzen/contracts";
 
 export interface GradeSummary {
@@ -216,6 +217,7 @@ export function evaluateCourseGrades(
   target = 85,
   scenario: Readonly<Record<string, number | null | undefined>> = {},
 ): CourseGradesResult {
+  if (course.syllabus?.plan) return evaluateGradePlan(course.syllabus.plan, assessments, target, scenario);
   const rules = course.grading;
   const categories = rules?.categories ?? [];
 

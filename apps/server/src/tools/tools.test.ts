@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { CourseId } from "@hayzen/contracts";
 import type { SemesterStore } from "../interfaces.js";
+import { importLocalMaterial } from "../materials/service.js";
 import { createSqliteSemesterStore } from "../store/sqlite-store.js";
 import { cleanupTempDirs, makeTempDir } from "../test-support.js";
 import { compactToolSchema, EAGER_TOOL_NAMES, MAX_SEARCH_RESULTS, MAX_SEARCH_SCHEMA_BYTES, searchToolCatalog } from "./exposure.js";
@@ -416,4 +417,36 @@ it("accepts referenced course evidence beyond the summary cap and excludes unrel
   expect(result.sourceIds).toContain("src_31");
   expect(result.sourceIds).not.toContain("missing");
   expect(result.sourceIds).not.toContain("src_42");
+});
+
+it("consolidates a course only once per outline and restores the previous rules on undo", async () => {
+  const dataDir = makeTempDir();
+  const store = createSqliteSemesterStore({ dataDir });
+  try {
+    const courseId = (await store.getSemester()).courses[0]!.id;
+    const m = await importLocalMaterial(dataDir, store, {
+      courseId, fileName: "syllabus.html", mimeType: "text/html", isBase64: false,
+      content: "<h1>Evaluation</h1><p>Project 30%, Exam 70%</p>",
+    });
+    const propose = HAYZEN_TOOLS.find(t => t.name === "consolidate_course")!;
+    const input = propose.inputSchema.parse({
+      courseId, materialId: m.id, facts: [{topic:"Evaluation",detail:"Project and exam",page:1}],
+      plan: {components:[{name:"Project",weight:30,items:[{title:"Project A"}]},
+        {name:"Exam",weight:70,items:[{title:"Exam A"}]}]},
+    });
+    const r = await propose.execute(input, store);
+    const read = async () => (await store.getSemester()).courses.find(c => c.id === courseId)!;
+    expect((await read()).syllabus).toBeUndefined();
+    expect((await propose.execute(input,store)).proposedChangeId).toBe(r.proposedChangeId);
+    const change = (await store.getSemester()).changes.find(c => c.id === r.proposedChangeId)!;
+    await store.approveChange(change.id);
+    expect((await read()).syllabus?.contentHash).toBe(m.sha256);
+    const sim = await HAYZEN_TOOLS.find(t=>t.name === "simulate_grade")!.execute({
+      courseId, targetPercent: 50, scenarioScores: {"Project A": 50},
+    },store);
+    expect(sim.data).toMatchObject({estimate:true, simulation:{requiredOnOpen:50}});
+    await store.undoChange(change.id);
+    expect((await read()).syllabus).toBeUndefined();
+    expect((await propose.execute(input, store)).proposedChangeId).toBeUndefined();
+  } finally { await store.close(); }
 });

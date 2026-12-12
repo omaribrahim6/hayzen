@@ -130,6 +130,14 @@ export class OfflinePreviewTransport implements RpcTransport {
   }
 
   private applyChangeField(change: Change, value: unknown): void {
+    if (change.field === "syllabus") {
+      const course = this.semester.courses.find(c => c.id === change.entityId);
+      if (course) {
+        if (value == null) delete course.syllabus;
+        else course.syllabus = value as NonNullable<typeof course.syllabus>;
+      }
+      return;
+    }
     if (change.entityType !== "assessment") return;
     const field = change.field;
     if (field === "due" || field === "weight" || field === "score" || field === "title" || field === "state" || field === "notes") {
@@ -268,6 +276,7 @@ export class OfflinePreviewTransport implements RpcTransport {
         if (!c || (c.status !== "approved" && c.status !== "dismissed")) {
           throw new HayzenRpcError("Conflict", "Only resolved changes can be undone.");
         }
+        if (c.status === "approved" && c.field === "syllabus") this.applyChangeField(c, c.oldValue);
         const snap = this.snapshots.get(c.id) as Assessment | undefined;
         if (c.status === "approved" && snap) {
           this.semester = {

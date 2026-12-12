@@ -1,4 +1,4 @@
-import type { Change, ChangeField, ChangeId } from "@hayzen/contracts";
+import type { CourseSyllabus, MaterialId, Change, ChangeField, ChangeId } from "@hayzen/contracts";
 import { AlertCircle, Bot, Check, GitCompareArrows, RefreshCw, Undo2, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, AlertDescription } from "~/components/ui/alert";
@@ -6,7 +6,7 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { cx, relativeTime } from "~/lib/format";
 import { errorMessage } from "~/rpc/client";
-import { useHayzen, useNow, useSemester } from "~/state/store";
+import { useStudy, useHayzen, useNow, useSemester } from "~/state/store";
 import { CourseTag, SourceChip } from "./bits";
 
 export const FIELD_LABEL: Readonly<Record<ChangeField, string>> = {
@@ -18,6 +18,7 @@ export const FIELD_LABEL: Readonly<Record<ChangeField, string>> = {
   notes: "Notes",
   new_assessment: "New assessment",
   new_task: "New task",
+  syllabus: "Course outline",
 };
 
 export const PROPOSER: Readonly<Record<Change["proposedBy"], { readonly label: string; readonly icon: ReactNode }>> = {
@@ -86,6 +87,19 @@ export function DiffBlock({ change, compact }: { readonly change: Change; readon
   );
 }
 
+function SyllabusReview({ syllabus }: { syllabus: CourseSyllabus }) {
+  const { openMaterialTab } = useStudy();
+  return <div className="w-full space-y-2 text-xs">
+    {syllabus.plan?.components.map(c => <details key={c.name}>
+      <summary className="cursor-pointer">{c.name} {c.weight}% / Best {c.keepBest ?? c.items.length} of {c.items.length}</summary>
+      {c.items.map(i => <div key={i.title} className="pl-3 text-muted-foreground">{i.title} {i.points != null && ("(" + i.points + " pts)")}</div>)}
+    </details>)}
+    {syllabus.plan?.minimums.map((m,i) => <p key={i}>{m.components.join(" + ")} require {m.points} points</p>)}
+    {syllabus.facts.map((f,i) => <p key={i}><b>{f.topic}</b> {f.detail}{" "}
+      <button className="underline" onClick={() => openMaterialTab(syllabus.materialId as MaterialId, f.page)}>p. {f.page}</button></p>)}
+  </div>;
+}
+
 /** A proposed change with its evidence and review actions. */
 export function ChangeCard({
   change,
@@ -131,7 +145,7 @@ export function ChangeCard({
         <DiffBlock change={change} compact={compact} />
         <p className="text-xs leading-relaxed text-muted-foreground">{change.reason}</p>
         <div className="flex flex-wrap items-center gap-1.5">
-          {change.sourceIds.length > 0 ? (
+          {change.field === "syllabus" ? <SyllabusReview syllabus={change.newValue as CourseSyllabus} /> : change.sourceIds.length > 0 ? (
             change.sourceIds.map((id) => <SourceChip key={id} sourceId={id} />)
           ) : (
             <span className="text-xs text-warning-foreground">No source attached. Check before approving.</span>

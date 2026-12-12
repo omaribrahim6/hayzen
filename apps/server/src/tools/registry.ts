@@ -2,6 +2,9 @@ import { z } from "zod";
 import {
   AssessmentIdSchema,
   CourseIdSchema,
+  CourseSyllabusSchema,
+  GradePlanSchema,
+  MaterialIdSchema,
   DueAtSchema,
   SourceIdSchema,
   type Source,
@@ -11,6 +14,7 @@ import {
   computeCgpaSummary,
   describeAvailabilityWindow,
   evaluateCourseGrades,
+  evaluateGradePlan,
   findFreeStudySlots,
   formatDueLabel,
   getLocalParts,
@@ -275,6 +279,17 @@ const BASE_TOOLS = [
       const allSources = semester.sources.filter((s) => s.courseId === course.id);
       const sources = allSources.slice(0, MAX_COURSE_SOURCES);
       const grades = evaluateCourseGrades(course, assessments, 85);
+      const outlines = (await store.listMaterials?.(course.id) ?? [])
+        .filter(m => m.sha256 && m.downloadState === "indexed" &&
+          (/syllabus|course[ _-]*(outline|information|overview)|evaluation|grading/i.test(m.title + " " + m.fileName) || course.syllabus?.materialId === m.id))
+        .map(m => {
+          const prior = semester.changes?.find(c => c.entityId === course.id && c.field === "syllabus" &&
+            (c.newValue as { contentHash?: string })?.contentHash === m.sha256);
+          const current = course.syllabus?.contentHash === m.sha256;
+          return { id: m.id, title: m.title, pages: m.pageCount,
+            status: current ? "consolidated" : prior?.status ?? "unread",
+            ...(prior?.status === "pending" ? { proposed: prior.newValue } : {}) };
+        });
       const sourceIdSet = new Set<SourceId>(sources.map((s) => s.id));
       const courseSourceIds = new Set(allSources.map((s) => s.id));
       for (const a of assessments) {
@@ -287,6 +302,7 @@ const BASE_TOOLS = [
       return {
         data: {
           course,
+          outlines,
           meetings,
           assessments,
           announcements: announcements.map((ann) => ({
@@ -386,6 +402,46 @@ const BASE_TOOLS = [
   }),
 
   defineTool({
+    name: "consolidate_course",
+    description: "After reading the full outline, propose one course update. Include a complete grade plan when known, plus sourced policy, contact and study facts. No hypothetical scores. Cite a grading page among facts.",
+    readOnly: false,
+    inputSchema: z.object({
+      courseId: CourseIdSchema, materialId: MaterialIdSchema,
+      plan: GradePlanSchema.optional(), facts: CourseSyllabusSchema.shape.facts.min(1),
+    }),
+    async execute({ courseId, materialId, plan, facts }, store) {
+      const semester = await store.getSemester();
+      const course = semester.courses.find(c => c.id === courseId);
+      const mat = await store.getMaterial(materialId);
+      const failure = (error: string) => ({ data: { error }, sourceIds: [], summary: error });
+      if (!course || mat?.courseId !== courseId || !mat.sha256 || mat.downloadState !== "indexed")
+        return failure("Choose an indexed outline belonging to this course.");
+      if (course.syllabus?.contentHash === mat.sha256) return failure("This outline is already consolidated.");
+      if (course.syllabus?.plan && !plan) return failure("Include the revised grading plan.");
+      const ids = new Set(semester.assessments.filter(a => a.courseId === courseId).map(a => a.id));
+      if (plan?.components.some(c => c.items.some(i => i.assessmentId && !ids.has(i.assessmentId))))
+        return failure("Use assessment IDs from this course only.");
+      for (const page of new Set(facts.map(f => f.page))) {
+        if (page > mat.pageCount || !(await store.readMaterialPages(materialId, page, page))[0]?.textContent.trim())
+          return failure("Reference existing readable outline pages.");
+      }
+      const syllabus = CourseSyllabusSchema.parse({ materialId, contentHash: mat.sha256,
+        consolidatedAt: new Date().toISOString(), schemaVersion: 1, plan, facts });
+      const change = await store.proposeChange({
+        courseId, entityType: "course", entityId: courseId, entityTitle: course.code + " course outline",
+        field: "syllabus", oldValue: course.syllabus ?? null, newValue: syllabus,
+        oldDisplay: course.syllabus ? "Previous outline" : "Synced grading setup",
+        newDisplay: (plan?.components.map(c => c.name + " " + c.weight + "%").join(", ") ?? "Course policies").slice(0,300),
+        reason: ("Based on " + mat.title + ". Review the rules and course notes before applying.").slice(0,1000),
+        proposedBy: "ai_assistant", sourceIds: [],
+      });
+      return { data: { status: change.status, changeId: change.id }, sourceIds: [],
+        ...(change.status === "pending" ? { proposedChangeId: change.id } : {}),
+        summary: course.code + " outline: " + change.status };
+    },
+  }),
+
+  defineTool({
     name: "simulate_grade",
     description:
       "Run Hayzen's deterministic grade calculator for a course. Always use this tool instead of doing grade arithmetic yourself.",
@@ -393,19 +449,22 @@ const BASE_TOOLS = [
     inputSchema: z.object({
       courseId: CourseIdSchema,
       targetPercent: z.number().min(0).max(100).default(85),
+      plan: GradePlanSchema.optional().describe("Temporary full syllabus or hypothetical plan, including exams absent from the LMS"),
       scenarioScores: z
         .record(z.string(), z.number().min(0).max(100))
         .optional()
-        .describe("Optional map of assessmentId -> hypothetical score %"),
+        .describe("Map of assessmentId or plan item title to hypothetical percent. Leave the item to solve for unset."),
     }),
-    async execute({ courseId, targetPercent, scenarioScores }, store) {
+    async execute({ courseId, targetPercent, scenarioScores, plan }, store) {
       const semester = await store.getSemester();
       const course = semester.courses.find((c) => c.id === courseId);
       if (!course) {
         return { data: { error: "Course not found" }, sourceIds: [], summary: "Course not found" };
       }
       const assessments = semester.assessments.filter((a) => a.courseId === course.id);
-      const result = evaluateCourseGrades(course, assessments, targetPercent, scenarioScores ?? {});
+      const selected = plan ?? course.syllabus?.plan;
+      const projection = selected ? evaluateGradePlan(selected, assessments, targetPercent, scenarioScores) : undefined;
+      const result = projection ?? evaluateCourseGrades(course, assessments, targetPercent, scenarioScores ?? {});
       const sourceIds = semester.sources
         .filter((s) => s.courseId === course.id && s.kind === "syllabus")
         .map((s) => s.id);
@@ -415,6 +474,10 @@ const BASE_TOOLS = [
           universityId: course.universityId,
           targetPercent,
           targetLetter: universityLetterGrade(targetPercent, course.universityId),
+          estimate: Boolean(plan || Object.keys(scenarioScores ?? {}).length),
+          ...(projection ? { openItems: projection.openItems, attainable: projection.attainable,
+            atRequiredScore: projection.atRequiredScore, componentPoints: projection.componentPoints,
+            failedMinimumsAtBest: projection.failedMinimumsAtBest } : {}),
           summary: result.summary,
           simulation: result.simulation,
           droppedAssessmentIds: result.droppedAssessmentIds,

@@ -207,6 +207,7 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
     if ((c.lmsUpdates?.unattemptedQuizzes ?? 0) > 0) updatesBits.push(`${c.lmsUpdates!.unattemptedQuizzes} unattempted quizzes`);
     const updatesStr = updatesBits.length ? ` | LMS: ${updatesBits.join(", ")}` : "";
     lines.push(`- ${c.code}: ${c.name} | Standing: ${cur} | Graded: ${grades.summary.gradedWeight.toFixed(0)}% | For 85%: ${req}${updatesStr}`);
+    if (c.syllabus) lines.push("  Consolidated syllabus: " + JSON.stringify(c.syllabus).slice(0, 6000));
     const droppedSet = new Set<string>(grades.droppedAssessmentIds);
     for (const a of asmt) {
       const dueStr = formatDueLabel(a.due, now, settings.timezone);

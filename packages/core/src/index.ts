@@ -4,6 +4,7 @@ export * from "./clean.js";
 export * from "./courses.js";
 export * from "./syllabus.js";
 export * from "./grades.js";
+export * from "./grade-plan.js";
 export * from "./cgpa.js";
 export * from "./banner.js";
 export * from "./today.js";

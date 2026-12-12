@@ -5,6 +5,8 @@ import { DatabaseSync } from "node:sqlite";
 import {
   AppSettingsSchema,
   AssessmentSchema,
+  CourseSyllabusSchema,
+  type MaterialId,
   HayzenRpcError,
   type AiProviderId,
   type Announcement,
@@ -553,6 +555,16 @@ export class SqliteEngine {
 
   /**
    * Single-transaction approve: applies the proposed change, records an immutable Receipt
+    if (input.field === "syllabus") {
+      const next = CourseSyllabusSchema.parse(input.newValue);
+      const previous = this.readAllJson<Change>("changes").find(c =>
+        c.entityId === input.entityId && c.field === "syllabus" &&
+        (c.newValue as { contentHash: string }).contentHash === next.contentHash);
+      if (previous) return { change: previous, revision: this.getRevision() };
+      for (const c of this.readAllJson<Change>("changes")) {
+        if (c.entityId === input.entityId && c.field === "syllabus" && c.status === "pending") this.dismissChange(c.id);
+      }
+    }
    * containing the exact prior snapshot, appends an outbox record, and bumps revision atomically.
    */
   approveChange(id: ChangeId): { change: Change; receipt: Receipt; revision: number } {
@@ -568,7 +580,17 @@ export class SqliteEngine {
       }
 
       let previousSnapshot: unknown = null;
-      if (change.entityType === "assessment") {
+      if (change.entityType === "course" && change.field === "syllabus") {
+        const current = this.readAllJson<Course>("courses").find(c => c.id === change.entityId);
+        const next = CourseSyllabusSchema.parse(change.newValue);
+        const material = this.getMaterial(next.materialId as MaterialId);
+        if (!current || material?.courseId !== current.id || material.sha256 !== next.contentHash ||
+            JSON.stringify(current.syllabus ?? null) !== JSON.stringify(change.oldValue))
+          throw new HayzenRpcError("Conflict", "Course or outline changed. Review the latest outline.");
+        previousSnapshot = current;
+        this.activeDb.prepare("UPDATE courses SET json = ? WHERE id = ?")
+          .run(JSON.stringify({ ...current, syllabus: next }), current.id);
+      } else if (change.entityType === "assessment") {
         const aRow = this.activeDb
           .prepare("SELECT json FROM assessments WHERE id = ?")
           .get(change.entityId) as { json: string } | undefined;
@@ -723,7 +745,15 @@ export class SqliteEngine {
           .prepare("SELECT json FROM receipts WHERE id = ?")
           .get(change.receiptId) as { json: string } | undefined;
         const priorReceipt = rRow ? (JSON.parse(rRow.json) as Receipt) : null;
-        if (priorReceipt?.previousSnapshot && change.entityType === "assessment") {
+        if (priorReceipt?.previousSnapshot && change.entityType === "course" && change.field === "syllabus") {
+          const prev = priorReceipt.previousSnapshot as Course;
+          const current = this.readAllJson<Course>("courses").find(c => c.id === prev.id);
+          if (!current || JSON.stringify(current.syllabus) !== JSON.stringify(change.newValue))
+            throw new HayzenRpcError("Conflict", "A newer outline has already been applied.");
+          restoredFrom = current;
+          this.activeDb.prepare("UPDATE courses SET json = ? WHERE id = ?")
+            .run(JSON.stringify({ ...current, syllabus: prev.syllabus }), current.id);
+        } else if (priorReceipt?.previousSnapshot && change.entityType === "assessment") {
           const prevAsmt = priorReceipt.previousSnapshot as Assessment;
           const currentRow = this.activeDb
             .prepare("SELECT json FROM assessments WHERE id = ?")
@@ -902,6 +932,7 @@ export class SqliteEngine {
         insSrc.run(s.id, s.courseId ?? null, s.contentHash ?? null, JSON.stringify(s));
       }
 
+          ...(prev?.syllabus ? { syllabus: prev.syllabus } : {}),
       if (payload.announcements !== undefined) {
         const dismissedByExt = new Set(
           (
