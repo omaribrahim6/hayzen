@@ -141,8 +141,18 @@ const UNSEEN_IMAGE_NOTE =
 
 const newMessageId = (): MessageId => `msg_${randomUUID()}` as MessageId;
 
+function errorText(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (typeof err === "string") return err;
+  const nested = (err as { error?: unknown } | null)?.error;
+  for (const candidate of [(err as { message?: unknown } | null)?.message, (nested as { message?: unknown } | null)?.message, nested]) {
+    if (typeof candidate === "string" && candidate.trim()) return candidate;
+  }
+  return "The AI provider returned an unexpected error.";
+}
+
 function safeErrorMessage(err: unknown): string {
-  const raw = err instanceof Error ? err.message : String(err);
+  const raw = errorText(err);
   // Never echo anything that looks like a credential back to the client.
   return raw
     .replace(/((?:sk-|AIza|gsk_|hf_|xai-|fw_|hzn_mcp_|hzd_|Bearer\s+))[A-Za-z0-9_\-.]+/gi, "$1***")

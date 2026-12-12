@@ -382,6 +382,20 @@ describe("AiService chat", () => {
     expect(modelFactory).toHaveBeenCalledTimes(1);
   });
 
+  it("reports a readable message when a provider rejects with a plain object", async () => {
+    const { store } = fakeStore();
+    const ai = createAiService({
+      store,
+      secrets: memorySecrets(),
+      modelFactory: () => {
+        throw { error: { message: "Quota exceeded for this key." } };
+      },
+    });
+    await ai.saveProvider({ id: "anthropic", apiKey: "sk-test" });
+    const events = await collect(ai.streamChat({ prompt: "hello" }, new AbortController().signal));
+    expect(events.at(-1)).toMatchObject({ type: "error", message: "Quota exceeded for this key." });
+  });
+
   it("regenerates or edits by replacing the last exchange instead of appending to it", async () => {
     const { store, threads } = fakeStore();
     const ai = createAiService({ store, secrets: memorySecrets(), modelFactory: textModel(["Answer one."]) });
