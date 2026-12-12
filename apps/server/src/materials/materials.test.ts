@@ -647,6 +647,11 @@ describe("parseBrightspaceContentToc", () => {
     const mats = parseBrightspaceContentToc(toc, "crs_comp" as CourseId, "123456", observedAt);
     expect(mats.map((m) => m.id)).toEqual(["mat_bs_123456_11", "mat_bs_123456_21"]);
 
+    const live = parseBrightspaceContentToc(toc, "crs_comp" as CourseId, "123456", observedAt, "https://courses.example.edu");
+    expect(live.filter(m => m.mimeType === "application/vnd.hayzen.link").map(m => m.remoteUrl)).toEqual([
+      "https://courses.example.edu/d2l/le/content/123456/viewContent/13/View",
+      "https://courses.example.edu/d2l/le/content/123456/viewContent/14/View",
+    ]);
     const [outline, slides] = mats;
     expect(outline).toMatchObject({
       courseId: "crs_comp",

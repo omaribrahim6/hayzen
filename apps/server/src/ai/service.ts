@@ -10,7 +10,7 @@ import type {
   SaveProviderInput,
   ThreadId,
 } from "@hayzen/contracts";
-import { HayzenRpcError } from "@hayzen/contracts";
+import { BrowserActionSchema, HayzenRpcError } from "@hayzen/contracts";
 import type { ImagePart, UserModelMessage } from "ai";
 import { verifyCitations } from "@hayzen/core";
 import { z } from "zod";
@@ -18,7 +18,7 @@ import type { AiService, SecretStore, SemesterStore } from "../interfaces.js";
 import { EAGER_HAYZEN_TOOLS, type HayzenToolDef, type ToolExecutionResult } from "../tools/registry.js";
 import { compactToolSchema } from "../tools/exposure.js";
 import { createChatGptOAuth, type ChatGptOAuth } from "./chatgpt-oauth.js";
-import { buildSemesterContext, isLocalCliProvider, streamLocalCliChat } from "./local-cli.js";
+import { parseCliToolCall, buildSemesterContext, isLocalCliProvider, streamLocalCliChat } from "./local-cli.js";
 import {
   PROVIDER_CATALOG,
   PROVIDER_IDS,
@@ -29,6 +29,7 @@ import {
 } from "./providers.js";
 
 export interface AiServiceDeps {
+  readonly researchBrowser?: import("@hayzen/contracts").ResearchBrowser | undefined;
   readonly store: SemesterStore;
   readonly secrets: SecretStore;
   readonly openExternal?: ((url: string) => Promise<void>) | undefined;
@@ -101,6 +102,8 @@ async function buildAttachedContextBlock(
       for (const a of anns.filter((x) => x.quote || x.comment || x.ocrText).slice(0, 8)) {
         parts.push(`  [Annotation ${a.id} · ${a.tag}/${a.color}${a.layer === "ai" ? "/AI" : ""}] ${a.quote ? `"${a.quote}" ` : ""}${a.comment ?? a.ocrText ?? ""}`);
       }
+    } else if (item.kind === "selection" && !item.materialId && !item.image && item.excerpt) {
+      parts.push("Student-selected browser text from " + item.label + ": " + item.excerpt);
     } else if (item.kind === "selection") {
       const page = item.pageNumber ?? 1;
       parts.push(
@@ -495,52 +498,93 @@ export function createAiService(deps: AiServiceDeps): AiService {
       const canSee = PROVIDER_CATALOG[providerId].capabilities.vision && !isLocalCliProvider(providerId);
       const turnPrompt = `${attachedContext ? `${input.prompt}\n${attachedContext}` : input.prompt}${images.length > 0 && !canSee ? UNSEEN_IMAGE_NOTE : ""}`;
 
+      const available: HayzenToolDef[] = [...EAGER_HAYZEN_TOOLS];
+      const browser = deps.researchBrowser;
+      if (browser) available.push({
+        name: "browser",
+        description: "Research public study resources in a visible tab. Search with text and engine web or youtube. Open or navigate to a public URL, list tabs, snapshot or extract visible text and links, click a link by ref, type in a search input, or screenshot. Reuse tabId. Only on student request. Never include personal or academic records in queries.",
+        readOnly: false,
+        inputSchema: BrowserActionSchema,
+        async execute(args) {
+          const request = BrowserActionSchema.parse(args);
+          const data = request.action === "screenshot" && !canSee
+            ? { error: "Use snapshot with this text-only provider." }
+            : await browser(threadId, request, controller.signal);
+          return { data, sourceIds: [], summary: "Browser " + request.action };
+        },
+      });
+      const runTool = async (def: HayzenToolDef, args: unknown, toolCallId: string) => {
+        const parsed = def.inputSchema.safeParse(args);
+        const result: ToolExecutionResult = parsed.success
+          ? await def.execute(parsed.data, store)
+          : { data: { error: "Invalid tool input", issues: parsed.error.issues.slice(0,5) }, sourceIds: [], summary: "Invalid tool input" };
+        for (const id of result.sourceIds) allowedSourceIds.add(id);
+        toolResults.set(toolCallId, result);
+        return result;
+      };
       if (isLocalCliProvider(providerId)) {
         const { contextText, sourceIds } = await buildSemesterContext(store);
         for (const sid of sourceIds) allowedSourceIds.add(sid);
-        const stream = streamLocalCliChat({
-          id: providerId,
-          model,
-          effort: input.effort,
-          systemPrompt: buildSystemPrompt({ now: new Date(), timezone: settings.timezone }),
-          contextText,
-          history,
-          prompt: turnPrompt,
-          signal: controller.signal,
-        });
-        for await (const delta of stream) {
-          if (controller.signal.aborted) break;
-          text += delta;
-          yield { type: "text-delta", threadId, messageId: assistantId, delta };
+        const tools = available.map(t => ({name:t.name, input: toolJsonSchema(t.inputSchema)}));
+        const transcript: string[] = [];
+        for (let step = 0; step <= MAX_STEPS; step++) {
+          const prompt = buildSystemPrompt({ now: new Date(), timezone: settings.timezone }) +
+            "\nTo call a Hayzen tool, reply ONLY with one line HAYZEN_TOOL followed by a JSON object like " +
+            'HAYZEN_TOOL {"name":"get_course","args":{"courseCode":"TEST"}}. Otherwise answer normally. ' +
+            (step === MAX_STEPS ? "No more calls. Answer now." : JSON.stringify(tools));
+          const stream = streamLocalCliChat({
+            id: providerId, model, effort: input.effort, systemPrompt: prompt,
+            contextText: transcript.slice(-8).reverse().join("\n").slice(0, 40000) + "\n" + contextText,
+            history, prompt: turnPrompt, signal: controller.signal,
+          });
+          let buffer = "";
+          let answering = false;
+          for await (const delta of stream) {
+            if (controller.signal.aborted) break;
+            buffer += delta;
+            const prefix = buffer.trimStart();
+            if (!answering && ("HAYZEN_TOOL ".startsWith(prefix) || prefix.startsWith("HAYZEN_TOOL "))) continue;
+            answering = true;
+            text += buffer;
+            yield { type: "text-delta", threadId, messageId: assistantId, delta: buffer };
+            buffer = "";
+          }
+          if (answering || controller.signal.aborted) break;
+          const call = parseCliToolCall(buffer);
+          const def = available.find(t => t.name === call?.name);
+          if (!call || !def || step === MAX_STEPS) throw new Error("Invalid local tool request or tool limit reached.");
+          const id = randomUUID();
+          yield {type:"tool-call", threadId, toolCallId:id, name:def.name, input:call.args};
+          const res = await runTool(def, call.args, id);
+          transcript.push("Hayzen result " + step + " for " + buffer + ": " + JSON.stringify(res.data));
+          toolCalls.push({id, name:def.name, input:call.args, outputSummary:res.summary});
+          yield {type:"tool-result",threadId,toolCallId:id,name:def.name,summary:res.summary};
+          if (res.proposedChangeId) {
+            proposedChangeIds.push(res.proposedChangeId);
+            yield { type:"change-proposed", threadId, changeId:res.proposedChangeId, summary:res.summary };
+          }
         }
       } else {
         const languageModel = await modelFactory(spec);
         const { streamText, tool, jsonSchema, stepCountIs } = await import("ai");
 
         const tools = Object.fromEntries(
-          EAGER_HAYZEN_TOOLS.map((raw) => {
+          available.map((raw) => {
             const def = raw as unknown as HayzenToolDef;
             return [
               def.name,
               tool({
                 description: def.description,
                 inputSchema: jsonSchema<Record<string, unknown>>(toolJsonSchema(def.inputSchema) as never),
-                execute: async (args, { toolCallId }) => {
-                  const parsed = def.inputSchema.safeParse(args);
-                  if (!parsed.success) {
-                    const result: ToolExecutionResult = {
-                      data: { error: "Invalid tool input", issues: parsed.error.issues.slice(0, 5) },
-                      sourceIds: [],
-                      summary: "Invalid tool input",
-                    };
-                    toolResults.set(toolCallId, result);
-                    return result.data;
-                  }
-                  const result = await def.execute(parsed.data, store);
-                  for (const id of result.sourceIds) allowedSourceIds.add(id);
-                  toolResults.set(toolCallId, result);
-                  return result.data;
-                },
+                execute: async (args, { toolCallId }) => (await runTool(def, args, toolCallId)).data,
+                ...(def.name === "browser" ? {
+                  toModelOutput: (output: unknown) => {
+                    const image = (output as {image?: string})?.image;
+                    return image?.startsWith("data:image/jpeg;base64,")
+                      ? { type: "content" as const, value: [{type:"media" as const, data:image.slice(23), mediaType:"image/jpeg"}] }
+                      : { type: "text" as const, value: JSON.stringify(output) };
+                  },
+                } : {}),
               }),
             ];
           }),

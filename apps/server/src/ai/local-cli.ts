@@ -399,6 +399,15 @@ export function effortArgs(id: LocalCliProviderId, effort: ReasoningEffort | und
   return [];
 }
 
+export function parseCliToolCall(raw: string): {name:string;args:Record<string,unknown>} | null {
+  if (!raw.trim().startsWith("HAYZEN_TOOL ")) return null;
+  try {
+    const value = JSON.parse(raw.trim().slice(12));
+    return typeof value?.name === "string" && value.args && typeof value.args === "object" && !Array.isArray(value.args)
+      ? {name:value.name, args:value.args} : null;
+  } catch { return null; }
+}
+
 export async function* streamLocalCliChat(input: {
   readonly id: LocalCliProviderId;
   readonly model: string;
@@ -431,7 +440,7 @@ export async function* streamLocalCliChat(input: {
     "",
     `Student: ${input.prompt}`,
     "",
-    "Reply directly as Hayzen using ONLY the context above (cite sources as [S:<sourceId>]). Do not run shell commands or inspect local files.",
+    "Answer or request a Hayzen tool as instructed. Cite verified [S:<sourceId>] markers. Do not run shell commands or inspect local files.",
   ].join("\n");
 
   const rawModel = input.model?.trim();

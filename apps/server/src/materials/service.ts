@@ -144,6 +144,7 @@ export function parseBrightspaceContentToc(
   courseId: CourseId,
   orgUnitId: string,
   observedAt: string,
+  brightspaceOrigin?: string,
 ): CourseMaterial[] {
   if (!tocRaw || typeof tocRaw !== "object") return [];
   const root = tocRaw as { Modules?: ReadonlyArray<D2lTocModule> };
@@ -161,14 +162,19 @@ export function parseBrightspaceContentToc(
           if (t.IsHidden || typeof t.TopicId !== "number") continue;
           // TopicType 1 = File (TypeIdentifier === "File")
           const isFile = t.TopicType === 1 || t.TypeIdentifier === "File";
-          if (!isFile) continue;
+          const isLink = t.TypeIdentifier === "Link" || t.TopicType === 3 || /lti|external/i.test(t.TypeIdentifier ?? "");
+          if (!isFile && !isLink) continue;
           const modified = t.LastModifiedDate && !Number.isNaN(Date.parse(t.LastModifiedDate)) ? t.LastModifiedDate : undefined;
           const url = typeof t.Url === "string" ? t.Url : "";
           const rawFileName = url.split("/").pop()?.split("?")[0] ?? `${t.Title ?? "file"}.pdf`;
           const fileName = safeDecodeFileName(rawFileName) || "document.pdf";
-          const mimeType = guessMimeType(fileName);
+          const stream = isLink || /\.(mp4|mov|mkv|avi|webm|wav|mp3)$/i.test(fileName);
+          if (stream && !brightspaceOrigin) continue;
+          const topicUrl = brightspaceOrigin && new URL("/d2l/le/content/" + orgUnitId + "/viewContent/" + t.TopicId + "/View", brightspaceOrigin).href;
+          const direct = isLink && /^https:\/\/(?:www\.)?(?:youtube\.com|youtu\.be)\//i.test(url);
+          const mimeType = stream ? "application/vnd.hayzen.link" : guessMimeType(fileName);
           // Skip giant video/archive/executable binaries from automatic indexing list
-          if (/\.(mp4|mov|mkv|avi|webm|wav|mp3|zip|tar|gz|7z|rar|exe|dmg|iso)$/i.test(fileName)) continue;
+          if (!stream && /\.(zip|tar|gz|7z|rar|exe|dmg|iso)$/i.test(fileName)) continue;
 
           const id = `mat_bs_${orgUnitId}_${t.TopicId}` as MaterialId;
           if (seen.has(id)) continue;
@@ -180,14 +186,14 @@ export function parseBrightspaceContentToc(
             sourceKind: "brightspace_content",
             modulePath: nextTrail.join(" / "),
             title: (t.Title?.trim() || fileName).slice(0, 300),
-            fileName,
+            fileName: stream ? (t.Title?.trim() || fileName).slice(0,300) : fileName,
             mimeType,
             byteSize: 0,
             pageCount: 0,
             downloadState: "metadata",
             remoteOrgUnitId: orgUnitId,
             remoteTopicId: String(t.TopicId),
-            ...(/^https?:\/\//i.test(url) ? { remoteUrl: url } : {}),
+            ...(topicUrl ? { remoteUrl: direct ? url : topicUrl } : {}),
             ...(modified ? { remoteModifiedAt: modified } : {}),
             createdAt: observedAt,
             updatedAt: modified ?? observedAt,
@@ -231,7 +237,7 @@ async function runDownloadBrightspaceMaterial(
   const startOrigin = await store.getOrigin();
   const mat = await store.getMaterial(id);
   if (!mat) throw new HayzenRpcError("NotFound", `Material ${id} not found.`);
-  if (mat.downloadState === "indexed" && mat.sha256) return mat;
+  if (mat.mimeType === "application/vnd.hayzen.link" || (mat.downloadState === "indexed" && mat.sha256)) return mat;
   if (mat.sourceKind !== "brightspace_content" || !mat.remoteOrgUnitId || !mat.remoteTopicId) {
     return mat;
   }

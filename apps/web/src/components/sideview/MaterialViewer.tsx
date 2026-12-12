@@ -379,7 +379,7 @@ type PageState = { readonly status: "loading" } | { readonly status: "ready"; re
 /** `showTitle` names the document in its own header, for when the tab strip doesn't (side by side). */
 export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideTab; readonly showTitle?: boolean }) {
   const { transport, semester, mode } = useHayzen();
-  const { materials, reloadMaterials, fileUrl, setTabPage, onAnnotationOp, annotationEpoch, openFlashcardsTab } = useStudy();
+  const { materials, reloadMaterials, fileUrl, setTabPage, onAnnotationOp, annotationEpoch, openFlashcardsTab, openBrowser } = useStudy();
   const attach = useAttachToAi();
   const materialId = tab.materialId;
 
@@ -1060,6 +1060,8 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
             <StickyNote />
             {noteCount > 0 && <span className="tabular-nums">{noteCount}</span>}
           </Button>
+          {material.remoteUrl && (material.mimeType === "text/html" || material.downloadState === "error") &&
+            <Button size="xs" variant="ghost-muted" onClick={() => openBrowser(material.remoteUrl,course?.universityId)}>Brightspace</Button>}
           <Button size="icon-xs" variant="ghost-muted" onClick={attachPage} disabled={needsDownload} aria-label="Attach page to AI" title="Attach this page to your next AI message">
             {attachedPage ? <Check className="text-success" /> : <Paperclip />}
           </Button>

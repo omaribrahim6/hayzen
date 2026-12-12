@@ -506,7 +506,7 @@ export function createBrightspaceService(deps: {
             const [announcementsRaw, assignmentsRaw, quizzesRaw, gradesRaw, gradeSetup, gradeCats, contentTocRaw, updatesRaw] =
               await mapWithConcurrency(coursePaths, 2, (path) => getD2l(path, true));
             if (contentTocRaw) {
-              const tocMaterials = parseBrightspaceContentToc(contentTocRaw, targetCourse.id, shellOrgId, observedAt);
+              const tocMaterials = parseBrightspaceContentToc(contentTocRaw, targetCourse.id, shellOrgId, observedAt, uni.brightspaceOrigin);
               allMaterials.push(...tocMaterials);
             }
             const gradebook = parseBrightspaceGradebook(gradeSetup, gradeCats);

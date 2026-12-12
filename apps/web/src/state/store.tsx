@@ -252,11 +252,13 @@ export interface UiStore {
 }
 
 // ── Study workspace: materials, Side View tabs, composer context ──────────────
-export type SideTabKind = "material" | "flashcards" | "evidence";
+export type SideTabKind = "browser" | "material" | "flashcards" | "evidence";
 
 export interface SideTab {
   readonly id: string;
   readonly kind: SideTabKind;
+  readonly universityId?: UniversityId | undefined;
+  readonly url?: string | undefined;
   readonly title: string;
   readonly materialId?: MaterialId;
   readonly pageNumber?: number;
@@ -316,6 +318,7 @@ export interface StudyStore {
   readonly setSideViewMaximized: (maximized: boolean) => void;
   readonly setSideViewWidth: (width: number) => void;
   /** `reveal: false` only moves an already-open tab's page, without raising or restoring its window (iPad follow). */
+  readonly openBrowser: (url?: string, universityId?: UniversityId) => void;
   readonly openMaterialTab: (materialId: MaterialId, pageNumber?: number, options?: { readonly reveal?: boolean }) => void;
   readonly openFlashcardsTab: (courseId?: CourseId) => void;
   readonly openEvidenceTab: (sourceId: SourceId) => void;
@@ -464,9 +467,30 @@ function useStudyState(transport: RpcTransport, ready: boolean, semester: Semest
     });
   }, []);
 
+  const openBrowser = useCallback((url?: string, universityId?: UniversityId) => {
+    const id = "browser:" + crypto.randomUUID();
+    upsertTab(t => !!url && t.kind === "browser" && t.url === url && t.universityId === universityId,
+      () => ({id, kind:"browser", title:"Browser", url, universityId}));
+  }, [upsertTab]);
+  useEffect(() => window.hayzen?.onBrowser?.(state => {
+    setSideView(s => {
+      const current = s.tabs.find(t => t.id === state.id);
+      if (!current && state.agent) {
+        const tab: SideTab = {id:state.id,kind:"browser",title:state.title};
+        return {...s, open:true, activeTabId:tab.id, tabs:[...s.tabs,tab]};
+      }
+      if (!current || current.title === state.title) return s;
+      return {...s,tabs:s.tabs.map(t => t === current ? {...t,title:state.title} : t)};
+    });
+  }), []);
   const openMaterialTab = useCallback(
     (materialId: MaterialId, pageNumber?: number, options?: { readonly reveal?: boolean }) => {
       const mat = materialsRef.current.find((m) => m.id === materialId);
+      if (mat?.mimeType === "application/vnd.hayzen.link" && mat.remoteUrl) {
+        const universityId = semesterRef.current?.courses.find(c => c.id === mat.courseId)?.universityId;
+        openBrowser(mat.remoteUrl, new URL(mat.remoteUrl).pathname.startsWith("/d2l/") ? universityId : undefined);
+        return;
+      }
       upsertTab(
         (t) => t.kind === "material" && t.materialId === materialId,
         () => ({
@@ -480,7 +504,7 @@ function useStudyState(transport: RpcTransport, ready: boolean, semester: Semest
         options?.reveal ?? true,
       );
     },
-    [upsertTab],
+    [upsertTab, openBrowser],
   );
   const openFlashcardsTab = useCallback(
     (courseId?: CourseId) => {
@@ -507,6 +531,7 @@ function useStudyState(transport: RpcTransport, ready: boolean, semester: Semest
     [],
   );
   const closeTab = useCallback((id: string) => {
+    if (/^(browser|research):/.test(id)) void window.hayzen?.browser?.({id,action:"close"});
     setSideView((s) => {
       const index = s.tabs.findIndex((t) => t.id === id);
       if (index < 0) return s;
@@ -623,6 +648,7 @@ function useStudyState(transport: RpcTransport, ready: boolean, semester: Semest
       toggleSideView,
       setSideViewMaximized,
       setSideViewWidth,
+      openBrowser,
       openMaterialTab,
       openFlashcardsTab,
       openEvidenceTab,
@@ -654,6 +680,7 @@ function useStudyState(transport: RpcTransport, ready: boolean, semester: Semest
       toggleSideView,
       setSideViewMaximized,
       setSideViewWidth,
+      openBrowser,
       openMaterialTab,
       openFlashcardsTab,
       openEvidenceTab,

@@ -1,6 +1,7 @@
 import type { CourseMaterial, DeskPane, DeskView, MaterialId, SourceId } from "@hayzen/contracts";
 import { isFlashcardDue, naturalCompare, organizeCourseMaterials } from "@hayzen/core";
-import { AppWindow, ChevronRight, FileSearch, Layers, Library, Maximize2, Minimize2, PanelRightClose, Plus, Upload } from "lucide-react";
+import { BrowserTab } from "./BrowserTab";
+import { Globe, NotebookPen, AppWindow, ChevronRight, FileSearch, Layers, Library, Maximize2, Minimize2, PanelRightClose, Plus, Upload } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { EvidencePanel } from "~/components/EvidenceMargin";
 import { Button } from "~/components/ui/button";
@@ -53,6 +54,7 @@ const MENU_PER_COURSE = 6;
 
 export function TabGlyph({ tab }: { readonly tab: SideTab }) {
   const { materials } = useStudy();
+  if (tab.kind === "browser") return <Globe className="size-3 shrink-0" />;
   if (tab.kind === "flashcards") return <Layers className="size-3 shrink-0" />;
   if (tab.kind === "evidence") return <FileSearch className="size-3 shrink-0" />;
   const mat = materials.find((m) => m.id === tab.materialId);
@@ -149,7 +151,7 @@ function SideViewTab({ tab, active }: { readonly tab: SideTab; readonly active: 
 }
 
 function AddTabMenu({ onBrowseLibrary }: { readonly onBrowseLibrary: () => void }) {
-  const { openMaterialTab, openFlashcardsTab, importFiles } = useStudy();
+  const { openBrowser, openMaterialTab, openFlashcardsTab, importFiles, materials } = useStudy();
   const groups = useMaterialGroups();
   const fileInput = useRef<HTMLInputElement>(null);
   const total = groups.reduce((n, g) => n + g.items.length, 0);
@@ -157,10 +159,17 @@ function AddTabMenu({ onBrowseLibrary }: { readonly onBrowseLibrary: () => void 
   return (
     <>
       <Menu>
-        <MenuTrigger render={<Button aria-label="Open in Side View" title="Open material or flashcards" className="shrink-0" size="icon-xs" variant="ghost-muted" />}>
+        <MenuTrigger render={<Button aria-label="Open in Side View" title="Open a tab" className="shrink-0" size="icon-xs" variant="ghost-muted" />}>
           <Plus className="size-3.5" />
         </MenuTrigger>
         <MenuPopup align="start" side="bottom" sideOffset={6} className="max-w-72">
+          <MenuItem onClick={() => openBrowser()}><Globe /> Browser</MenuItem>
+          <MenuItem onClick={onBrowseLibrary}><Library /> Course materials</MenuItem>
+          {materials.some(m => m.sourceKind === "notebook") && <MenuGroup>
+            <MenuGroupLabel>Notebooks</MenuGroupLabel>
+            {materials.filter(m => m.sourceKind === "notebook").map(m =>
+              <MenuItem key={m.id} onClick={() => openMaterialTab(m.id)}><NotebookPen />{m.title}</MenuItem>)}
+          </MenuGroup>}
           <MenuItem onClick={() => openFlashcardsTab()}>
             <Layers /> Flashcards
           </MenuItem>
@@ -566,6 +575,7 @@ function ResizeHandle({ width, onLive, onCommit }: { readonly width: number; rea
 
 export function TabContent({ tab, active }: { readonly tab: SideTab; readonly active: boolean }): ReactNode {
   switch (tab.kind) {
+    case "browser": return <BrowserTab tab={tab} active={active} />;
     case "material":
       return <MaterialViewer tab={tab} />;
     case "flashcards":

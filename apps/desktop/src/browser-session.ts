@@ -194,7 +194,7 @@ interface OriginWindowSlot {
 export function createElectronBrightspaceBridge(
   getParentWindow: () => BrowserWindow | null,
   cookieVault?: SessionCookieVault,
-): BrightspaceBridge {
+): BrightspaceBridge & { getReadySession: (id: UniversityId) => Promise<Session> } {
   const configuredPartitions = new Map<string, Session>();
   /** Resolves once the vault's saved session cookies are back in the partition. */
   const restoredPartitions = new Map<string, Promise<void>>();
@@ -1570,6 +1570,7 @@ export function createElectronBrightspaceBridge(
   };
 
   return {
+    getReadySession,
     openSignInWindow,
     checkSession,
     hasSessionCookies,

@@ -859,6 +859,8 @@ export interface DesktopUpdateActionResult {
 }
 
 export interface HayzenDesktopBridge {
+  readonly browser?: (command: import("./browser.js").BrowserCommand) => Promise<import("./browser.js").BrowserState | undefined>;
+  readonly onBrowser?: (listener: (state: import("./browser.js").BrowserState) => void) => () => void;
   readonly bootstrap: () => Promise<HayzenDesktopBootstrap>;
   readonly openBrightspace: (universityId?: string) => Promise<void>;
   readonly openExternal: (url: string) => Promise<void>;

@@ -15,7 +15,7 @@ import type { SecretStore, SemesterStore } from "../interfaces.js";
 import { CHATGPT_SECRET_KEY } from "./chatgpt-oauth.js";
 import { createAiService, providerKeySecret } from "./service.js";
 import { createLanguageModel, type ModelFactory } from "./providers.js";
-import { effortArgs } from "./local-cli.js";
+import { parseCliToolCall, effortArgs } from "./local-cli.js";
 
 type Meta = {
   id: AiProviderId;
@@ -484,4 +484,11 @@ describe("local CLI reasoning effort", () => {
     expect(effortArgs("claude_cli", undefined)).toEqual([]);
     expect(effortArgs("agy_cli", "high")).toEqual([]);
   });
+});
+
+it("accepts only standalone structured local tool requests", () => {
+  const request = 'HAYZEN_TOOL {"name":"get_course","args":{"courseCode":"TEST"}}';
+  expect(parseCliToolCall(request)?.name).toBe("get_course");
+  expect(parseCliToolCall("Example: " + request)).toBeNull();
+  expect(parseCliToolCall(request + " trailing text")).toBeNull();
 });

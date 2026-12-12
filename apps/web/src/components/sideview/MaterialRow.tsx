@@ -38,6 +38,7 @@ export function MaterialIcon({ material, className }: { readonly material: Pick<
 }
 
 export function materialMeta(m: CourseMaterial): string {
+  if (m.mimeType === "application/vnd.hayzen.link") return "Opens in browser";
   const parts: string[] = [];
   if (m.downloadState === "metadata") parts.push("Not downloaded");
   else if (m.downloadState === "downloading") parts.push("Downloading…");
@@ -93,7 +94,7 @@ export function MaterialRow({
       )}
     >
       <span className="grid size-7 shrink-0 place-items-center rounded-md border border-border/70 bg-card text-muted-foreground">
-        {material.downloadState === "metadata" ? <CloudDownload className="size-3.5" /> : <MaterialIcon material={material} />}
+        {material.downloadState === "metadata" && material.mimeType !== "application/vnd.hayzen.link" ? <CloudDownload className="size-3.5" /> : <MaterialIcon material={material} />}
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[0.8125rem] font-medium text-foreground">{material.title}</span>

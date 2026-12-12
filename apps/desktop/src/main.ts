@@ -11,6 +11,7 @@ import {
   type HayzenDesktopBootstrap,
 } from "@hayzen/contracts";
 import { createServer, type HayzenServerInstance } from "@hayzen/server";
+import { createStudyBrowser } from "./study-browser.js";
 import { createElectronBrightspaceBridge } from "./browser-session.js";
 import { createElectronSafeStorage, electronSessionCookieCipher } from "./safe-storage.js";
 import { createSessionCookieVault } from "./session-cookie-vault.js";
@@ -401,6 +402,13 @@ if (!gotLock) {
       createSessionCookieVault(dataDir, electronSessionCookieCipher),
     );
 
+    const studyBrowser = createStudyBrowser(() => mainWindow, bridge.getReadySession);
+    app.on("browser-window-created", (_event, win) => {
+      win.webContents.on("did-start-navigation", (_event, _url, inplace, main) => {
+        if (main && !inplace && mainWindow === win) studyBrowser.reset();
+      });
+      win.once("closed", () => { if (!mainWindow || win === mainWindow) studyBrowser.reset(); });
+    });
     const allowedOrigins = ["app://hayzen"];
     if (isDev) {
       allowedOrigins.push("http://localhost:5173", "http://127.0.0.1:5173");
@@ -419,6 +427,7 @@ if (!gotLock) {
         process.env.HAYZEN_ALLOW_LAN === "1" || existsSync(join(dataDir, "lan-pairing.enabled"));
       return createServer({
         lanEnabled,
+        researchBrowser: studyBrowser.research,
         dataDir,
         workerScriptPath,
         secrets,
@@ -459,6 +468,11 @@ if (!gotLock) {
       }
     };
 
+    ipcMain.handle("hayzen:browser", (evt, command: unknown) => {
+      assertTrustedSender(evt);
+      if (evt.sender !== mainWindow?.webContents) throw new Error("Unknown browser host");
+      return studyBrowser.command(command);
+    });
     ipcMain.handle("hayzen:bootstrap", (evt): HayzenDesktopBootstrap => {
       assertTrustedSender(evt);
       if (!serverInstance) {

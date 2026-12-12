@@ -10,6 +10,7 @@ export interface CreateServerOptions {
   readonly workerScriptPath?: string | undefined;
   readonly secrets?: SecretStore | undefined;
   readonly bridge?: BrightspaceBridge | null | undefined;
+  readonly researchBrowser?: import("@hayzen/contracts").ResearchBrowser | undefined;
   readonly ai?: AiService | undefined;
   readonly openExternal?: ((url: string) => Promise<void>) | undefined;
   readonly port?: number | undefined;
@@ -59,6 +60,7 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
           createAiService({
             store,
             secrets,
+            researchBrowser: options.researchBrowser,
             ...(options.openExternal ? { openExternal: options.openExternal } : {}),
           }),
         )
