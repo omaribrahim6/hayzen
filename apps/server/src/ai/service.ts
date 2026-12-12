@@ -30,6 +30,7 @@ import {
 } from "./providers.js";
 
 export interface AiServiceDeps {
+  readonly analytics?: import("../analytics.js").Analytics;
   readonly researchBrowser?: import("@hayzen/contracts").ResearchBrowser | undefined;
   readonly store: SemesterStore;
   readonly secrets: SecretStore;
@@ -456,6 +457,9 @@ export function createAiService(deps: AiServiceDeps): AiService {
     const proposedChangeIds: string[] = [];
     let text = "";
     let model = "";
+    const started = performance.now();
+    let firstMs: number | undefined;
+    let status: "ok" | "failed" | "limit" = "ok";
     const pages = new Set<string>();
     const usage: NonNullable<ChatMessage["usage"]> = {images:0, toolErrors:0, effort:input.effort};
     const fullHistory = history;
@@ -559,6 +563,8 @@ export function createAiService(deps: AiServiceDeps): AiService {
             onUsage: counts => {
               usage.input = (usage.input ?? 0) + counts.input;
               usage.output = (usage.output ?? 0) + counts.output;
+              if (counts.cached !== undefined) usage.cached = (usage.cached ?? 0) + counts.cached;
+              if (counts.reasoning !== undefined) usage.reasoning = (usage.reasoning ?? 0) + counts.reasoning;
               if (counts.imageTokens !== undefined) usage.imageTokens = (usage.imageTokens ?? 0) + counts.imageTokens;
             },
           });
@@ -570,6 +576,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
             const prefix = buffer.trimStart();
             if (!answering && ("HAYZEN_TOOL ".startsWith(prefix) || prefix.startsWith("HAYZEN_TOOL "))) continue;
             answering = true;
+            firstMs ??= performance.now() - started;
             text += buffer;
             yield { type: "text-delta", threadId, messageId: assistantId, delta: buffer };
             buffer = "";
@@ -637,6 +644,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
           switch (part.type) {
             case "text-delta":
               if (!part.text) break;
+              firstMs ??= performance.now() - started;
               text += part.text;
               yield { type: "text-delta", threadId, messageId: assistantId, delta: part.text };
               break;
@@ -657,6 +665,8 @@ export function createAiService(deps: AiServiceDeps): AiService {
             case "finish-step": {
               if (part.usage.inputTokens != null) usage.input = (usage.input ?? 0) + part.usage.inputTokens;
               if (part.usage.outputTokens != null) usage.output = (usage.output ?? 0) + part.usage.outputTokens;
+              if (part.usage.cachedInputTokens != null) usage.cached = (usage.cached ?? 0) + part.usage.cachedInputTokens;
+              if (part.usage.reasoningTokens != null) usage.reasoning = (usage.reasoning ?? 0) + part.usage.reasoningTokens;
               const details = (part.usage as {inputTokenDetails?:{imageTokens?:number}}).inputTokenDetails;
               if (typeof details?.imageTokens === "number") usage.imageTokens = (usage.imageTokens ?? 0) + details.imageTokens;
               break;
@@ -683,6 +693,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
       }
       yield* finish(false);
     } catch (err) {
+      status = (err as {statusCode?:unknown} | null)?.statusCode === 429 ? "limit" : "failed";
       if (controller.signal.aborted) {
         yield* stopped();
       } else if (err instanceof HayzenRpcError) {
@@ -691,6 +702,8 @@ export function createAiService(deps: AiServiceDeps): AiService {
         yield { type: "error", threadId, code: "ProviderError", message: safeErrorMessage(err) };
       }
     } finally {
+      deps.analytics?.turn(providerId, model, threadId, usage, toolCalls.length,
+        performance.now() - started, firstMs, controller.signal.aborted ? "stopped" : status);
       signal.removeEventListener("abort", onAbort);
       if (activeChats.get(threadId) === controller) activeChats.delete(threadId);
     }

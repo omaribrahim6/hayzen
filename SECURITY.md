@@ -66,7 +66,13 @@ Hayzen is a local-first Electron desktop application running as the student's OS
 
 The server validates lesson objects before rendering. A figure must match a material and page from the turn's attachments or material tools. PDF previews and label masks use local page graphics and text. A preview does not attach pixels to chat. The Python exercise interpreter accepts a limited syntax tree and has no host functions, imports, network or file API. Formula rendering uses untrusted mode. Quiz answer keys ship to the client for practice and are unsuitable for secure assessments.
 
-Answers, progress and reported model usage live in the local conversation. A paired device can submit answers only to its own threads. Continuing a lesson passes recent conversation and selected evidence, including missed answers, to the chosen AI provider. Usage counters have no analytics endpoint or persistent installation identifier. Deleting the thread removes its records.
+Answers, progress and reported model usage live in the local conversation. A paired device can submit answers only to its own threads. Continuing a lesson passes recent conversation and selected evidence, including missed answers, to the chosen AI provider. Deleting the thread removes its local records. Optional usage sharing is independent of conversation storage.
+
+### Usage sharing
+
+As of 2026-12-12, packaged builds wait for the usage notice before sending reports. Sharing is preselected. Settings → Privacy exposes the switch and a snapshot of the queue. Setting `DO_NOT_TRACK=1` or `HAYZEN_TELEMETRY_ENABLED=false` disables reporting. Opting out cancels requests and clears pending counters and local reporting IDs.
+
+The desktop server and collector validate the [same strict schema](packages/contracts/src/telemetry.ts). University counts use different monthly random IDs from activity. Counter batches use fresh retry IDs. Free-form model names, messages, errors, files, credentials and academic records are excluded. Network timing and small cohorts can still distinguish an installation. The [usage policy](https://analytics.hayzen.ca/privacy) explains retention and public thresholds. Reports are unauthenticated and unsuitable for billing or security decisions.
 
 The official public Carleton and uOttawa policy pages are exact URL exceptions for research tabs. Wikimedia Commons is available for requested image searches. Search text reaches the public site. The assistant can request a local exam change for review. The university application and the local approval have separate effects.
 

@@ -89,6 +89,7 @@ export const AppSettingsSchema = z.object({
   timezone: IanaTimezoneSchema.default("America/Toronto"),
   universityId: UniversityIdSchema.default("carleton"),
   mcpEnabled: z.boolean().default(false),
+  shareUsage: z.boolean().nullable().default(null),
   /** Set when the student finishes or skips first-run setup; null means setup has not been seen. */
   onboardingCompletedAt: z.string().datetime({ offset: true }).nullable().default(null),
 });

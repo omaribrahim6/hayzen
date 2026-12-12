@@ -130,6 +130,7 @@ async function readSmallJsonBody(req: IncomingMessage): Promise<Record<string, u
 }
 
 export interface RpcServerDeps {
+  readonly analytics?: import("../analytics.js").Analytics;
   readonly version: string;
   readonly dataDir?: string | undefined;
   readonly store: SemesterStore;
@@ -928,6 +929,8 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
         }
       }
 
+      if (principal.kind === "device") deps.analytics?.paired();
+
       if (methodName === "desk.update") {
         // Identity comes from the verified token, never from the request.
         const view = pairing.updateDeskView({
@@ -941,6 +944,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
 
       // ── Unary Methods (thin dispatch over service methods) ────────────────
       try {
+        const started = performance.now();
         const result = await dispatchUnary(methodName, input, {
           deps,
           boundPort,
@@ -950,8 +954,15 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           cancelPrefetch,
           schedulePrefetch,
         });
+        if (deps.analytics?.enabled && (methodName === "university.syncAll" || methodName === "brightspace.syncNow")) {
+          const outcome = result as { connection?: import("@hayzen/contracts").Connection; connections?: import("@hayzen/contracts").Connection[] };
+          const links = outcome.connection ? [outcome.connection] : outcome.connections ?? [];
+          const id = input.universityId ?? links[0]?.universityId;
+          deps.analytics.sync(id, links.filter(link => link.universityId === id), performance.now() - started);
+        }
         sendFrame(ws, { type: "response", id: frame.id, ok: true, result });
       } catch (err) {
+        deps.analytics?.error();
         if (err instanceof HayzenRpcError) {
           sendFrame(ws, { type: "response", id: frame.id, ok: false, error: err.toJSON() });
         } else {
@@ -1025,8 +1036,11 @@ async function dispatchUnary(
         },
       };
 
-    case "semester.get":
-      return store.getSemester();
+    case "semester.get": {
+      const semester = await store.getSemester();
+      ctx.deps.analytics?.campuses(semester.origin, semester.connections);
+      return semester;
+    }
 
     case "course.update":
       return store.updateCourse(input as never);
@@ -1132,8 +1146,19 @@ async function dispatchUnary(
 
     case "settings.get":
       return store.getSettings();
-    case "settings.update":
-      return store.updateSettings(input as never);
+    case "analytics.preview":
+      return ctx.deps.analytics?.preview() ?? { available: false, enabled: false, pending: [] };
+    case "settings.update": {
+      const updated = await store.updateSettings(input as never);
+      if (input.shareUsage !== undefined) {
+        ctx.deps.analytics?.configure(updated.shareUsage);
+        if (ctx.deps.analytics?.enabled) {
+          const analytics = ctx.deps.analytics;
+          void store.getSemester().then(s => analytics.campuses(s.origin, s.connections)).catch(() => undefined);
+        }
+      }
+      return updated;
+    }
 
     case "data.export":
       return {
@@ -1152,6 +1177,7 @@ async function dispatchUnary(
       for (const uid of universityIds) {
         await bridge?.clearSession(uid).catch(() => undefined);
       }
+      ctx.deps.analytics?.configure(false);
       await store.wipeAll();
       ctx.deps.notifications?.reset();
       // Revoke all paired devices and close their sockets.

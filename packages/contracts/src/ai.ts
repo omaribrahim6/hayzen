@@ -88,6 +88,7 @@ export const ChatMessageSchema = z.object({
   usage: z.object({
     input: z.number().int().nonnegative().optional(), output: z.number().int().nonnegative().optional(),
     images: z.number().int().nonnegative(), imageTokens: z.number().int().nonnegative().optional(),
+    cached:z.number().int().nonnegative().optional(), reasoning:z.number().int().nonnegative().optional(),
     effort: ReasoningEffortSchema.optional(), toolErrors: z.number().int().nonnegative(),
   }).optional(),
   createdAt: z.string().datetime({ offset: true }),

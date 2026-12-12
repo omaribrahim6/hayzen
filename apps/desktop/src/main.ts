@@ -426,6 +426,7 @@ if (!gotLock) {
       const lanEnabled =
         process.env.HAYZEN_ALLOW_LAN === "1" || existsSync(join(dataDir, "lan-pairing.enabled"));
       return createServer({
+        analyticsVersion: app.isPackaged ? app.getVersion() : undefined,
         lanEnabled,
         researchBrowser: studyBrowser.research,
         dataDir,

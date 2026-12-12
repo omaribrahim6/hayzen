@@ -68,6 +68,7 @@ export class OfflinePreviewTransport implements RpcTransport {
     timezone: "America/Toronto",
     universityId: "carleton",
     mcpEnabled: false,
+    shareUsage: null,
     onboardingCompletedAt: null,
     ...readOfflineLook(readStorage(OFFLINE_LOOK_KEY)),
   };
@@ -163,6 +164,8 @@ export class OfflinePreviewTransport implements RpcTransport {
         };
       case "semester.get":
         return this.semester;
+      case "analytics.preview":
+        return { available:false,enabled:false,pending:[] };
       case "settings.get":
         return this.settings;
       case "settings.update": {

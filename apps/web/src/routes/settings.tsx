@@ -57,6 +57,7 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
+import { Privacy } from "~/components/Privacy";
 import { Switch } from "~/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import {
@@ -98,6 +99,7 @@ const SECTIONS = [
   ["ai", "AI providers"],
   ["devices", "iPad & Tablets"],
   ["mcp", "Local MCP"],
+  ["privacy", "Privacy"],
   ["data", "Data"],
   ["updates", "Updates"],
 ] as const;
@@ -2099,6 +2101,10 @@ export default function SettingsPage() {
         note="Off by default. Only apps on this computer that you give the config to can connect."
       >
         <McpGroup />
+      </SettingsSection>
+
+      <SettingsSection id="privacy" title="Privacy" note="Usage sharing is optional.">
+        <Privacy />
       </SettingsSection>
 
       <SettingsSection id="data" title="Your data" note="Stored locally on this computer.">

@@ -12,13 +12,13 @@ it("counts completed CLI events once, including separate cache usage", () => {
       type: "turn.completed",
       usage: { input_tokens: 200, cached_input_tokens: 50, output_tokens: 3 },
     }),
-  ).toMatchObject({ input: 200, output: 3 });
+  ).toMatchObject({ input: 200, output: 3, cached: 50 });
   expect(
     reportedUsage({
       type: "result",
       usage: { input_tokens: 10, cache_read_input_tokens: 30, output_tokens: 5, image_tokens: 4 },
     }),
-  ).toEqual({ input: 40, output: 5, imageTokens: 4 });
+  ).toEqual({ input: 40, output: 5, imageTokens: 4, cached: 30 });
   expect(reportedUsage({ type: "result", result: "unstructured text" })).toBeUndefined();
 });
 const fence = (data: unknown) => "```study\n" + JSON.stringify(data) + "\n```";

@@ -4,6 +4,7 @@ import { AddDialogs } from "./components/AddDialogs";
 import { MOD_KEY } from "./components/bits";
 import { CommandPalette } from "./components/CommandPalette";
 import { ConnectSheet } from "./components/ConnectSheet";
+import { Privacy } from "./components/Privacy";
 import { DemoBanner } from "./components/DemoBanner";
 import { DropOverlay } from "./components/DropOverlay";
 import { HayzenMark } from "./components/HayzenMark";
@@ -269,6 +270,7 @@ export function AppShell() {
         <TopBar />
         <SyncBanner />
         <DemoBanner />
+        {location !== "/settings" && <Privacy notice />}
         <div data-desk className="flex min-h-0 flex-1">
           <main
             id="main"

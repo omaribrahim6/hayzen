@@ -25,6 +25,7 @@ const COLS = [
     links: [
       { l: "Add your university", href: UNIVERSITIES_GUIDE_URL },
       { l: "Security", href: SECURITY_URL },
+      { l: "Usage privacy", href: "https://analytics.hayzen.ca/privacy" },
       { l: "MIT License", href: LICENSE_URL },
     ],
   },

@@ -6,6 +6,7 @@ import { AlertCircle, Check, ChevronDown, GraduationCap, LogIn, Plus, RotateCw }
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useUniversities } from "~/components/ConnectSheet";
 import { isReady, PROVIDER_SHORT, useProviderList } from "~/components/chat/providers";
+import { Privacy } from "~/components/Privacy";
 import { ProviderLogo } from "~/components/ProviderLogo";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
@@ -58,6 +59,7 @@ export default function WelcomeRoute() {
       </p>
 
       <div className="mt-10 border-t border-border/60">
+        <Privacy notice />
         <UniversityBand offline={offline} />
         <AssistantBand offline={offline} />
       </div>

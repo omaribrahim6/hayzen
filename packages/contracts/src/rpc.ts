@@ -1,4 +1,5 @@
 import { StudyRecordSchema } from "./study.js";
+import { AnalyticsPreview } from "./telemetry.js";
 import { z } from "zod";
 import {
   AiProviderIdSchema,
@@ -461,6 +462,12 @@ export const RPC_METHODS = {
   }),
 
   // Settings & Data Management
+  "analytics.preview": defineMethod({
+    name: "analytics.preview",
+    kind: "unary",
+    input: z.object({}),
+    output: AnalyticsPreview,
+  }),
   "settings.get": defineMethod({
     name: "settings.get",
     kind: "unary",

@@ -1,3 +1,4 @@
+import { Analytics } from "./analytics.js";
 import type { AiService, BrightspaceBridge, SecretStore, SemesterStore } from "./interfaces.js";
 import { createBrightspaceService } from "./brightspace/sync.js";
 import { createDevFileSecretStore } from "./secrets/file-secret-store.js";
@@ -6,6 +7,7 @@ import { startRpcServer, type StartedRpcServer } from "./rpc/ws-server.js";
 import { createNotificationScheduler, type DesktopNotifier } from "./notifications/scheduler.js";
 
 export interface CreateServerOptions {
+  readonly analyticsVersion?: string | undefined;
   readonly dataDir: string;
   readonly workerScriptPath?: string | undefined;
   readonly secrets?: SecretStore | undefined;
@@ -48,6 +50,11 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
   // immediately reflect `needs_reauth` instead of showing misleading green dots until the user clicks Sync.
   await brightspace.reconcileSessionState().catch(() => undefined);
 
+  const analytics = new Analytics(options.dataDir, options.analyticsVersion);
+  if (analytics.available) {
+    analytics.configure((await store.getSettings()).shareUsage);
+  }
+
   let ai: AiService;
   if (options.ai) {
     ai = options.ai;
@@ -58,6 +65,7 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
       loaded ??= import("./ai/index.js")
         .then(({ createAiService }) =>
           createAiService({
+            analytics,
             store,
             secrets,
             researchBrowser: options.researchBrowser,
@@ -97,6 +105,7 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
     : undefined;
 
   const rpc = await startRpcServer({
+    analytics,
     version: "2.0.0-alpha.3",
     dataDir: options.dataDir,
     store,
@@ -118,6 +127,7 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
     ...rpc,
     store,
     async close() {
+      analytics.close();
       ai.close?.();
       notifications?.close();
       await rpc.close();

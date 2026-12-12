@@ -414,7 +414,13 @@ export function reportedUsage(event:Record<string,unknown>) {
   const valid = (n:unknown):n is number => typeof n === "number" && Number.isSafeInteger(n) && n>=0;
   if (!valid(u?.input_tokens) || !valid(u?.output_tokens)) return;
   const cache = [u.cache_read_input_tokens,u.cache_creation_input_tokens].filter(valid).reduce((a,b)=>a+b,0);
-  return {input:u.input_tokens+cache,output:u.output_tokens,imageTokens:valid(u.image_tokens)?u.image_tokens:undefined};
+  const cached = u.cached_input_tokens ?? u.cache_read_input_tokens;
+  return {
+    input: u.input_tokens + cache, output: u.output_tokens,
+    cached: valid(cached) ? cached : undefined,
+    reasoning: valid(u.reasoning_output_tokens) ? u.reasoning_output_tokens : undefined,
+    imageTokens: valid(u.image_tokens) ? u.image_tokens : undefined,
+  };
 }
 
 export async function* streamLocalCliChat(input: {
