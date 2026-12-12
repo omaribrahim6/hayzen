@@ -75,6 +75,13 @@ interface Subscription {
 }
 
 const CALL_TIMEOUT_MS = 30_000;
+const PROVIDER_TIMEOUTS: Partial<Record<RpcMethodName, number>> = {
+  "ai.providers.list": 5_000,
+  "ai.provider.save": 8_000,
+  "ai.provider.remove": 8_000,
+  "ai.provider.test": 15_000,
+  "ai.chatgpt.status": 5_000,
+};
 /** Calls that wait on the student (sign-in windows) or on a full sync get a much longer budget. */
 const LONG_CALL_TIMEOUT_MS = 15 * 60_000;
 const LONG_METHODS: ReadonlySet<string> = new Set([
@@ -82,7 +89,6 @@ const LONG_METHODS: ReadonlySet<string> = new Set([
   "brightspace.syncNow",
   "university.syncAll",
   "ai.chatgpt.signIn",
-  "ai.provider.test",
   "data.export",
   "materials.import",
   "materials.download",
@@ -373,7 +379,7 @@ export class LiveRpcClient implements RpcTransport {
       const id = this.nextId();
       const timer = setTimeout(() => {
         if (this.pending.delete(id)) reject(asRpcError("Unavailable", `${method} timed out.`));
-      }, LONG_METHODS.has(method) ? LONG_CALL_TIMEOUT_MS : CALL_TIMEOUT_MS);
+      }, PROVIDER_TIMEOUTS[method] ?? (LONG_METHODS.has(method) ? LONG_CALL_TIMEOUT_MS : CALL_TIMEOUT_MS));
       this.pending.set(id, {
         method,
         isStream: false,
@@ -407,6 +413,9 @@ export class LiveRpcClient implements RpcTransport {
   }
 
   call<M extends UnaryMethodName>(method: M, input?: RpcInput<M>): Promise<RpcOutput<M>> {
+    if (PROVIDER_TIMEOUTS[method] && !this.ready) {
+      return Promise.reject(asRpcError("Unavailable", "Waiting for the local server. Try again once connected."));
+    }
     return new Promise<RpcOutput<M>>((resolve, reject) => {
       this.whenReady(() => {
         if (!this.socket) {

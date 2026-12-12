@@ -41,21 +41,27 @@ export function ModelPicker({ state, disabled }: { readonly state: ProviderState
     () => GROUP_ORDER.flatMap((group) => (providers ?? []).filter((p) => PROVIDER_GROUP[p.id] === group)),
     [providers],
   );
-  const browsed: ProviderConfig | null = ordered.find((p) => p.id === (browsing ?? selected?.id)) ?? selected ?? null;
-  const browsedModel = browsed ? (prefs.models[browsed.id] ?? browsed.model) : "";
+  const browsed = ordered.find((p) => p.id === browsing) ?? selected ?? state.unavailable;
+  const browsedModel = browsed ? state.modelFor(browsed) : "";
+  const { catalog, retry } = state.chatGpt;
+  const isChatGpt = browsed?.id === "chatgpt_oauth";
+  const label = (id: string) => isChatGpt ? catalog?.names[id] ?? fullLabel(id) : fullLabel(id);
+  const trigger = selected?.id === "chatgpt_oauth" ? catalog?.names[model] ?? "ChatGPT" : selected && shortLabel(selected, model);
   const efforts = browsed ? EFFORTS[browsed.id] : undefined;
   const browsedEffort = browsed && efforts ? (prefs.efforts[browsed.id] ?? efforts.fallback) : undefined;
 
-  const models = useMemo(() => {
+  const models = (() => {
     if (!browsed) return [];
-    const all = [browsed.model, ...(MODEL_HINTS[browsed.id] ?? []), prefs.models[browsed.id] ?? ""].filter(Boolean);
+    const all = isChatGpt
+      ? catalog?.models ?? []
+      : [browsed.model, ...(MODEL_HINTS[browsed.id] ?? []), prefs.models[browsed.id] ?? ""].filter(Boolean);
     const unique = Array.from(new Set(all));
     const q = query.trim().toLowerCase();
-    return q ? unique.filter((m) => m.toLowerCase().includes(q) || fullLabel(m).toLowerCase().includes(q)) : unique;
-  }, [browsed, prefs.models, query]);
+    return q ? unique.filter((m) => m.toLowerCase().includes(q) || label(m).toLowerCase().includes(q)) : unique;
+  })();
 
   const custom = query.trim();
-  const showCustom = browsed !== null && custom.length > 0 && !models.includes(custom);
+  const showCustom = !isChatGpt && browsed !== null && custom.length > 0 && !models.includes(custom);
 
   const choose = (provider: ProviderConfig, modelId: string) => {
     const next = { ...prefs.models };
@@ -98,14 +104,14 @@ export function ModelPicker({ state, disabled }: { readonly state: ProviderState
           <ComposerControl
             size="sm"
             disabled={disabled}
-            aria-label={selected ? `${PROVIDER_SHORT[selected.id]}, ${fullLabel(model)}${triggerEffort ? `, ${triggerEffort} reasoning` : ""}` : "Choose an AI provider"}
+            aria-label={selected ? `${PROVIDER_SHORT[selected.id]}, ${trigger}${triggerEffort ? `, ${triggerEffort} reasoning` : ""}` : "Choose an AI provider"}
             className="min-w-0 max-w-64 shrink whitespace-nowrap"
           />
         }
       >
         {selected ? <ProviderLogo id={selected.id} /> : <SparklesIcon aria-hidden="true" className="size-4 text-primary" />}
         <span data-composer-control-label className="min-w-0 truncate font-semibold text-foreground">
-          {selected ? shortLabel(selected, model) : "Choose AI"}
+          {trigger ?? "Choose AI"}
         </span>
         {triggerEffort && <span className="font-normal text-muted-foreground">{triggerEffort}</span>}
       </PopoverTrigger>
@@ -164,7 +170,7 @@ export function ModelPicker({ state, disabled }: { readonly state: ProviderState
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && browsed && ready) {
                     e.preventDefault();
-                    choose(browsed, models[0] ?? custom);
+                    if (models[0] || showCustom) choose(browsed, models[0] ?? custom);
                   }
                 }}
                 placeholder="Search models…"
@@ -174,8 +180,19 @@ export function ModelPicker({ state, disabled }: { readonly state: ProviderState
               />
             </label>
             <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+              {state.error && (
+                <p className="px-3 py-2 text-xs text-muted-foreground">
+                  {state.error} <button type="button" className="underline" onClick={() => void state.refresh()}>Retry</button>
+                </p>
+              )}
               {!browsed ? (
-                <p className="px-3 py-6 text-center text-sm text-muted-foreground">No AI providers yet.</p>
+                <p className="px-3 py-6 text-center text-sm text-muted-foreground">
+                  {providers === null ? "Loading connections…" : !state.error && "Choose a provider to set up."}
+                </p>
+              ) : browsed.unavailable ? (
+                <p className="px-3 py-6 text-center text-sm text-muted-foreground">
+                  Couldn't check {PROVIDER_SHORT[browsed.id]}. <button type="button" className="underline" onClick={() => void state.refresh()}>Retry</button>
+                </p>
               ) : !ready ? (
                 <div className="px-3 py-6 text-center text-sm text-muted-foreground">
                   <p>{PROVIDER_SHORT[browsed.id]} isn't set up yet.</p>
@@ -185,6 +202,13 @@ export function ModelPicker({ state, disabled }: { readonly state: ProviderState
                 </div>
               ) : (
                 <>
+                  {isChatGpt && !catalog && <p className="p-3 text-sm text-muted-foreground">Loading ChatGPT models…</p>}
+                  {isChatGpt && catalog?.error && (
+                    <p className="p-3 text-sm text-muted-foreground">
+                      {catalog.error} {catalog.models.length > 0 && "Showing the last available models."}{" "}
+                      <button type="button" className="underline" onClick={retry}>Retry</button>
+                    </p>
+                  )}
                   {models.map((m, i) => {
                     const active = selected?.id === browsed.id && m === browsedModel;
                     return (
@@ -195,7 +219,7 @@ export function ModelPicker({ state, disabled }: { readonly state: ProviderState
                         className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent"
                       >
                         <ProviderLogo id={browsed.id} className="size-4" />
-                        <span className="min-w-0 truncate font-medium">{fullLabel(m)}</span>
+                        <span className="min-w-0 truncate font-medium">{label(m)}</span>
                         {active && <CheckIcon className="size-3.5 flex-none text-muted-foreground" aria-label="Selected" />}
                         <span className="flex-1" />
                         {i < 9 && <kbd className="flex-none rounded border border-border/70 bg-muted/60 px-1.5 font-sans text-[0.7rem] text-muted-foreground">{shortcut(i + 1)}</kbd>}
@@ -214,7 +238,7 @@ export function ModelPicker({ state, disabled }: { readonly state: ProviderState
                       <kbd className="text-xs text-muted-foreground">Enter</kbd>
                     </button>
                   )}
-                  {models.length === 0 && !showCustom && <p className="px-3 py-6 text-center text-sm text-muted-foreground">No matching models.</p>}
+                  {models.length === 0 && !showCustom && (!isChatGpt || !!catalog?.models.length) && <p className="px-3 py-6 text-center text-sm text-muted-foreground">No matching models.</p>}
                 </>
               )}
             </div>

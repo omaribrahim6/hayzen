@@ -506,7 +506,8 @@ export default function AssistantPage() {
   const activeThreadRef = useRef(threadId);
   activeThreadRef.current = threadId;
 
-  const providerReady = providerState.providers === null ? null : providerState.selected !== null;
+  const waitingForModels = providerState.selected?.id === "chatgpt_oauth" && !providerState.chatGpt.catalog;
+  const providerReady = providerState.providers === null || waitingForModels ? null : !!providerState.model;
   const running = turn?.running ?? false;
   const loadingThread =
     threadId !== null &&
@@ -640,7 +641,7 @@ export default function AssistantPage() {
   const send = useCallback(
     (prompt: string, opts: SendOptions = {}) => {
       const text = prompt.trim();
-      if (!text || turn?.running || providerReady === false) return;
+      if (!text || turn?.running || !providerReady) return;
       const replace = opts.replace;
       const contextItems = [...(opts.contextItems ?? composerContext)];
       if (!opts.contextItems) clearContextItems();
@@ -660,7 +661,7 @@ export default function AssistantPage() {
       setTurn({ prompt: text, text: "", tools: [], proposed: [], error: null, running: true, stopping: false, startedAt: Date.now(), contextItems });
       scrollToEnd();
       const selected = providerState.selected;
-      const overrideModel = selected ? providerState.prefs.models[selected.id] : undefined;
+      const overrideModel = providerState.model;
       const effort = selected && EFFORTS[selected.id] ? providerState.prefs.efforts[selected.id] : undefined;
       cancelRef.current = transport.stream(
         "chat.send",
@@ -748,7 +749,7 @@ export default function AssistantPage() {
         },
       );
     },
-    [turn?.running, providerReady, threadId, providerState.selected, providerState.prefs, transport, navigate, reloadThreads, composerContext, clearContextItems, scrollToEnd],
+    [turn?.running, providerReady, threadId, providerState.selected, providerState.model, providerState.prefs, transport, navigate, reloadThreads, composerContext, clearContextItems, scrollToEnd],
   );
 
   // "Attach page to AI" (Side View) and other attach actions ask the composer to take focus.
@@ -850,7 +851,7 @@ export default function AssistantPage() {
         void navigate({ search: {} });
         return;
       }
-      if (mode === "enter" && cmd.mode === "send" && providerReady !== false) {
+      if (mode === "enter" && cmd.mode === "send" && providerReady) {
         send(cmd.prompt);
         return;
       }
@@ -869,10 +870,22 @@ export default function AssistantPage() {
   const empty = !loadingThread && loadError === null && messages.length === 0 && !turn;
 
   const blocked: ReactNode | null =
-    providerReady === false ? (
+    providerReady === null ? (
+      <p className="mt-4 text-sm text-fg-muted">{waitingForModels ? "Loading ChatGPT models…" : "Loading AI connections…"}</p>
+    ) : !providerReady ? (
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-dashed border-line-strong px-4 py-3 text-[0.8125rem] text-fg-muted">
         {mode === "offline" ? (
           <span>Chatting needs the Hayzen desktop app. This window is an offline preview — explore the views from the sidebar.</span>
+        ) : providerState.selected?.id === "chatgpt_oauth" ? (
+          <>
+            <span>{providerState.chatGpt.catalog?.error ?? "No ChatGPT models available."} You can choose another provider.</span>
+            <Button size="xs" variant="outline" onClick={providerState.chatGpt.retry}>Retry</Button>
+          </>
+        ) : providerState.error || providerState.unavailable ? (
+          <>
+            <span>{providerState.error ?? "Couldn't check your selected connection. You can choose another provider."}</span>
+            <Button size="xs" variant="outline" onClick={() => void providerState.refresh()}>Retry</Button>
+          </>
         ) : (
           <>
             <span>Connect an AI provider to start — ChatGPT, Claude Code, Antigravity, Codex, Ollama or any API key.</span>
@@ -886,7 +899,7 @@ export default function AssistantPage() {
 
   const retryActions = (prompt: string, contextItems: ReadonlyArray<ChatContextItem>) => (
     <div className="mt-2 flex gap-2">
-      <Button size="xs" variant="outline" disabled={providerReady === false} onClick={() => retry(prompt, contextItems)}>
+      <Button size="xs" variant="outline" disabled={!providerReady} onClick={() => retry(prompt, contextItems)}>
         <RotateCcw /> Try again
       </Button>
       {unanswered && (
@@ -926,7 +939,7 @@ export default function AssistantPage() {
                     <AssistantMessage
                       m={m}
                       providers={providerState.providers ?? []}
-                      onRegenerate={!running && !turn && i === lastAssistantIndex && i === shown.length - 1 && providerReady !== false ? () => regenerate(i) : undefined}
+                      onRegenerate={!running && !turn && i === lastAssistantIndex && i === shown.length - 1 && providerReady ? () => regenerate(i) : undefined}
                     />
                   )}
                 </li>
@@ -1122,7 +1135,7 @@ export default function AssistantPage() {
                     <div className="flex min-w-0 items-center gap-1.5">
                       <ModelPicker
                         state={providerState}
-                        disabled={running || providerState.providers === null || providerState.offline}
+                        disabled={running || providerState.offline}
                       />
                       <DictateButton
                         disabled={running || providerReady === false || providerState.offline}
@@ -1135,7 +1148,7 @@ export default function AssistantPage() {
                         <StopButton onStop={stop} stopping={turn?.stopping ?? false} />
                       ) : (
                         <SendButton
-                          disabled={!draft.trim() || providerReady === false}
+                          disabled={!draft.trim() || !providerReady}
                           label={providerReady === false ? "Choose an AI provider first" : editing ? "Send edited message" : "Send"}
                         />
                       )}

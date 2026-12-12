@@ -86,6 +86,8 @@ import { ThemeGallery } from "~/components/ThemeGallery";
 import { QrCode } from "~/components/QrCode";
 import { ProviderLogo } from "~/components/ProviderLogo";
 import { modelFullName } from "~/components/chat/modelName";
+import { isReady, useProviderList } from "~/components/chat/providers";
+import { providerList } from "~/components/chat/providerList";
 import { useThemeGallery } from "~/lib/useThemeGallery";
 import { themePreference, useHayzen, useNow, useStudy, useUi, type ThemePreference } from "~/state/store";
 
@@ -873,6 +875,7 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
 
 // ── AI providers ─────────────────────────────────────────────────────────────
 function KeyBadge({ p }: { readonly p: ProviderConfig }) {
+  if (p.unavailable) return <Badge variant="outline" size="sm">Status unavailable</Badge>;
   if (!p.requiresKey) {
     return (
       <Badge variant="secondary" size="sm">
@@ -891,7 +894,9 @@ function KeyBadge({ p }: { readonly p: ProviderConfig }) {
   );
 }
 
-function DefaultButton({ id, onChanged }: { readonly id: AiProviderId; readonly onChanged: () => void }) {
+type ProviderChanged = (saved?: ProviderConfig) => void;
+
+function DefaultButton({ id, onChanged, onError }: { readonly id: AiProviderId; readonly onChanged: ProviderChanged; readonly onError: (message: string) => void }) {
   const { transport } = useHayzen();
   const [busy, setBusy] = useState(false);
   return (
@@ -902,10 +907,9 @@ function DefaultButton({ id, onChanged }: { readonly id: AiProviderId; readonly 
       onClick={async () => {
         setBusy(true);
         try {
-          await transport.call("ai.provider.save", { id, isDefault: true, enabled: true });
-          onChanged();
-        } catch {
-          // Non-fatal; list reload will surface provider state
+          onChanged(await transport.call("ai.provider.save", { id, isDefault: true, enabled: true }));
+        } catch (e) {
+          onError(errorMessage(e));
         } finally {
           setBusy(false);
         }
@@ -921,7 +925,7 @@ function ChatGptCard({
   onChanged,
 }: {
   readonly provider: ProviderConfig | undefined;
-  readonly onChanged: () => void;
+  readonly onChanged: ProviderChanged;
 }) {
   const { transport } = useHayzen();
   const [status, setStatus] = useState<ChatGptAuthStatus | null>(null);
@@ -943,8 +947,9 @@ function ChatGptCard({
     setBusy(true);
     setError(null);
     try {
-      setStatus(await transport.call(method));
-      onChanged();
+      const next = await transport.call(method);
+      setStatus(next);
+      onChanged(provider && { ...provider, enabled: next.signedIn, hasKey: next.signedIn, accountEmail: next.email, isDefault: next.signedIn && provider.isDefault });
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -952,14 +957,15 @@ function ChatGptCard({
     }
   };
 
-  const waiting = busy || status?.inProgress;
+  const signedIn = provider && !provider.unavailable ? provider.hasKey : status?.signedIn;
+  const email = provider?.accountEmail ?? status?.email;
   return (
     <SettingsGroup divided={false} className="p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 max-w-md space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-semibold text-foreground">ChatGPT plan</h3>
-            {status?.signedIn && (
+            {signedIn && (
               <Badge variant="success" size="sm">
                 Signed in
               </Badge>
@@ -971,23 +977,23 @@ function ChatGptCard({
             )}
           </div>
           <p className="text-xs leading-normal text-muted-foreground">
-            {status?.signedIn
-              ? `Signed in${status.email ? ` as ${status.email}` : ""}. Hayzen uses your existing subscription.`
+            {signedIn
+              ? `Signed in${email ? ` as ${email}` : ""}. Hayzen uses your existing subscription.`
               : "Sign in once with your ChatGPT account — no API key, nothing extra to pay for."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {status?.signedIn ? (
+          {signedIn ? (
             <>
-              {provider && !provider.isDefault && <DefaultButton id="chatgpt_oauth" onChanged={onChanged} />}
+              {provider && !provider.isDefault && <DefaultButton id="chatgpt_oauth" onChanged={onChanged} onError={setError} />}
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => void act("ai.chatgpt.signOut")}>
                 <LogOut /> Sign out
               </Button>
             </>
           ) : (
-            <Button size="sm" disabled={!!waiting} onClick={() => void act("ai.chatgpt.signIn")}>
-              {waiting ? <Spinner /> : <LogIn />}
-              {waiting ? "Waiting for browser sign-in…" : "Sign in with ChatGPT"}
+            <Button size="sm" disabled={busy} onClick={() => void act("ai.chatgpt.signIn")}>
+              {busy ? <Spinner /> : <LogIn />}
+              {busy ? "Waiting for browser sign-in…" : "Sign in with ChatGPT"}
             </Button>
           )}
         </div>
@@ -1012,7 +1018,7 @@ const PROVIDER_BLURB: Partial<Record<AiProviderId, string>> = {
   gemini: "Google Gemini with your AI Studio API key.",
 };
 
-function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly onChanged: () => void }) {
+function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly onChanged: ProviderChanged }) {
   const { transport } = useHayzen();
   const [open, setOpen] = useState(p.isDefault);
   const [apiKey, setApiKey] = useState("");
@@ -1023,20 +1029,27 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const showBaseUrl = p.id === "ollama" || p.id === "openai_compat";
-  const ready = p.enabled && (p.hasKey || !p.requiresKey);
+  const ready = isReady(p);
+  const cli = p.id === "agy_cli" || p.id === "claude_cli" || p.id === "codex_cli";
 
   useEffect(() => {
     setModel(p.model);
     setBaseUrl(p.baseUrl ?? "");
   }, [p.model, p.baseUrl]);
 
-  const dirty = apiKey.length > 0 || model !== p.model || (showBaseUrl && baseUrl !== (p.baseUrl ?? ""));
+  const dirty = (!p.enabled && !p.requiresKey) || apiKey.length > 0 || model !== p.model || (showBaseUrl && baseUrl !== (p.baseUrl ?? ""));
 
   const save = async () => {
     setBusy("save");
     setError(null);
+    setResult(null);
     try {
-      await transport.call("ai.provider.save", {
+      if (cli && !p.enabled) {
+        const probe = await transport.call("ai.provider.test", { id: p.id });
+        setResult(probe);
+        if (!probe.ok) return;
+      }
+      const saved = await transport.call("ai.provider.save", {
         id: p.id,
         enabled: true,
         ...(apiKey ? { apiKey } : {}),
@@ -1044,7 +1057,7 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
         ...(showBaseUrl ? { baseUrl: baseUrl.trim() } : {}),
       });
       setApiKey(""); // write-only: never kept in the renderer
-      onChanged();
+      onChanged(saved);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -1059,7 +1072,7 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
     try {
       const r = await transport.call("ai.provider.test", { id: p.id });
       setResult({ ok: r.ok, message: r.message });
-      if (r.models && r.models.length > 0) setModels(r.models);
+      if (r.models?.length && (!cli || r.models.length > 1)) setModels(r.models);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -1071,9 +1084,9 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
     setBusy("remove");
     setError(null);
     try {
-      await transport.call("ai.provider.remove", { id: p.id });
+      const removed = await transport.call("ai.provider.remove", { id: p.id });
       setResult(null);
-      onChanged();
+      onChanged(removed);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -1171,7 +1184,7 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
           {result && (
             <Alert variant={result.ok ? "success" : "error"}>
               {result.ok ? <CheckCircle2 /> : <AlertCircle />}
-              <AlertTitle>{result.ok ? "Connection works" : "Connection failed"}</AlertTitle>
+              <AlertTitle>{result.ok ? cli ? "CLI detected" : "Connection works" : "Connection failed"}</AlertTitle>
               <AlertDescription>{result.message}</AlertDescription>
             </Alert>
           )}
@@ -1197,7 +1210,12 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
               {busy === "test" ? <Spinner /> : <Zap />}
               {busy === "test" ? "Testing…" : "Test connection"}
             </Button>
-            {!p.isDefault && ready && <DefaultButton id={p.id} onChanged={onChanged} />}
+            {!p.isDefault && ready && <DefaultButton id={p.id} onChanged={onChanged} onError={setError} />}
+            {ready && cli && (
+              <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void remove()}>
+                Disable
+              </Button>
+            )}
             {p.requiresKey && p.hasKey && (
               <Button
                 size="sm"
@@ -1235,32 +1253,8 @@ const PROVIDER_GROUPS: ReadonlyArray<{
 ];
 
 function AiProviders() {
-  const { transport, mode } = useHayzen();
-  const [providers, setProviders] = useState<ReadonlyArray<ProviderConfig> | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const aliveRef = useRef(true);
-  useEffect(() => {
-    aliveRef.current = true;
-    return () => {
-      aliveRef.current = false;
-    };
-  }, []);
-
-  const load = useCallback(() => {
-    transport.call("ai.providers.list").then(
-      (l) => {
-        if (!aliveRef.current) return;
-        setProviders(l);
-        setError(null);
-      },
-      (e) => {
-        if (!aliveRef.current) return;
-        setError(errorMessage(e));
-      },
-    );
-  }, [transport]);
-  useEffect(load, [load]);
+  const { mode } = useHayzen();
+  const { providers, error, refresh: load } = useProviderList();
 
   if (mode === "offline") {
     return (
@@ -1277,10 +1271,13 @@ function AiProviders() {
   return (
     <div className="space-y-4">
       <ChatGptCard provider={chatgpt} onChanged={load} />
-      {error && (
+      {(error || providers?.some(p => p.unavailable)) && (
         <Alert variant="error">
           <AlertCircle />
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription>
+            {error ?? "Couldn't check some connections."}{" "}
+            <button type="button" className="underline" onClick={() => void load()}>Retry</button>
+          </AlertDescription>
         </Alert>
       )}
       {PROVIDER_GROUPS.map((g) => {
@@ -1892,6 +1889,7 @@ function DataGroup() {
               onClick={() =>
                 void run("wipe", async () => {
                   await transport.call("data.wipeAll", { confirm: "DELETE_MY_DATA" });
+                  providerList(transport).clear();
                   setWipeOpen(false);
                   setConfirmText("");
                   clearContextItems();

@@ -1,6 +1,7 @@
 import type { AiProviderId, ProviderConfig, ReasoningEffort } from "@hayzen/contracts";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useHayzen } from "~/state/store";
+import { providerList } from "./providerList";
 
 export const PROVIDER_SHORT: Readonly<Record<AiProviderId, string>> = {
   chatgpt_oauth: "ChatGPT",
@@ -45,7 +46,7 @@ export const EFFORT_LABEL: Readonly<Record<ReasoningEffort, string>> = {
 };
 
 export function isReady(p: ProviderConfig): boolean {
-  return p.enabled && (p.hasKey || !p.requiresKey);
+  return !p.unavailable && p.enabled && (p.hasKey || !p.requiresKey);
 }
 
 export interface ComposerPrefs {
@@ -77,30 +78,56 @@ function savePrefs(p: ComposerPrefs): void {
   }
 }
 
-export function useProviders() {
-  const { transport, mode } = useHayzen();
-  const [providers, setProviders] = useState<ReadonlyArray<ProviderConfig> | null>(null);
-  const [prefs, setPrefsState] = useState<ComposerPrefs>(loadPrefs);
+export function useProviderList() {
+  const { transport, status } = useHayzen();
+  const list = providerList(transport);
+  const snapshot = useSyncExternalStore(list.subscribe, list.snapshot);
   useEffect(() => {
+    if (status.kind === "open") void list.refresh();
+  }, [list, status.kind]);
+  return { ...snapshot, refresh: list.refresh };
+}
+
+function useChatGptModels(enabled: boolean) {
+  const { transport, status } = useHayzen();
+  const [catalog, setCatalog] = useState<{ models: string[]; names: Record<string, string>; error: string | null } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    setCatalog(null);
+    if (!enabled || status.kind !== "open") return;
     let alive = true;
-    transport.call("ai.providers.list").then(
-      (l) => alive && setProviders(l),
-      () => alive && setProviders([]),
+    transport.call("ai.provider.test", { id: "chatgpt_oauth" }).then(
+      r => alive && setCatalog({ models: r.models ?? [], names: r.modelNames ?? {}, error: r.ok ? null : r.message }),
+      () => alive && setCatalog({ models: [], names: {}, error: "Couldn't load ChatGPT models." }),
     );
-    return () => {
-      alive = false;
-    };
-  }, [transport]);
+    return () => { alive = false; };
+  }, [enabled, transport, status.kind, attempt]);
+  return { catalog, retry: () => setAttempt(n => n + 1) };
+}
+
+export function useProviders() {
+  const { mode } = useHayzen();
+  const { providers, error, refresh } = useProviderList();
+  const [prefs, setPrefsState] = useState<ComposerPrefs>(loadPrefs);
   const setPrefs = useCallback((p: ComposerPrefs) => {
     setPrefsState(p);
     savePrefs(p);
   }, []);
   const ready = (providers ?? []).filter(isReady);
-  const selected =
+  const chatGpt = useChatGptModels(ready.some(p => p.id === "chatgpt_oauth"));
+  const preferred = providers?.find(p => p.id === prefs.providerId && p.enabled) ?? providers?.find(p => p.isDefault && p.enabled);
+  const unavailable = preferred?.unavailable ? preferred : null;
+  const selected = unavailable ? null :
     ready.find((p) => p.id === prefs.providerId) ?? ready.find((p) => p.isDefault) ?? ready[0] ?? null;
-  const model = selected ? (prefs.models[selected.id] ?? selected.model) : "";
+  const modelFor = (p: ProviderConfig) => {
+    const preferred = prefs.models[p.id] ?? p.model;
+    if (p.id !== "chatgpt_oauth") return preferred;
+    const models = chatGpt.catalog?.models ?? [];
+    return models.includes(preferred) ? preferred : models[0] ?? "";
+  };
+  const model = selected ? modelFor(selected) : "";
   const effort = selected ? prefs.efforts[selected.id] : undefined;
-  return { providers, ready, selected, model, effort, prefs, setPrefs, offline: mode === "offline" };
+  return { providers, error, refresh, ready, selected, unavailable, model, modelFor, chatGpt, effort, prefs, setPrefs, offline: mode === "offline" };
 }
 
 export type ProviderState = ReturnType<typeof useProviders>;
