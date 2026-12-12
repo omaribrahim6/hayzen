@@ -112,6 +112,10 @@ describe("Brightspace title cleaning", () => {
     for (const name of ["CSI4900 - Honours Project - F2026/W2027", "CSI4900 - Honours Project - F2026-W2027", "CSI4900 Honours Project F2026-27"]) {
       expect(cleanCourseTitle(name, "CSI 4900")).toBe("Honours Project");
     }
+    // A parenthesised season term goes with its parenthesis; a season before the title keeps the title.
+    expect(cleanCourseTitle("COMP 1405 A Introduction to Computer Science I (Fall 2026)", "COMP 1405")).toBe("Introduction to Computer Science I");
+    expect(cleanCourseTitle("COMP 2402 A Abstract Data Types (Winter 2027)", "COMP 2402")).toBe("Abstract Data Types");
+    expect(cleanCourseTitle("COMP 2402 Fall 2026 Abstract Data Types", "COMP 2402")).toBe("Abstract Data Types");
   });
 
   it("cleans long hostile course names in linear time", () => {

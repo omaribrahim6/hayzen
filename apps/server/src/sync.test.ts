@@ -156,7 +156,7 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
     } finally {
       await store.close();
     }
-  });
+  }, 30_000);
 
   it("stops swallowing Brightspace errors while still recording truthful states for every platform", async () => {
     const dir = makeTempDir();

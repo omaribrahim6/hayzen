@@ -39,7 +39,7 @@ export function cleanCourseTitle(raw: string, code = ""): string {
     .replace(/\s+/g, " ")
     .trim();
   t = t.replace(
-    /\s*\b(?:Fall|Winter|Summer|Spring|Automne|Hiver|Été|Printemps)\s+(?:Term\s+)?\d{4}\b.*$/i,
+    /\s*\(?\b(?:Fall|Winter|Summer|Spring|Automne|Hiver|Été|Printemps)\s+(?:Term\s+)?\d{4}\b\)?(?:\s*[-–,:([].*)?$/i,
     "",
   );
   // Drop a trailing "(2026 ...)" annotation without a whitespace-heavy suffix regex.
@@ -61,6 +61,7 @@ export function cleanCourseTitle(raw: string, code = ""): string {
       })()
     : /^[A-Z]{3,4}\s?\d{4}(?:[LT]\d+[A-Z]?|[A-Z]?\d?)\b/i;
   t = t.replace(codePattern, "").trim();
+  t = t.replace(/^(?:Fall|Winter|Summer|Spring|Automne|Hiver|Été|Printemps)\s+\d{4}\s+(?=\S)/i, "");
   t = t.replace(/^(?:[A-Z]\d?(?::[A-Z]\d?)+|[A-Z]\d{0,2}|[A-Z]\d{2})\s+(?=\S)/, "");
   t = trimTitleEdges(t, COURSE_EDGE_PUNCTUATION);
   if (t.length < 3) return raw.trim();
