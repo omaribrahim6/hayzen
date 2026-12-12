@@ -274,7 +274,7 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
 
   if (semester.degreeAudit) {
     const a = semester.degreeAudit;
-    lines.push("", "DEGREE AUDIT (myAudit / uAchieve):");
+    lines.push("", "DEGREE AUDIT (official university degree audit):");
     lines.push(
       `- ${a.program ?? "Program"} | Overall GPA: ${a.overallGpa ?? "N/A"} | Major GPA: ${a.majorGpa ?? "N/A"} | Credits: ${a.earnedCredits ?? "?"}/${a.requiredCredits ?? "?"}`,
     );

@@ -1,14 +1,17 @@
 import { app, BrowserWindow, session, type Session } from "electron";
 import type { ConnectionProvider, UniversityId } from "@hayzen/contracts";
 import {
+  auditEntryUrl,
   classifySsoPageState,
   getUniversity,
   isBannerSessionExpired,
+  isPeopleSoftSessionExpired,
   isBrightspaceHomeUrl,
   isPlatformSignInCompleteUrl,
   isPortalOriginReady,
   isSsoLogoutUrl,
   KeyedLock,
+  sisEntryUrl,
 } from "@hayzen/core";
 import type { BrightspaceBridge, BrightspaceFetchResult, PortalFetchOptions, PortalFetchResult } from "@hayzen/server";
 import { pickSessionCookies, toCookieSetDetails, type SessionCookieVault } from "./session-cookie-vault.js";
@@ -1037,20 +1040,24 @@ export function createElectronBrightspaceBridge(
     let startUrl = `${uni.brightspaceOrigin}/d2l/home`;
     let windowTitle = `Sign in to ${uni.shortName} — Hayzen`;
 
-    if (platform === "banner_sis" && uni.sis) {
-      startUrl = uni.sis.ssoEntryUrl;
+    const sisStart = sisEntryUrl(uni);
+    const auditStart = auditEntryUrl(uni);
+    if (platform === "banner_sis" && uni.sis && sisStart) {
+      startUrl = sisStart;
       windowTitle = `Sign in to ${uni.portalName} — Hayzen`;
       // Clear only stale Banner origin cookies before opening SSO entry so p_idm_logout is never triggered.
-      try {
-        const cookies = await bsSession.cookies.get({ url: uni.sis.origin });
-        for (const c of cookies) {
-          await bsSession.cookies.remove(uni.sis.origin, c.name).catch(() => undefined);
+      if (uni.sis.driver === "ellucian_banner_ssb") {
+        try {
+          const cookies = await bsSession.cookies.get({ url: uni.sis.origin });
+          for (const c of cookies) {
+            await bsSession.cookies.remove(uni.sis.origin, c.name).catch(() => undefined);
+          }
+        } catch {
+          // Non-fatal
         }
-      } catch {
-        // Non-fatal
       }
-    } else if (platform === "uachieve_audit" && uni.audit) {
-      startUrl = `${uni.audit.origin}${uni.audit.listPath}`;
+    } else if (platform === "uachieve_audit" && auditStart) {
+      startUrl = auditStart;
       windowTitle = `Sign in to ${uni.shortName} Degree Audit — Hayzen`;
     } else {
       targetPlatform = "brightspace";
@@ -1113,6 +1120,8 @@ export function createElectronBrightspaceBridge(
 
       let settled = false;
       let checkingLanded = false;
+      // An event that arrives while a check is running is replayed once that check ends.
+      let pendingTrigger: "commit" | "loaded" | null = null;
       const finish = async () => {
         if (settled) return;
         settled = true;
@@ -1143,8 +1152,14 @@ export function createElectronBrightspaceBridge(
         void win.loadURL(dataUrl).catch(() => undefined);
       };
 
-      const checkLanded = async (navUrl: string) => {
-        if (settled || checkingLanded || win.isDestroyed()) return;
+      // `trigger` is "commit" for did-navigate (the new document exists but its body is not parsed
+      // yet) and "loaded" for did-finish-load / did-stop-loading / in-page navigations.
+      const checkLanded = async (navUrl: string, trigger: "commit" | "loaded" = "loaded") => {
+        if (settled || win.isDestroyed()) return;
+        if (checkingLanded) {
+          pendingTrigger = trigger; // replay the latest event, keeping whether its page has loaded
+          return;
+        }
         if (!isPlatformSignInCompleteUrl(navUrl, universityId, targetPlatform)) return;
         checkingLanded = true;
         try {
@@ -1154,11 +1169,23 @@ export function createElectronBrightspaceBridge(
             if (await verifyAuthenticatedInWindow(win)) {
               void finish();
             }
-          } else if (targetPlatform === "banner_sis") {
-            const snippet = await win.webContents
-              .executeJavaScript(`(document.documentElement?.innerHTML || "").slice(0, 2000)`, true)
-              .catch(() => "");
-            if (typeof snippet === "string" && !isBannerSessionExpired(snippet)) {
+          } else if (targetPlatform === "banner_sis" || uni.audit?.driver === "peoplesoft_cs") {
+            // PeopleSoft can serve its sign-in or timeout page from a component URL, and its markers
+            // sit well past the page head, so read as much of the page as the expired check scans.
+            const isPeopleSoft =
+              targetPlatform === "banner_sis" ? uni.sis?.driver === "peoplesoft_cs" : uni.audit?.driver === "peoplesoft_cs";
+            // PeopleSoft markers sit deep in the body, so reading at commit would see a partial page;
+            // did-finish-load follows. Banner keeps its original commit-time check: its expired test
+            // reads a short logout stub, which a fully loaded Banner menu could resemble.
+            if (isPeopleSoft && trigger === "commit") return;
+            const length = isPeopleSoft ? 40_000 : 2_000;
+            const snippet: unknown = await win.webContents
+              .executeJavaScript(`(document.documentElement?.innerHTML || "").slice(0, ${length})`, true)
+              .catch(() => (isPeopleSoft ? null : ""));
+            if (typeof snippet !== "string" || (isPeopleSoft && snippet.length === 0)) return;
+            const expired = isPeopleSoft ? isPeopleSoftSessionExpired : isBannerSessionExpired;
+            const samlHop = isPeopleSoft && /name\s*=\s*["']?(?:SAMLRequest|SAMLResponse|wresult)\b/i.test(snippet);
+            if (!expired(snippet) && !samlHop) {
               void finish();
             }
           } else {
@@ -1168,16 +1195,24 @@ export function createElectronBrightspaceBridge(
           // Wait for next navigation event
         } finally {
           checkingLanded = false;
+          const next = pendingTrigger;
+          pendingTrigger = null;
+          if (next && !settled && !win.isDestroyed()) {
+            void checkLanded(win.webContents.getURL(), next);
+          }
         }
       };
 
       win.webContents.on("did-navigate", (_event, url) => {
-        void checkLanded(url);
+        void checkLanded(url, "commit");
       });
       win.webContents.on("did-navigate-in-page", (_event, url) => {
         void checkLanded(url);
       });
       win.webContents.on("did-finish-load", () => {
+        if (!win.isDestroyed()) void checkLanded(win.webContents.getURL());
+      });
+      win.webContents.on("did-stop-loading", () => {
         if (!win.isDestroyed()) void checkLanded(win.webContents.getURL());
       });
       win.webContents.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
@@ -1257,7 +1292,7 @@ export function createElectronBrightspaceBridge(
         const head = html.slice(0, 4000);
         const redirectedToSso =
           !sameOrigin ||
-          /adfs\\/ls|microsoftonline|duosecurity|twbkwbis\\.p_idm_logout|wsignout1\\.0|\\/saml\\/(?:login|sso)(?:\\/|;|$)|\\/general\\/loginroute(?:\\.html)?(?:\\/|;|$)/i.test(finalUrl) ||
+          /adfs\\/ls|microsoftonline|duosecurity|twbkwbis\\.p_idm_logout|wsignout1\\.0|\\/saml\\/(?:login|sso)(?:\\/|;|$)|\\/general\\/loginroute(?:\\.html)?(?:\\/|;|$)|[?&]cmd=(?:login|logout)\\b|IScript_StartPage(?:$|[\\/;?])/i.test(finalUrl) ||
           /adfs\\/ls|microsoftonline|duosecurity|wsignout1\\.0|Session timeout occurred/i.test(head) ||
           /name\\s*=\\s*["'](?:SAMLRequest|SAMLResponse|wresult)["']/i.test(head) ||
           /<meta[^>]*http-equiv\\s*=\\s*["']?refresh["']?[^>]*twbkwbis\\.p_idm_logout/i.test(head) ||

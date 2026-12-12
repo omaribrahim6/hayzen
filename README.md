@@ -30,7 +30,7 @@ On an iPad it becomes a notebook: the class you're in opens its lecture beside t
 
 ## What you get
 
-- **One sign-in.** At single-SSO schools like Carleton, signing in once syncs Brightspace (courses, grades, content), Carleton Central (timetable, exams, CGPA) and myAudit (degree audit). Hayzen stores no passwords.
+- **One sign-in.** At single-SSO schools like Carleton, signing in once syncs Brightspace (courses, grades, content), Carleton Central (timetable, exams, CGPA) and myAudit (degree audit). At uOttawa the same Microsoft sign-in syncs Brightspace and uoCampus (timetable, midterms and finals, CGPA, holds, academic requirements). Hayzen stores no passwords.
 - **Plan, Study, Ask.** Plan shows today, the week and what's due. Study puts your PDFs, slides and notes on a desk. Ask answers from your own data, with sources.
 - **Your AI, your choice.** Use Claude Code, Antigravity, Codex, Sign in with ChatGPT, Ollama (fully offline), or an API key for Anthropic, Gemini, OpenAI, OpenRouter or Groq.
 - **Code computes, AI explains.** Grades, drop-lowest rules, exam hurdles, CGPA and free study time are calculated in code. Anything the AI wants to change waits in your Inbox for Approve, Dismiss or Undo.

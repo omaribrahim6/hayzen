@@ -127,6 +127,7 @@ export type UniversityId = z.infer<typeof UniversityIdSchema>;
 export const PlatformDriverKindSchema = z.enum([
   "brightspace_d2l",
   "ellucian_banner_ssb",
+  "peoplesoft_cs",
   "uachieve_audit",
   "canvas_lms",
   "moodle_lms",

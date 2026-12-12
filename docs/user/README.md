@@ -25,6 +25,10 @@ To connect later, or to sign in again:
    - **Carleton Central** — weekly class timetable (buildings, rooms, instructors, CRNs), official exam schedule (including seat rows), official final grades & CGPA, academic standing, and holds
    - **myAudit** — degree audit progress and remaining graduation requirements
 
+   At the **University of Ottawa**, the same single Microsoft sign-in syncs Brightspace plus:
+   - **uoCampus** — weekly class timetable (rooms, instructors, class numbers), official midterm and final exam schedule (every room for split exams), official final grades & CGPA from your course history, and holds
+   - **My Academic Requirements** (uoCampus) — degree requirements, units still needed, and the courses that would satisfy them
+
 **How Hayzen keeps your course list honest and clean:**
 - **Honest session checks:** Hayzen checks whether a live session cookie exists in its isolated browser partition without spawning hidden windows or exposing cookies. If your university SSO expires, Hayzen marks the connection as needing sign-in rather than faking a successful sync.
 - **Automatic Lab / Tutorial merging:** Companion Brightspace shells (such as separate Lab or Tutorial sections) are automatically merged into their parent course so deadlines, files, and grades stay in one place.

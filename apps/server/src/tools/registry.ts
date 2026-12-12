@@ -744,7 +744,7 @@ const BASE_TOOLS = [
   defineTool({
     name: "get_degree_audit",
     description:
-      "Get the student's degree audit (myAudit / uAchieve): overall & major GPA, earned vs required credits, completed vs remaining graduation requirements, and candidate electives/courses.",
+      "Get the student's official degree audit (e.g. Carleton myAudit or uOttawa Academic Requirements): overall & major GPA, earned vs required credits, completed vs remaining graduation requirements, and candidate electives/courses.",
     readOnly: true,
     inputSchema: z.object({}),
     async execute(_input, store) {
