@@ -34,7 +34,7 @@ export function migrateSqliteDatabase(db: DatabaseSync): void {
 
   if (version > CURRENT_SCHEMA_VERSION) {
     throw new Error(
-      `Database schema version ${version} is newer than supported version ${CURRENT_SCHEMA_VERSION}.`,
+      `A newer Hayzen build updated your data (version ${version}). This build supports version ${CURRENT_SCHEMA_VERSION}. Open the same or a newer build to continue.`,
     );
   }
 

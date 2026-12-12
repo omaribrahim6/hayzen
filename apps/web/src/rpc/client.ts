@@ -18,6 +18,7 @@ export type TransportStatus =
   | { readonly kind: "open"; readonly serverVersion: string }
   | { readonly kind: "reconnecting"; readonly attempt: number; readonly retryInMs: number }
   | { readonly kind: "incompatible"; readonly serverProtocol: number }
+  | { readonly kind: "startup-error"; readonly message: string }
   | { readonly kind: "unauthorized"; readonly message: string }
   | { readonly kind: "unconfigured" }
   | { readonly kind: "closed" };
@@ -202,6 +203,11 @@ export class LiveRpcClient implements RpcTransport {
     for (const l of this.listeners) l(status);
   }
 
+  private get needsRetry(): boolean {
+    return this.stopped || this._status.kind === "incompatible" || this._status.kind === "unauthorized" ||
+      this._status.kind === "startup-error";
+  }
+
   private nextId(): string {
     this.seq += 1;
     return `c${this.seq.toString(36)}`;
@@ -268,7 +274,7 @@ export class LiveRpcClient implements RpcTransport {
         this.setStatus({ kind: "unauthorized", message: msg });
         return;
       }
-      if (this._status.kind === "incompatible" || this._status.kind === "unauthorized" || this.stopped) return;
+      if (this.needsRetry) return;
       this.scheduleReconnect();
     };
     socket.onerror = () => {
@@ -297,14 +303,11 @@ export class LiveRpcClient implements RpcTransport {
       for (const entry of queued) entry.run();
     } catch (err) {
       if (this.stopped || this.socket !== socket || epoch !== this.connectEpoch) return;
-      if (err instanceof HayzenRpcError && err.code === "Unauthorized") {
+      if (err instanceof HayzenRpcError && (err.code === "Unauthorized" || err.code === "Internal")) {
         this.failQueue(err.message);
-        this.setStatus({ kind: "unauthorized", message: err.message });
-        socket.close(1000, "unauthorized");
-        return;
+        this.setStatus({ kind: err.code === "Unauthorized" ? "unauthorized" : "startup-error", message: err.message });
       }
-      // Any other handshake error (timeout, server error) closes the socket so onclose schedules reconnect.
-      socket.close(1011, "handshake failed");
+      socket.close(1000, "handshake failed");
     }
   }
 
@@ -396,7 +399,7 @@ export class LiveRpcClient implements RpcTransport {
       run();
       return;
     }
-    if (this._status.kind === "incompatible" || this._status.kind === "unauthorized" || this.stopped) {
+    if (this.needsRetry) {
       onUnavailable(asRpcError("Unavailable", "Hayzen can't reach its local server from this window."));
       return;
     }

@@ -309,8 +309,25 @@ async function createMainWindow(): Promise<BrowserWindow> {
     const readyToShowMs = Math.round(performance.now() - bootStartMs);
     win.show();
     if (process.env.HAYZEN_BENCHMARK_EXIT === "1") {
-      // Wait briefly for renderer WS bootstrap + first paint, then report total app metrics
       setTimeout(async () => {
+        const result = await win.webContents.executeJavaScript(`
+          new Promise(resolve => {
+            const deadline = Date.now() + 15_000;
+            function check() {
+              if (document.querySelector("main#main")?.childElementCount) return resolve("ready");
+              const error = document.querySelector('[data-boot][role="alert"]');
+              if (error) return resolve(error.dataset.boot);
+              if (Date.now() >= deadline) return resolve("timeout");
+              setTimeout(check, 100);
+            }
+            check();
+          })
+        `).catch(() => "renderer failed");
+        if (result !== "ready") {
+          console.error(`Hayzen did not reach setup or the workspace (${result}).`);
+          app.exit(1);
+          return;
+        }
         // Dev-only visual check: HAYZEN_CAPTURE_PNG=<file> [HAYZEN_CAPTURE_ROUTE=/settings]
         const capturePath = process.env.HAYZEN_CAPTURE_PNG;
         if (capturePath && !win.isDestroyed()) {

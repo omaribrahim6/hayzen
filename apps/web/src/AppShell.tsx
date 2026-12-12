@@ -16,6 +16,7 @@ import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { useEffect, useRef, useState } from "react";
 import { PROVIDER_LABEL } from "./lib/connections";
+import { openExternal } from "./lib/external";
 import { cx } from "./lib/format";
 import { modeOf } from "./lib/modes";
 import { parseNotificationRoute } from "./lib/notifications";
@@ -74,6 +75,10 @@ function Boot() {
     title = "Hayzen needs a restart";
     body = `This window and the local server speak different protocol versions (server v${status.serverProtocol}). Quit and reopen Hayzen.`;
     problem = true;
+  } else if (status.kind === "startup-error") {
+    title = "Hayzen couldn't open your local data";
+    body = status.message;
+    problem = true;
   } else if (status.kind === "unauthorized") {
     title = "This window isn't authorized";
     body = status.message;
@@ -92,11 +97,14 @@ function Boot() {
   }
   return (
     <div className="hz-stage grid h-full place-items-center bg-bg p-6">
-      <div className="card w-full max-w-sm px-7 py-6 text-center">
+      <div role={problem ? "alert" : "status"} data-boot={status.kind} className="card w-full max-w-sm px-7 py-6 text-center">
         <HayzenMark className="mx-auto mb-3 h-8 w-9 text-foreground" />
         <h1 className="text-[0.95rem] font-semibold tracking-tight">{title}</h1>
         {body && <p className="mt-1.5 text-[0.8125rem] text-fg-muted">{body}</p>}
-        <div className="mt-5 flex justify-center">
+        <div className="mt-5 flex justify-center gap-2">
+          {status.kind === "startup-error" && (
+            <Button onClick={() => openExternal("https://hayzen.ca/#download")}>Get the latest version</Button>
+          )}
           {problem ? (
             <button type="button" className="btn btn-secondary" onClick={retry}>
               <AlertTriangle size={14} /> Try again
