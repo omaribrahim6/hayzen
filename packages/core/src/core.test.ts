@@ -88,6 +88,34 @@ describe("Brightspace title cleaning", () => {
     expect(cleanCourseTitle("[Sec A] Intro to CS]")).toBe("[Sec A] Intro to CS]");
     expect(cleanCourseTitle("Intro to CS [Sec A]")).toBe("Intro to CS");
   });
+
+  it("cleans uOttawa Brightspace names: section, [ LEC ], term codes, edge commas and title case", () => {
+    expect(cleanCourseTitle("BIO1130  A00  Introduction To Organismal Biology Ii  [ LEC ]  20269", "BIO 1130")).toBe(
+      "Introduction to Organismal Biology II",
+    );
+    expect(cleanCourseTitle("MAT1341 - Introduction To Linear Algebra - W2027", "MAT 1341")).toBe(
+      "Introduction to Linear Algebra",
+    );
+    expect(cleanCourseTitle("PSY1101E, Introduction to Psychology, Fall 2026", "PSY 1101")).toBe(
+      "Introduction to Psychology",
+    );
+    // Words that only look like small words or numerals keep their case.
+    expect(cleanCourseTitle("COMP 1405 A Topics In AI Part A", "COMP 1405")).toBe("Topics in AI Part A");
+    expect(cleanCourseTitle("HIS 2101 Vikings And Visigoths", "HIS 2101")).toBe("Vikings and Visigoths");
+    // Subtitles keep their capital; mixed edge punctuation goes in one pass.
+    expect(cleanCourseTitle("COMP 3005 Database Systems: The Relational Model", "COMP 3005")).toBe(
+      "Database Systems: The Relational Model",
+    );
+    expect(cleanCourseTitle("PHIL 2001 Ethics - On Duty And Virtue", "PHIL 2001")).toBe("Ethics - On Duty and Virtue");
+    expect(cleanCourseTitle("PSY1101E - Introduction to Psychology, - Fall 2026", "PSY 1101")).toBe("Introduction to Psychology");
+  });
+
+  it("cleans long hostile course names in linear time", () => {
+    const started = performance.now();
+    cleanCourseTitle(`${"-".repeat(50_000)}X`);
+    cleanCourseTitle(`ABC 1234 ${", ".repeat(25_000)}F2026`);
+    expect(performance.now() - started).toBeLessThan(250);
+  });
 });
 
 describe("deterministic grade simulator", () => {
@@ -157,6 +185,22 @@ describe("university grade scales", () => {
     // (5 × 3 + 1 × 3) / 6
     expect(sim.projectedGpa).toBe(3);
     expect(sim.unmappedGrades).toEqual(["B-"]);
+    // E carries a point at uOttawa but fails, so only the C+ earns credit.
+    expect(sim.projectedTotalCredits).toBe(3);
+
+    // EIN and ABS count in the CGPA at 0 points and earn nothing: (5 × 3 + 0 × 3 + 0 × 3) / 9
+    const zero = simulateCgpa(
+      [],
+      [
+        { credits: 3, expectedGrade: "C+" },
+        { credits: 3, expectedGrade: "ein" },
+        { credits: 3, expectedGrade: "ABS" },
+      ],
+      "uottawa",
+    );
+    expect(zero.projectedGpa).toBe(1.67);
+    expect(zero.unmappedGrades).toEqual([]);
+    expect(zero.projectedTotalCredits).toBe(3);
 
     const course = (courseCode: string, finalGrade: string) => ({
       termCode: "202609",

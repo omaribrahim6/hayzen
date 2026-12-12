@@ -4,9 +4,17 @@ function escapeRegExp(raw: string): string {
   return raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+// Small words that all-caps-first catalogue titles ("Introduction To Computing I") capitalize mid-title.
+// Only after a word, so a subtitle after ":" or " - " keeps its capital ("Systems: The Relational Model").
+const MINOR_TITLE_WORDS = /(?<=[\p{L}\p{N})'"\]] )(And|Or|Of|To|In|For|The|On|With|At|By|From|Into)(?= \S)/gu;
+// Roman numerals typed in title case ("Organic Chemistry Ii").
+const TITLE_CASE_ROMAN = /\b(Ii|Iii|Iv|Vi|Vii|Viii|Ix)\b/g;
+
 /** Brightspace/Banner course names carry section, delivery and term noise: keep the human course name. */
 export function cleanCourseTitle(raw: string, code = ""): string {
   let t = raw.replace(/\s+/g, " ").trim();
+  // Trailing term tags written as a PeopleSoft code ("20269") or season letter + year ("- F2026").
+  t = t.replace(/(?:^|\s)20[23]\d[159]$/, "").replace(/[\s,\-–]{0,6}\b(?:FA|WI|SP|SU|F|W|S)20[23]\d$/, "").trim();
   // Strip a trailing "[...]" annotation with a linear scan instead of an ambiguous regex.
   // Only the bracket pair that ends the title counts; an earlier "]" leaves the text intact.
   const end = t.trimEnd();
@@ -47,8 +55,9 @@ export function cleanCourseTitle(raw: string, code = ""): string {
     : /^[A-Z]{3,4}\s?\d{4}(?:[LT]\d+[A-Z]?|[A-Z]?\d?)\b/i;
   t = t.replace(codePattern, "").trim();
   t = t.replace(/^(?:[A-Z]\d?(?::[A-Z]\d?)+|[A-Z]\d{0,2}|[A-Z]\d{2})\s+(?=\S)/, "");
-  t = trimTitleEdges(t);
-  return t.length >= 3 ? t : raw.trim();
+  t = trimTitleEdges(t, COURSE_EDGE_PUNCTUATION);
+  if (t.length < 3) return raw.trim();
+  return t.replace(TITLE_CASE_ROMAN, (n) => n.toUpperCase()).replace(MINOR_TITLE_WORDS, (w) => w.toLowerCase());
 }
 
 const BOILERPLATE =
@@ -60,10 +69,11 @@ const TERM_TAG =
   /(?:[ _]{0,8}[([]?\b(?:[FWS][23]\d\b|(?:Fall|Winter|Summer|Spring|Automne|Hiver|Été)[ _]{0,2}(?:20)?[23]\d\b)[)\]]?|[ _]{0,8}[(_][ _]{0,2}20[23]\d\)?)[ ._\-–]{0,4}$/i;
 
 const EDGE_PUNCTUATION = new Set(["-", "–", ":", "·"]);
+const COURSE_EDGE_PUNCTUATION = new Set([...EDGE_PUNCTUATION, ",", ";"]);
 
 /** Drops leading/trailing punctuation and whitespace in one linear pass. */
-function trimTitleEdges(raw: string): string {
-  const isEdge = (ch: string): boolean => EDGE_PUNCTUATION.has(ch) || /\s/.test(ch);
+function trimTitleEdges(raw: string, edges: ReadonlySet<string> = EDGE_PUNCTUATION): string {
+  const isEdge = (ch: string): boolean => edges.has(ch) || /\s/.test(ch);
   let start = 0;
   let end = raw.length;
   while (start < end && isEdge(raw[start]!)) start++;
