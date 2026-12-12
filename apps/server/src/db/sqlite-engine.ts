@@ -947,7 +947,9 @@ export class SqliteEngine {
         for (const mat of payload.materials) {
           const prevRow = getMat.get(mat.id) as { json: string } | undefined;
           const existing = prevRow ? (JSON.parse(prevRow.json) as CourseMaterial) : null;
-          if (existing?.downloadState === "indexed") {
+          const changed = mat.remoteModifiedAt && mat.remoteModifiedAt !== existing?.remoteModifiedAt;
+          const rawHtml = existing?.mimeType === "text/html" && !existing.htmlIndexed;
+          if (existing?.downloadState === "indexed" && !changed && !rawHtml) {
             // Preserve already-downloaded/indexed local copy while updating metadata
             const updated: CourseMaterial = {
               ...existing,
@@ -957,6 +959,10 @@ export class SqliteEngine {
             };
             insMat.run(updated.id, updated.courseId ?? null, updated.sha256 ?? null, updated.updatedAt, JSON.stringify(updated));
           } else {
+            if (existing?.downloadState === "indexed") {
+              this.activeDb.prepare("DELETE FROM material_pages WHERE material_id = ?").run(mat.id);
+              this.activeDb.prepare("DELETE FROM material_chunks_fts WHERE material_id = ?").run(mat.id);
+            }
             insMat.run(mat.id, mat.courseId ?? null, mat.sha256 ?? null, mat.updatedAt, JSON.stringify(mat));
           }
         }

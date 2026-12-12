@@ -405,3 +405,15 @@ describe("tool_call executes deferred tools against a real SQLite store", () => 
     }
   });
 });
+
+it("accepts referenced course evidence beyond the summary cap and excludes unrelated IDs", async () => {
+  const sources = Array.from({ length: 43 }, (_, i) => ({ id: "src_" + i, courseId: "test" }));
+  const store = { getSemester: async () => ({
+    courses: [{ id: "test", code: "TEST", universityId: "carleton" }], sources, meetings: [],
+    assessments: [{ courseId: "test", id: "item", weight: null, score: null, sourceIds: ["src_31", "missing"] }],
+  }) } as unknown as SemesterStore;
+  const result = await HAYZEN_TOOLS.find((t) => t.name === "get_course")!.execute({ courseId: "test" }, store);
+  expect(result.sourceIds).toContain("src_31");
+  expect(result.sourceIds).not.toContain("missing");
+  expect(result.sourceIds).not.toContain("src_42");
+});

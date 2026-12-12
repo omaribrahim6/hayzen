@@ -276,6 +276,10 @@ const BASE_TOOLS = [
       const sources = allSources.slice(0, MAX_COURSE_SOURCES);
       const grades = evaluateCourseGrades(course, assessments, 85);
       const sourceIdSet = new Set<SourceId>(sources.map((s) => s.id));
+      const courseSourceIds = new Set(allSources.map((s) => s.id));
+      for (const a of assessments) {
+        for (const id of a.sourceIds) if (courseSourceIds.has(id)) sourceIdSet.add(id);
+      }
       for (const ann of announcements) {
         if (ann.sourceId) sourceIdSet.add(ann.sourceId);
       }

@@ -69,6 +69,8 @@ export const CourseMaterialSchema = z.object({
   remoteOrgUnitId: z.string().max(64).optional(),
   remoteTopicId: z.string().max(64).optional(),
   remoteUrl: HttpUrlSchema.optional(),
+  remoteModifiedAt: z.string().datetime({ offset: true }).optional(),
+  htmlIndexed: z.boolean().optional(),
   error: z.string().max(1000).optional(),
   /** Folder in the notes library (notebooks only for now). */
   folderId: FolderIdSchema.optional(),

@@ -770,6 +770,17 @@ describe("prefetchBrightspacePdfs", () => {
     return { bridge: { fetchBinary } as unknown as BrightspaceBridge, fetchBinary };
   };
 
+  it("prefetches HTML outlines and extracts readable grading rows", async () => {
+    const store = fakeStore([remote("outline", { fileName: "outline.htm", mimeType: "text/html" })]);
+    const bytes = Buffer.from("<head><title>Hidden</title></head><script>bad()</script><h2>Grades</h2><tr><td>Final</td><td>60&#37;</td></tr>");
+    const { bridge } = bridgeReturning({ status: 200, redirectedToSso: false, bytes });
+    expect(await prefetchBrightspacePdfs(makeTempDir(), store, bridge, "carleton")).toBe(1);
+    const { pages } = await extractDocumentPages(bytes, "text/html", "outline.htm");
+    expect(pages[0]?.heading).toBe("Grades");
+    expect(pages[0]?.textContent).toContain("Final | 60%");
+    expect(pages[0]?.textContent).not.toMatch(/Hidden|bad|<td>/);
+  });
+
   it("downloads only listed-but-unfetched Brightspace PDFs", async () => {
     const store = fakeStore([
       remote("mat_a"),

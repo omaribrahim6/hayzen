@@ -4,7 +4,6 @@ import { Mascot } from "~/components/Mascot";
 import { evaluateCourseGrades, getLocalParts, selectToday, universityLetterGrade } from "@hayzen/core";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
-  AlertTriangle,
   ArrowRight,
   Check,
   ChevronDown,
@@ -274,12 +273,6 @@ function AssistantMessage({
       <div className="min-w-0 flex-1">
         <ToolActivityRow tools={tools} running={false} />
         <MessageBody content={m.content} verifiedIds={m.verifiedSourceIds} />
-        {m.unverifiedClaims && (
-          <p className="mt-3 flex items-start gap-2 rounded-md border border-warn/25 bg-warn-soft px-3 py-2 text-[0.75rem] text-warn">
-            <AlertTriangle size={13} className="mt-0.5 flex-none" />
-            Part of this answer couldn't be matched to a source Hayzen checked. Treat unmarked claims as unverified.
-          </p>
-        )}
         <SourcesFooter content={m.content} verifiedIds={m.verifiedSourceIds} />
         <ProposalCards items={m.proposedChangeIds.map((changeId) => ({ changeId }))} />
         <div className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">

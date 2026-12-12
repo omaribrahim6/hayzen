@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { pipeline } from "node:stream";
 import { promisify } from "node:util";
 import { crc32, inflate, inflateRaw, inflateRawSync } from "node:zlib";
-import { extractTextFromPdfStream, segmentTextDocument, type ExtractedPageDraft } from "@hayzen/core";
+import { segmentHtmlDocument, extractTextFromPdfStream, segmentTextDocument, type ExtractedPageDraft } from "@hayzen/core";
 
 const inflateAsync = promisify(inflate);
 const inflateRawAsync = promisify(inflateRaw);
@@ -485,6 +485,11 @@ export async function extractDocumentPages(
 ): Promise<{ pageCount: number; pages: ExtractedPageDraft[] }> {
   const lowerMime = mimeType.toLowerCase();
   const lowerName = fileName.toLowerCase();
+
+  if (lowerMime === "text/html" || lowerMime === "application/xhtml+xml" || /\.html?$/.test(lowerName)) {
+    const pages = segmentHtmlDocument(bytes.toString("utf8"));
+    return { pageCount: pages.length, pages };
+  }
 
   if (lowerMime.includes("pdf") || lowerName.endsWith(".pdf")) {
     return extractPdfPages(bytes, signal);

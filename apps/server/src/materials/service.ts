@@ -106,6 +106,7 @@ export async function importLocalMaterial(
     title: cleanTitle || safeFileName,
     fileName: safeFileName.slice(0, 300),
     mimeType,
+    ...(mimeType === "text/html" ? { htmlIndexed: true } : {}),
     sha256,
     byteSize,
     pageCount,
@@ -161,6 +162,7 @@ export function parseBrightspaceContentToc(
           // TopicType 1 = File (TypeIdentifier === "File")
           const isFile = t.TopicType === 1 || t.TypeIdentifier === "File";
           if (!isFile) continue;
+          const modified = t.LastModifiedDate && !Number.isNaN(Date.parse(t.LastModifiedDate)) ? t.LastModifiedDate : undefined;
           const url = typeof t.Url === "string" ? t.Url : "";
           const rawFileName = url.split("/").pop()?.split("?")[0] ?? `${t.Title ?? "file"}.pdf`;
           const fileName = safeDecodeFileName(rawFileName) || "document.pdf";
@@ -185,9 +187,10 @@ export function parseBrightspaceContentToc(
             downloadState: "metadata",
             remoteOrgUnitId: orgUnitId,
             remoteTopicId: String(t.TopicId),
-            ...(url ? { remoteUrl: url } : {}),
+            ...(/^https?:\/\//i.test(url) ? { remoteUrl: url } : {}),
+            ...(modified ? { remoteModifiedAt: modified } : {}),
             createdAt: observedAt,
-            updatedAt: t.LastModifiedDate && !Number.isNaN(Date.parse(t.LastModifiedDate)) ? t.LastModifiedDate : observedAt,
+            updatedAt: modified ?? observedAt,
           });
         }
       }
@@ -302,6 +305,7 @@ async function runDownloadBrightspaceMaterial(
   const indexed: CourseMaterial = {
     ...current,
     mimeType,
+    ...(mimeType === "text/html" ? { htmlIndexed: true } : {}),
     sha256,
     byteSize,
     pageCount,
@@ -424,7 +428,7 @@ export async function prefetchBrightspacePdfs(
     // Demo materials point at made-up Brightspace ids.
     if ((await store.getOrigin()) !== "real") return 0;
     const pending = (await store.listMaterials()).filter(
-      (m) => m.sourceKind === "brightspace_content" && m.downloadState === "metadata" && m.mimeType === "application/pdf",
+      (m) => m.sourceKind === "brightspace_content" && m.downloadState === "metadata" && (m.mimeType === "application/pdf" || m.mimeType === "text/html"),
     );
     let downloaded = 0;
     let stop = false;
