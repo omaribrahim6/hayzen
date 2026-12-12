@@ -44,6 +44,7 @@ const ALLOWED_ENGINE_OPS = new Set([
   "renameThread",
   "setThreadPinned",
   "deleteThread",
+  "recordStudy",
   "appendMessage",
   "truncateThread",
   "listMaterials",

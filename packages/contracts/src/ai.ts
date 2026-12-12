@@ -1,3 +1,4 @@
+import { StudyStateSchema } from "./study.js";
 import { z } from "zod";
 import { isValidHttpUrl, MessageIdSchema, SourceIdSchema, ThreadIdSchema } from "./domain.js";
 import { ChatContextItemSchema } from "./materials.js";
@@ -83,6 +84,12 @@ export const ChatMessageSchema = z.object({
   model: z.string().optional(),
   /** The student stopped this answer part-way; `content` is what arrived before the stop. */
   stopped: z.boolean().optional(),
+  study: StudyStateSchema.optional(),
+  usage: z.object({
+    input: z.number().int().nonnegative().optional(), output: z.number().int().nonnegative().optional(),
+    images: z.number().int().nonnegative(), imageTokens: z.number().int().nonnegative().optional(),
+    effort: ReasoningEffortSchema.optional(), toolErrors: z.number().int().nonnegative(),
+  }).optional(),
   createdAt: z.string().datetime({ offset: true }),
 });
 export type ChatMessage = z.infer<typeof ChatMessageSchema>;

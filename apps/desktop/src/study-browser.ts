@@ -138,9 +138,9 @@ export function createStudyBrowser(window: () => BrowserWindow | null, universit
     const owned = [...tabs.values()].filter(t => t.owner === thread);
     if (request.action === "tabs") return owned.map(state);
     const url = request.action === "search" && request.text
-      ? searchUrl(request.text, request.engine === "youtube") : request.url;
+      ? searchUrl(request.text, request.engine === "youtube", request.engine === "images") : request.url;
     const opening = ["search", "open", "navigate"].includes(request.action);
-    if (opening && (!url || !allowedPage(url, true))) return { error: "Choose YouTube, DuckDuckGo, Wikipedia, Python docs, Khan Academy or MIT OpenCourseWare." };
+    if (opening && (!url || !allowedPage(url, true))) return { error: "Choose an official deferral guide, Wikimedia Commons, YouTube, DuckDuckGo, Wikipedia, Python docs, Khan Academy or MIT OpenCourseWare." };
     const tab = request.tabId ? owned.find(t => t.id === request.tabId)
       : opening && request.action !== "navigate" ? await create("research:" + randomUUID(), undefined, thread) : owned.at(-1);
     if (!tab?.controlled) return { error: "No available research tab or student has control." };
@@ -161,6 +161,18 @@ export function createStudyBrowser(window: () => BrowserWindow | null, universit
     }
     const result = await wc.executeJavaScriptInIsolatedWorld(1001, [{ code: `(() => {
       const action = ${JSON.stringify(request.action)};
+      if (action === "images" || action === "focus_image") {
+        const images = [...document.images].filter(im=>im.width>=90&&im.height>=70&&im.getClientRects().length).slice(0,40);
+        const describe = (im,ref) => ({
+          ref, caption:(im.closest("figure")?.querySelector("figcaption")?.innerText || im.alt || im.title || im.closest("a")?.title || "").slice(0,180),
+          source:im.closest("a")?.href?.slice(0,500)
+        });
+        if(action==="images") return {images:images.map(describe)};
+        const ref=${request.ref ?? -1};
+        if(!images[ref])return {error:"Image unavailable. Refresh the image list."};
+        images[ref].scrollIntoView({block:"center"});
+        return describe(images[ref],ref);
+      }
       const elements = [...document.querySelectorAll('a[href],input[type=search],input[name=search_query],input[name=q]')]
         .filter(e => e.getClientRects().length && (e.tagName === 'A' ? e.innerText.trim() : e.type !== 'password')).slice(0,100);
       const target = elements[${request.ref ?? -1}];

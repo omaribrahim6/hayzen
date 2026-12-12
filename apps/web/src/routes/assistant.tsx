@@ -1,4 +1,5 @@
-import type { ChatContextItem, ChatMessage, MaterialId, ProviderConfig, SourceId, ThreadId } from "@hayzen/contracts";
+import { SessionBar } from "~/components/chat/SessionBar";
+import type { ChatContextItem, ChatMessage, StudyRecord, MaterialId, ProviderConfig, SourceId, ThreadId } from "@hayzen/contracts";
 import { HayzenMark } from "~/components/HayzenMark";
 import { Mascot } from "~/components/Mascot";
 import { evaluateCourseGrades, getLocalParts, selectToday, universityLetterGrade } from "@hayzen/core";
@@ -105,15 +106,16 @@ function Citation({ id, index, verified }: { readonly id: string; readonly index
   );
 }
 
-function MessageBody({ content, verifiedIds, streaming }: { readonly content: string; readonly verifiedIds: ReadonlyArray<string> | null; readonly streaming?: boolean }) {
+function MessageBody({ content, verifiedIds, streaming, lesson }: { readonly lesson?:ChatMarkdownRenderers["lesson"]; readonly content: string; readonly verifiedIds: ReadonlyArray<string> | null; readonly streaming?: boolean }) {
   const order = useMemo(() => citationOrder(content), [content]);
   const renderers = useMemo<ChatMarkdownRenderers>(
     () => ({
+      lesson,
       cite: (id) => <Citation id={id} index={order.indexOf(id) + 1} verified={verifiedIds === null ? null : verifiedIds.includes(id)} />,
       material: (materialId, page) => <MaterialCitation materialId={materialId} page={page} />,
       copyCode: (code) => <MessageCopyButton text={code} label="Copy code" />,
     }),
-    [order, verifiedIds],
+    [order, verifiedIds, lesson],
   );
   return <ChatMarkdown content={content} renderers={renderers} streaming={streaming ?? false} />;
 }
@@ -259,7 +261,9 @@ function AssistantMessage({
   m,
   providers,
   onRegenerate,
+  lesson,
 }: {
+  readonly lesson: ChatMarkdownRenderers["lesson"];
   readonly m: ChatMessage;
   readonly providers: ReadonlyArray<ProviderConfig>;
   /** Only the latest answer can be regenerated. */
@@ -272,7 +276,7 @@ function AssistantMessage({
       <AssistantAvatar />
       <div className="min-w-0 flex-1">
         <ToolActivityRow tools={tools} running={false} />
-        <MessageBody content={m.content} verifiedIds={m.verifiedSourceIds} />
+        <MessageBody lesson={lesson} content={m.content} verifiedIds={m.verifiedSourceIds} />
         <SourcesFooter content={m.content} verifiedIds={m.verifiedSourceIds} />
         <ProposalCards items={m.proposedChangeIds.map((changeId) => ({ changeId }))} />
         <div className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
@@ -470,7 +474,7 @@ const THREAD_SKELETON_DELAY_MS = 120;
 export default function AssistantPage() {
   const { transport, mode, reloadThreads } = useHayzen();
   const { newChatNonce, requestNewChat } = useUi();
-  const { composerContext, clearContextItems, composerFocusNonce } = useStudy();
+  const { composerContext, clearContextItems, composerFocusNonce, materials, fileUrl, openMaterialTab } = useStudy();
   const drop = useComposerDrop();
   const search = useSearch({ from: "/ask" });
   const navigate = useNavigate({ from: "/ask" });
@@ -478,6 +482,10 @@ export default function AssistantPage() {
   const providerState = useProviders();
 
   const [messages, setMessages] = useState<ReadonlyArray<ChatMessage>>([]);
+  const saveProgress = async (input: StudyRecord) => {
+    const updated=await transport.call("study.record",input);
+    setMessages(list=>list.map(msg=>msg.id===updated.id?updated:msg));
+  };
   const [loadedThreadId, setLoadedThreadId] = useState<ThreadId | null>(null);
   const [showSkeleton, setShowSkeleton] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -697,6 +705,8 @@ export default function AssistantPage() {
                 },
                 evt.message,
               ]);
+              const figure = evt.message.study?.blocks.find(b => b.type === "figure");
+              if (figure?.type === "figure") openMaterialTab(figure.materialId, figure.page);
             }
             setTurn((t) => {
               if (!t) return t;
@@ -743,7 +753,7 @@ export default function AssistantPage() {
         },
       );
     },
-    [turn?.running, providerReady, threadId, providerState.selected, providerState.model, providerState.prefs, transport, navigate, reloadThreads, composerContext, clearContextItems, scrollToEnd],
+    [turn?.running, providerReady, threadId, providerState.selected, providerState.model, providerState.prefs, transport, navigate, reloadThreads, composerContext, clearContextItems, scrollToEnd, openMaterialTab],
   );
 
   // "Attach page to AI" (Side View) and other attach actions ask the composer to take focus.
@@ -907,6 +917,7 @@ export default function AssistantPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="relative flex min-h-0 flex-1 flex-col">
+        {!loadingThread && <SessionBar save={saveProgress} messages={messages} send={send} disabled={!!turn?.running||!providerReady}/>}
         <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
           {loadingThread ? (
             <ThreadSkeleton visible={showSkeleton} />
@@ -932,6 +943,10 @@ export default function AssistantPage() {
                   ) : (
                     <AssistantMessage
                       m={m}
+                      lesson={m.study ? {message:m,ask:send,url:id=>{
+                        const mat=materials.find(item=>item.id===id);
+                        return mat?.sha256 && /\.pdf$/i.test(mat.fileName) ? fileUrl(mat.sha256) : null;
+                      },save:saveProgress} : undefined}
                       providers={providerState.providers ?? []}
                       onRegenerate={!running && !turn && i === lastAssistantIndex && i === shown.length - 1 && providerReady ? () => regenerate(i) : undefined}
                     />

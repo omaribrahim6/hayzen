@@ -408,7 +408,17 @@ export function parseCliToolCall(raw: string): {name:string;args:Record<string,u
   } catch { return null; }
 }
 
+export function reportedUsage(event:Record<string,unknown>) {
+  if (event.type !== "result" && event.type !== "turn.completed") return;
+  const u = event.usage as Record<string,unknown> | undefined;
+  const valid = (n:unknown):n is number => typeof n === "number" && Number.isSafeInteger(n) && n>=0;
+  if (!valid(u?.input_tokens) || !valid(u?.output_tokens)) return;
+  const cache = [u.cache_read_input_tokens,u.cache_creation_input_tokens].filter(valid).reduce((a,b)=>a+b,0);
+  return {input:u.input_tokens+cache,output:u.output_tokens,imageTokens:valid(u.image_tokens)?u.image_tokens:undefined};
+}
+
 export async function* streamLocalCliChat(input: {
+  readonly onUsage?: (counts:NonNullable<ReturnType<typeof reportedUsage>>)=>void;
   readonly id: LocalCliProviderId;
   readonly model: string;
   readonly effort?: ReasoningEffort | undefined;
@@ -569,6 +579,8 @@ export async function* streamLocalCliChat(input: {
     if (!trimmed) return;
     try {
       const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      const counts=reportedUsage(parsed);
+      if (counts) input.onUsage?.(counts);
       if (parsed.type === "result" && typeof parsed.result === "string") {
         fallbackResultText = parsed.result;
       }

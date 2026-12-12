@@ -1,8 +1,10 @@
+import { StudyRecordSchema } from "./study.js";
 import { z } from "zod";
 import {
   AiProviderIdSchema,
   ReasoningEffortSchema,
   ChatEventSchema,
+  ChatMessageSchema,
   ChatGptAuthStatusSchema,
   ChatThreadDetailSchema,
   ChatThreadSchema,
@@ -402,6 +404,12 @@ export const RPC_METHODS = {
     kind: "unary",
     input: EmptyInput,
     output: z.array(ChatThreadSchema),
+  }),
+  "study.record": defineMethod({
+    name: "study.record",
+    kind: "unary",
+    input: StudyRecordSchema,
+    output: ChatMessageSchema,
   }),
   "chat.thread.get": defineMethod({
     name: "chat.thread.get",

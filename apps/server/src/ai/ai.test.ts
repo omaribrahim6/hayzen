@@ -357,10 +357,29 @@ describe("AiService chat", () => {
       expect(done.message.content).not.toContain("src_fake");
       expect(done.message.toolCalls[0]?.name).toBe("get_source");
       expect(done.message.providerId).toBe("anthropic");
+      expect(done.message.usage).toMatchObject({input:2,output:2,images:0,toolErrors:0});
     }
 
     const [thread] = [...threads.values()];
     expect(thread?.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+  });
+
+  it("turns a streamed study exercise into saved native content without a provider grading call", async () => {
+    const { store, threads } = fakeStore();
+    const modelFactory = vi.fn(textModel([
+      "Find the midpoint.\n```stu",
+      'dy\n{"type":"quiz","title":"Bisection","questions":[{"prompt":"Midpoint of 1 and 5?","answer":3,"skill":"Bisection"}]}',
+      "\n```",
+    ]));
+    const ai = createAiService({store, secrets: memorySecrets(), modelFactory});
+    await ai.saveProvider({ id: "ollama", model: "local", enabled: true });
+    const events = await collect(ai.streamChat({prompt:"Quiz me on bisection"}, new AbortController().signal));
+    const done = events.at(-1)!;
+    expect(done.type).toBe("done");
+    const message = threads.get(done.threadId)?.messages.at(-1);
+    expect(message?.study?.blocks[0]).toMatchObject({type:"quiz",title:"Bisection"});
+    expect(message?.content).not.toContain('"answer"');
+    expect(modelFactory).toHaveBeenCalledTimes(1);
   });
 
   it("regenerates or edits by replacing the last exchange instead of appending to it", async () => {

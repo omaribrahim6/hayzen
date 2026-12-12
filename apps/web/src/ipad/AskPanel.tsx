@@ -1,4 +1,4 @@
-import type { ChatContextItem, ThreadId } from "@hayzen/contracts";
+import type { ChatContextItem, ChatMessage, ThreadId } from "@hayzen/contracts";
 import { ArrowUp, Loader2, Sparkles, Square, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ChatMarkdown, type ChatMarkdownRenderers } from "~/components/chat/ChatMarkdown";
@@ -12,6 +12,7 @@ interface Turn {
   readonly question: string;
   readonly selection: ChatContextItem | undefined;
   answer: string;
+  message?:ChatMessage;
   working: string | null;
   error: string | null;
   done: boolean;
@@ -72,7 +73,7 @@ export function AskPanel({
           else if (e.type === "tool-call") update(id, () => ({ working: "Checking your courses…" }));
           else if (e.type === "done") {
             recordAnswer();
-            update(id, () => ({ answer: e.message.content, working: null, done: true }));
+            update(id, () => ({ answer: e.message.content, message:e.message, working: null, done: true }));
           }
           else if (e.type === "error") update(id, () => ({ error: e.message, working: null, done: true }));
         },
@@ -124,7 +125,10 @@ export function AskPanel({
               {t.selection && <SelectionPreview item={t.selection} compact />}
               {t.question}
             </div>
-            {t.answer && <ChatMarkdown content={t.answer} renderers={renderers} streaming={!t.done} />}
+            {t.answer && <ChatMarkdown content={t.answer} renderers={{...renderers,lesson:t.message?.study?{message:t.message,ask,save:async input=>{
+              const message=await transport.call("study.record",input);
+              update(t.id,()=>({message}));
+            }}:undefined}} streaming={!t.done} />}
             {t.working && (
               <p className="flex items-center gap-2 text-xs text-muted-foreground">
                 <Loader2 className="size-3.5 animate-spin" /> {t.working}

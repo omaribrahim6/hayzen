@@ -1,10 +1,15 @@
-import { Fragment, useMemo, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useMemo, type ReactNode } from "react";
 
 import { cx } from "~/lib/format";
 import { openExternal, safeHttpUrl } from "~/lib/external";
 import { parseBlocks, parseInline, type Block, type Inline } from "./markdown";
 
+const Formula = lazy(() => import("./Formula"));
+const Code = lazy(() => import("./Code"));
+const Exercise = lazy(() => import("./Exercise"));
+
 export interface ChatMarkdownRenderers {
+  readonly lesson?: import("./Exercise").Lesson | undefined;
   /** `[S:id]` citation badge. */
   readonly cite: (id: string) => ReactNode;
   /** `[M:id:pN]` material page pill. */
@@ -20,6 +25,8 @@ function InlineNodes({ nodes, r }: { readonly nodes: ReadonlyArray<Inline>; read
         switch (n.type) {
           case "text":
             return <Fragment key={i}>{n.text}</Fragment>;
+          case "math":
+            return <Suspense key={i} fallback={n.text}><Formula text={n.text} display={n.display} /></Suspense>;
           case "code":
             return <code key={i}>{n.text}</code>;
           case "strong":
@@ -70,7 +77,7 @@ function InlineNodes({ nodes, r }: { readonly nodes: ReadonlyArray<Inline>; read
   );
 }
 
-function Text({ text, r }: { readonly text: string; readonly r: ChatMarkdownRenderers }) {
+export function Text({ text, r }: { readonly text: string; readonly r: ChatMarkdownRenderers }) {
   const nodes = useMemo(() => parseInline(text), [text]);
   return <InlineNodes nodes={nodes} r={r} />;
 }
@@ -83,7 +90,7 @@ function CodeBlock({ lang, code, streaming, r }: { readonly lang: string; readon
         <span className="truncate font-mono text-2xs text-fg-subtle">{lang || "text"}</span>
         {!streaming && r.copyCode?.(code)}
       </div>
-      <pre className="m-0! rounded-none! border-0! bg-transparent! px-3! pt-0! pb-2.5!">{code}</pre>
+      {streaming ? <pre>{code}</pre> : <Suspense fallback={<pre>{code}</pre>}><Code lang={lang} code={code} /></Suspense>}
     </div>
   );
 }
@@ -103,6 +110,12 @@ function BlockNode({ block, r, streaming }: { readonly block: Block; readonly r:
         </p>
       );
     case "code":
+      if (block.lang === "study") {
+        if (streaming || !block.closed) return <div className="text-sm text-fg-muted">Preparing exercise…</div>;
+        const index = Number(block.code);
+        const b = r.lesson?.message.study?.blocks[index];
+        return b && r.lesson ? <Suspense fallback="Loading exercise…"><Exercise b={b} index={index} r={r} lesson={r.lesson} /></Suspense> : null;
+      }
       return <CodeBlock lang={block.lang} code={block.code} streaming={streaming && !block.closed} r={r} />;
     case "list": {
       const Tag = block.ordered ? "ol" : "ul";

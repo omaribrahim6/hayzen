@@ -86,6 +86,7 @@ const PAIRED_DEVICE_RPC_METHODS: ReadonlySet<RpcMethodName> = new Set<RpcMethodN
   // Ask about a lasso selection. The device spends the desktop's AI and continues only threads it started.
   "chat.send",
   "chat.cancel",
+  "study.record",
 ]);
 
 const MAX_JSON_BODY_BYTES = 16 * 1024;
@@ -746,7 +747,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           if (input.kind === "ai_note") input.kind = "note";
         }
       }
-      if (principal.kind === "device" && (methodName === "chat.send" || methodName === "chat.cancel")) {
+      if (principal.kind === "device" && (methodName === "chat.send" || methodName === "chat.cancel" || methodName === "study.record")) {
         const own = deviceThreads.get(principal.device.deviceId);
         if (input.threadId !== undefined && !own?.has(String(input.threadId))) {
           sendFrame(ws, {
@@ -1113,6 +1114,8 @@ async function dispatchUnary(
 
     case "chat.threads.list":
       return store.listThreads();
+    case "study.record":
+      return store.recordStudy(input as never);
     case "chat.thread.get": {
       const detail = await store.getThread(input.threadId as never);
       if (!detail) throw new HayzenRpcError("NotFound", `Thread ${String(input.threadId)} not found.`);

@@ -1,6 +1,11 @@
 import { it, expect } from "vitest";
 import { allowedPage, searchUrl } from "./research-policy.js";
 it("isolates university pages and research destinations", () => {
+  expect(allowedPage("https://carleton.ca/registrar/deferral/",true)).toBe(true);
+  expect(allowedPage("https://carleton.ca/registrar/deferral/?next=other",true)).toBe(false);
+  expect(allowedPage("https://central.carleton.ca/",true)).toBe(false);
+  expect(allowedPage(searchUrl("pyramids & sections",false,true),true)).toBe(true);
+  expect(new URL(searchUrl("pyramids & sections",false,true)).searchParams.get("search")).toBe("pyramids & sections");
   const campus = "https://campus.example.org";
   expect(allowedPage(campus + "/course", false, campus)).toBe(true);
   expect(allowedPage(campus + "/logout", false, campus)).toBe(false);

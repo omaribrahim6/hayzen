@@ -20,11 +20,11 @@ export interface BrowserState {
   excerpt?: string;
 }
 export const BrowserActionSchema = z.object({
-  action: z.enum(["tabs", "open", "navigate", "search", "snapshot", "extract", "click", "type", "screenshot"]),
+  action: z.enum(["tabs", "open", "navigate", "search", "snapshot", "extract", "click", "type", "screenshot", "images", "focus_image"]),
   tabId: z.string().max(220).optional(),
   url: z.string().max(2048).optional(),
   text: z.string().min(1).max(500).optional(),
-  engine: z.enum(["web", "youtube"]).optional(),
+  engine: z.enum(["web", "youtube", "images"]).optional(),
   ref: z.number().int().min(0).max(99).optional(),
 });
 export type BrowserAction = z.infer<typeof BrowserActionSchema>;

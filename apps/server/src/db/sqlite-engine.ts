@@ -1,3 +1,4 @@
+import { recordStudyAnswer } from "@hayzen/core";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -1408,6 +1409,19 @@ export class SqliteEngine {
   deleteThread(threadId: ThreadId): boolean {
     const res = this.activeDb.prepare("DELETE FROM chat_threads WHERE id = ?").run(threadId);
     return Number(res.changes) > 0;
+  }
+
+  recordStudy(input: import("@hayzen/contracts").StudyRecord): ChatMessage {
+    const row = this.activeDb.prepare("SELECT json FROM chat_messages WHERE id=? AND thread_id=?")
+      .get(input.messageId, input.threadId) as {json:string} | undefined;
+    if (!row) throw new HayzenRpcError("NotFound", "This lesson is no longer available.");
+    const message = JSON.parse(row.json) as ChatMessage;
+    const study = message.study && recordStudyAnswer(message.study, input, new Date());
+    if (!study) throw new HayzenRpcError("Invalid", "Invalid study response.");
+    message.study = study;
+    this.activeDb.prepare("UPDATE chat_messages SET json=? WHERE id=? AND thread_id=?")
+      .run(JSON.stringify(message), input.messageId, input.threadId);
+    return message;
   }
 
   appendMessage(message: ChatMessage): ChatMessage {

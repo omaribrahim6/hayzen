@@ -284,6 +284,7 @@ export interface SemesterStore {
   readonly renameThread: (threadId: ThreadId, title: string) => Promise<ChatThread>;
   readonly setThreadPinned: (threadId: ThreadId, pinned: boolean) => Promise<ChatThread>;
   readonly deleteThread: (threadId: ThreadId) => Promise<boolean>;
+  readonly recordStudy: (input: import("@hayzen/contracts").StudyRecord) => Promise<ChatMessage>;
   readonly appendMessage: (message: ChatMessage) => Promise<ChatMessage>;
   /** Removes `fromMessageId` and every later message in the thread; returns how many went. */
   readonly truncateThread: (threadId: ThreadId, fromMessageId: MessageId) => Promise<number>;
