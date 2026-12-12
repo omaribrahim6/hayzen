@@ -242,7 +242,7 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
       for (const sid of ex.sourceIds) includeSource(sid);
       const cites = ex.sourceIds.length ? ` ${ex.sourceIds.map((s) => `[S:${s}]`).join(" ")}` : "";
       lines.push(
-        `- ${ex.date} ${ex.startTime}-${ex.endTime} | ${ex.courseCode}${ex.section ? `-${ex.section}` : ""} (${ex.examType}) | Bldg/Rm: ${ex.location ?? "TBA"}${ex.rows ? ` · Rows: ${ex.rows}` : ""} · ${ex.delivery}${cites}`,
+        `- ${ex.date} ${ex.deferral?.timeTba ? "time TBA" : ex.startTime+"-"+ex.endTime} | ${ex.courseCode}${ex.section ? `-${ex.section}` : ""} (${ex.examType}${ex.deferral ? ", local "+ex.deferral.status : ""}) | Bldg/Rm: ${ex.location ?? "TBA"}${ex.rows ? ` · Rows: ${ex.rows}` : ""} · ${ex.delivery}${cites}`,
       );
     }
   }

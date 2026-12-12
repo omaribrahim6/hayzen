@@ -302,6 +302,11 @@ export function registerUniversity(profile: UniversityProfile): void {
   BUILTIN_UNIVERSITIES[profile.id] = profile;
 }
 
+export const deferralGuides: Readonly<Record<string,string>> = {
+  carleton: "https://carleton.ca/registrar/deferral/",
+  uottawa: "https://www.uottawa.ca/about-us/leadership-governance/policies-regulations/a-8-evaluation-student-learning",
+};
+
 export function getUniversity(id: UniversityId = "carleton"): UniversityProfile {
   return (Object.hasOwn(BUILTIN_UNIVERSITIES, id) ? BUILTIN_UNIVERSITIES[id] : undefined) ?? BUILTIN_UNIVERSITIES.carleton!;
 }

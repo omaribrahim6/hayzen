@@ -40,9 +40,9 @@ function Agenda({ start, today, courses }: { readonly start: IsoDate; readonly t
           <ul className="card divided overflow-hidden">
             {day.exams.map((e) => (
               <li key={e.id} className="flex items-center gap-3 bg-warn-soft/60 px-3.5 py-2">
-                <span className="nums w-[4.4rem] flex-none text-[0.75rem] font-semibold text-warn">{clockLabel(e.startTime)}</span>
+                <span className="nums w-[4.4rem] flex-none text-[0.75rem] font-semibold text-warn">{e.deferral?.timeTba ? "TBA" : clockLabel(e.startTime)}</span>
                 <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium">
-                  {e.examType} exam <span className="text-fg-subtle">· {e.delivery === "online" ? "Online" : (e.location ?? "Room TBA")}{e.rows ? ` · Rows ${e.rows}` : ""}</span>
+                  {e.examType}{e.deferral?.status === "submitted" && " (tentative)"} exam <span className="text-fg-subtle">· {e.delivery === "online" ? "Online" : (e.location ?? "Room TBA")}{e.rows ? ` · Rows ${e.rows}` : ""}</span>
                 </span>
                 <CourseTag course={examCourse(semester, e)} code={e.courseCode} />
               </li>
@@ -121,7 +121,7 @@ function ExamSchedule({ today }: { readonly today: IsoDate }) {
     [semester.exams],
   );
   return (
-    <Section title="Official exam schedule" icon={<Timer size={13} />} aside={exams.length > 0 ? <span className="nums">{exams.length} exam{exams.length === 1 ? "" : "s"}</span> : undefined}>
+    <Section title={exams.some(e=>e.deferral) ? "Exam schedule including local changes" : "Official exam schedule"} icon={<Timer size={13} />} aside={exams.length > 0 ? <span className="nums">{exams.length} exam{exams.length === 1 ? "" : "s"}</span> : undefined}>
       {exams.length === 0 ? (
         <EmptyNote>Your official exam schedule appears here once it's published in your SIS and synced.</EmptyNote>
       ) : (
@@ -147,7 +147,7 @@ function ExamSchedule({ today }: { readonly today: IsoDate }) {
                       <div className="flex items-center gap-2">
                         <CourseTag course={course} code={e.courseCode} />
                         <span className="text-[0.68rem] text-fg-subtle">
-                          {e.examType}
+                          {e.examType}{e.deferral?.status === "submitted" && " (tentative)"}
                           {e.section ? ` · ${e.section}` : ""}
                           {e.alternate ? " · Alternate" : ""}
                         </span>
@@ -156,7 +156,7 @@ function ExamSchedule({ today }: { readonly today: IsoDate }) {
                     </td>
                     <td className="nums whitespace-nowrap px-3 py-2 font-medium">{formatDay(e.date, { weekday: "short", month: "short", day: "numeric" })}</td>
                     <td className="nums whitespace-nowrap px-3 py-2 text-fg-muted">
-                      {clockLabel(e.startTime)}–{clockLabel(e.endTime)}
+                      {e.deferral?.timeTba ? "TBA" : clockLabel(e.startTime) + "–" + clockLabel(e.endTime)}
                     </td>
                     <td className="nums whitespace-nowrap px-3 py-2 text-fg-muted">{durationLabel(e.durationMinutes) ?? "—"}</td>
                     <td className="px-3 py-2">

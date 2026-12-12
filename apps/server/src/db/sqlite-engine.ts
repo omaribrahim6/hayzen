@@ -6,6 +6,7 @@ import {
   AppSettingsSchema,
   AssessmentSchema,
   CourseSyllabusSchema,
+  ExamEventSchema,
   type MaterialId,
   HayzenRpcError,
   type AiProviderId,
@@ -567,6 +568,17 @@ export class SqliteEngine {
    * Single-transaction approve: applies the proposed change, records an immutable Receipt
    * containing the exact prior snapshot, appends an outbox record, and bumps revision atomically.
    */
+  private replaceExam(expected: unknown, replacement: unknown): ExamEvent {
+    const before = ExamEventSchema.parse(expected);
+    const after = ExamEventSchema.parse(replacement);
+    const current = this.readAllJson<ExamEvent>("exams").find(e => e.id === before.id);
+    if (!current || before.id !== after.id || JSON.stringify(ExamEventSchema.parse(current)) !== JSON.stringify(before))
+      throw new HayzenRpcError("Conflict", "The exam schedule changed. Review the latest exam first.");
+    this.activeDb.prepare("UPDATE exams SET date = ?, json = ? WHERE id = ?")
+      .run(after.date, JSON.stringify(after), after.id);
+    return current;
+  }
+
   approveChange(id: ChangeId): { change: Change; receipt: Receipt; revision: number } {
     this.activeDb.exec("BEGIN IMMEDIATE;");
     try {
@@ -580,7 +592,9 @@ export class SqliteEngine {
       }
 
       let previousSnapshot: unknown = null;
-      if (change.entityType === "course" && change.field === "syllabus") {
+      if (change.entityType === "exam" && change.field === "deferral") {
+        previousSnapshot = this.replaceExam(change.oldValue, change.newValue);
+      } else if (change.entityType === "course" && change.field === "syllabus") {
         const current = this.readAllJson<Course>("courses").find(c => c.id === change.entityId);
         const next = CourseSyllabusSchema.parse(change.newValue);
         const material = this.getMaterial(next.materialId as MaterialId);
@@ -745,7 +759,9 @@ export class SqliteEngine {
           .prepare("SELECT json FROM receipts WHERE id = ?")
           .get(change.receiptId) as { json: string } | undefined;
         const priorReceipt = rRow ? (JSON.parse(rRow.json) as Receipt) : null;
-        if (priorReceipt?.previousSnapshot && change.entityType === "course" && change.field === "syllabus") {
+        if (priorReceipt?.previousSnapshot && change.entityType === "exam" && change.field === "deferral") {
+          restoredFrom = this.replaceExam(change.newValue, priorReceipt.previousSnapshot);
+        } else if (priorReceipt?.previousSnapshot && change.entityType === "course" && change.field === "syllabus") {
           const prev = priorReceipt.previousSnapshot as Course;
           const current = this.readAllJson<Course>("courses").find(c => c.id === prev.id);
           if (!current || JSON.stringify(current.syllabus) !== JSON.stringify(change.newValue))
@@ -1123,11 +1139,17 @@ export class SqliteEngine {
       }
 
       if (payload.exams.length > 0) {
+        const moves = this.readAllJson<ExamEvent>("exams").filter(e => e.deferral);
         this.activeDb.exec("DELETE FROM exams;");
         const insExam = this.activeDb.prepare(
           "INSERT INTO exams (id, date, json) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET date = excluded.date, json = excluded.json",
         );
-        for (const ex of payload.exams) insExam.run(ex.id, ex.date, JSON.stringify(ex));
+        for (const official of payload.exams) {
+          const move = moves.find(e => e.id === official.id && e.deferral?.originalDate === official.date);
+          const ex = move && !payload.exams.some(e => e.courseCode === move.courseCode && e.termCode === move.termCode && e.examType === "Deferred")
+            ? move : official;
+          insExam.run(ex.id, ex.date, JSON.stringify(ex));
+        }
       }
 
       if (payload.transcript.length > 0) {

@@ -16,6 +16,7 @@ export const FIELD_LABEL: Readonly<Record<ChangeField, string>> = {
   title: "Title",
   state: "Status",
   notes: "Notes",
+  deferral: "Deferred exam",
   new_assessment: "New assessment",
   new_task: "New task",
   syllabus: "Course outline",

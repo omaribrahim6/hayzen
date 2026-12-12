@@ -674,6 +674,7 @@ const BASE_TOOLS = [
         data: {
           exams: exams.map((e) => ({
             ...e,
+            ...(e.deferral?.timeTba ? {startTime: null, endTime: null} : {}),
             daysFromToday: daysBetween(todayIso, e.date),
           })),
           tightPairs,

@@ -63,12 +63,12 @@ export interface GridProps {
 export function Timetable({ semester, now, tz, start, today, courses, onOpenCourse }: GridProps & { readonly start: IsoDate; readonly onOpenCourse?: (courseId: CourseId) => void }) {
   const plan = useMemo(() => planDays(semester, start, 7), [semester, start]);
   const local = getLocalParts(now, tz);
-  const blocks = plan.flatMap((d) => [...d.meetings.map((m) => [m.startTime, m.endTime] as const), ...d.exams.map((e) => [e.startTime, e.endTime] as const)]);
+  const blocks = plan.flatMap((d) => [...d.meetings.map((m) => [m.startTime, m.endTime] as const), ...d.exams.filter(e => !e.deferral?.timeTba).map((e) => [e.startTime, e.endTime] as const)]);
   const firstHour = Math.min(DAY_START, ...blocks.map(([s]) => Math.floor(clockToMinutes(s) / 60)));
   const lastHour = Math.max(DAY_END, ...blocks.map(([, e]) => Math.ceil(clockToMinutes(e) / 60)));
   const hours = Array.from({ length: lastHour - firstHour }, (_, i) => firstHour + i);
   const days = hasWeekendItems(plan) ? plan : plan.slice(0, 5);
-  const anyDue = days.some((d) => d.due.length > 0);
+  const anyDue = days.some((d) => d.due.length > 0 || d.exams.some(e => e.deferral?.timeTba));
 
   return (
     <div className="card overflow-x-auto">
@@ -86,6 +86,7 @@ export function Timetable({ semester, now, tz, start, today, courses, onOpenCour
             <div className="eyebrow border-b border-line px-1.5 py-1.5 text-[0.58rem]">Due</div>
             {days.map((d) => (
               <div key={d.date} className="min-h-8 space-y-1 border-b border-l border-line p-1">
+                {d.exams.filter(e => e.deferral?.timeTba).map(e => <div key={e.id} className="text-xs text-warn">{e.courseCode} · {e.deferral?.status === "submitted" ? "Tentative exam" : "Exam"} · time TBA</div>)}
                 {d.due.map((a) => {
                   const course = courses.get(a.courseId);
                   const u = classifyUrgency(a, now, tz);
@@ -153,7 +154,7 @@ export function Timetable({ semester, now, tz, start, today, courses, onOpenCour
                 </div>
               );
             })}
-            {d.exams.map((e) => {
+            {d.exams.filter(e => !e.deferral?.timeTba).map((e) => {
               const top = ((clockToMinutes(e.startTime) - firstHour * 60) / 60) * HOUR_PX;
               const height = Math.max(26, ((clockToMinutes(e.endTime) - clockToMinutes(e.startTime)) / 60) * HOUR_PX - 2);
               return (
@@ -165,7 +166,7 @@ export function Timetable({ semester, now, tz, start, today, courses, onOpenCour
                 >
                   <div className="flex items-center gap-1">
                     <span className="truncate font-mono font-bold">{e.courseCode}</span>
-                    <span className="flex-none rounded bg-warn px-1 text-[0.56rem] font-bold text-bg">EXAM</span>
+                    <span className="flex-none rounded bg-warn px-1 text-[0.56rem] font-bold text-bg">{e.deferral?.status === "submitted" ? "TENTATIVE" : "EXAM"}</span>
                   </div>
                   {height > 34 && <div className="mt-0.5 truncate text-fg">{e.delivery === "online" ? "Online" : (e.location ?? "Room TBA")}</div>}
                   {height > 52 && e.rows && <div className="truncate text-fg-muted">Rows {e.rows}</div>}
@@ -210,7 +211,7 @@ export function MonthGrid({ semester, first, today, courses, onPickWeek }: Omit<
           {week.map((date) => {
             const day = byDate.get(date);
             const items = [
-              ...(day?.exams ?? []).map((e) => ({ key: e.id, exam: true, code: e.courseCode, label: e.examType, course: examCourse(semester, e), done: false })),
+              ...(day?.exams ?? []).map((e) => ({ key: e.id, exam: true, code: e.courseCode, label: e.deferral?.status === "submitted" ? "Tentative" : e.examType, course: examCourse(semester, e), done: false })),
               ...(day?.due ?? []).map((a) => ({ key: a.id, exam: false, code: courses.get(a.courseId)?.code, label: a.title, course: courses.get(a.courseId), done: isDone(a) })),
             ];
             const inMonth = date.startsWith(month);

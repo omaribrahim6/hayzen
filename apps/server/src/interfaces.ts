@@ -134,7 +134,7 @@ export interface BrightspaceBridge {
 
 export interface ProposeChangeInput {
   readonly courseId?: CourseId | undefined;
-  readonly entityType: "assessment" | "course" | "task";
+  readonly entityType: Change["entityType"];
   readonly entityId: string;
   readonly entityTitle: string;
   readonly field: ChangeField;

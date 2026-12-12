@@ -333,6 +333,7 @@ export const ExamEventSchema = z.object({
   title: z.string().min(1).max(240),
   crn: z.string().max(24).optional(),
   termCode: z.string().max(24).optional(),
+  deferral: z.object({ originalDate: IsoDateSchema, status: z.enum(["submitted", "confirmed"]), timeTba: z.boolean() }).optional(),
   examType: z.enum(["Final", "Midterm", "Deferred", "Other"]).default("Final"),
   date: IsoDateSchema,
   startTime: ClockTimeSchema,
@@ -501,7 +502,7 @@ export type Source = z.infer<typeof SourceSchema>;
 
 // ── Changes & Transactional Receipts (Approve / Dismiss / Undo) ──────────────
 
-export const ChangeEntityTypeSchema = z.enum(["assessment", "course", "task"]);
+export const ChangeEntityTypeSchema = z.enum(["assessment", "course", "task", "exam"]);
 export type ChangeEntityType = z.infer<typeof ChangeEntityTypeSchema>;
 
 export const ChangeFieldSchema = z.enum([
@@ -514,6 +515,7 @@ export const ChangeFieldSchema = z.enum([
   "syllabus",
   "new_assessment",
   "new_task",
+  "deferral",
 ]);
 export type ChangeField = z.infer<typeof ChangeFieldSchema>;
 

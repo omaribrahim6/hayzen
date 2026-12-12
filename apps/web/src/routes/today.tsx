@@ -90,7 +90,7 @@ export function useUpcomingExamConflicts(): ReadonlyArray<ExamConflictView> {
         date,
         courseCodes: sorted.map((e) => e.courseCode),
         label: CONFLICT_LABEL.same_day,
-        detail: `${formatDay(date, { weekday: "short", month: "short", day: "numeric" })}: ${sorted.map((e) => `${e.courseCode} ${clockLabel(e.startTime)}`).join(", ")}.`,
+        detail: `${formatDay(date, { weekday: "short", month: "short", day: "numeric" })}: ${sorted.map((e) => `${e.courseCode} ${e.deferral?.timeTba ? "TBA" : clockLabel(e.startTime)}`).join(", ")}.`,
       });
     }
     return views.sort((a, b) => a.date.localeCompare(b.date) || (a.severity === b.severity ? 0 : a.severity === "high" ? -1 : 1));
@@ -324,7 +324,7 @@ function ComingUpMargin({ after }: { readonly after: string }) {
         course,
         code: exam.courseCode,
         title: exam.examType,
-        detail: [clockLabel(exam.startTime), exam.location].filter(Boolean).join(" · "),
+        detail: [exam.deferral?.status === "submitted" ? "Tentative" : "", exam.deferral?.timeTba ? "Time TBA" : clockLabel(exam.startTime), exam.location].filter(Boolean).join(" · "),
         courseId: course?.id,
       });
     }
