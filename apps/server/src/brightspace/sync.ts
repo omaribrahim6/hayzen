@@ -7,6 +7,7 @@ import {
   type ConnectionProvider,
   type Course,
   type CourseMaterial,
+  type DueAt,
   type Source,
   type SyncProgressEvent,
   type UniversityId,
@@ -18,6 +19,7 @@ import {
   selectCurrentTermCourseGroups,
   finalizeInterruptedConnection,
   getUniversity,
+  getLocalParts,
   auditEntryUrl,
   isBannerSessionExpired,
   isPeopleSoftSessionExpired,
@@ -42,6 +44,16 @@ import {
   parseBrightspaceGradebook,
   parseCourseBrightspacePayload,
 } from "./parser.js";
+
+/** Local wall-clock due ("2026-10-15 23:59", or the date alone when no time is known), so a same-day time move still counts as a change. */
+function dueDisplay(due: DueAt | undefined): string {
+  if (!due) return "";
+  if (!due.dateOnly && due.instant && Number.isFinite(Date.parse(due.instant))) {
+    const local = getLocalParts(new Date(due.instant), due.tz);
+    return `${local.date} ${local.time}`;
+  }
+  return due.date ?? due.instant ?? "";
+}
 
 class SsoReauthRequiredError extends Error {
   constructor() {
@@ -645,8 +657,8 @@ export function createBrightspaceService(deps: {
             for (const fresh of courseAssessments) {
               const prev = existingById.get(fresh.id);
               if (prev) {
-                const prevDueDate = prev.due?.date ?? prev.due?.instant ?? "";
-                const freshDueDate = fresh.due?.date ?? fresh.due?.instant ?? "";
+                const prevDueDate = dueDisplay(prev.due);
+                const freshDueDate = dueDisplay(fresh.due);
                 if (prevDueDate && freshDueDate && prevDueDate !== freshDueDate) {
                   proposedChanges.push({
                     courseId: course.id,

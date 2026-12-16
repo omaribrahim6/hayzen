@@ -826,6 +826,60 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
       await store.close();
     }
   }, 30_000);
+  it("proposes a Brightspace due time that moved within the same day instead of silently keeping the old time", async () => {
+    const dir = makeTempDir();
+    const store = createSqliteSemesterStore({ dataDir: dir });
+    const nowYear = new Date().getFullYear();
+    const startIso = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const endIso = new Date(Date.now() + 30 * 86_400_000).toISOString();
+    const day = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
+    let due = `${day}T20:00:00-05:00`;
+    const ok = (data: unknown) => ({ status: 200, isJson: true, redirectedToSso: false, data });
+    const bridge: BrightspaceBridge = {
+      openSignInWindow: async () => undefined,
+      checkSession: async () => true,
+      beginSync: async () => undefined,
+      endSync: async () => undefined,
+      clearSession: async () => undefined,
+      fetchJson: async (_uni, path) => {
+        if (path === "/d2l/api/versions/") {
+          return ok([
+            { ProductCode: "lp", LatestVersion: "1.64" },
+            { ProductCode: "le", LatestVersion: "1.100" },
+          ]);
+        }
+        if (path.includes("/enrollments/myenrollments/")) {
+          return ok({
+            Items: [
+              {
+                OrgUnit: { Id: 500, Name: `SYNTH 1001 A Synthetic Course Fall ${nowYear}`, Code: `SYNTH1001A_${nowYear}`, Type: { Id: 3 } },
+                Access: { CanAccess: true, IsActive: true, StartDate: startIso, EndDate: endIso },
+              },
+            ],
+            PagingInfo: { Bookmark: null, HasMoreItems: false },
+          });
+        }
+        if (path.endsWith("/500/dropbox/folders/")) return ok([{ Id: 12, Name: "Essay", DueDate: due }]);
+        return ok([]);
+      },
+    };
+
+    try {
+      const brightspace = createBrightspaceService({ store, bridge });
+      await brightspace.syncNow("carleton");
+      const before = (await store.getSemester()).assessments.find((a) => a.title === "Essay")!.due;
+      due = `${day}T12:00:00-05:00`;
+      await brightspace.syncNow("carleton");
+      const sem = await store.getSemester();
+      const pending = sem.changes.filter((c) => c.status === "pending" && c.field === "due");
+      expect(pending).toHaveLength(1);
+      expect(pending[0]!.oldDisplay).not.toBe(pending[0]!.newDisplay);
+      expect(sem.assessments.find((a) => a.title === "Essay")!.due).toEqual(before);
+    } finally {
+      await store.close();
+    }
+  }, 30_000);
+
   it("budgets Brightspace requests by shell count so a full timetable with labs still syncs", async () => {
     const dir = makeTempDir();
     const store = createSqliteSemesterStore({ dataDir: dir });
