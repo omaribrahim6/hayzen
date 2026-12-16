@@ -192,6 +192,13 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
   const listenHost = deps.host ?? "127.0.0.1";
   /** Open sockets per paired device so revocation or disabling LAN disconnects them immediately. */
   const deviceSockets = new Map<string, Set<WebSocket>>();
+  /** Sockets whose device was revoked, rotated or cut off: no further frames are dispatched while the close handshake runs. */
+  const droppedSockets = new WeakSet<WebSocket>();
+  const dropSocket = (ws: WebSocket, code: number, reason: string) => {
+    droppedSockets.add(ws);
+    ws.close(code, reason);
+    setTimeout(() => ws.terminate(), 1_000).unref();
+  };
   /** Conversations each paired device started; it may continue or stop those and no others. */
   const deviceThreads = new Map<string, Set<string>>();
   const socketPrincipals = new WeakMap<WebSocket, Principal>();
@@ -311,7 +318,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
   const stopLanListener = async (closeDeviceSockets = true): Promise<void> => {
     if (closeDeviceSockets) {
       for (const sockets of deviceSockets.values()) {
-        for (const ws of sockets) ws.close(1001, "Wi-Fi pairing disabled");
+        for (const ws of sockets) dropSocket(ws, 1001, "Wi-Fi pairing disabled");
       }
       deviceSockets.clear();
     }
@@ -452,7 +459,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           if (typeof body.installTicket === "string") {
             const redeemed = pairing.redeemInstallTicket(body.installTicket);
             // The Safari copy's token just stopped working; drop its sockets with it.
-            for (const ws of deviceSockets.get(redeemed.deviceId) ?? []) ws.close(4401, "Moved to the Home Screen app");
+            for (const ws of deviceSockets.get(redeemed.deviceId) ?? []) dropSocket(ws, 4401, "Moved to the Home Screen app");
             deviceSockets.delete(redeemed.deviceId);
             return { ...redeemed, wsPath: "/rpc", filesPath: "/files" };
           }
@@ -475,7 +482,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           }
           const revoked = pairing.revokeDevice(deviceId);
           if (!revoked) throw new HayzenRpcError("NotFound", `Device ${deviceId} not found.`);
-          for (const ws of deviceSockets.get(deviceId) ?? []) ws.close(4401, "Device revoked");
+          for (const ws of deviceSockets.get(deviceId) ?? []) dropSocket(ws, 4401, "Device revoked");
           deviceSockets.delete(deviceId);
           deviceThreads.delete(deviceId);
           return { revoked: true };
@@ -647,6 +654,8 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       return;
     }
     wss.handleUpgrade(req, sock, head, (ws) => {
+      // A malformed frame (unmasked, oversized, bad UTF-8) emits "error"; unhandled, it would crash the process.
+      ws.on("error", () => ws.terminate());
       socketPrincipals.set(ws, principal);
       if (principal.kind === "device") {
         const set = deviceSockets.get(principal.device.deviceId) ?? new Set<WebSocket>();
@@ -681,6 +690,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     });
 
     ws.on("message", async (raw) => {
+      if (droppedSockets.has(ws)) return;
       let json: unknown;
       try {
         json = JSON.parse(String(raw));
@@ -951,6 +961,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           getOrCreateMcpToken,
           pairing,
           deviceSockets,
+          dropSocket,
           cancelPrefetch,
           schedulePrefetch,
         });
@@ -999,8 +1010,9 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     async close() {
       await cancelPrefetch();
       await lanTransition;
+      // Upgraded sockets keep http.Server.close() waiting, so end them before closing either listener.
+      for (const client of wss.clients) client.terminate();
       await stopLanListener(false);
-      for (const client of wss.clients) client.close();
       httpServer.closeAllConnections?.();
       await new Promise<void>((resolve) => wss.close(() => resolve()));
       await new Promise<void>((resolve) => httpServer.close(() => resolve()));
@@ -1017,6 +1029,7 @@ async function dispatchUnary(
     readonly getOrCreateMcpToken: () => Promise<string>;
     readonly pairing: PairingService;
     readonly deviceSockets: Map<string, Set<WebSocket>>;
+    readonly dropSocket: (ws: WebSocket, code: number, reason: string) => void;
     readonly cancelPrefetch: () => Promise<void>;
     readonly schedulePrefetch: (requested: UniversityId | undefined) => void;
   },
@@ -1184,7 +1197,7 @@ async function dispatchUnary(
       for (const dev of ctx.pairing.listDevices()) {
         ctx.pairing.revokeDevice(dev.deviceId);
         for (const sock of ctx.deviceSockets.get(dev.deviceId) ?? []) {
-          sock.close(4401, "Data wiped");
+          ctx.dropSocket(sock, 4401, "Data wiped");
         }
         ctx.deviceSockets.delete(dev.deviceId);
       }

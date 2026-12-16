@@ -30,6 +30,80 @@ describe("loopback RPC frame handling", () => {
     }
   });
 
+  it("survives a malformed WebSocket frame instead of crashing on an unhandled socket error", async () => {
+    const server = await startTestServer();
+    const bad = await connectRpc(server.rpc.wsUrl, server.rpc.token);
+    try {
+      const raw = (bad.ws as unknown as { _socket: import("node:net").Socket })._socket;
+      raw.write(Buffer.from([0x81, 0x02, 0x68, 0x69])); // unmasked client frame: a protocol error
+      await bad.closed;
+      const good = await connectRpc(server.rpc.wsUrl, server.rpc.token);
+      expect((await good.call("server.hello", {})).ok).toBe(true);
+      good.close();
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("stops dispatching a revoked device's frames even if it ignores the close handshake", async () => {
+    const server = await startTestServer();
+    const { rpc } = server;
+    const desktop = { authorization: `Bearer ${rpc.token}` };
+    try {
+      const grant = (await (await fetch(`${rpc.httpUrl}/pair/grant`, { method: "POST", headers: desktop })).json()) as { code: string };
+      const paired = (await (
+        await fetch(`${rpc.httpUrl}/pair/redeem`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ code: grant.code, deviceName: "iPad", platform: "ipados" }),
+        })
+      ).json()) as { deviceId: string; deviceToken: string };
+      const ipad = await connectRpc(rpc.wsUrl, paired.deviceToken);
+      expect((await ipad.call("folders.list", {})).ok).toBe(true);
+
+      const raw = (ipad.ws as unknown as { _socket: import("node:net").Socket })._socket;
+      raw.pause(); // never reads the server's close frame, so the client stays OPEN and keeps sending
+      expect((await fetch(`${rpc.httpUrl}/devices/${paired.deviceId}`, { method: "DELETE", headers: desktop })).status).toBe(200);
+      ipad.ws.send(JSON.stringify({ type: "request", id: "late", method: "folders.save", params: { name: "after revoke" } }));
+      await new Promise((r) => setTimeout(r, 300));
+
+      const admin = await connectRpc(rpc.wsUrl, rpc.token);
+      const folders = await admin.call("folders.list", {});
+      expect(folders.ok && (folders.result as Array<{ name: string }>).map((f) => f.name)).toEqual([]);
+      admin.close();
+      raw.resume();
+      await ipad.closed;
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("shuts down promptly while a paired device is connected over the LAN listener", async () => {
+    const server = await startTestServer();
+    const { rpc } = server;
+    const desktop = { authorization: `Bearer ${rpc.token}` };
+    const json = { "content-type": "application/json" };
+    const lan = (await (
+      await fetch(`${rpc.httpUrl}/pair/lan`, { method: "POST", headers: { ...desktop, ...json }, body: JSON.stringify({ enabled: true }) })
+    ).json()) as { lanPort: number };
+    const grant = (await (await fetch(`${rpc.httpUrl}/pair/grant`, { method: "POST", headers: desktop })).json()) as { code: string };
+    const paired = (await (
+      await fetch(`http://127.0.0.1:${lan.lanPort}/pair/redeem`, {
+        method: "POST",
+        headers: json,
+        body: JSON.stringify({ code: grant.code, deviceName: "iPad", platform: "ipados" }),
+      })
+    ).json()) as { deviceToken: string };
+    const ipad = await connectRpc(`ws://127.0.0.1:${lan.lanPort}/rpc`, paired.deviceToken);
+    expect((await ipad.call("server.hello", {})).ok).toBe(true);
+    const closed = await Promise.race([
+      server.close().then(() => "closed"),
+      new Promise((r) => setTimeout(() => r("hung"), 5_000)),
+    ]);
+    expect(closed).toBe("closed");
+    await ipad.closed;
+  }, 15_000);
+
   it("delivers annotation catch-up and concurrent live ops in strict seq order without duplicates", async () => {
     const server = await startTestServer();
     const origList = server.store.listAnnotationOps.bind(server.store);
