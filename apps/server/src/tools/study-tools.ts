@@ -12,6 +12,17 @@ import {
 import { deferralGuides, checkExamConflicts, computeWorkloadHeatmap, rankStudyRoi } from "@hayzen/core";
 import type { HayzenToolDef } from "./registry.js";
 
+const MAX_TOOL_ANNOTATIONS = 60;
+
+/** Annotation text as tools return it: comments may hold 8000 chars and quotes 4000, so cap each like compile_study_sheet does. */
+function clippedAnnotationText(a: { readonly quote?: string | undefined; readonly comment?: string | undefined; readonly ocrText?: string | undefined }) {
+  return {
+    ...(a.quote ? { quote: a.quote.slice(0, 500) } : {}),
+    ...(a.comment ? { comment: a.comment.slice(0, 1000) } : {}),
+    ...(a.ocrText ? { ocrText: a.ocrText.slice(0, 1000) } : {}),
+  };
+}
+
 function defineStudyTool<Schema extends z.ZodObject<z.ZodRawShape>>(
   def: HayzenToolDef<Schema>,
 ): HayzenToolDef<Schema> {
@@ -218,16 +229,14 @@ export const STUDY_TOOLS = [
         data: {
           material: { id: mat.id, title: mat.title, fileName: mat.fileName, pageCount: mat.pageCount },
           pages,
-          annotations: anns.map((a) => ({
+          annotations: anns.slice(0, MAX_TOOL_ANNOTATIONS).map((a) => ({
             id: a.id,
             pageNumber: a.pageNumber,
             kind: a.kind,
             layer: a.layer,
             color: a.color,
             tag: a.tag,
-            quote: a.quote,
-            comment: a.comment,
-            ocrText: a.ocrText,
+            ...clippedAnnotationText(a),
           })),
         },
         sourceIds: [],
@@ -252,7 +261,7 @@ export const STUDY_TOOLS = [
       const mats = new Map((await store.listMaterials()).map((m) => [m.id, m.title]));
       return {
         data: {
-          annotations: anns.slice(0, 60).map((a) => ({
+          annotations: anns.slice(0, MAX_TOOL_ANNOTATIONS).map((a) => ({
             id: a.id,
             materialId: a.materialId,
             materialTitle: mats.get(a.materialId),
@@ -261,9 +270,7 @@ export const STUDY_TOOLS = [
             layer: a.layer,
             color: a.color,
             tag: a.tag,
-            quote: a.quote,
-            comment: a.comment,
-            ocrText: a.ocrText,
+            ...clippedAnnotationText(a),
           })),
         },
         sourceIds: [],
@@ -348,7 +355,10 @@ export const STUDY_TOOLS = [
     async execute(filter, store) {
       const cards = await store.listFlashcards(filter);
       return {
-        data: { count: cards.length, cards: cards.slice(0, 40) },
+        data: {
+          count: cards.length,
+          cards: cards.slice(0, 40).map((c) => ({ ...c, front: c.front.slice(0, 600), back: c.back.slice(0, 1200) })),
+        },
         sourceIds: [],
         summary: `${cards.length} ${filter.dueOnly ? "due " : ""}flashcard${cards.length === 1 ? "" : "s"}`,
       };
@@ -472,9 +482,7 @@ export const STUDY_TOOLS = [
             layer: a.layer,
             color: a.color,
             tag: a.tag,
-            ...(a.quote ? { quote: a.quote.slice(0, 500) } : {}),
-            ...(a.comment ? { comment: a.comment.slice(0, 1000) } : {}),
-            ...(a.ocrText ? { ocrText: a.ocrText.slice(0, 1000) } : {}),
+            ...clippedAnnotationText(a),
           })),
           existingFlashcardCount: cards.length,
           excerpts,

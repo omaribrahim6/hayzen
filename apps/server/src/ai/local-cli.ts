@@ -338,7 +338,7 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
     if (anns.length > 0) {
       lines.push("", "STUDENT HIGHLIGHTS & NOTES (from Desktop & iPad):");
       for (const a of anns.slice(0, 20)) {
-        lines.push(`- [${a.tag}/${a.color}] [M:${a.materialId}:p${a.pageNumber}] ${a.quote ? `"${a.quote.slice(0, 140)}" ` : ""}${a.comment ?? a.ocrText ?? ""}`);
+        lines.push(`- [${a.tag}/${a.color}] [M:${a.materialId}:p${a.pageNumber}] ${a.quote ? `"${a.quote.slice(0, 140)}" ` : ""}${(a.comment ?? a.ocrText ?? "").slice(0, 300)}`);
       }
     }
   }

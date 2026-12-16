@@ -425,6 +425,23 @@ describe("tool_call executes deferred tools against a real SQLite store", () => 
       };
       expect(pagesRes.data.pages[0]!.textContent.length).toBeLessThanOrEqual(6_000);
       expect(pagesRes.data.pages[0]!.truncated).toBe(true);
+
+      // Long margin notes are capped in every annotation-returning tool, not only compile_study_sheet.
+      for (let i = 0; i < 10; i++) {
+        await store.upsertAnnotation({
+          materialId: denseMat.id,
+          courseId: course.id,
+          pageNumber: 1,
+          kind: "highlight",
+          quote: "Q".repeat(4_000),
+          comment: "C".repeat(8_000),
+        });
+      }
+      const listAnns = HAYZEN_TOOLS.find((t) => t.name === "annotations_list")!;
+      const listed = (await listAnns.execute({ materialId: denseMat.id }, store)) as ToolExecutionResult;
+      expect(JSON.stringify(listed.data).length).toBeLessThan(20_000);
+      const reread = (await readPages.execute({ materialId: denseMat.id, startPage: 1, endPage: 1 }, store)) as ToolExecutionResult;
+      expect(JSON.stringify(reread.data).length).toBeLessThan(26_000);
     } finally {
       await store.close();
     }
