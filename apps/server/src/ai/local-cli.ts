@@ -551,12 +551,21 @@ export async function* streamLocalCliChat(input: {
     // Ignore EPIPE if child exits before consuming stdin
   });
 
-  const onAbort = () => {
+  const stopChild = () => {
     try {
       child.kill();
     } catch {
       // ignore
     }
+    // A CLI that ignores SIGTERM must not outlive the turn.
+    setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    }, 3_000).unref();
+  };
+  const onAbort = () => {
+    stopChild();
+    done = true;
+    notify();
   };
   input.signal.addEventListener("abort", onAbort, { once: true });
 
@@ -567,7 +576,7 @@ export async function* streamLocalCliChat(input: {
     if (stderrBuf.length < 4000) stderrBuf += chunk;
     if (input.id === "agy_cli" && /Authentication required/i.test(stderrBuf)) {
       jsonErrorMsg = "Antigravity CLI (`agy`) needs sign-in. Run `agy` once in your terminal to log in with Google.";
-      onAbort();
+      stopChild();
     }
   });
 
@@ -657,12 +666,6 @@ export async function* streamLocalCliChat(input: {
     if (exitErr) throw exitErr;
   } finally {
     input.signal.removeEventListener("abort", onAbort);
-    if (!child.killed) {
-      try {
-        child.kill();
-      } catch {
-        // ignore
-      }
-    }
+    if (child.exitCode === null && child.signalCode === null) stopChild();
   }
 }
