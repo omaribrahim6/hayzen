@@ -277,6 +277,30 @@ describe("tool_call executes deferred tools against a real SQLite store", () => 
     }
   });
 
+  it("lets get_today citations cover the sources of missed assessments it returns", async () => {
+    const dir = makeTempDir();
+    const store = createSqliteSemesterStore({ dataDir: dir });
+    const getToday = HAYZEN_TOOLS.find((t) => t.name === "get_today")!;
+    try {
+      const semester = await store.getSemester();
+      const target = semester.assessments.find((a) => a.sourceIds.length > 0 && a.score === null)!;
+      const pastDay = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
+      await store.updateAssessment({
+        id: target.id,
+        state: "missed",
+        due: { date: pastDay, tz: "America/Toronto", dateOnly: true },
+      });
+      const res = (await getToday.execute({}, store)) as ToolExecutionResult & {
+        data: { missedAssessments: Array<{ id: string; sourceIds: string[] }> };
+      };
+      const missed = res.data.missedAssessments.find((m) => m.id === target.id);
+      expect(missed?.sourceIds.length).toBeGreaterThan(0);
+      for (const sid of missed!.sourceIds) expect(res.sourceIds).toContain(sid);
+    } finally {
+      await store.close();
+    }
+  });
+
   it("caps source fullText, long quotes, ink strokes, and oversized material pages in tool outputs", async () => {
     const dir = makeTempDir();
     const store = createSqliteSemesterStore({ dataDir: dir });

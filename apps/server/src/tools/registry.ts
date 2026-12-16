@@ -93,7 +93,7 @@ const BASE_TOOLS = [
       const courseMap = new Map(semester.courses.map((c) => [c.id, c]));
       const recentAnnouncements = selectRecentAnnouncements(semester.announcements ?? [], now).slice(0, 8);
       const sourceIds = new Set<SourceId>();
-      for (const item of today.urgentAssessments) {
+      for (const item of [...today.urgentAssessments, ...today.missedAssessments]) {
         for (const sid of item.assessment.sourceIds) sourceIds.add(sid);
       }
       for (const chg of today.pendingChanges) {
