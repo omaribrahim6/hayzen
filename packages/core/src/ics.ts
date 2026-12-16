@@ -35,6 +35,12 @@ export function icsEscape(text: string): string {
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "");
 }
 
+/** For values that are never escaped (UID, URL): drop CR/LF and other control characters so one can't start a new line. */
+function icsRaw(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/[\u0000-\u001f\u007f]/g, "");
+}
+
 /** Folds a content line at 75 octets (RFC 5545 §3.1), never splitting a UTF-8 sequence. */
 export function icsFold(line: string): string {
   const enc = new TextEncoder();
@@ -171,7 +177,7 @@ function meetingEvents(m: ClassMeeting, courses: ReadonlyMap<string, Course>, tz
   const course = courses.get(m.courseId);
   const description = [course?.name, m.section ? `Section ${m.section}` : null, m.instructor].filter(Boolean).join("\n");
   return event([
-    `UID:${m.id}@hayzen`,
+    `UID:${icsRaw(m.id)}@hayzen`,
     ...meta,
     `SUMMARY:${icsEscape(`${code} ${KIND_LABEL[m.kind]}`)}`,
     `DTSTART;TZID=${tz}:${localStamp(start, m.startTime)}`,
@@ -189,7 +195,7 @@ function examEvents(e: ExamEvent, uid: string, courses: ReadonlyMap<string, Cour
   const description = [e.title, e.rows ? `Rows ${e.rows}` : null, e.delivery === "tba" ? "Location to be announced" : null].filter(Boolean).join("\n");
   return [
     ...event([
-      `UID:${uid}@hayzen`,
+      `UID:${icsRaw(uid)}@hayzen`,
       ...meta,
       `SUMMARY:${icsEscape(`${code} ${e.examType} exam${e.deferral?.timeTba ? " (time TBA)" : ""}`)}`,
       e.deferral?.status === "submitted" ? "STATUS:TENTATIVE" : null,
@@ -214,13 +220,13 @@ function deadlineEvents(a: Assessment, due: DueAt, courses: ReadonlyMap<string, 
     : [`DTSTART;VALUE=DATE:${date.replace(/-/g, "")}`, `DTEND;VALUE=DATE:${addCalendarDays(date, 1).replace(/-/g, "")}`];
   return [
     ...event([
-      `UID:${a.id}@hayzen`,
+      `UID:${icsRaw(a.id)}@hayzen`,
       ...meta,
       `SUMMARY:${icsEscape(summary)}`,
       ...when,
       "TRANSP:TRANSPARENT",
       a.notes ? `DESCRIPTION:${icsEscape(a.notes)}` : null,
-      a.url && /^https?:\/\//i.test(a.url) ? `URL:${a.url}` : null,
+      a.url && /^https?:\/\//i.test(a.url) ? `URL:${icsRaw(a.url)}` : null,
       "CATEGORIES:Deadline",
     ]).slice(0, -1),
     ...alarm("-P1D", `${summary} is due tomorrow`),

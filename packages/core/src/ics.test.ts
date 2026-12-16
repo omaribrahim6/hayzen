@@ -98,6 +98,18 @@ describe("buildSemesterIcs", () => {
     expect(/[^\r]\n/.test(a)).toBe(false);
   });
 
+  it("never lets a URL or ID start a new calendar line", () => {
+    const evil = "https://brightspace.example.ca/x\r\nBEGIN:VEVENT\r\nUID:evil\r\nSUMMARY:Pwned\r\nEND:VEVENT";
+    const ics = buildSemesterIcs(
+      { ...base, meetings: [], assessments: [{ ...base.assessments[0]!, id: "a1\r\nSUMMARY:Injected" as AssessmentId, url: evil }] },
+      { now: NOW },
+    );
+    expect(icsEventCount(ics)).toBe(1);
+    expect(unfold(ics)).not.toContain("UID:evil");
+    expect(unfold(ics)).not.toContain("SUMMARY:Injected@hayzen");
+    expect(unfold(ics)).not.toContain("SUMMARY:Pwned");
+  });
+
   it("can leave out a kind of event", () => {
     const ics = buildSemesterIcs(base, { now: NOW, include: { classes: false } });
     expect(ics).not.toContain("UID:m1@hayzen");
