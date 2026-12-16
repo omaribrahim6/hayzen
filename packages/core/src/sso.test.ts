@@ -35,6 +35,12 @@ describe("SSO URL predicates", () => {
     expect(isSsoBouncePath("https://ssoman.carleton.ca/ssomanager/c/SSB")).toBe(true);
     expect(isSsoLogoutUrl("https://central.carleton.ca/prod/twbkwbis.p_idm_logout")).toBe(true);
     expect(isSsoLogoutUrl("https://cufed.carleton.ca/adfs/ls/?wa=wsignout1.0")).toBe(true);
+    expect(isSsoLogoutUrl("https://central.carleton.ca/prod/twbkwbis.P_%49dm_Logout")).toBe(true);
+    expect(isSsoLogoutUrl("https://central.carleton.ca/prod/twbkwbis.P_%2549dm_Logout")).toBe(true);
+    expect(isSsoLogoutUrl("https://www.uocampus.uottawa.ca/psc/x/EMPLOYEE/SA/c/A.B.GBL?cmd=%6Cogout")).toBe(true);
+    expect(isSsoLogoutUrl("https://cufed.carleton.ca/adfs/ls/?wa=wsignout1%2E0")).toBe(true);
+    expect(isSsoLogoutUrl("https://central.carleton.ca/prod/bwskfshd.P_CrseSchd?x=%E0%A4%A")).toBe(true);
+    expect(isSsoLogoutUrl("https://central.carleton.ca/prod/bwskfshd.P_CrseSchd?term=202630&q=a%20b")).toBe(false);
 
     expect(
       isPortalOriginReady("https://carleton.uachieve.com/selfservice/audit/list.html", "https://carleton.uachieve.com"),
