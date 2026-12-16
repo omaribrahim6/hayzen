@@ -103,7 +103,9 @@ export function DictateButton(props: {
         const joined = chunks.filter(Boolean).join(" ");
         if (joined) onTranscriptRef.current(joined);
       };
+      // A stopped recognizer still fires onend/onerror later; it must not clear a newer one's state.
       rec.onerror = (ev) => {
+        if (recRef.current !== rec) return;
         if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
           setNotice("Microphone permission was denied.");
         } else if (ev.error && ev.error !== "aborted" && ev.error !== "no-speech") {
@@ -113,6 +115,7 @@ export function DictateButton(props: {
         setListening(false);
       };
       rec.onend = () => {
+        if (recRef.current !== rec) return;
         recRef.current = null;
         setListening(false);
       };

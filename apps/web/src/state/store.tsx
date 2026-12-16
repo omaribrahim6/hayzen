@@ -1105,7 +1105,8 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
   }, [legacyPaper, updateSettings]);
 
   const retry = useCallback(() => {
-    if (transport instanceof LiveRpcClient) transport.retryNow();
+    // An open socket with a failed load needs the load retried, not a reconnect (retryNow is a no-op while open).
+    if (transport instanceof LiveRpcClient && transport.status.kind !== "open") transport.retryNow();
     else void refresh();
   }, [transport, refresh]);
 
