@@ -12,10 +12,31 @@ const ENTITY_MAP: Record<string, string> = {
   "&nbsp;": " ",
 };
 
+/**
+ * Removes `<style>`/`<script>` elements in one pass. A lazy `<style>[\s\S]*?</style>` regex rescans to the end of the
+ * input from every unclosed opening tag, which is quadratic on hostile portal HTML; this stops at the first opening
+ * tag that has no closing tag after it.
+ */
+export function removeElementBlocks(html: string, tag: "style" | "script"): string {
+  const openRe = new RegExp(`<${tag}\\b[^<>]*>`, "gi");
+  const closeRe = new RegExp(`<\\/${tag}[^<>]*>`, "gi");
+  let out = "";
+  let index = 0;
+  for (;;) {
+    openRe.lastIndex = index;
+    const open = openRe.exec(html);
+    if (!open) break;
+    closeRe.lastIndex = open.index + open[0].length;
+    const close = closeRe.exec(html);
+    if (!close) break;
+    out += html.slice(index, open.index) + " ";
+    index = close.index + close[0].length;
+  }
+  return out + html.slice(index);
+}
+
 export function stripHtml(html: string): string {
-  return html
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, " ")
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script[^>]*>/gi, " ")
+  return removeElementBlocks(removeElementBlocks(html, "style"), "script")
     .replace(/<br\s*\/?>/gi, " ")
     .replace(/<[^>]+>/g, " ")
     .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => {

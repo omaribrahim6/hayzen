@@ -387,12 +387,19 @@ export function parseBannerTermOptions(html: string): Array<{ code: string; labe
       break;
     }
   }
-  const optRe = /<option\b([^>]*)>([\s\S]*?)<\/option>/gi;
+  // Find each closing tag separately: a lazy `<option>[\s\S]*?</option>` regex is quadratic when closings are missing.
+  const optRe = /<option\b([^<>]*)>/gi;
+  const closeRe = /<\/option>/gi;
   let m: RegExpExecArray | null;
   while ((m = optRe.exec(scope)) !== null) {
+    closeRe.lastIndex = optRe.lastIndex;
+    const close = closeRe.exec(scope);
+    if (!close) break;
+    const body = scope.slice(optRe.lastIndex, close.index);
+    optRe.lastIndex = closeRe.lastIndex;
     const code = /\bvalue\s*=\s*["']?(\d{6})["']?/i.exec(m[1]!)?.[1];
     if (!code) continue;
-    const label = stripHtml(m[2]!);
+    const label = stripHtml(body);
     if (!out.some((x) => x.code === code)) out.push({ code, label });
   }
   return out;
@@ -1012,8 +1019,9 @@ export function parseUAchieveAuditHtml(html: string, sourceId?: SourceId): Degre
     const title = extractElementTextAfterMarker(chunk, "reqTitle").slice(0, 180);
     if (!title) continue;
 
+    const notDone = cls.includes("incomplete") || cls.includes("notcomplete");
     const status: DegreeAuditRequirement["status"] =
-      cls.includes("statusok") || cls.includes("complete")
+      cls.includes("statusok") || (cls.includes("complete") && !notDone)
         ? "complete"
         : cls.includes("statusip") || cls.includes("inprogress")
           ? "in_progress"

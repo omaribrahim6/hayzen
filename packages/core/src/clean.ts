@@ -1,4 +1,5 @@
 import type { AssessmentKind } from "@hayzen/contracts";
+import { removeElementBlocks } from "./html-text.js";
 
 function escapeRegExp(raw: string): string {
   return raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -167,9 +168,7 @@ function stripHtmlTags(html: string): string {
 
 /** Strip HTML tags and decode basic entities to readable plain text (used for Brightspace bodies). */
 export function htmlToPlainText(html: string): string {
-  const withoutBlocks = html
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, " ")
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script[^>]*>/gi, " ")
+  const withoutBlocks = removeElementBlocks(removeElementBlocks(html, "style"), "script")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(?:p|div|li|tr|h[1-6])\s*>/gi, "\n");
   return stripHtmlTags(withoutBlocks)

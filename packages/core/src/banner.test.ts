@@ -141,6 +141,10 @@ describe("Banner SSB & Carleton parsers", () => {
     expect(audit.requirements).toHaveLength(2);
     expect(audit.requirements[0]!.status).toBe("complete");
     expect(audit.requirements[1]!.remainingCourses).toContain("ECOR 3800");
+    const incomplete = parseUAchieveAuditHtml(
+      `<div class="requirement incomplete"><div class="reqTitle">Physics</div><div>NEEDS: 1.0 credit</div></div>`,
+    );
+    expect(incomplete.requirements[0]!.status).toBe("incomplete");
     expect(listUniversitySummaries().find((u) => u.id === "carleton")?.capabilities.singleSso).toBe(true);
   });
 
@@ -497,5 +501,18 @@ describe("Banner SSB & Carleton parsers", () => {
       delivery: "in_person",
       alternate: false,
     });
+  });
+});
+
+describe("hostile portal HTML", () => {
+  it("strips unclosed style tags and term options in linear time", async () => {
+    const { stripHtml } = await import("./html-text.js");
+    const started = performance.now();
+    stripHtml("<style>".repeat(40_000) + "<p>Fall</p>");
+    parseBannerTermOptions("<select name=term_in>" + "<option value=202630>Fall".repeat(40_000));
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(stripHtml("<p>a</p><style>.x{}</style><script>bad()</script>b")).toBe("a b");
+    expect(parseBannerTermOptions('<select name="term_in"><option value="202630">Fall 2026</option><option value="202710">Winter 2027</option></select>'))
+      .toEqual([{ code: "202630", label: "Fall 2026" }, { code: "202710", label: "Winter 2027" }]);
   });
 });
