@@ -140,6 +140,8 @@ export function createStudyBrowser(window: () => BrowserWindow | null, universit
     if (signal.aborted) throw new Error("Stopped");
     const owned = [...tabs.values()].filter(t => t.owner === thread);
     if (request.action === "tabs") return owned.map(state);
+    // Taking control of any of this chat's tabs pauses the agent, including opening a fresh tab.
+    if (owned.some(t => !t.controlled)) return { error: "The student has control of a research tab. Wait until control is returned." };
     const url = request.action === "search" && request.text
       ? searchUrl(request.text, request.engine === "youtube", request.engine === "images") : request.url;
     const opening = ["search", "open", "navigate"].includes(request.action);

@@ -49,6 +49,9 @@ it("waits for the first visible layout before reading a fast search and respects
   expect(await result).toMatchObject({ text: "Search results" });
   await browser.command({ id, action: "take" });
   expect(await browser.research("thread", { action: "snapshot", tabId: id }, signal)).toHaveProperty("error");
+  const tabsBefore = id;
+  expect(await browser.research("thread", { action: "search", engine: "web", text: "latches" }, signal)).toHaveProperty("error");
+  expect(id).toBe(tabsBefore);
   expect(read).toHaveBeenCalledTimes(1);
   browser.reset();
 });
