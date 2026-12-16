@@ -362,8 +362,8 @@ export function createAiService(deps: AiServiceDeps): AiService {
       return status;
     },
 
-    streamChat(input, signal) {
-      return runChat(input, signal);
+    streamChat(input, signal, options) {
+      return runChat(input, signal, options?.browser === true);
     },
 
     cancelChat(threadId) {
@@ -383,6 +383,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
   async function* runChat(
     input: Parameters<AiService["streamChat"]>[0],
     signal: AbortSignal,
+    allowBrowser: boolean,
   ): AsyncGenerator<ChatEvent> {
     const providerId = await pickProvider(input.providerId);
     if (!providerId) {
@@ -522,7 +523,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
       const turnPrompt = session + (session ? "\nStudent: " : "") + `${attachedContext ? `${input.prompt}\n${attachedContext}` : input.prompt}${images.length > 0 && !canSee ? UNSEEN_IMAGE_NOTE : ""}`;
 
       const available: HayzenToolDef[] = [...EAGER_HAYZEN_TOOLS];
-      const browser = deps.researchBrowser;
+      const browser = allowBrowser ? deps.researchBrowser : undefined;
       if (browser) available.push({
         name: "browser",
         description: "Research public study resources in a visible tab. Search with text and engine web, youtube or images (Wikimedia Commons). For visuals use images to list captions, then focus_image by ref to show it in the tab. Official university_guide URLs are allowed. Open or navigate to a public URL, list tabs, snapshot or extract visible text and links, click a link by ref, type in a search input, or screenshot. Reuse tabId. Only on student request. Never include personal or academic records in queries.",

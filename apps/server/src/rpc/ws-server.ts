@@ -908,7 +908,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           activeStreams.set(frame.id, cancel);
           sendFrame(ws, { type: "response", id: frame.id, ok: true, result: { started: true } });
           try {
-            const stream = deps.ai.streamChat(input as never, ac.signal);
+            const stream = deps.ai.streamChat(input as never, ac.signal, { browser: principal.kind === "desktop" });
             for await (const event of stream) {
               if (ac.signal.aborted) break;
               if (principal.kind === "device" && !event.threadId.startsWith("thr_unsaved_")) {

@@ -104,6 +104,49 @@ describe("loopback RPC frame handling", () => {
     await ipad.closed;
   }, 15_000);
 
+  it("offers the research browser tool to desktop chats only, never to paired devices", async () => {
+    const dir = makeTempDir("hayzen-browser-gate-");
+    const store = createSqliteSemesterStore({ dataDir: dir });
+    const seen: Array<boolean | undefined> = [];
+    const rpc = await startRpcServer({
+      version: "2.0.0-test",
+      dataDir: dir,
+      store,
+      secrets: createDevFileSecretStore(dir),
+      brightspace: { syncNow: async () => { throw new Error("not used"); } } as unknown as BrightspaceService,
+      bridge: null,
+      ai: {
+        ...stubAi,
+        async *streamChat(_input, _signal, options) {
+          seen.push(options?.browser);
+        },
+      },
+    });
+    const desktop = { authorization: `Bearer ${rpc.token}` };
+    try {
+      const grant = (await (await fetch(`${rpc.httpUrl}/pair/grant`, { method: "POST", headers: desktop })).json()) as { code: string };
+      const paired = (await (
+        await fetch(`${rpc.httpUrl}/pair/redeem`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ code: grant.code, deviceName: "iPad", platform: "ipados" }),
+        })
+      ).json()) as { deviceToken: string };
+      const ipad = await connectRpc(rpc.wsUrl, paired.deviceToken);
+      const app = await connectRpc(rpc.wsUrl, rpc.token);
+      expect((await ipad.call("chat.send", { prompt: "open a browser tab" })).ok).toBe(true);
+      expect((await app.call("chat.send", { prompt: "open a browser tab" })).ok).toBe(true);
+      const deadline = Date.now() + 1000;
+      while (seen.length < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+      expect(seen).toEqual([false, true]);
+      ipad.close();
+      app.close();
+    } finally {
+      await rpc.close();
+      await store.close();
+    }
+  });
+
   it("delivers annotation catch-up and concurrent live ops in strict seq order without duplicates", async () => {
     const server = await startTestServer();
     const origList = server.store.listAnnotationOps.bind(server.store);

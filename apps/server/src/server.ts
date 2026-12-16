@@ -91,9 +91,9 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
       chatGptStatus: async () => (await ensure()).chatGptStatus(),
       chatGptSignIn: async () => (await ensure()).chatGptSignIn(),
       chatGptSignOut: async () => (await ensure()).chatGptSignOut(),
-      async *streamChat(input, signal) {
+      async *streamChat(input, signal, options) {
         const svc = await ensure();
-        yield* svc.streamChat(input, signal);
+        yield* svc.streamChat(input, signal, options);
       },
       cancelChat: (threadId) => resolved?.cancelChat(threadId) ?? false,
       close: () => resolved?.close?.(),

@@ -391,6 +391,8 @@ export interface AiService {
       replaceFromMessageId?: MessageId | undefined;
     },
     signal: AbortSignal,
+    /** `browser`: offer the desktop research browser tool. Only the desktop renderer may drive it. */
+    options?: { readonly browser?: boolean },
   ) => AsyncIterable<ChatEvent>;
   readonly cancelChat: (threadId: ThreadId) => boolean;
   readonly close?: () => void;
