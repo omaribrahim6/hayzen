@@ -28,6 +28,8 @@ import {
 describe("time & DST handling (America/Toronto)", () => {
   it("parses UTC instants into America/Toronto dates across DST spring-forward and fall-back", () => {
     // 2026-03-08 is spring-forward in America/Toronto (EST -05:00 -> EDT -04:00)
+    expect(parseDueAt("2026-02-30T12:00:00Z")).toBeUndefined();
+    expect(parseDueAt("2026-04-31T23:59:00-04:00")).toBeUndefined();
     const beforeDst = parseDueAt("2026-03-08T04:30:00Z"); // 23:30 EST Mar 7
     const afterDst = parseDueAt("2026-03-08T07:30:00Z"); // 03:30 EDT Mar 8
     expect(beforeDst?.date).toBe("2026-03-07");

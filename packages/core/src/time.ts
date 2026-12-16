@@ -155,6 +155,8 @@ export function parseDueAt(raw: unknown, tz = DEFAULT_TIMEZONE): DueAt | undefin
     return { date: trimmed, tz: safeTz, dateOnly: true };
   }
   if (!/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:?\d{2})$/.test(trimmed)) return undefined;
+  // Date.parse rolls "2026-02-30T…" into March; an impossible date is no deadline at all.
+  if (!isValidCalendarDate(trimmed.slice(0, 10))) return undefined;
   const ms = Date.parse(trimmed);
   if (!Number.isFinite(ms)) return undefined;
   const instant = new Date(ms);
