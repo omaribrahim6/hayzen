@@ -1,6 +1,6 @@
 import type { PDFPageProxy } from "pdfjs-dist";
 import { describe, expect, it } from "vitest";
-import { pageTextRuns } from "./pdfjs";
+import { pageTextRuns, pdfLoadErrorMessage } from "./pdfjs";
 
 /** A US Letter page with one 100×12pt run at (72, 700), viewed upright or turned 90°. */
 function letterPage(rotation: 0 | 90): PDFPageProxy {
@@ -32,5 +32,16 @@ describe("pageTextRuns", () => {
     expect(run!.y).toBeCloseTo(72 / 612);
     expect(run!.w).toBeCloseTo(12 / 792);
     expect(run!.h).toBeCloseTo(100 / 612);
+  });
+});
+
+describe("pdfLoadErrorMessage", () => {
+  it("never shows the tokenized file URL from a pdf.js load error", () => {
+    const err = new Error('Unexpected server response (404) while retrieving PDF "http://127.0.0.1:47821/files/abc123?token=SECRET".');
+    const message = pdfLoadErrorMessage(err);
+    expect(message).not.toContain("SECRET");
+    expect(message).not.toContain("/files/");
+    expect(message).toContain("404");
+    expect(pdfLoadErrorMessage("nope")).toBe("This PDF couldn't be opened.");
   });
 });

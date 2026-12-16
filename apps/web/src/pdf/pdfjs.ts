@@ -46,6 +46,14 @@ function evictIdle(): void {
   }
 }
 
+/** pdf.js load errors quote the file URL, which carries the session or device token: name the failure without it. */
+export function pdfLoadErrorMessage(err: unknown): string {
+  const fallback = "This PDF couldn't be opened.";
+  if (!(err instanceof Error)) return fallback;
+  const message = err.message.replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"']+|\/files\/[^\s"']+/gi, "the file").trim();
+  return message || fallback;
+}
+
 /** Opens (or reuses) the document at `url`. Call the returned `release` when the view unmounts. */
 export function acquirePdf(url: string): { readonly promise: Promise<PDFDocumentProxy>; readonly release: () => void } {
   let entry = docs.get(url);
