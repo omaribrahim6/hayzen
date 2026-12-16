@@ -177,6 +177,17 @@ describe("createElectronBrightspaceBridge hidden window lifecycle", () => {
     expect(res.status === 0 || res.redirectedToSso).toBe(true);
   });
 
+  it("bounds every hidden-window API fetch with a timeout so a hung portal cannot stall sync", async () => {
+    const bridge = createElectronBrightspaceBridge(() => null);
+    onLoadURLHook = (win) => queueMicrotask(() => win.webContents.emit("did-finish-load"));
+    await bridge.fetchJson("carleton", "/d2l/api/versions/");
+    const scripts = createdWindows.flatMap((w) => w.webContents.executeJavaScript.mock.calls.map(([script]) => script));
+    const fetches = scripts.filter((script) => script.includes("await fetch("));
+    expect(fetches.length).toBeGreaterThan(0);
+    for (const script of fetches) expect(script).toMatch(/signal: AbortSignal\.timeout\(\d+\)/);
+    await bridge.endSync?.();
+  });
+
   it("schedules idle teardown after beginSync so a forgotten endSync never leaks a hidden window", async () => {
     vi.useFakeTimers();
     const bridge = createElectronBrightspaceBridge(() => null);

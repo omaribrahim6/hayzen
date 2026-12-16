@@ -183,6 +183,9 @@ interface OriginWindowSlot {
   generation: number;
 }
 
+/** A portal or API request that never answers must not keep the hidden sync window (and the sync) alive forever. */
+const PAGE_FETCH_TIMEOUT_MS = 60_000;
+
 /**
  * Persistent Electron BrowserSession + low-RAM BrightspaceBridge.
  *
@@ -405,6 +408,7 @@ export function createElectronBrightspaceBridge(
           credentials: "include",
           redirect: "manual",
           headers: { accept: "application/json" },
+          signal: AbortSignal.timeout(${PAGE_FETCH_TIMEOUT_MS}),
         });
         if (r.type === "opaqueredirect" || (r.status >= 300 && r.status < 400)) {
           return { status: r.status || 302, data: null, isJson: false, redirectedToSso: true };
@@ -1302,6 +1306,7 @@ export function createElectronBrightspaceBridge(
           method: ${JSON.stringify(method)},
           credentials: "include",
           headers: ${JSON.stringify(headersObj)},
+          signal: AbortSignal.timeout(${PAGE_FETCH_TIMEOUT_MS}),
         };
         const b = ${bodyExpr};
         if (b !== undefined) init.body = b;
