@@ -15,6 +15,15 @@ const plan = GradePlanSchema.parse({
 const scores = Object.fromEntries(plan.components.slice(0,2).flatMap(c =>
   c.items.map((item,i) => [item.title, c.name === "Labs" && i < 4 ? 0 : 100])));
 describe("syllabus scenarios", () => {
+  it("lets a what-if score replace a missed zero, like the flat engine, but never a real grade", () => {
+    const simple = GradePlanSchema.parse({ components: [category("Assignment", 50), category("Final", 50)], minimums: [] });
+    const missed = { id: "a1", courseId: "c1", title: "Assignment", kind: "Assignment", weight: 50, score: null, state: "missed", sourceIds: [] } as never;
+    expect(evaluateGradePlan(simple, [missed], 50, { Final: 80 }).simulation.projectedFinal).toBe(40);
+    expect(evaluateGradePlan(simple, [missed], 50, { a1: 100, Final: 80 }).simulation.projectedFinal).toBe(90);
+    const graded = { ...(missed as object), score: 60, state: "graded" } as never;
+    expect(evaluateGradePlan(simple, [graded], 50, { a1: 100, Final: 80 }).simulation.projectedFinal).toBe(70);
+  });
+
   it("applies unequal best-of, bonus points and the combined exam threshold without a synced final", () => {
     const r = evaluateGradePlan(plan, [], 50, {...scores, Midterm: 75});
     expect(r.simulation.requiredOnOpen).toBe(41.67);

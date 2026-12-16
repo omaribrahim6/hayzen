@@ -23,8 +23,10 @@ export function evaluateGradePlan(
       const assumed = (a && Object.hasOwn(scenario, a.id) ? scenario[a.id] : undefined)
         ?? (Object.hasOwn(scenario, item.title) ? scenario[item.title] : undefined);
       const actual = a?.score ?? (a?.state === "missed" ? 0 : null);
-      if (actual === null && assumed != null) notes.push(item.title + " assumed " + assumed + "%");
-      return { a, title: item.title, points: item.points, actual, value: actual ?? assumed ?? null };
+      const graded = a?.score ?? null;
+      if (graded === null && assumed != null) notes.push(item.title + " assumed " + assumed + "%");
+      // A what-if score replaces a missed zero, like the flat and category engine; it never replaces a real grade.
+      return { a, title: item.title, points: item.points, actual, value: graded ?? assumed ?? actual };
     }).filter(i => i.a?.state !== "excused");
     const keep = Math.min(c.keepBest ?? items.length, items.length);
     const rows = items.map(i => {
