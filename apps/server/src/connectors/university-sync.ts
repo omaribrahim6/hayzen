@@ -484,7 +484,7 @@ export async function syncUniversityAll(deps: {
               profileMerged = { ...profileMerged, ...parsed.profile };
               transcript.push(...parsed.courses);
             }
-            if (transcript.length > 0) {
+            if (transcript.length > 0 && !bannerExpiredMidSync) {
               const cgpa = computeCgpaSummary(transcript, universityId);
               hasProfileData = true;
               profileMerged = {
@@ -547,7 +547,7 @@ export async function syncUniversityAll(deps: {
             throw new HayzenRpcError("Unavailable", `${uni.portalName} sync cancelled.`);
           }
 
-          if (bannerExpiredMidSync && meetings.length === 0 && exams.length === 0 && transcript.length === 0 && !holdsSynced) {
+          const markBannerExpired = async () => {
             const msg = `${uni.portalName} session expired during sync. Sign in again to refresh SSO.`;
             await deps.store.saveConnection(
               transitionConnection(prevSis, "banner_sis", universityId, {
@@ -557,6 +557,9 @@ export async function syncUniversityAll(deps: {
               })!,
             );
             emit({ platform: "banner_sis", phase: "needs_reauth", message: msg, done: 4, total: 5 });
+          };
+          if (bannerExpiredMidSync && meetings.length === 0 && exams.length === 0 && transcript.length === 0 && !holdsSynced) {
+            await markBannerExpired();
           } else {
             const sisSaved = await deps.store.applySisSync({
               universityId,
@@ -573,13 +576,18 @@ export async function syncUniversityAll(deps: {
             meetingsSynced = sisSaved.meetingsSynced;
             examsSynced = sisSaved.examsSynced;
             transcriptCoursesSynced = sisSaved.transcriptCoursesSynced;
-            emit({
-              platform: "banner_sis",
-              phase: "done",
-              message: `Synced ${meetingsSynced} class meetings${termLabel ? ` (${termLabel})` : ""} and ${examsSynced} exams from ${uni.portalName}.`,
-              done: 5,
-              total: 5,
-            });
+            if (bannerExpiredMidSync) {
+              // Keep what was read before the session expired, but never report the row as connected.
+              await markBannerExpired();
+            } else {
+              emit({
+                platform: "banner_sis",
+                phase: "done",
+                message: `Synced ${meetingsSynced} class meetings${termLabel ? ` (${termLabel})` : ""} and ${examsSynced} exams from ${uni.portalName}.`,
+                done: 5,
+                total: 5,
+              });
+            }
           }
         }
       } catch (err) {

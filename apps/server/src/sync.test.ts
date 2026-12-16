@@ -685,6 +685,89 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
     }
   });
 
+  it("keeps Banner data read before the session expired but reports needs_reauth, not connected", async () => {
+    const dir = makeTempDir();
+    const store = createSqliteSemesterStore({ dataDir: dir });
+    const nowYear = new Date().getFullYear();
+    const nowMonth = new Date().getMonth() + 1;
+    const termSuffix = nowMonth <= 4 ? "10" : nowMonth <= 8 ? "20" : "30";
+    const termSeason = nowMonth <= 4 ? "Winter" : nowMonth <= 8 ? "Summer" : "Fall";
+    const activeTermCode = `${nowYear}${termSuffix}`;
+    const startIso = new Date(Date.now() - 20 * 86_400_000).toISOString();
+    const endIso = new Date(Date.now() + 20 * 86_400_000).toISOString();
+    const ok = (data: unknown) => ({ status: 200, isJson: true, redirectedToSso: false, data });
+    const page = (opts: PortalFetchOptions, html: string, redirectedToSso = false): PortalFetchResult => ({
+      status: 200,
+      finalUrl: `${opts.expectedOrigin}${opts.path}`,
+      redirectedToSso,
+      html,
+    });
+    const bridge: BrightspaceBridge = {
+      openSignInWindow: async () => undefined,
+      checkSession: async () => true,
+      beginSync: async () => undefined,
+      endSync: async () => undefined,
+      clearSession: async () => undefined,
+      fetchJson: async (_uni, path) => {
+        if (path === "/d2l/api/versions/") {
+          return ok([
+            { ProductCode: "lp", LatestVersion: "1.45" },
+            { ProductCode: "le", LatestVersion: "1.74" },
+          ]);
+        }
+        if (path.includes("/enrollments/myenrollments/")) {
+          return ok({
+            Items: [
+              {
+                OrgUnit: { Id: 77001, Name: `SYSC2310A Intro to Digital Systems (LEC) ${termSeason} ${nowYear}`, Code: `34476.${activeTermCode}`, Type: { Id: 3 } },
+                Access: { CanAccess: true, IsActive: true, StartDate: startIso, EndDate: endIso },
+              },
+            ],
+            PagingInfo: { Bookmark: null, HasMoreItems: false },
+          });
+        }
+        return ok([]);
+      },
+      fetchPortalPage: async (_uni, opts) => {
+        if (opts.expectedOrigin !== "https://central.carleton.ca") return page(opts, "<html><body></body></html>");
+        if (opts.path.includes("bwskfshd.P_CrseSchdDetl") && opts.method === "GET") {
+          return page(opts, `
+            <form action="/prod/bwcklibs.P_StoreTerm" method="post">
+              <input type="hidden" name="calling_proc_name" value="bwskfshd.P_CrseSchdDetl" />
+              <select name="term_in"><option value="${activeTermCode}">${termSeason} ${nowYear}</option></select>
+            </form>`);
+        }
+        if (opts.path.includes("bwcklibs.P_StoreTerm") && opts.method === "POST") {
+          return page(opts, `
+            <table class="datadisplaytable">
+              <caption class="captiontext">Intro to Digital Systems - SYSC 2310 - A</caption>
+              <tr><th class="ddlabel">CRN:</th><td class="dddefault">34476</td></tr>
+            </table>
+            <table class="datadisplaytable">
+              <caption class="captiontext">Scheduled Meeting Times</caption>
+              <tr><th>Type</th><th>Time</th><th>Days</th><th>Where</th><th>Date Range</th><th>Schedule Type</th><th>Instructors</th></tr>
+              <tr><td>Class</td><td>2:35 pm - 3:55 pm</td><td>TR</td><td>ME 3275</td><td>Sep 09, ${nowYear} - Dec 08, ${nowYear}</td><td>Lecture</td><td>TBA</td></tr>
+            </table>`);
+        }
+        if (opts.path.includes("bwskogrd.")) return page(opts, "<html><body>Sign in</body></html>", true);
+        return page(opts, "<html><body></body></html>");
+      },
+    };
+
+    try {
+      const brightspace = createBrightspaceService({ store, bridge });
+      const res = await syncUniversityAll({ store, bridge, brightspace, universityId: "carleton" });
+      const banner = res.connections.find((c) => c.provider === "banner_sis");
+      expect(banner?.state).toBe("needs_reauth");
+      expect(banner?.error).toMatch(/expired/);
+      const sem = await store.getSemester();
+      expect(sem.meetings.length).toBeGreaterThan(0);
+      expect(sem.connections.find((c) => c.provider === "banner_sis")?.state).toBe("needs_reauth");
+    } finally {
+      await store.close();
+    }
+  });
+
   it("proposes a moved Brightspace due date once, and never again after the student dismisses it", async () => {
     const dir = makeTempDir();
     const store = createSqliteSemesterStore({ dataDir: dir });
