@@ -1110,11 +1110,8 @@ export function createElectronBrightspaceBridge(
         target.webContents.on("did-navigate", refresh);
         refresh();
       };
-      showSiteInTitle(win);
-      win.webContents.on("did-create-window", (popup) => showSiteInTitle(popup));
-
       // Allow Duo / Microsoft Entra / SSO popups in the same isolated persistent session.
-      win.webContents.setWindowOpenHandler(({ url }) => {
+      const ssoPopupPolicy = ({ url }: Electron.HandlerDetails): Electron.WindowOpenHandlerResponse => {
         if (url === "about:blank" || /^https:\/\//i.test(url)) {
           return {
             action: "allow",
@@ -1133,7 +1130,14 @@ export function createElectronBrightspaceBridge(
           };
         }
         return { action: "deny" };
-      });
+      };
+      // Popups opened by popups get the same title bar and popup policy, at any depth.
+      const guardWindow = (target: BrowserWindow) => {
+        showSiteInTitle(target);
+        target.webContents.setWindowOpenHandler(ssoPopupPolicy);
+        target.webContents.on("did-create-window", guardWindow);
+      };
+      guardWindow(win);
 
       let settled = false;
       let checkingLanded = false;

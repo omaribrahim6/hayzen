@@ -321,6 +321,13 @@ describe("sign-in window title", () => {
     win.webContents.emit("did-create-window", popup, {});
     expect(popup.title).toBe(`api-1234.duosecurity.com · ${base}`);
 
+    // A popup's own popup is covered too, and gets the same window-open policy.
+    expect(popup.webContents.setWindowOpenHandler).toHaveBeenCalled();
+    const nested = new MockBrowserWindow() as unknown as FakeBrowserWindow;
+    nested.webContents.url = "https://login.example.net/fake-duo";
+    popup.webContents.emit("did-create-window", nested, {});
+    expect(nested.title).toBe(`login.example.net · ${base}`);
+
     win.close();
     await signIn;
   });
