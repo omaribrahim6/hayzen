@@ -163,6 +163,20 @@ describe("createElectronBrightspaceBridge hidden window lifecycle", () => {
     expect(createdWindows.every((w) => w.isDestroyed())).toBe(true);
   });
 
+  it("refuses an SSO sign-out redirect in the hidden window before its request is sent", async () => {
+    const bridge = createElectronBrightspaceBridge(() => null);
+    const prevented: string[] = [];
+    onLoadURLHook = (win) => {
+      queueMicrotask(() => {
+        const url = "https://cufed.carleton.ca/adfs/ls/?wa=wsignout1.0";
+        win.webContents.emit("will-redirect", { preventDefault: () => prevented.push(url) }, url, false, true);
+      });
+    };
+    const res = await bridge.fetchJson("carleton", "/d2l/api/versions/");
+    expect(prevented.length).toBeGreaterThan(0);
+    expect(res.status === 0 || res.redirectedToSso).toBe(true);
+  });
+
   it("schedules idle teardown after beginSync so a forgotten endSync never leaks a hidden window", async () => {
     vi.useFakeTimers();
     const bridge = createElectronBrightspaceBridge(() => null);

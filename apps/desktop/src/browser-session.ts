@@ -379,6 +379,12 @@ export function createElectronBrightspaceBridge(
     });
     // Untrusted portal HTML loaded in hidden sync windows must never pop up visible windows.
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    // Refuse SSO sign-out targets before any request is sent; did-* events fire too late to stop the request.
+    const refuseLogout = (evt: Electron.Event, url: string) => {
+      if (isSsoLogoutUrl(url)) evt.preventDefault();
+    };
+    win.webContents.on("will-navigate", refuseLogout);
+    win.webContents.on("will-redirect", refuseLogout);
     return win;
   };
 
@@ -553,6 +559,8 @@ export function createElectronBrightspaceBridge(
         opts.signal?.removeEventListener("abort", onAbort);
         if (!win.isDestroyed()) {
           wc.removeListener("did-start-navigation", onStartNav);
+          wc.removeListener("will-navigate", onWillNav);
+          wc.removeListener("will-redirect", onWillNav);
           wc.removeListener("did-redirect-navigation", onRedirectNav);
           wc.removeListener("did-finish-load", onFinishLoad);
           wc.removeListener("did-fail-load", onFailLoad);
@@ -575,6 +583,13 @@ export function createElectronBrightspaceBridge(
           if (!win.isDestroyed()) wc.stop();
           finish("needs_reauth", url);
         }
+      };
+
+      // Main-frame navigations and redirects only; a logout target is refused here, before its request goes out.
+      const onWillNav = (evt: Electron.Event, url: string, _isInPlace?: boolean, isMainFrame = true) => {
+        if (!isMainFrame || settled || !isSsoLogoutUrl(url)) return;
+        evt.preventDefault();
+        finish("needs_reauth", url);
       };
 
       const onRedirectNav = (_evt: Electron.Event, url: string, _isInPlace: boolean, isMainFrame: boolean) => {
@@ -763,6 +778,8 @@ export function createElectronBrightspaceBridge(
       }
 
       opts.signal?.addEventListener("abort", onAbort, { once: true });
+      wc.on("will-navigate", onWillNav);
+      wc.on("will-redirect", onWillNav);
       wc.on("did-start-navigation", onStartNav);
       wc.on("did-redirect-navigation", onRedirectNav);
       wc.on("did-finish-load", onFinishLoad);
