@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { HayzenMark } from "~/components/HayzenMark";
 import { cx } from "~/lib/format";
 import { LiveRpcClient } from "~/rpc/client";
-import { cleanUrl, clearToken, getToken, isStandalone, prepareInstall, redeem, shouldOfferInstall, skipInstall } from "./session";
+import { cleanUrl, clearToken, forgetInstallLink, getToken, isStandalone, prepareInstall, redeem, shouldOfferInstall, skipInstall } from "./session";
 import { PhoneApp, usePhone } from "./Phone";
 import { Workspace } from "./Workspace";
 import { Mascot } from "~/components/Mascot";
@@ -181,7 +181,9 @@ function PairScreen({ message, onPaired }: { readonly message?: string | undefin
 function InstallScreen({ token, onSkip }: { readonly token: string; readonly onSkip: () => void }) {
   const [state, setState] = useState<"preparing" | "ready" | "failed">("preparing");
   useEffect(() => {
-    void prepareInstall(token).then((ok) => setState(ok ? "ready" : "failed"));
+    const ac = new AbortController();
+    void prepareInstall(token, ac.signal).then((ok) => !ac.signal.aborted && setState(ok ? "ready" : "failed"));
+    return () => ac.abort();
   }, [token]);
   return (
     <Centered>
@@ -214,6 +216,7 @@ function InstallScreen({ token, onSkip }: { readonly token: string; readonly onS
         <button
           type="button"
           onClick={() => {
+            forgetInstallLink();
             skipInstall();
             onSkip();
           }}
