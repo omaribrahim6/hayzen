@@ -7,6 +7,7 @@ import {
   AppSettingsSchema,
   AssessmentSchema,
   CourseSyllabusSchema,
+  DueAtSchema,
   ExamEventSchema,
   type MaterialId,
   HayzenRpcError,
@@ -60,6 +61,20 @@ interface ProviderMetaRow {
   readonly model: string;
   readonly baseUrl?: string;
   readonly accountEmail?: string;
+}
+
+/** Field value as stored, normalized so key order and schema defaults never make equal values look different. */
+function assessmentFieldKey(field: string, value: unknown): string {
+  let v = value ?? null;
+  if (field === "due" && v !== null) {
+    const parsed = DueAtSchema.safeParse(v);
+    if (parsed.success) v = parsed.data;
+  }
+  return JSON.stringify(v, (_k, val: unknown) =>
+    val && typeof val === "object" && !Array.isArray(val)
+      ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : val,
+  );
 }
 
 /**
@@ -641,6 +656,12 @@ export class SqliteEngine {
           throw new HayzenRpcError("NotFound", `Assessment ${change.entityId} no longer exists.`);
         }
         const existing = JSON.parse(aRow.json) as Assessment;
+        if (
+          assessmentFieldKey(change.field, (existing as Record<string, unknown>)[change.field]) !==
+          assessmentFieldKey(change.field, change.oldValue)
+        ) {
+          throw new HayzenRpcError("Conflict", `${existing.title} changed since this was proposed. Review the latest value first.`);
+        }
         previousSnapshot = existing;
         const patched: Assessment = { ...existing };
         if (change.field === "due") {
@@ -808,6 +829,18 @@ export class SqliteEngine {
             throw new HayzenRpcError("NotFound", `Assessment ${prevAsmt.id} no longer exists to undo.`);
           }
           const currentAsmt = JSON.parse(currentRow.json) as Assessment;
+          const applied =
+            change.field === "title"
+              ? String(change.newValue ?? "").trim()
+              : change.field === "notes"
+                ? String(change.newValue ?? "")
+                : change.newValue;
+          if (
+            assessmentFieldKey(change.field, (currentAsmt as Record<string, unknown>)[change.field]) !==
+            assessmentFieldKey(change.field, applied)
+          ) {
+            throw new HayzenRpcError("Conflict", `${currentAsmt.title} changed after this was approved, so undoing it would overwrite the newer value.`);
+          }
           const restored: Assessment = { ...currentAsmt };
           if (change.field === "due") {
             if (prevAsmt.due === undefined) delete (restored as { due?: DueAt }).due;

@@ -92,6 +92,51 @@ parentPort.on("message", (msg) => {
   });
 });
 
+describe("Assessment change conflicts", () => {
+  it("refuses to approve a change whose old value is stale and to undo one that a newer edit superseded", async () => {
+    const dir = makeTempDir();
+    const store = createSqliteSemesterStore({ dataDir: dir });
+    try {
+      const course = (await store.getSemester()).courses[0]!;
+      const asmt = await store.createAssessment({ courseId: course.id, title: "Lab report", kind: "Assignment", weight: 5 });
+      const propose = (oldValue: number, newValue: number) =>
+        store.proposeChange({
+          courseId: course.id,
+          entityType: "assessment",
+          entityId: asmt.id,
+          entityTitle: asmt.title,
+          field: "weight",
+          oldValue,
+          newValue,
+          oldDisplay: `${oldValue}%`,
+          newDisplay: `${newValue}%`,
+          reason: "Outline",
+          proposedBy: "ai_assistant",
+          sourceIds: [],
+        });
+      const weightNow = async () => (await store.getSemester()).assessments.find((a) => a.id === asmt.id)!.weight;
+
+      const stale = await propose(5, 10);
+      await store.updateAssessment({ id: asmt.id, weight: 7 });
+      await expect(store.approveChange(stale.id)).rejects.toThrow(/changed since/);
+      expect(await weightNow()).toBe(7);
+
+      const first = await propose(7, 12);
+      await store.approveChange(first.id);
+      const second = await propose(12, 15);
+      await store.approveChange(second.id);
+      await expect(store.undoChange(first.id)).rejects.toThrow(/changed after/);
+      expect(await weightNow()).toBe(15);
+
+      await store.undoChange(second.id);
+      await store.undoChange(first.id);
+      expect(await weightNow()).toBe(7);
+    } finally {
+      await store.close();
+    }
+  });
+});
+
 describe("SQLite direct store lifecycle", () => {
   it("opens the database on first use, and a store closed before any use never opens one", async () => {
     const unusedDir = join(makeTempDir(), "unused");
