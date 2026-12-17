@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import {
+  type CategoryId,
   AppSettingsSchema,
   AssessmentSchema,
   CourseSyllabusSchema,
@@ -393,11 +394,13 @@ export class SqliteEngine {
     due?: DueAt | undefined;
     weight: number | null;
     notes?: string | undefined;
+    categoryId?: CategoryId | undefined;
   }): { assessment: Assessment; revision: number } {
-    const courseExists = this.activeDb
-      .prepare("SELECT 1 FROM courses WHERE id = ?")
-      .get(input.courseId);
-    if (!courseExists) throw new HayzenRpcError("NotFound", `Course ${input.courseId} not found.`);
+    const courseRow = this.activeDb
+      .prepare("SELECT json FROM courses WHERE id = ?")
+      .get(input.courseId) as { json: string } | undefined;
+    if (!courseRow) throw new HayzenRpcError("NotFound", `Course ${input.courseId} not found.`);
+    if (input.categoryId !== undefined) this.assertCategory(JSON.parse(courseRow.json) as Course, input.categoryId);
 
     const assessment: Assessment = {
       id: `asmt_${randomUUID().slice(0, 12)}` as AssessmentId,
@@ -409,6 +412,7 @@ export class SqliteEngine {
       score: null,
       state: "upcoming",
       ...(input.notes !== undefined ? { notes: input.notes } : {}),
+      ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
       sourceIds: [],
     };
     this.activeDb
@@ -426,12 +430,17 @@ export class SqliteEngine {
     score?: number | null | undefined;
     state?: AssessmentState | undefined;
     notes?: string | undefined;
+    categoryId?: CategoryId | undefined;
   }): { assessment: Assessment; revision: number } {
     const row = this.activeDb
       .prepare("SELECT json FROM assessments WHERE id = ?")
       .get(input.id) as { json: string } | undefined;
     if (!row) throw new HayzenRpcError("NotFound", `Assessment ${input.id} not found.`);
     const existing = JSON.parse(row.json) as Assessment;
+    if (input.categoryId !== undefined) {
+      const courseRow = this.activeDb.prepare("SELECT json FROM courses WHERE id = ?").get(existing.courseId) as { json: string } | undefined;
+      if (courseRow) this.assertCategory(JSON.parse(courseRow.json) as Course, input.categoryId);
+    }
     const next: Assessment = {
       ...existing,
       ...(input.title !== undefined ? { title: input.title } : {}),
@@ -440,6 +449,7 @@ export class SqliteEngine {
       ...(input.score !== undefined ? { score: input.score } : {}),
       ...(input.state !== undefined ? { state: input.state } : {}),
       ...(input.notes !== undefined ? { notes: input.notes } : {}),
+      ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
     };
     if (input.due === null) {
       delete (next as { due?: DueAt }).due;
@@ -455,6 +465,12 @@ export class SqliteEngine {
       .prepare("UPDATE assessments SET json = ? WHERE id = ?")
       .run(JSON.stringify(next), next.id);
     return { assessment: next, revision: this.bumpRevision() };
+  }
+
+  private assertCategory(course: Course, categoryId: CategoryId): void {
+    if (!(course.grading?.categories ?? []).some((c) => c.id === categoryId)) {
+      throw new HayzenRpcError("Invalid", `${course.code} has no grading category ${categoryId}.`);
+    }
   }
 
   /** Removes an assessment the student added by hand. Synced ones would just come back. */

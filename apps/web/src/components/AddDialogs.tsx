@@ -1,4 +1,4 @@
-import type { Assessment, AssessmentKind, AssessmentState, CourseColor, CourseId, DueAt, IsoDate } from "@hayzen/contracts";
+import type { Assessment, AssessmentKind, AssessmentState, CategoryId, CourseColor, CourseId, DueAt, IsoDate } from "@hayzen/contracts";
 import { getLocalParts } from "@hayzen/core";
 import { AlertCircle, Check, ExternalLink, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -158,6 +158,15 @@ function ItemEditor({ req, close }: { readonly req: Extract<EditorRequest, { kin
   const [date, setDate] = useState<IsoDate | null>(existingDue.date);
   const [time, setTime] = useState<string | null>(editing ? existingDue.time : isTask ? null : "23:59");
   const [weight, setWeight] = useState(assessment?.weight != null ? String(assessment.weight) : "");
+  const categories = courses.find((c) => c.id === courseId)?.grading?.categories ?? [];
+  const [categoryChoice, setCategoryChoice] = useState<string>(assessment ? (assessment.categoryId ?? "none") : "");
+  // Category-graded courses count an item only through its category, so a new one starts in the first.
+  const categoryId =
+    categories.length === 0 ? null : categoryChoice === "none" || categories.some((c) => c.id === categoryChoice) ? categoryChoice : categories[0]!.id;
+  const categoryOptions = [
+    ...(assessment && !assessment.categoryId ? [{ value: "none", label: "No category (not counted)" }] : []),
+    ...categories.map((c) => ({ value: c.id as string, label: `${c.name} · ${c.weight}%` })),
+  ];
   const [notes, setNotes] = useState(assessment?.notes ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -211,6 +220,7 @@ function ItemEditor({ req, close }: { readonly req: Extract<EditorRequest, { kin
             due: due ?? null,
             notes: notes.trim(),
             ...(state !== assessment.state ? { state } : {}),
+            ...(categoryId && categoryId !== "none" && categoryId !== assessment.categoryId ? { categoryId: categoryId as CategoryId } : {}),
           })
         : mutate("assessment.create", {
             courseId: courseId as CourseId,
@@ -219,6 +229,7 @@ function ItemEditor({ req, close }: { readonly req: Extract<EditorRequest, { kin
             weight: w,
             ...(due ? { due } : {}),
             ...(notes.trim() ? { notes: notes.trim() } : {}),
+            ...(categoryId && categoryId !== "none" ? { categoryId: categoryId as CategoryId } : {}),
           }),
     );
   };
@@ -282,6 +293,17 @@ function ItemEditor({ req, close }: { readonly req: Extract<EditorRequest, { kin
                 </div>
               </Field>
             </div>
+          )}
+
+          {!isTask && categoryId && (
+            <Field label="Counts toward">
+              <Choice
+                label="Grading category"
+                value={categoryId}
+                options={categoryOptions}
+                onChange={setCategoryChoice}
+              />
+            </Field>
           )}
 
           <div className="grid grid-cols-[1fr_9rem] gap-3">

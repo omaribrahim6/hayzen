@@ -28,6 +28,7 @@ import type {
   Course,
   CourseColor,
   CourseGradingRules,
+  CategoryId,
   CourseId,
   CourseMaterial,
   DegreeAuditSummary,
@@ -167,6 +168,7 @@ export interface SemesterStore {
     due?: DueAt | undefined;
     weight: number | null;
     notes?: string | undefined;
+    categoryId?: CategoryId | undefined;
   }) => Promise<Assessment>;
   readonly updateAssessment: (input: {
     id: AssessmentId;
@@ -177,6 +179,7 @@ export interface SemesterStore {
     score?: number | null | undefined;
     state?: AssessmentState | undefined;
     notes?: string | undefined;
+    categoryId?: CategoryId | undefined;
   }) => Promise<Assessment>;
   readonly deleteAssessment: (id: AssessmentId) => Promise<boolean>;
 

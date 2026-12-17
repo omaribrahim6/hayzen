@@ -256,6 +256,7 @@ export class OfflinePreviewTransport implements RpcTransport {
           sourceIds: [],
           ...(p.due ? { due: p.due as NonNullable<Assessment["due"]> } : {}),
           ...(typeof p.notes === "string" && p.notes ? { notes: p.notes } : {}),
+          ...(p.categoryId ? { categoryId: p.categoryId as NonNullable<Assessment["categoryId"]> } : {}),
         };
         this.semester = { ...this.semester, assessments: [...this.semester.assessments, a] };
         this.bump();
