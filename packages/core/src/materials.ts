@@ -11,10 +11,25 @@ export interface ExtractedPageDraft {
 
 import { htmlToPlainText } from "./clean.js";
 
+/** Replaces each `<!-- ... -->` with a space in one linear pass. An unterminated opener stays as text. */
+function stripHtmlComments(html: string): string {
+  const parts: string[] = [];
+  let index = 0;
+  for (;;) {
+    const open = html.indexOf("<!--", index);
+    const close = open === -1 ? -1 : html.indexOf("-->", open + 4);
+    if (close === -1) {
+      parts.push(html.slice(index));
+      return parts.join("");
+    }
+    parts.push(html.slice(index, open), " ");
+    index = close + 3;
+  }
+}
+
 export function segmentHtmlDocument(html: string): ExtractedPageDraft[] {
   const text = htmlToPlainText(
-    html
-      .replace(/<!--[\s\S]*?-->/g, " ")
+    stripHtmlComments(html)
       .replace(/<(head|script|style|template|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
       .replace(/\s+/g, " ")
       .replace(/<h([1-6])\b[^>]*>/gi, (_, n) => "\n" + "#".repeat(Math.min(4, Number(n))) + " ")

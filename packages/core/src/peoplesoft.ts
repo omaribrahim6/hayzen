@@ -40,16 +40,29 @@ const PROTOTYPE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 /** One pass over the opening tags; first occurrence of an id wins. Map order is document order. */
 function indexIds(html: string): Map<string, IdHit> {
   const out = new Map<string, IdHit>();
-  const tagRe = /<([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)>/g;
-  let m: RegExpExecArray | null;
-  while ((m = tagRe.exec(html)) !== null) {
-    const idM = /(?:^|\s)id\s*=\s*(?:'([^']*)'|"([^"]*)")/i.exec(m[2]!);
+  // One linear pass over opening tags: portal HTML is untrusted, and a backtracking tag regex
+  // takes minutes on a page of unclosed tags.
+  const nameRe = /[a-zA-Z][a-zA-Z0-9]*/y;
+  let index = 0;
+  for (;;) {
+    const open = html.indexOf("<", index);
+    if (open === -1) return out;
+    nameRe.lastIndex = open + 1;
+    const name = nameRe.exec(html);
+    if (name === null || html[nameRe.lastIndex] === "_") {
+      index = open + 1;
+      continue;
+    }
+    const close = html.indexOf(">", nameRe.lastIndex);
+    if (close === -1) return out;
+    index = close + 1;
+    const idM = /(?:^|\s)id\s*=\s*(?:'([^']*)'|"([^"]*)")/i.exec(
+      html.slice(nameRe.lastIndex, close),
+    );
     if (!idM) continue;
     const id = idM[1] ?? idM[2] ?? "";
-    if (id && !out.has(id))
-      out.set(id, { tag: m[1]!.toLowerCase(), openEnd: m.index + m[0].length });
+    if (id && !out.has(id)) out.set(id, { tag: name[0].toLowerCase(), openEnd: close + 1 });
   }
-  return out;
 }
 
 /** Legend icons for a course that counts: "Taken", "Suivi", transfer credit, "Completed" (not "Not Taken", "Incomplete"). */
@@ -396,6 +409,35 @@ export interface PeopleSoftScheduledCourse {
 }
 
 /**
+ * Finds each `<td class="PAGROUPDIVIDER">...</td>` (one per enrolled class) in one linear pass:
+ * portal HTML is untrusted, and a backtracking regex over it can take minutes on a crafted page.
+ */
+function groupDividerCells(html: string): Array<{ index: number; text: string }> {
+  const cells: Array<{ index: number; text: string }> = [];
+  const closeRe = /<\/td>/gi;
+  let index = 0;
+  for (;;) {
+    const open = html.indexOf("<", index);
+    if (open === -1) return cells;
+    if (!/^<td\b/i.test(html.slice(open, open + 4))) {
+      index = open + 1;
+      continue;
+    }
+    const tagEnd = html.indexOf(">", open + 3);
+    if (tagEnd === -1) return cells;
+    if (!/class\s*=\s*['"]PAGROUPDIVIDER['"]/i.test(html.slice(open, tagEnd))) {
+      index = tagEnd + 1;
+      continue;
+    }
+    closeRe.lastIndex = tagEnd + 1;
+    const close = closeRe.exec(html);
+    if (close === null) return cells;
+    cells.push({ index: open, text: stripHtml(html.slice(tagEnd + 1, close.index)) });
+    index = close.index + close[0].length;
+  }
+}
+
+/**
  * Parses the list view of My Class Schedule after a term was chosen. Dropped and waitlisted
  * classes are left out. Rows with a blank class number continue the previous class
  * (e.g. a lecture that meets twice a week).
@@ -406,11 +448,7 @@ export function parsePeopleSoftClassSchedule(
 ): { readonly term: PeopleSoftTerm | null; readonly courses: PeopleSoftScheduledCourse[] } {
   const page = psPage(html);
   const term = headerTerm(page);
-  const headerRe = /<td\b[^>]*class\s*=\s*['"]PAGROUPDIVIDER['"][^>]*>([\s\S]*?)<\/td>/gi;
-  const headers: Array<{ index: number; text: string }> = [];
-  let hm: RegExpExecArray | null;
-  while ((hm = headerRe.exec(html)) !== null)
-    headers.push({ index: hm.index, text: stripHtml(hm[1]!) });
+  const headers = groupDividerCells(html);
 
   const courses: PeopleSoftScheduledCourse[] = [];
   const usedIds = new Set<string>();

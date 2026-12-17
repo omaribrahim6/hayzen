@@ -597,3 +597,15 @@ describe("uOttawa manifest", () => {
     );
   });
 });
+
+describe("parsePeopleSoftClassSchedule on hostile input", () => {
+  it("stays linear on many unclosed group headers", { timeout: 2_000 }, () => {
+    const html = '<td class="PAGROUPDIVIDER">'.repeat(100_000);
+    expect(parsePeopleSoftClassSchedule(html, (code) => code as CourseId).courses).toEqual([]);
+  });
+
+  it("stays linear on many unclosed td tags", { timeout: 2_000 }, () => {
+    const html = "<td".repeat(100_000);
+    expect(parsePeopleSoftClassSchedule(html, (code) => code as CourseId).courses).toEqual([]);
+  });
+});
