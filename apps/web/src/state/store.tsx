@@ -441,9 +441,16 @@ function useStudyState(
   }, [transport]);
   const revision = semester?.revision;
   const origin = semester?.origin;
+  const lastLoadedMaterialsKey = useRef<string | null>(null);
   useEffect(() => {
-    if (ready) void reloadMaterials();
-  }, [ready, revision, origin, reloadMaterials]);
+    if (!ready) return;
+    // Wait for initial semester to arrive on live connections so we don't fire materials.list twice at boot.
+    if (revision === undefined && live) return;
+    const key = `${origin ?? "init"}:${revision ?? 0}`;
+    if (lastLoadedMaterialsKey.current === key) return;
+    lastLoadedMaterialsKey.current = key;
+    void reloadMaterials();
+  }, [ready, live, revision, origin, reloadMaterials]);
 
   const importFiles = useCallback(
     async (files: ReadonlyArray<File>, courseId?: CourseId): Promise<ImportResult> => {
@@ -944,32 +951,45 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
   // ── Semester read model: coalesced refreshes ──
   const inflight = useRef<Promise<void> | null>(null);
   const again = useRef(false);
-  const refresh = useCallback((): Promise<void> => {
-    if (inflight.current) {
-      again.current = true;
+  const lastFetchedRevision = useRef<{ revision: number; origin: SemesterView["origin"] } | null>(null);
+  const refresh = useCallback(
+    (hint?: { revision: number; origin: SemesterView["origin"] }): Promise<void> => {
+      if (
+        hint &&
+        lastFetchedRevision.current &&
+        lastFetchedRevision.current.revision === hint.revision &&
+        lastFetchedRevision.current.origin === hint.origin
+      ) {
+        return inflight.current ?? Promise.resolve();
+      }
+      if (inflight.current) {
+        again.current = true;
+        return inflight.current;
+      }
+      const run = async (): Promise<void> => {
+        do {
+          again.current = false;
+          try {
+            const next = await transport.call("semester.get");
+            lastFetchedRevision.current = { revision: next.revision, origin: next.origin };
+            setSemester((prev) =>
+              prev && prev.revision === next.revision && prev.origin === next.origin && !again.current
+                ? prev
+                : next,
+            );
+            setLoadError(null);
+          } catch (err) {
+            setLoadError(errorMessage(err));
+          }
+        } while (again.current);
+      };
+      inflight.current = run().finally(() => {
+        inflight.current = null;
+      });
       return inflight.current;
-    }
-    const run = async (): Promise<void> => {
-      do {
-        again.current = false;
-        try {
-          const next = await transport.call("semester.get");
-          setSemester((prev) =>
-            prev && prev.revision === next.revision && prev.origin === next.origin && !again.current
-              ? prev
-              : next,
-          );
-          setLoadError(null);
-        } catch (err) {
-          setLoadError(errorMessage(err));
-        }
-      } while (again.current);
-    };
-    inflight.current = run().finally(() => {
-      inflight.current = null;
-    });
-    return inflight.current;
-  }, [transport]);
+    },
+    [transport],
+  );
 
   const ready = transport.mode === "offline" || status.kind === "open";
 
@@ -982,7 +1002,9 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
   useEffect(() => {
     const offRevision = transport.subscribe("semester.subscribe", {}, (evt) => {
       const prev = semesterRef.current;
-      if (!prev || evt.revision !== prev.revision || evt.origin !== prev.origin) void refresh();
+      if (!prev || evt.revision !== prev.revision || evt.origin !== prev.origin) {
+        void refresh({ revision: evt.revision, origin: evt.origin });
+      }
     });
     const offSync = transport.subscribe("sync.progress", {}, (evt) => {
       setSyncProgress(evt);

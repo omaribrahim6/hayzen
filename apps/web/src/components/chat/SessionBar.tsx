@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import type { ChatMessage, StudyRecord } from "@hayzen/contracts";
 import { studyProgress } from "@hayzen/core";
 import { useNow, useSemester } from "~/state/store";
 import { PROVIDER_SHORT } from "./providers";
 
-export function SessionBar({
+export const SessionBar = memo(function SessionBar({
   messages,
   send,
   disabled,
@@ -19,8 +19,11 @@ export function SessionBar({
   const [error, setError] = useState(false);
   const now = useNow();
   const semester = useSemester();
-  const { plan, schedule, remaining, evidence } = studyProgress(messages, now);
-  const turns = messages.filter((m) => m.usage);
+  const { plan, schedule, remaining, evidence } = useMemo(
+    () => studyProgress(messages, now),
+    [messages, now],
+  );
+  const turns = useMemo(() => messages.filter((m) => m.usage), [messages]);
   if (!turns.length && !plan) return null;
   const next = schedule.find((m) => m.done < m.sections && m.minutes > 0);
   async function advance() {
@@ -152,4 +155,4 @@ export function SessionBar({
       ))}
     </details>
   );
-}
+});

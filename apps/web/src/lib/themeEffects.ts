@@ -56,19 +56,25 @@ function startAsciiField(layer: HTMLElement, root: HTMLElement): () => void {
     ctx.clearRect(c * CELL, r * CELL, CELL, CELL);
     ctx.fillText(glyph(), c * CELL + CELL / 2, r * CELL + CELL / 2);
   };
-  const drawAll = () => {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    canvas.width = Math.ceil(w * dpr);
-    canvas.height = Math.ceil(h * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  let lastStyleSig = "";
+  const drawAll = (force = false) => {
     const css = getComputedStyle(root);
-    color =
+    const nextColor =
       css.getPropertyValue("--hz-glow").trim() ||
       css.getPropertyValue("--t-accent").trim() ||
       "#888";
-    alpha = (Number.parseFloat(css.getPropertyValue("--hz-tex-alpha")) || 8) / 100;
+    const nextAlpha = (Number.parseFloat(css.getPropertyValue("--hz-tex-alpha")) || 8) / 100;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const sig = `${nextColor}|${nextAlpha}|${w}|${h}|${dpr}`;
+    if (!force && sig === lastStyleSig) return;
+    lastStyleSig = sig;
+    canvas.width = Math.ceil(w * dpr);
+    canvas.height = Math.ceil(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    color = nextColor;
+    alpha = nextAlpha;
     ctx.font = `${CELL - 4}px ui-monospace, Consolas, monospace`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -79,7 +85,7 @@ function startAsciiField(layer: HTMLElement, root: HTMLElement): () => void {
     for (let r = 0; r < rows; r++)
       for (let c = 0; c < cols; c++) if (Math.random() < 0.55) drawCell(c, r);
   };
-  drawAll();
+  drawAll(true);
   // A few cells change every tick; nothing moves when motion is reduced or the window is hidden.
   const timer = window.setInterval(() => {
     if (document.hidden || reducedMotion()) return;
@@ -94,11 +100,11 @@ function startAsciiField(layer: HTMLElement, root: HTMLElement): () => void {
   let resizeTimer = 0;
   const onResize = () => {
     window.clearTimeout(resizeTimer);
-    resizeTimer = window.setTimeout(drawAll, 150);
+    resizeTimer = window.setTimeout(() => drawAll(true), 150);
   };
   window.addEventListener("resize", onResize);
-  // Colours change with light/dark and the pack itself.
-  const obs = new MutationObserver(drawAll);
+  // Colours change with light/dark and the pack itself; skip redraws when only cursor/unrelated inline styles change.
+  const obs = new MutationObserver(() => drawAll(false));
   obs.observe(root, { attributes: true, attributeFilter: ["class", "style"] });
   return () => {
     window.clearInterval(timer);

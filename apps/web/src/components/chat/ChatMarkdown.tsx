@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useMemo, type ReactNode } from "react";
+import { Fragment, lazy, memo, Suspense, useMemo, type ReactNode } from "react";
 
 import { cx } from "~/lib/format";
 import { openExternal, safeHttpUrl } from "~/lib/external";
@@ -252,7 +252,7 @@ function BlockNode({
 }
 
 /** An assistant answer: safe markdown subset, never raw HTML. */
-export function ChatMarkdown({
+export const ChatMarkdown = memo(function ChatMarkdown({
   content,
   renderers,
   streaming = false,
@@ -277,4 +277,4 @@ export function ChatMarkdown({
       ))}
     </div>
   );
-}
+});

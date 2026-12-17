@@ -84,22 +84,35 @@ export function InkSurface({
     touch: boolean;
     points: Array<[number, number]>;
     frame: number;
+    box: { left: number; top: number; width: number; height: number };
   } | null>(null);
   const clearFrame = useRef(0);
   const penDownRef = useRef(onPenDown);
   penDownRef.current = onPenDown;
 
-  // Unmounting mid-stroke (page scrolled away, document closed) must not leave the pen "down".
-  useEffect(
-    () => () => {
+  // Unmounting mid-stroke (page scrolled away, document closed) must not leave the pen "down",
+  // and iOS Safari keeps canvas GPU memory alive until width/height are explicitly zeroed.
+  useEffect(() => {
+    const base = baseRef.current;
+    const live = liveRef.current;
+    return () => {
       const g = gesture.current;
-      if (!g) return;
-      if (g.frame) cancelAnimationFrame(g.frame);
-      gesture.current = null;
-      penDownRef.current?.(false);
-    },
-    [],
-  );
+      if (g) {
+        if (g.frame) cancelAnimationFrame(g.frame);
+        gesture.current = null;
+        penDownRef.current?.(false);
+      }
+      if (clearFrame.current) cancelAnimationFrame(clearFrame.current);
+      if (base) {
+        base.width = 0;
+        base.height = 0;
+      }
+      if (live) {
+        live.width = 0;
+        live.height = 0;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const canvas = baseRef.current;
@@ -116,8 +129,11 @@ export function InkSurface({
     if (canvas && width > 0) sizeCanvas(canvas, width, height);
   }, [width, height]);
 
-  const toPoint = (e: { clientX: number; clientY: number }): [number, number] => {
-    const box = liveRef.current!.getBoundingClientRect();
+  const toPoint = (
+    e: { clientX: number; clientY: number },
+    cachedBox?: { left: number; top: number; width: number; height: number },
+  ): [number, number] => {
+    const box = cachedBox ?? gesture.current?.box ?? liveRef.current!.getBoundingClientRect();
     return [
       Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)),
       Math.min(1, Math.max(0, (e.clientY - box.top) / box.height)),
@@ -194,10 +210,18 @@ export function InkSurface({
             clearLive();
           }
           e.currentTarget.setPointerCapture(e.pointerId);
-          const p = toPoint(e);
+          const rect = e.currentTarget.getBoundingClientRect();
+          const box = {
+            left: rect.left,
+            top: rect.top,
+            width: Math.max(1, rect.width),
+            height: Math.max(1, rect.height),
+          };
+          const p = toPoint(e, box);
           gesture.current = {
             pointerId: e.pointerId,
             touch: e.pointerType === "touch",
+            box,
             points: [p],
             frame: 0,
           };

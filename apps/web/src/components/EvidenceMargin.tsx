@@ -76,20 +76,22 @@ export function EvidencePanel({ sourceId }: { readonly sourceId: SourceId }) {
   const [error, setError] = useState<string | null>(null);
 
   const local = semester?.sources.find((s) => s.id === sourceId);
-  const source = local ?? (fetched?.id === sourceId ? fetched : null);
+  const fullFetched = fetched?.id === sourceId ? fetched : null;
+  const source = fullFetched ?? local ?? null;
+  const needsFullText = !local || (!local.fullText && Boolean(local.anchor));
 
   useEffect(() => {
     setError(null);
-    if (local) return;
+    if (!needsFullText) return;
     let alive = true;
     transport.call("source.get", { id: sourceId }).then(
       (s) => alive && setFetched(s),
-      (e) => alive && setError(errorMessage(e)),
+      (e) => alive && !local && setError(errorMessage(e)),
     );
     return () => {
       alive = false;
     };
-  }, [sourceId, local, transport]);
+  }, [sourceId, needsFullText, local, transport]);
 
   const course = source?.courseId
     ? semester?.courses.find((c) => c.id === source.courseId)

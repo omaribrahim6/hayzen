@@ -1,5 +1,6 @@
 import type { AiProviderId, ProviderConfig, ReasoningEffort } from "@hayzen/contracts";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import type { RpcTransport } from "~/rpc/client";
 import { useHayzen } from "~/state/store";
 import { providerList } from "./providerList";
 
@@ -99,26 +100,43 @@ export function useProviderList() {
   return { ...snapshot, refresh: list.refresh };
 }
 
+type ChatGptCatalog = {
+  models: string[];
+  names: Record<string, string>;
+  error: string | null;
+};
+
+const chatGptCatalogCache = new WeakMap<RpcTransport, ChatGptCatalog>();
+
 function useChatGptModels(enabled: boolean) {
   const { transport, status } = useHayzen();
-  const [catalog, setCatalog] = useState<{
-    models: string[];
-    names: Record<string, string>;
-    error: string | null;
-  } | null>(null);
+  const [catalog, setCatalog] = useState<ChatGptCatalog | null>(() =>
+    enabled ? (chatGptCatalogCache.get(transport) ?? null) : null,
+  );
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    setCatalog(null);
-    if (!enabled || status.kind !== "open") return;
+    if (!enabled || status.kind !== "open") {
+      if (!enabled) setCatalog(null);
+      return;
+    }
+    const cached = attempt === 0 ? chatGptCatalogCache.get(transport) : undefined;
+    if (cached && !cached.error && cached.models.length > 0) {
+      setCatalog(cached);
+      return;
+    }
+    if (attempt > 0) setCatalog(null);
     let alive = true;
     transport.call("ai.provider.test", { id: "chatgpt_oauth" }).then(
-      (r) =>
-        alive &&
-        setCatalog({
+      (r) => {
+        if (!alive) return;
+        const next: ChatGptCatalog = {
           models: r.models ?? [],
           names: r.modelNames ?? {},
           error: r.ok ? null : r.message,
-        }),
+        };
+        if (r.ok && next.models.length > 0) chatGptCatalogCache.set(transport, next);
+        setCatalog(next);
+      },
       () => alive && setCatalog({ models: [], names: {}, error: "Couldn't load ChatGPT models." }),
     );
     return () => {
