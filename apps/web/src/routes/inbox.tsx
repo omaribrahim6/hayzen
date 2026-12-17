@@ -4,7 +4,7 @@ import { CheckCheck, History as HistoryIcon, Inbox as InboxIcon, Search, Undo2 }
 import { useMemo, useState } from "react";
 import { CourseTag, InlineError, PageHeader, Section } from "~/components/bits";
 import { Mascot } from "~/components/Mascot";
-import { ChangeCard, FIELD_LABEL, STATUS_BADGE, useChangeAction } from "~/components/ChangeCard";
+import { ChangeCard, changeValueLabel, FIELD_LABEL, STATUS_BADGE, useChangeAction } from "~/components/ChangeCard";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { relativeTime } from "~/lib/format";
@@ -71,8 +71,8 @@ function History({ changes }: { readonly changes: ReadonlyArray<Change> }) {
                   <span className="font-medium">{c.entityTitle}</span>
                   <span className="nums font-mono text-[0.7rem] text-muted-foreground">
                     {" "}
-                    · {FIELD_LABEL[c.field].toLowerCase()} {c.oldDisplay ? `${c.oldDisplay} → ` : ""}
-                    {c.newDisplay}
+                    · {FIELD_LABEL[c.field].toLowerCase()} {c.oldDisplay ? `${changeValueLabel(c, "old", now)} → ` : ""}
+                    {changeValueLabel(c, "new", now)}
                   </span>
                 </span>
                 <span className="nums text-[0.68rem] text-muted-foreground">{relativeTime(c.resolvedAt ?? c.createdAt, now)}</span>

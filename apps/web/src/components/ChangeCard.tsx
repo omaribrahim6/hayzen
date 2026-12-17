@@ -1,10 +1,10 @@
-import type { CourseSyllabus, MaterialId, Change, ChangeField, ChangeId } from "@hayzen/contracts";
+import type { CourseSyllabus, MaterialId, Change, ChangeField, ChangeId, DueAt } from "@hayzen/contracts";
 import { AlertCircle, Bot, Check, GitCompareArrows, RefreshCw, Undo2, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { cx, relativeTime } from "~/lib/format";
+import { cx, dueLabel, relativeTime } from "~/lib/format";
 import { errorMessage } from "~/rpc/client";
 import { useStudy, useHayzen, useNow, useSemester } from "~/state/store";
 import { CourseTag, SourceChip } from "./bits";
@@ -56,7 +56,19 @@ export function useChangeAction() {
 }
 
 /** Unified-diff style block: `- old` / `+ new`. */
+function isDueAt(value: unknown): value is DueAt {
+  return typeof value === "object" && value !== null && typeof (value as DueAt).date === "string";
+}
+
+/** A change's old or new value as students read it: due dates in their own words and clock. */
+export function changeValueLabel(change: Change, side: "old" | "new", now: Date): string {
+  const value = side === "old" ? change.oldValue : change.newValue;
+  const display = side === "old" ? (change.oldDisplay ?? "") : change.newDisplay;
+  return change.field === "due" && isDueAt(value) ? dueLabel(value, now, value.tz) : display;
+}
+
 export function DiffBlock({ change, compact }: { readonly change: Change; readonly compact?: boolean | undefined }) {
+  const now = useNow();
   const isNew = change.field === "new_assessment" || change.field === "new_task";
   return (
     <div
@@ -74,7 +86,7 @@ export function DiffBlock({ change, compact }: { readonly change: Change; readon
             −
           </span>
           <span className="min-w-0 break-words tabular-nums line-through decoration-destructive/50">
-            {change.oldDisplay || "—"}
+            {changeValueLabel(change, "old", now) || "—"}
           </span>
         </div>
       )}
@@ -82,7 +94,7 @@ export function DiffBlock({ change, compact }: { readonly change: Change; readon
         <span aria-hidden className="select-none opacity-70">
           +
         </span>
-        <span className="min-w-0 break-words font-semibold tabular-nums">{change.newDisplay}</span>
+        <span className="min-w-0 break-words font-semibold tabular-nums">{changeValueLabel(change, "new", now)}</span>
       </div>
     </div>
   );
@@ -203,6 +215,7 @@ export function ChangeCard({
 /** One pending change in a few lines: what moved, from what to what, and the two answers. */
 export function CompactChange({ change }: { readonly change: Change }) {
   const semester = useSemester();
+  const now = useNow();
   const { run, busy, error } = useChangeAction();
   const course = change.courseId ? semester.courses.find((c) => c.id === change.courseId) : undefined;
   const isNew = change.field === "new_assessment" || change.field === "new_task";
@@ -214,9 +227,9 @@ export function CompactChange({ change }: { readonly change: Change }) {
       </div>
       <p className="mt-1 text-[0.8125rem] tabular-nums">
         <span className="text-muted-foreground">{FIELD_LABEL[change.field]}: </span>
-        {!isNew && <span className="text-muted-foreground line-through">{change.oldDisplay || "none"}</span>}
+        {!isNew && <span className="text-muted-foreground line-through">{changeValueLabel(change, "old", now) || "none"}</span>}
         {!isNew && " → "}
-        <span className="font-semibold text-foreground">{change.newDisplay}</span>
+        <span className="font-semibold text-foreground">{changeValueLabel(change, "new", now)}</span>
       </p>
       <div className="mt-2 flex items-center gap-1.5">
         <Button size="xs" disabled={busy !== null} onClick={() => void run(change.id, "change.approve")}>
