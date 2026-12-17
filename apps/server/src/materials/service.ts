@@ -9,6 +9,7 @@ import {
 } from "@hayzen/contracts";
 import { mapWithConcurrency } from "@hayzen/core";
 import type { BrightspaceBridge, SemesterStore } from "../interfaces.js";
+import { isPdfDocument, PDF_TEXT_VERSION } from "./pdf-pages.js";
 import { extractDocumentPages, writeBlob } from "./blob-store.js";
 
 const MAX_IMPORT_BYTES = 20 * 1024 * 1024; // 20 MiB per dropped or downloaded file
@@ -186,7 +187,7 @@ async function runImportLocalMaterial(
   if (
     existingByHash &&
     existingByHash.courseId === input.courseId &&
-    existingByHash.downloadState === "indexed"
+    (existingByHash.downloadState === "indexed" || existingByHash.downloadState === "cached")
   ) {
     return existingByHash;
   }
@@ -206,11 +207,14 @@ async function runImportLocalMaterial(
     title: cleanTitle || safeFileName,
     fileName: safeFileName.slice(0, 300),
     mimeType,
+    ...(isPdfDocument(mimeType, safeFileName) && pageCount > 0
+      ? { pdfTextVersion: PDF_TEXT_VERSION }
+      : {}),
     ...(mimeType === "text/html" ? { htmlIndexed: true } : {}),
     sha256,
     byteSize,
     pageCount,
-    downloadState: "indexed",
+    downloadState: isPdfDocument(mimeType, safeFileName) && !pageCount ? "cached" : "indexed",
     createdAt: now,
     updatedAt: now,
   };
@@ -350,7 +354,7 @@ async function runDownloadBrightspaceMaterial(
   if (!mat) throw new HayzenRpcError("NotFound", `Material ${id} not found.`);
   if (
     mat.mimeType === "application/vnd.hayzen.link" ||
-    (mat.downloadState === "indexed" && mat.sha256)
+    ((mat.downloadState === "indexed" || mat.downloadState === "cached") && mat.sha256)
   )
     return mat;
   if (mat.sourceKind !== "brightspace_content" || !mat.remoteOrgUnitId || !mat.remoteTopicId) {
@@ -391,7 +395,8 @@ async function runDownloadBrightspaceMaterial(
   if (!latest) {
     throw new HayzenRpcError("NotFound", `Material ${id} not found.`);
   }
-  if (latest.downloadState === "indexed" && latest.sha256) return latest;
+  if ((latest.downloadState === "indexed" || latest.downloadState === "cached") && latest.sha256)
+    return latest;
 
   if (res.bytes.byteLength > MAX_IMPORT_BYTES) {
     const failed: CourseMaterial = {
@@ -435,11 +440,14 @@ async function runDownloadBrightspaceMaterial(
   const indexed: CourseMaterial = {
     ...current,
     mimeType,
+    ...(isPdfDocument(mimeType, current.fileName) && pageCount > 0
+      ? { pdfTextVersion: PDF_TEXT_VERSION }
+      : {}),
     ...(mimeType === "text/html" ? { htmlIndexed: true } : {}),
     sha256,
     byteSize,
     pageCount,
-    downloadState: "indexed",
+    downloadState: isPdfDocument(mimeType, current.fileName) && !pageCount ? "cached" : "indexed",
     updatedAt: now,
   };
   delete (indexed as { error?: string }).error;
@@ -574,7 +582,7 @@ export async function prefetchBrightspacePdfs(
           signal,
           notify: false,
         });
-        if (res.downloadState === "indexed") downloaded += 1;
+        if (res.downloadState === "indexed" || res.downloadState === "cached") downloaded += 1;
       } catch (err) {
         if (
           err instanceof HayzenRpcError &&
