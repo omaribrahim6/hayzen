@@ -2,6 +2,7 @@ import type { CourseId, Flashcard, FsrsRating } from "@hayzen/contracts";
 import { isFlashcardDue, scheduleFlashcardReview } from "@hayzen/core";
 import { AlertCircle, ArrowUpRight, Layers, Loader2, PartyPopper, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { notifyFlashcardsChanged } from "~/lib/flashcardEvents";
 import { CourseTag } from "~/components/bits";
 import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
@@ -100,6 +101,7 @@ export function FlashcardsTab({ tab, active }: { readonly tab: SideTab; readonly
         setCards((list) => (list ?? []).map((c) => (c.id === next.id ? next : c)));
         setReviewed((n) => n + 1);
         setClock(Date.now());
+        notifyFlashcardsChanged();
       } catch (err) {
         setError(errorMessage(err));
       } finally {

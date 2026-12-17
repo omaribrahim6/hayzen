@@ -3,6 +3,7 @@ import { isFlashcardDue, naturalCompare, organizeCourseMaterials } from "@hayzen
 import { BrowserTab } from "./BrowserTab";
 import { AppWindow, ChevronRight, FileSearch, Globe, Layers, Maximize2, Minimize2, PanelRightClose, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { onFlashcardsChanged } from "~/lib/flashcardEvents";
 import { EvidencePanel } from "~/components/EvidenceMargin";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel } from "~/components/ui/collapsible";
@@ -104,6 +105,8 @@ function SideViewTab({ tab, active }: { readonly tab: SideTab; readonly active: 
   };
   const onClick = () => {
     if (!win) activateTab(tab.id);
+    // Floating windows are hidden in a narrow window: bring the document back into the Side View.
+    else if (!canFloat()) dockTab(tab.id);
     else if (front) setWindowMinimized(tab.id, true);
     else raiseWindow(tab.id);
   };
@@ -160,12 +163,16 @@ export function StudyLibrary() {
   useEffect(() => {
     if (!connected) return;
     let alive = true;
-    transport.call("flashcards.list", {}).then(
-      (list) => alive && setCards({ total: list.length, due: list.filter((c) => isFlashcardDue(c)).length }),
-      () => alive && setCards(null),
-    );
+    const load = () =>
+      transport.call("flashcards.list", {}).then(
+        (list) => alive && setCards({ total: list.length, due: list.filter((c) => isFlashcardDue(c)).length }),
+        () => alive && setCards(null),
+      );
+    void load();
+    const off = onFlashcardsChanged(() => void load());
     return () => {
       alive = false;
+      off();
     };
   }, [transport, connected]);
 
@@ -201,7 +208,7 @@ export function StudyLibrary() {
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6 pt-3">
-      <div className="mb-2.5 flex items-center gap-1.5">
+      <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
         <ImportButton label="Import files" size="xs" variant="outline" onError={setError} />
         {cards !== null && cards.total > 0 && (
           <button
@@ -273,7 +280,7 @@ export function StudyLibrary() {
               })}
             </div>
           )}
-          <p className="mt-4 px-2 text-[0.68rem] text-muted-foreground/70">Drag any file onto the composer to ask Hayzen about it.</p>
+          <p className="mt-4 px-2 text-[0.68rem] text-muted-foreground/70">Drag a file into an Ask chat to ask Hayzen about it.</p>
         </>
       )}
     </div>

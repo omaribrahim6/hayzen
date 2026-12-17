@@ -16,7 +16,11 @@ function NotebookList() {
   const notebooks = materials.filter(m => m.sourceKind === "notebook");
 
   async function create(title: string) {
-    if (busy || !title) return;
+    if (busy) return;
+    if (!title) {
+      setError("Give it a title.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
