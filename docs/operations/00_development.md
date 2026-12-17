@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- **Node.js 22+** (required for built-in `node:sqlite`)
+- **Node.js 24**, the version in [`.nvmrc`](../../.nvmrc). It matches the Node that Electron bundles, so tests run on the runtime Hayzen ships. `nvm use` or `fnm use` picks it up.
 - **pnpm 10+** (`corepack enable` or `npm i -g pnpm`)
 - Git
 

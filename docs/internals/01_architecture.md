@@ -23,7 +23,7 @@ flowchart LR
 
 ### 2. Worker-Thread `node:sqlite` + Database Isolation
 
-- Electron 36 bundles Node 22 with built-in `node:sqlite`, avoiding native C++ rebuilds (`better-sqlite3`) and WASM overhead.
+- Electron 42 bundles Node 24 with built-in `node:sqlite`, avoiding native C++ rebuilds (`better-sqlite3`) and WASM overhead.
 - All SQLite I/O runs off the Electron main thread inside [`apps/server/src/db/sqlite-worker.ts`](../../apps/server/src/db/sqlite-worker.ts) with `WAL`, `cache_size = -4000` (4 MiB cap), `mmap_size = 0`, and `auto_vacuum = INCREMENTAL`.
 - Three separate files live in `hayzen-data/`:
   - `config.db` — settings, active origin (`demo` | `real`), non-secret AI provider metadata.
