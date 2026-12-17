@@ -32,7 +32,12 @@ import { handleMcpHttpRequest } from "../mcp/mcp-http.js";
 import { getMcpToolDescriptors } from "../tools/registry.js";
 import { resolveBlobPath, serveBlobHttpRange } from "../materials/blob-store.js";
 import { createNotebook, deleteFolder, deleteNotebook, saveFolder, updateNotebook } from "../materials/notebooks.js";
-import { downloadBrightspaceMaterial, importLocalMaterial, prefetchBrightspacePdfs } from "../materials/service.js";
+import {
+  downloadBrightspaceMaterial,
+  importLocalMaterial,
+  prefetchBrightspacePdfs,
+  wipeWithMaterialWritesStopped,
+} from "../materials/service.js";
 import {
   DEFAULT_LAN_PORT,
   LAN_MARKER_FILE,
@@ -1191,7 +1196,7 @@ async function dispatchUnary(
         await bridge?.clearSession(uid).catch(() => undefined);
       }
       ctx.deps.analytics?.configure(false);
-      await store.wipeAll();
+      await wipeWithMaterialWritesStopped(store, () => store.wipeAll());
       ctx.deps.notifications?.reset();
       // Revoke all paired devices and close their sockets.
       for (const dev of ctx.pairing.listDevices()) {

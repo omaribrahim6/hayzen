@@ -54,18 +54,77 @@ function safeDecodeFileName(raw: string): string {
   return decoded.replace(/[\\/\u0000-\u001f\u007f]+/g, "_").replace(/\.\./g, "_").trim().slice(0, 260);
 }
 
-export async function importLocalMaterial(
+interface MaterialWriteGate {
+  wipes: number;
+  readonly writes: Set<{ readonly controller: AbortController; readonly done: Promise<void> }>;
+}
+
+const materialWriteGates = new WeakMap<SemesterStore, MaterialWriteGate>();
+
+function materialWriteGate(store: SemesterStore): MaterialWriteGate {
+  let gate = materialWriteGates.get(store);
+  if (!gate) {
+    gate = { wipes: 0, writes: new Set() };
+    materialWriteGates.set(store, gate);
+  }
+  return gate;
+}
+
+/** Runs a blob-writing material job that a wipe can cancel and wait for. Refused while a wipe is running. */
+function startMaterialWrite<T>(
+  store: SemesterStore,
+  controller: AbortController,
+  run: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const gate = materialWriteGate(store);
+  if (gate.wipes > 0) {
+    return Promise.reject(new HayzenRpcError("Unavailable", "Your data is being wiped. Try again once it finishes."));
+  }
+  let settle!: () => void;
+  const write = { controller, done: new Promise<void>((resolve) => { settle = resolve; }) };
+  gate.writes.add(write);
+  return run(controller.signal).finally(() => {
+    gate.writes.delete(write);
+    settle();
+  });
+}
+
+/**
+ * Cancels every in-flight material download or import on `store`, waits for each to settle, then runs
+ * `wipe`. New downloads and imports are refused until `wipe` finishes, so none can write a blob or row back.
+ */
+export async function wipeWithMaterialWritesStopped<T>(store: SemesterStore, wipe: () => Promise<T>): Promise<T> {
+  const gate = materialWriteGate(store);
+  gate.wipes += 1;
+  try {
+    const writes = [...gate.writes];
+    for (const w of writes) w.controller.abort();
+    await Promise.all(writes.map((w) => w.done));
+    return await wipe();
+  } finally {
+    gate.wipes -= 1;
+  }
+}
+
+interface LocalMaterialInput {
+  readonly courseId?: CourseId | undefined;
+  readonly title?: string | undefined;
+  readonly fileName: string;
+  readonly mimeType: string;
+  readonly modulePath?: string | undefined;
+  readonly content: string;
+  readonly isBase64?: boolean | undefined;
+}
+
+export function importLocalMaterial(dataDir: string, store: SemesterStore, input: LocalMaterialInput): Promise<CourseMaterial> {
+  return startMaterialWrite(store, new AbortController(), (signal) => runImportLocalMaterial(dataDir, store, input, signal));
+}
+
+async function runImportLocalMaterial(
   dataDir: string,
   store: SemesterStore,
-  input: {
-    readonly courseId?: CourseId | undefined;
-    readonly title?: string | undefined;
-    readonly fileName: string;
-    readonly mimeType: string;
-    readonly modulePath?: string | undefined;
-    readonly content: string;
-    readonly isBase64?: boolean | undefined;
-  },
+  input: LocalMaterialInput,
+  signal: AbortSignal,
 ): Promise<CourseMaterial> {
   const isBase64 = input.isBase64 !== false;
   if (isBase64 && input.content.length > MAX_BASE64_CHARS) {
@@ -94,8 +153,10 @@ export async function importLocalMaterial(
   }
 
   // Extract before writing blob so extraction failure doesn't orphan files on disk.
-  const { pageCount, pages } = await extractDocumentPages(bytes, mimeType, safeFileName);
+  const { pageCount, pages } = await extractDocumentPages(bytes, mimeType, safeFileName, signal);
+  if (signal.aborted) throw new HayzenRpcError("Unavailable", "Import cancelled.");
   const { byteSize } = await writeBlob(dataDir, bytes);
+  if (signal.aborted) throw new HayzenRpcError("Unavailable", "Import cancelled.");
   const cleanTitle = (input.title?.trim() || safeFileName.replace(/\.[^.]+$/, "")).slice(0, 300);
 
   const material: CourseMaterial = {
@@ -308,6 +369,7 @@ async function runDownloadBrightspaceMaterial(
   }
 
   const { sha256, byteSize } = await writeBlob(dataDir, res.bytes);
+  if (signal.aborted) throw new HayzenRpcError("Unavailable", "Download cancelled.");
   const indexed: CourseMaterial = {
     ...current,
     mimeType,
@@ -351,14 +413,8 @@ export async function downloadBrightspaceMaterial(
       notify: wantsNotify,
       promise: Promise.resolve() as unknown as Promise<CourseMaterial>,
     };
-    const promise = runDownloadBrightspaceMaterial(
-      dataDir,
-      store,
-      bridge,
-      universityId,
-      id,
-      controller.signal,
-      () => created.notify,
+    const promise = startMaterialWrite(store, controller, (signal) =>
+      runDownloadBrightspaceMaterial(dataDir, store, bridge, universityId, id, signal, () => created.notify),
     ).finally(() => {
       if (byId!.get(id) === created) byId!.delete(id);
     });

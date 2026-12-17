@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { crc32, deflateRawSync, deflateSync } from "node:zlib";
@@ -11,7 +11,13 @@ import { decodeXmlEntities, extractDocumentPages, resolveBlobPath, writeBlob } f
 import { createNotebook, deleteFolder, deleteNotebook, saveFolder, updateNotebook } from "./notebooks.js";
 import type { CourseMaterial, SemesterOrigin } from "@hayzen/contracts";
 import type { BrightspaceBridge, SemesterStore } from "../interfaces.js";
-import { downloadBrightspaceMaterial, importLocalMaterial, parseBrightspaceContentToc, prefetchBrightspacePdfs } from "./service.js";
+import {
+  downloadBrightspaceMaterial,
+  importLocalMaterial,
+  parseBrightspaceContentToc,
+  prefetchBrightspacePdfs,
+  wipeWithMaterialWritesStopped,
+} from "./service.js";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -913,6 +919,98 @@ describe("prefetchBrightspacePdfs", () => {
     expect(await prefetchP).toBe(0);
     expect(upsertMaterial).not.toHaveBeenCalled();
     expect(existsSync(join(dir, "blobs"))).toBe(false);
+  });
+
+  describe("wipe racing a material write", () => {
+    interface WipeHooks {
+      readonly onGetMaterial?: (startWipe: () => void) => void;
+      readonly onShaLookup?: (startWipe: () => void) => void;
+    }
+    const wipingStore = (dir: string, materials: CourseMaterial[], hooks: WipeHooks = {}) => {
+      const byId = new Map(materials.map((m) => [m.id, m]));
+      const wipe = async () => {
+        byId.clear();
+        rmSync(join(dir, "blobs"), { recursive: true, force: true });
+      };
+      let wipeP: Promise<void> | undefined;
+      const store = {
+        getOrigin: async () => "real" as SemesterOrigin,
+        listMaterials: async () => [...byId.values()],
+        getMaterial: async (id: MaterialId) => {
+          const row = byId.get(id) ?? null;
+          hooks.onGetMaterial?.(startWipe);
+          return row;
+        },
+        getMaterialBySha256: async () => {
+          hooks.onShaLookup?.(startWipe);
+          return null;
+        },
+        upsertMaterial: async (m: CourseMaterial) => {
+          byId.set(m.id, m);
+          return m;
+        },
+      } as unknown as SemesterStore;
+      function startWipe() {
+        wipeP = wipeWithMaterialWritesStopped(store, wipe);
+      }
+      return { store, byId, wiped: () => wipeP };
+    };
+
+    it("does not write a download back when the wipe lands after its last row check", async () => {
+      const dir = makeTempDir();
+      let reads = 0;
+      const { store, byId, wiped } = wipingStore(dir, [remote("mat_a")], {
+        onGetMaterial: (startWipe) => {
+          if (++reads === 3) startWipe();
+        },
+      });
+      const bytes = buildSyntheticPdf(["wiped lecture"]);
+      const bridge = {
+        fetchBinary: vi.fn(async () => ({ status: 200, bytes, contentType: "application/pdf", redirectedToSso: false })),
+      } as unknown as BrightspaceBridge;
+
+      await downloadBrightspaceMaterial(dir, store, bridge, "carleton", "mat_a" as MaterialId).catch(() => undefined);
+      await wiped();
+
+      expect(reads).toBe(3);
+      expect(byId.size).toBe(0);
+      expect(existsSync(join(dir, "blobs"))).toBe(false);
+    });
+
+    it("does not write an import back when the wipe lands mid-import", async () => {
+      const dir = makeTempDir();
+      const { store, byId, wiped } = wipingStore(dir, [], { onShaLookup: (startWipe) => startWipe() });
+
+      await importLocalMaterial(dir, store, { fileName: "notes.md", mimeType: "text/markdown", content: "# Week 1", isBase64: false }).catch(
+        () => undefined,
+      );
+      await wiped();
+
+      expect(byId.size).toBe(0);
+      expect(existsSync(join(dir, "blobs"))).toBe(false);
+    });
+
+    it("refuses new downloads and imports until the wipe finishes", async () => {
+      const dir = makeTempDir();
+      const { store } = wipingStore(dir, [remote("mat_a")]);
+      let finishWipe!: () => void;
+      const wipeP = wipeWithMaterialWritesStopped(store, () => new Promise<void>((r) => { finishWipe = r; }));
+      const fetchBinary = vi.fn();
+      const bridge = { fetchBinary } as unknown as BrightspaceBridge;
+
+      await expect(downloadBrightspaceMaterial(dir, store, bridge, "carleton", "mat_a" as MaterialId)).rejects.toThrow(/being wiped/);
+      await expect(
+        importLocalMaterial(dir, store, { fileName: "notes.md", mimeType: "text/markdown", content: "# Week 1", isBase64: false }),
+      ).rejects.toThrow(/being wiped/);
+      expect(fetchBinary).not.toHaveBeenCalled();
+
+      finishWipe();
+      await wipeP;
+      expect(
+        (await importLocalMaterial(dir, store, { fileName: "notes.md", mimeType: "text/markdown", content: "# Week 1", isBase64: false }))
+          .downloadState,
+      ).toBe("indexed");
+    });
   });
 
   it("stops on abort without marking the row error, while keeping a joined manual download alive", async () => {
