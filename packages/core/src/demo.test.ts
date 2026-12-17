@@ -36,7 +36,7 @@ describe("demo semester integrity", () => {
     const demo = createDemoSemester(nows[0]);
     for (const change of demo.changes.filter((c) => c.field === "due")) {
       const a = demo.assessments.find((x) => x.id === change.entityId)!;
-      if (a.closesAt) expect(Date.parse(a.closesAt.instant)).toBeGreaterThanOrEqual(Date.parse((change.newValue as { instant: string }).instant));
+      if (a.closesAt?.instant) expect(Date.parse(a.closesAt.instant)).toBeGreaterThanOrEqual(Date.parse((change.newValue as { instant: string }).instant));
     }
   });
 
