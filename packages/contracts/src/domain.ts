@@ -202,6 +202,23 @@ export const GradePlanSchema = z
             .max(100)
             .describe("Course percentage points before bonuses"),
           keepBest: z.number().int().positive().optional(),
+          capPoints: z
+            .number()
+            .min(0)
+            .max(100)
+            .optional()
+            .describe(
+              "Cap this component's earned base course points, including bonus points, before reweighting.",
+            ),
+          passCount: z
+            .strictObject({
+              atLeast: z.number().int().positive().max(200),
+              score: z.number().min(0).max(100),
+            })
+            .optional()
+            .describe(
+              "Independent hurdle: at least this many non-excused items must reach the stated percent, before dropping items.",
+            ),
           items: z
             .array(
               z.object({
@@ -226,6 +243,36 @@ export const GradePlanSchema = z
       )
       .min(1)
       .max(50),
+    alternatives: z
+      .array(
+        z.strictObject({
+          name: z.string().trim().min(1).max(100),
+          weights: z
+            .array(
+              z.strictObject({
+                component: z.string().min(1).max(100),
+                weight: z.number().min(0).max(100),
+              }),
+            )
+            .min(1)
+            .max(50),
+        }),
+      )
+      .max(8)
+      .optional()
+      .describe(
+        "Take the highest total of the base weights and these complete, nonnegative weight schemes. Ties prefer the base, then syllabus order.",
+      ),
+    latePolicy: z
+      .strictObject({
+        components: z.array(z.string().min(1).max(100)).min(1).max(50),
+        graceDays: z.number().int().min(0).max(365),
+        penaltyPerDay: z.number().positive().max(100),
+      })
+      .optional()
+      .describe(
+        "Shared grace-day budget and percentage-point deduction per uncovered day, on explicitly supplied hypothetical late work only.",
+      ),
     minimums: z
       .array(
         z.object({
@@ -240,7 +287,7 @@ export const GradePlanSchema = z
       .max(50)
       .default([]),
   })
-  .superRefine(({ components, minimums }, ctx) => {
+  .superRefine(({ components, minimums, alternatives, latePolicy }, ctx) => {
     const names = new Set(components.map((c) => c.name));
     const titles = components.flatMap((c) => c.items.map((i) => i.title.toLowerCase()));
     const ids = components.flatMap((c) =>
@@ -255,7 +302,31 @@ export const GradePlanSchema = z
       issue("Use distinct components, item titles and assessment IDs.");
     if (Math.abs(components.reduce((s, c) => s + c.weight, 0) - 100) > 0.001)
       issue("Component weights must total 100.");
+    if (
+      new Set(alternatives?.map((s) => s.name.toLowerCase())).size !==
+        (alternatives?.length ?? 0) ||
+      alternatives?.some((s) => s.name.toLowerCase() === "base")
+    )
+      issue("Use distinct alternative names other than Base.");
+    for (const scheme of alternatives ?? []) {
+      const weighted = new Set(scheme.weights.map((w) => w.component));
+      if (
+        weighted.size !== scheme.weights.length ||
+        weighted.size !== names.size ||
+        scheme.weights.some((w) => !names.has(w.component)) ||
+        Math.abs(scheme.weights.reduce((sum, w) => sum + w.weight, 0) - 100) > 0.001
+      )
+        issue("Each alternative must weight every component exactly once and total 100.");
+    }
+    if (
+      latePolicy &&
+      (new Set(latePolicy.components).size !== latePolicy.components.length ||
+        latePolicy.components.some((n) => !names.has(n)))
+    )
+      issue("Late policy must reference distinct existing components.");
     for (const c of components) {
+      if (c.passCount && c.passCount.atLeast > c.items.length)
+        issue("Pass count exceeds listed items.");
       if ((c.keepBest ?? 0) > c.items.length) issue("Cannot keep more items than listed.");
       if (
         c.items.some((i) => i.points !== undefined) &&
@@ -272,6 +343,16 @@ export const GradePlanSchema = z
     }
   });
 export type GradePlan = z.infer<typeof GradePlanSchema>;
+export const LateWorkScenarioSchema = z
+  .array(
+    z.strictObject({
+      title: z.string().trim().min(1).max(240),
+      daysLate: z.number().int().min(0).max(365),
+      graceDays: z.number().int().min(0).max(365),
+    }),
+  )
+  .max(200);
+export type LateWorkScenario = z.infer<typeof LateWorkScenarioSchema>;
 
 export const CourseSyllabusSchema = z.object({
   materialId: z.string().min(1).max(200),
