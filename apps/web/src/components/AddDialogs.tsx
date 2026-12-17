@@ -18,6 +18,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/c
 import { Textarea } from "~/components/ui/textarea";
 import { COURSE_COLOR, cx, makeDueAt, parseScoreInput, submittedLabel } from "~/lib/format";
 import { openExternal } from "~/lib/external";
+import { useRestoreFocusOnUnmount } from "~/lib/focus";
 import { errorMessage } from "~/rpc/client";
 import { useHayzen, useNow, useUi, type EditorRequest } from "~/state/store";
 import { DatePicker, TimeSelect } from "./controls";
@@ -115,6 +116,7 @@ function DeleteButton({ label, onDelete, disabled }: { readonly label: string; r
 /** One dialog for creating and editing tasks and assessments, and for a course's own details. */
 export function AddDialogs() {
   const { addDialog, setAddDialog } = useUi();
+  useRestoreFocusOnUnmount();
   // Keep the last editor on screen while the dialog animates closed.
   const last = useRef<EditorRequest | null>(null);
   if (addDialog) last.current = addDialog;

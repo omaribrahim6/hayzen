@@ -27,9 +27,12 @@ import {
   Sun,
   SunMoon,
   Library,
+  X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { Button } from "~/components/ui/button";
 import { Kbd, KbdGroup } from "~/components/ui/kbd";
+import { useRestoreFocusOnUnmount } from "~/lib/focus";
 import { MOD_KEY } from "~/components/bits";
 import { cx, relativeTime } from "~/lib/format";
 import { NAV_SHORTCUTS } from "~/lib/shortcuts";
@@ -40,7 +43,7 @@ import { useHayzen, useNow, useStudy, useUi } from "~/state/store";
 
 interface Command {
   readonly id: string;
-  readonly group: "Ask" | "Actions" | "Go to" | "Courses" | "Threads" | "Appearance";
+  readonly group: "Best match" | "Ask" | "Actions" | "Go to" | "Courses" | "Threads" | "Appearance";
   readonly label: string;
   readonly hint?: string | undefined;
   readonly icon: ReactNode;
@@ -48,7 +51,7 @@ interface Command {
   readonly run: () => void;
 }
 
-const GROUP_ORDER: ReadonlyArray<Command["group"]> = ["Ask", "Actions", "Go to", "Courses", "Threads", "Appearance"];
+const GROUP_ORDER: ReadonlyArray<Command["group"]> = ["Best match", "Ask", "Actions", "Go to", "Courses", "Threads", "Appearance"];
 
 function score(cmd: Command, q: string): number {
   if (!q) return 1;
@@ -73,6 +76,7 @@ export function CommandPalette({
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
+  useRestoreFocusOnUnmount();
   const listRef = useRef<HTMLDivElement>(null);
   const exportCalendar = useCalendarExportOptional();
 
@@ -297,6 +301,15 @@ export function CommandPalette({
       .filter((x) => x.s > 0)
       .sort((a, b) => (q ? b.s - a.s : 0) || GROUP_ORDER.indexOf(a.c.group) - GROUP_ORDER.indexOf(b.c.group));
     const out: Command[] = [];
+    // A command whose name starts with what was typed ("Calendar", "Add task") runs on Enter;
+    // anything else is a question for Hayzen.
+    const needle = q.toLowerCase();
+    const best = q
+      ? scored
+          .filter((x) => x.c.label.toLowerCase().startsWith(needle))
+          .sort((a, b) => a.c.label.length - b.c.label.length || GROUP_ORDER.indexOf(a.c.group) - GROUP_ORDER.indexOf(b.c.group))[0]?.c
+      : undefined;
+    if (best) out.push({ ...best, group: "Best match" });
     if (q) {
       out.push({
         id: "ask",
@@ -314,7 +327,7 @@ export function CommandPalette({
     const grouped = [...limited].sort(
       (a, b) => GROUP_ORDER.indexOf(a.c.group) - GROUP_ORDER.indexOf(b.c.group) || (q ? b.s - a.s : 0),
     );
-    out.push(...grouped.map((x) => x.c));
+    out.push(...grouped.filter((x) => x.c !== best).map((x) => x.c));
     return out;
   }, [commands, query, navigate, setPaletteOpen]);
 
@@ -446,7 +459,12 @@ function ShortcutsDialog({ open, onOpenChange }: { readonly open: boolean; reado
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Dialog.Popup className="fixed left-1/2 top-[12vh] z-50 w-[min(440px,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-lg/20 outline-none">
-          <Dialog.Title className="border-b border-border/70 px-4 py-3 text-sm font-semibold">Keyboard shortcuts</Dialog.Title>
+          <div className="flex items-center justify-between border-b border-border/70 py-2 pl-4 pr-2">
+            <Dialog.Title className="text-sm font-semibold">Keyboard shortcuts</Dialog.Title>
+            <Dialog.Close render={<Button size="icon-sm" variant="ghost" aria-label="Close" />}>
+              <X />
+            </Dialog.Close>
+          </div>
           <ul className="max-h-[65vh] divide-y divide-border/50 overflow-y-auto">
             {rows.map(([label, keys]) => (
               <li key={label} className="flex items-center justify-between gap-4 px-4 py-2 text-[0.8125rem]">
