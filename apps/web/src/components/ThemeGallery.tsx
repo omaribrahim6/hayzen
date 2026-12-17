@@ -106,7 +106,7 @@ function GalleryCard({ entry, preferred, busy, onUse, onRemove }: {
         {pack.description && <p className="line-clamp-2 text-[0.7rem] leading-snug text-muted-foreground">{pack.description}</p>}
         <div className="mt-auto flex items-center gap-1.5 pt-1.5">
           {!active && (
-            <Button size="xs" variant={installed ? "outline" : "default"} disabled={busy} onClick={onUse}>
+            <Button size="xs" variant={installed ? "outline" : "default"} disabled={busy} onClick={onUse} aria-label={`${installed ? "Use" : "Install"} ${pack.name}`}>
               {installed ? "Use" : "Install"}
             </Button>
           )}

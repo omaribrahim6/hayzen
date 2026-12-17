@@ -2027,7 +2027,7 @@ export default function SettingsPage() {
 
       <nav
         aria-label="Settings sections"
-        className="sticky top-0 z-10 -mx-1 mb-3 flex gap-1 overflow-x-auto border-b border-border/60 bg-background/90 px-1 py-2 backdrop-blur"
+        className="sticky top-0 z-10 -mx-1 mb-3 flex flex-wrap gap-1 border-b border-border/60 bg-background/90 px-1 py-2 backdrop-blur"
       >
         {SECTIONS.filter(([id]) => id !== "updates" || HAS_UPDATER).map(([id, label]) => (
           <button

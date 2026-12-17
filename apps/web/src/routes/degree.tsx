@@ -91,7 +91,7 @@ function ProfileCard() {
   return (
     <div className="card mb-7 overflow-hidden">
       <div className="flex flex-wrap items-start gap-x-6 gap-y-4 px-4 py-4">
-        <div className="flex min-w-0 flex-1 items-start gap-3">
+        <div className="flex min-w-0 flex-1 basis-64 items-start gap-3">
           <span className="grid size-10 flex-none place-items-center rounded-lg bg-brand-soft text-brand-ink">
             <GraduationCap size={18} />
           </span>

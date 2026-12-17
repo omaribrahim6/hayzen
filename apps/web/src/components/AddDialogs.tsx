@@ -63,10 +63,10 @@ function splitDue(due: DueAt | undefined, tz: string): { date: IsoDate | null; t
 
 function Field(props: { readonly label: string; readonly children: ReactNode; readonly className?: string }) {
   return (
-    <div className={cx("space-y-1", props.className)}>
+    <label className={cx("block space-y-1", props.className)}>
       <span className="block text-xs font-medium text-foreground">{props.label}</span>
       {props.children}
-    </div>
+    </label>
   );
 }
 

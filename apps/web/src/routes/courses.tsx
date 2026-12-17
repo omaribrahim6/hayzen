@@ -232,7 +232,7 @@ export default function CoursesPage() {
                   <div className="flex items-start gap-3 px-4 pb-3 pt-3.5">
                     <div className="min-w-0 flex-1">
                       <CourseTag course={course} />
-                      <h2 className="mt-1.5 truncate text-[0.9rem] font-semibold group-hover:text-brand-ink">{course.name}</h2>
+                      <h2 className="mt-1.5 line-clamp-2 text-[0.9rem] font-semibold group-hover:text-brand-ink">{course.name}</h2>
                       <p className="mt-0.5 truncate text-[0.72rem] text-fg-subtle">
                         {course.instructor ?? "Instructor not listed"}
                         {days.length > 0 && (
@@ -268,7 +268,7 @@ export default function CoursesPage() {
                     {next && urgency ? (
                       <div className="flex items-center gap-2">
                         <UrgencyTag urgency={urgency.status} daysUntil={urgency.daysUntil} />
-                        <span className="min-w-0 flex-1 truncate">{next.title}</span>
+                        <span className="min-w-0 flex-1 truncate" title={next.title}>{next.title}</span>
                         <span className="nums flex-none text-fg-subtle">{dueLabel(next.due, now, next.due?.tz)}</span>
                       </div>
                     ) : (
