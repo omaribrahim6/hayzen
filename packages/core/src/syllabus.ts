@@ -401,7 +401,7 @@ export function applyDropRulesToCourse(
   }
 
   const nextGrading: CourseGradingRules = {
-    ...(course.grading ?? {}),
+    ...course.grading,
     categories: nextCategories,
   };
   return {

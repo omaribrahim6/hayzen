@@ -36,7 +36,6 @@ import {
 import { useAttachToAi } from "~/components/chat/ComposerContextChips";
 import { CourseTag } from "~/components/bits";
 import { Button } from "~/components/ui/button";
-import { Switch } from "~/components/ui/switch";
 import { cx, relativeTime } from "~/lib/format";
 import {
   ANNOTATION_TONE,

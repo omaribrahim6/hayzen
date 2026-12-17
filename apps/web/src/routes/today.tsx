@@ -13,7 +13,7 @@ import {
   type RankedAssessment,
 } from "@hayzen/core";
 import { Link } from "@tanstack/react-router";
-import { AlertTriangle, CircleCheck, ExternalLink, Inbox, Sparkles } from "lucide-react";
+import { AlertTriangle, CircleCheck, ExternalLink, Sparkles } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import {
   CourseTag,

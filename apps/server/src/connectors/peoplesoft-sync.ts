@@ -60,7 +60,7 @@ type Origin = { readonly origin: string; readonly componentBase: string };
 /** Same-origin path under `componentBase` for a component name or a form action; null when it points anywhere else. */
 export function peopleSoftPath(cfg: Origin, target: string): string | null {
   const raw = target.trim();
-  if (!raw || /[\u0000-\u001f\u007f]/.test(raw) || /^(?:\/\/|\/\\|\\)/.test(raw)) return null;
+  if (!raw || /\p{Cc}/u.test(raw) || /^(?:\/\/|\/\\|\\)/.test(raw)) return null;
   let url: URL;
   try {
     url =

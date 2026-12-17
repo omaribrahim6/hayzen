@@ -22,10 +22,6 @@ import { compactJsonSchema } from "./schema-compact.js";
 
 afterEach(() => cleanupTempDirs());
 
-const CONCRETE_TOOLS = HAYZEN_TOOLS.filter(
-  (t) => t.name !== "tool_search" && t.name !== "tool_call",
-);
-
 describe("compactJsonSchema", () => {
   it("strips Zod JSON Schema verbosity models don't need", () => {
     const raw = {

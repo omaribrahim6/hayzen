@@ -80,7 +80,7 @@ export function isTrustedRendererOrigin(candidate: string | undefined, devUrl?: 
 export function validateExternalHttpUrl(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 2048 || /[\u0000-\u001f\u007f]/.test(trimmed)) return null;
+  if (!trimmed || trimmed.length > 2048 || /\p{Cc}/u.test(trimmed)) return null;
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;

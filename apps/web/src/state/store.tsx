@@ -1177,9 +1177,10 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
           done: 0,
           total: 1,
         });
-        const conn = await transport.call("brightspace.connect", {
-          ...(settings?.universityId ? { universityId: settings.universityId } : {}),
-        });
+        const conn = await transport.call(
+          "brightspace.connect",
+          settings?.universityId ? { universityId: settings.universityId } : {},
+        );
         if (conn.state !== "connected") throw err;
         setSyncLog([]);
         summary = await runSyncOnce();
@@ -1211,9 +1212,10 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
   const signInAndSync = useCallback(
     async (universityId?: UniversityId): Promise<SyncSummary | null> => {
       const targetUni = universityId ?? settings?.universityId;
-      const conn = await transport.call("brightspace.connect", {
-        ...(targetUni ? { universityId: targetUni } : {}),
-      });
+      const conn = await transport.call(
+        "brightspace.connect",
+        targetUni ? { universityId: targetUni } : {},
+      );
       await refresh();
       if (conn.state !== "connected") return null;
       return syncAll();

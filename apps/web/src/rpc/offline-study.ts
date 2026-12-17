@@ -467,7 +467,7 @@ export class OfflineStudyData {
         const existing = this.materials.get(id);
         const existed = this.materials.delete(id);
         this.pages.delete(id);
-        for (const a of [...this.annotations.values()])
+        for (const a of this.annotations.values())
           if (a.materialId === id) this.annotations.delete(a.id);
         if (existed && existing?.sha256) {
           const stillUsed = [...this.materials.values()].some((m) => m.sha256 === existing.sha256);
@@ -547,7 +547,7 @@ export class OfflineStudyData {
           updatedAt: now,
         };
         this.folders.set(folder.id, folder);
-        for (const m of [...this.materials.values()]) {
+        for (const m of this.materials.values()) {
           if (m.folderId !== folder.id) continue;
           const { courseId: _c, ...rest } = m;
           this.materials.set(m.id, {
@@ -558,7 +558,7 @@ export class OfflineStudyData {
         return done(folder);
       }
       case "folders.delete": {
-        for (const m of [...this.materials.values()]) {
+        for (const m of this.materials.values()) {
           if (m.folderId !== p.id) continue;
           const { folderId: _f, ...rest } = m;
           this.materials.set(m.id, rest);
@@ -585,7 +585,7 @@ export class OfflineStudyData {
         const prev = input.id ? this.annotations.get(input.id) : undefined;
         const tag = input.tag ?? prev?.tag ?? "key";
         const next: MaterialAnnotation = {
-          ...(prev ?? {}),
+          ...prev,
           id: (input.id ?? this.nextId("ann")) as AnnotationId,
           materialId: mat.id,
           pageNumber: input.pageNumber,

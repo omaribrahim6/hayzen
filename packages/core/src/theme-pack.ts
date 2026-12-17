@@ -97,7 +97,13 @@ export function parseThemeColor(value: string): Rgb | null {
   if (!isSafeThemeColor(value)) return null;
   if (value.startsWith("#")) {
     const hex =
-      value.length === 4 ? [...value.slice(1)].map((c) => c + c).join("") : value.slice(1);
+      value.length === 4
+        ? value
+            .slice(1)
+            .split("")
+            .map((c) => c + c)
+            .join("")
+        : value.slice(1);
     const n = Number.parseInt(hex, 16);
     return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 };
   }

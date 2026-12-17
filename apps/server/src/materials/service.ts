@@ -56,7 +56,7 @@ function safeDecodeFileName(raw: string): string {
     decoded = raw;
   }
   return decoded
-    .replace(/[\\/\u0000-\u001f\u007f]+/g, "_")
+    .replace(/[\\/\p{Cc}]+/gu, "_")
     .replace(/\.\./g, "_")
     .trim()
     .slice(0, 260);

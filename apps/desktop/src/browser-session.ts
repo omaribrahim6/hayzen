@@ -372,7 +372,7 @@ export function createElectronBrightspaceBridge(
   };
 
   const destroyAllSyncWindows = (onlyUniversityId?: UniversityId) => {
-    for (const [key, slot] of [...windowSlots.entries()]) {
+    for (const [key, slot] of Array.from(windowSlots.entries())) {
       if (onlyUniversityId && slot.universityId !== onlyUniversityId) continue;
       destroySlot(slot);
       windowSlots.delete(key);

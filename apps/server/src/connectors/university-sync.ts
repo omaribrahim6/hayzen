@@ -62,7 +62,7 @@ function resolveSameOriginPortalPath(
   candidate: string,
 ): string | null {
   const trimmed = candidate.trim();
-  if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) return null;
+  if (!trimmed || /\p{Cc}/u.test(trimmed)) return null;
   if (/^(?:\/\/|\/\\|\\)/.test(trimmed)) return null;
   let expected: URL;
   try {
@@ -364,7 +364,7 @@ export async function syncUniversityAll(deps: {
                   total: 5,
                 });
                 const params = new URLSearchParams({
-                  ...(termForm?.hiddenFields ?? {}),
+                  ...termForm?.hiddenFields,
                   term_in: candidate.code,
                 });
                 let schedRes = await portal(termPostTarget, {

@@ -55,7 +55,7 @@ function sanitizePortalRelativeOrHttpsUrl(raw: string | undefined): string | nul
   if (!raw) return null;
   const decoded = raw.replace(/&amp;/g, "&").trim();
   if (!decoded) return null;
-  if (/[\u0000-\u001f\u007f]/.test(decoded)) return null;
+  if (/\p{Cc}/u.test(decoded)) return null;
   if (/^(?:\/\/|\/\\|\\)/.test(decoded)) return null;
   if (/p_idm_logout|twbkwbis\.p_logout|wsignout/i.test(decoded)) return null;
   if (/^[a-z][a-z0-9+.-]*:/i.test(decoded)) {

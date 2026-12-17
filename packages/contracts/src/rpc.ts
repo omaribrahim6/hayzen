@@ -563,7 +563,7 @@ export const RPC_METHODS = {
         .min(1)
         .max(300)
         .refine(
-          (v) => !/[\\/\u0000-\u001f\u007f]/.test(v) && !v.includes(".."),
+          (v) => !/[\\/\p{Cc}]/u.test(v) && !v.includes(".."),
           "fileName must not contain path separators, '..', or control characters",
         ),
       mimeType: z.string().min(1).max(160),

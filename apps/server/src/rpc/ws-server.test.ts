@@ -153,6 +153,7 @@ describe("loopback RPC frame handling", () => {
         ...stubAi,
         async *streamChat(_input, _signal, options) {
           seen.push(options?.browser);
+          yield* [];
         },
       },
     });

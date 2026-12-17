@@ -344,7 +344,6 @@ export function buildBrightspaceGradingRules(
     const weightSum = weightedItems.reduce((s, i) => s + (i.weight ?? 0), 0);
     const allEqual =
       c.weightDistributionType === 2 ||
-      weightedItems.length === 0 ||
       weightedItems.every(
         (i) => Math.abs((i.weight ?? 0) - (weightedItems[0]!.weight ?? 0)) < 0.05,
       );

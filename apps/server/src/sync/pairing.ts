@@ -131,7 +131,7 @@ function normalizePlatform(raw: string): DevicePlatform {
 function normalizeDeviceName(raw: string): string {
   // Strip control characters; device names are rendered in the desktop UI.
   const clean = raw
-    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/\p{Cc}/gu, "")
     .trim()
     .slice(0, 80);
   if (!clean) throw new HayzenRpcError("Invalid", "Device name is required.");
@@ -417,7 +417,7 @@ export function createPairingService(options: PairingServiceOptions = {}): Pairi
         deviceId: input.deviceId,
         deviceName:
           input.deviceName
-            .replace(/[\u0000-\u001f\u007f]/g, "")
+            .replace(/\p{Cc}/gu, "")
             .trim()
             .slice(0, 80) || input.deviceId,
         panes: panes.data,
@@ -473,7 +473,7 @@ function classifyLanInterface(
   name: string,
   address: string,
 ): { kind: LanAddressKind; label: string; rank: number } {
-  const cleanName = name.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+  const cleanName = name.replace(/\p{Cc}/gu, "").trim();
   if (VIRTUAL_IFACE_RE.test(cleanName)) {
     return { kind: "virtual", label: cleanName || "Virtual", rank: 3 };
   }
