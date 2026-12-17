@@ -77,10 +77,16 @@ function parseUnits(text: string): number {
   return Number.parseFloat(text.trim().replace(/^(\d+),(\d+)$/, "$1.$2"));
 }
 
+const tagBalanceReCache = new Map<string, RegExp>();
+
 /** Inner HTML of an element, balancing nested tags of the same name. */
 function innerHtmlAt(html: string, hit: IdHit): string {
   if (VOID_TAGS.has(hit.tag)) return "";
-  const re = new RegExp(`<(/?)${hit.tag}\\b[^>]*>`, "gi");
+  let re = tagBalanceReCache.get(hit.tag);
+  if (!re) {
+    re = new RegExp(`<(/?)${hit.tag}\\b[^>]*>`, "gi");
+    tagBalanceReCache.set(hit.tag, re);
+  }
   re.lastIndex = hit.openEnd;
   let depth = 1;
   let m: RegExpExecArray | null;

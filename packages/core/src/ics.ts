@@ -77,25 +77,40 @@ function icsRaw(text: string): string {
   return text.replace(/[\u0000-\u001f\u007f]/g, "");
 }
 
+function utf8CharBytes(cp: number): number {
+  if (cp <= 0x7f) return 1;
+  if (cp <= 0x7ff) return 2;
+  if (cp <= 0xffff) return 3;
+  return 4;
+}
+
 /** Folds a content line at 75 octets (RFC 5545 §3.1), never splitting a UTF-8 sequence. */
 export function icsFold(line: string): string {
-  const enc = new TextEncoder();
-  if (enc.encode(line).length <= 75) return line;
-  const out: string[] = [];
-  let current = "";
-  let bytes = 0;
-  for (const ch of line) {
-    const size = enc.encode(ch).length;
-    const limit = out.length === 0 ? 75 : 74; // continuation lines start with a space
-    if (bytes + size > limit) {
-      out.push(current);
-      current = "";
-      bytes = 0;
-    }
-    current += ch;
-    bytes += size;
+  // Fast path: calculate UTF-8 byte length with zero allocations.
+  let totalBytes = 0;
+  for (let i = 0; i < line.length; i++) {
+    const cp = line.codePointAt(i)!;
+    totalBytes += utf8CharBytes(cp);
+    if (cp > 0xffff) i++;
   }
-  out.push(current);
+  if (totalBytes <= 75) return line;
+  const out: string[] = [];
+  let start = 0;
+  let bytes = 0;
+  let limit = 75;
+  for (let i = 0; i < line.length; i++) {
+    const cp = line.codePointAt(i)!;
+    const size = utf8CharBytes(cp);
+    if (bytes + size > limit) {
+      out.push(line.slice(start, i));
+      start = i;
+      bytes = 0;
+      limit = 74; // continuation lines start with a space
+    }
+    bytes += size;
+    if (cp > 0xffff) i++;
+  }
+  out.push(line.slice(start));
   return out.join("\r\n ");
 }
 
@@ -110,12 +125,20 @@ function utcStamp(ms: number): string {
 function offsetMinutes(fmt: Intl.DateTimeFormat, ms: number): number {
   const minuteMs = Math.floor(ms / 60_000) * 60_000;
   const parts = fmt.formatToParts(new Date(minuteMs));
-  const n = (type: Intl.DateTimeFormatPartTypes) =>
-    Number(parts.find((p) => p.type === type)?.value ?? 0);
-  const hour = n("hour") === 24 ? 0 : n("hour");
-  return Math.round(
-    (Date.UTC(n("year"), n("month") - 1, n("day"), hour, n("minute")) - minuteMs) / 60_000,
-  );
+  let year = 0;
+  let month = 1;
+  let day = 1;
+  let hour = 0;
+  let minute = 0;
+  for (const p of parts) {
+    if (p.type === "year") year = Number(p.value);
+    else if (p.type === "month") month = Number(p.value);
+    else if (p.type === "day") day = Number(p.value);
+    else if (p.type === "hour") hour = Number(p.value);
+    else if (p.type === "minute") minute = Number(p.value);
+  }
+  if (hour === 24) hour = 0;
+  return Math.round((Date.UTC(year, month - 1, day, hour, minute) - minuteMs) / 60_000);
 }
 
 function formatOffset(minutes: number): string {
@@ -129,12 +152,18 @@ function wallStamp(ms: number, offset: number): string {
   return utcStamp(ms + offset * 60_000).replace(/Z$/, "");
 }
 
+const icsTimezoneCache = new Map<string, readonly string[]>();
+
 /**
  * VTIMEZONE for `tz` covering whole years `fromYear`..`toYear` (RFC 5545 §3.6.5: every TZID used
  * needs one). Built from the zone's real transitions as Intl reports them, one observance per
  * transition, so it is correct for any IANA zone without shipping tz rules.
  */
 export function icsTimezone(tz: string, fromYear: number, toYear: number): string[] {
+  const cacheKey = `${tz}:${fromYear}:${toYear}`;
+  const cached = icsTimezoneCache.get(cacheKey);
+  if (cached) return [...cached];
+
   const fmt = new Intl.DateTimeFormat("en-US", {
     timeZone: tz,
     year: "numeric",
@@ -146,12 +175,13 @@ export function icsTimezone(tz: string, fromYear: number, toYear: number): strin
   });
   const start = Date.UTC(fromYear, 0, 1);
   const end = Date.UTC(toYear + 1, 0, 1);
-  const DAY = 86_400_000;
+  // Real IANA DST intervals are always months apart; stepping by 14 days cuts formatToParts calls by ~14x.
+  const STEP = 14 * 86_400_000;
   const transitions: { at: number; from: number; to: number }[] = [];
   let prevMs = start;
   let prevOffset = offsetMinutes(fmt, start);
   const initial = prevOffset;
-  for (let ms = start + DAY; ms <= end; ms += DAY) {
+  for (let ms = Math.min(end, start + STEP); prevMs < end; ms = Math.min(end, ms + STEP)) {
     const offset = offsetMinutes(fmt, ms);
     if (offset !== prevOffset) {
       // Binary search to the first minute on the new offset.
@@ -178,13 +208,16 @@ export function icsTimezone(tz: string, fromYear: number, toYear: number): strin
       `END:${type}`,
     ];
   };
-  return [
+  const result = [
     "BEGIN:VTIMEZONE",
     `TZID:${tz}`,
     ...observance(start, initial, initial),
     ...transitions.flatMap((t) => observance(t.at, t.from, t.to)),
     "END:VTIMEZONE",
   ];
+  if (icsTimezoneCache.size >= 32) icsTimezoneCache.clear();
+  icsTimezoneCache.set(cacheKey, result);
+  return [...result];
 }
 
 function localStamp(date: IsoDate, time: string): string {

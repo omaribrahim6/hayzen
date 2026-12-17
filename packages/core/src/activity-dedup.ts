@@ -122,29 +122,42 @@ const ACTIVITY_RANK: Readonly<Record<SyncedActivity, number>> = { dropbox: 0, qu
 interface Group {
   readonly identity: string;
   readonly members: ActivityCandidate[];
+  readonly memberDueMs: number[];
   readonly gradeItems: Set<string>;
 }
 
-function fits(group: Group, item: ActivityCandidate, identity: string): boolean {
-  if (group.identity !== identity) return false;
+function fits(group: Group, item: ActivityCandidate, itemDueMs: number): boolean {
   if (group.members.some((m) => m.activity === item.activity)) return false;
-  const gradeItems = new Set([...group.gradeItems, ...item.gradeItemIds]);
-  if (gradeItems.size > 1) return false;
-  const due = dueSortKeyMs(item.assessment.due);
-  if (due === Number.MAX_SAFE_INTEGER) return true;
-  return group.members.every((m) => {
-    const other = dueSortKeyMs(m.assessment.due);
-    return other === Number.MAX_SAFE_INTEGER || Math.abs(other - due) <= SAME_WORK_WINDOW_MS;
-  });
+  // Count distinct grade items without allocating a temporary Set
+  let distinctCount = group.gradeItems.size;
+  if (distinctCount > 1) return false;
+  let firstExtra: string | undefined;
+  for (const id of item.gradeItemIds) {
+    if (!group.gradeItems.has(id) && id !== firstExtra) {
+      distinctCount++;
+      if (distinctCount > 1) return false;
+      firstExtra = id;
+    }
+  }
+  if (itemDueMs === Number.MAX_SAFE_INTEGER) return true;
+  for (const other of group.memberDueMs) {
+    if (other !== Number.MAX_SAFE_INTEGER && Math.abs(other - itemDueMs) > SAME_WORK_WINDOW_MS) {
+      return false;
+    }
+  }
+  return true;
 }
 
 const pickDue = (dues: ReadonlyArray<DueAt | undefined>, latest: boolean): DueAt | undefined => {
   let best: DueAt | undefined;
+  let bestMs = 0;
   for (const d of dues) {
     if (!d) continue;
-    if (!best) best = d;
-    else if (latest ? dueSortKeyMs(d) > dueSortKeyMs(best) : dueSortKeyMs(d) < dueSortKeyMs(best))
+    const ms = dueSortKeyMs(d);
+    if (!best || (latest ? ms > bestMs : ms < bestMs)) {
       best = d;
+      bestMs = ms;
+    }
   }
   return best;
 };
@@ -243,23 +256,30 @@ export function mergeActivityDuplicates(items: ReadonlyArray<ActivityCandidate>)
   readonly assessments: Assessment[];
   readonly absorbed: ReadonlyArray<{ readonly id: AssessmentId; readonly into: AssessmentId }>;
 } {
-  const groups: Group[] = [];
+  const groupsByIdentity = new Map<string, Group[]>();
   const groupOf = new Map<ActivityCandidate, Group>();
   const ordered = [...items].sort((a, b) => ACTIVITY_RANK[a.activity] - ACTIVITY_RANK[b.activity]);
   for (const item of ordered) {
     const identity = activityIdentity(item.assessment.rawTitle ?? item.assessment.title);
-    const group = identity ? groups.find((g) => fits(g, item, identity)) : undefined;
+    const dueMs = dueSortKeyMs(item.assessment.due);
+    const bucket = identity ? groupsByIdentity.get(identity) : undefined;
+    const group = bucket?.find((g) => fits(g, item, dueMs));
     if (group) {
       group.members.push(item);
+      group.memberDueMs.push(dueMs);
       for (const id of item.gradeItemIds) group.gradeItems.add(id);
       groupOf.set(item, group);
     } else {
       const fresh: Group = {
         identity: identity ?? "",
         members: [item],
+        memberDueMs: [dueMs],
         gradeItems: new Set(item.gradeItemIds),
       };
-      if (identity) groups.push(fresh);
+      if (identity) {
+        if (bucket) bucket.push(fresh);
+        else groupsByIdentity.set(identity, [fresh]);
+      }
       groupOf.set(item, fresh);
     }
   }

@@ -248,21 +248,30 @@ export function evaluateCourseGrades(
   const uncategorizedWeighted = uncategorized.filter((a) => a.weight !== null && a.weight > 0);
   const uncategorizedUnweighted = uncategorized.filter((a) => a.weight === null || a.weight <= 0);
 
+  const flatBase = categoryMode ? null : flatGradeSummary(assessments, target);
   const totalWeight = categoryMode
     ? categories.reduce((sum, c) => sum + c.weight, 0) +
       uncategorizedWeighted.reduce((sum, a) => sum + (a.weight ?? 0), 0)
-    : flatGradeSummary(assessments, target).totalWeight;
+    : flatBase!.totalWeight;
   let complete = categoryMode
     ? Math.abs(totalWeight - 100) < 0.0001 && activeAssessments.length > 0
-    : flatGradeSummary(assessments, target).complete;
+    : flatBase!.complete;
 
+  const categoryById = new Map(categories.map((c) => [c.id, c]));
+  const itemsByCategory = new Map<string, Assessment[]>();
   if (categoryMode) {
+    for (const c of categories) itemsByCategory.set(c.id, []);
+    for (const a of activeAssessments) {
+      if (a.categoryId !== undefined) {
+        itemsByCategory.get(a.categoryId)?.push(a);
+      }
+    }
     if (uncategorizedUnweighted.length > 0) {
       complete = false;
       notes.push("Assign every assessment to a grading category.");
     }
     for (const c of categories) {
-      const items = activeAssessments.filter((a) => a.categoryId === c.id);
+      const items = itemsByCategory.get(c.id) ?? [];
       if (items.length <= c.dropLowest) {
         complete = false;
         notes.push(`${c.name} needs more items than its drop count.`);
@@ -321,23 +330,27 @@ export function evaluateCourseGrades(
     let points = 0;
     if (categoryMode) {
       for (const c of categories) {
-        const items = activeAssessments.filter((a) => a.categoryId === c.id);
+        const items = itemsByCategory.get(c.id) ?? [];
+        if (items.length === 0) continue;
         if (c.itemWeighting === "weighted") {
-          points +=
-            (items.reduce(
-              (sum, a) => sum + (valueOf(a, openScore) * (a.categoryWeight ?? 0)) / 100,
-              0,
-            ) *
-              c.weight) /
-            100;
+          let sum = 0;
+          for (const a of items) {
+            sum += (valueOf(a, openScore) * (a.categoryWeight ?? 0)) / 100;
+          }
+          points += (sum * c.weight) / 100;
+        } else if (c.dropLowest === 0) {
+          let sum = 0;
+          for (const a of items) sum += valueOf(a, openScore);
+          points += ((sum / items.length) * c.weight) / 100;
         } else {
-          const scores = items
-            .map((a) => valueOf(a, openScore))
-            .sort((a, b) => a - b)
-            .slice(c.dropLowest);
-          if (scores.length > 0) {
-            const avg = scores.reduce((sum, s) => sum + s, 0) / scores.length;
-            points += (avg * c.weight) / 100;
+          const scores = new Array<number>(items.length);
+          for (let i = 0; i < items.length; i++) scores[i] = valueOf(items[i]!, openScore);
+          scores.sort((a, b) => a - b);
+          const kept = scores.length - c.dropLowest;
+          if (kept > 0) {
+            let sum = 0;
+            for (let i = c.dropLowest; i < scores.length; i++) sum += scores[i]!;
+            points += ((sum / kept) * c.weight) / 100;
           }
         }
       }
@@ -345,10 +358,9 @@ export function evaluateCourseGrades(
         points += ((a.weight ?? 0) * valueOf(a, openScore)) / 100;
       }
     } else {
-      points = activeAssessments.reduce(
-        (sum, a) => sum + ((a.weight ?? 0) * valueOf(a, openScore)) / 100,
-        0,
-      );
+      for (const a of activeAssessments) {
+        points += ((a.weight ?? 0) * valueOf(a, openScore)) / 100;
+      }
     }
     return points;
   };
@@ -361,7 +373,7 @@ export function evaluateCourseGrades(
   const droppedAssessmentIds: AssessmentId[] = [];
   if (categoryMode) {
     for (const c of categories) {
-      const all = activeAssessments.filter((a) => a.categoryId === c.id);
+      const all = itemsByCategory.get(c.id) ?? [];
       if (all.length > 0) {
         if (c.itemWeighting === "weighted") {
           const done = all.filter((a) => isResolvedScore(a));
@@ -397,9 +409,8 @@ export function evaluateCourseGrades(
       }
     }
   } else {
-    const base = flatGradeSummary(assessments, target);
-    gradedWeight = base.gradedWeight;
-    earned = base.earned;
+    gradedWeight = flatBase!.gradedWeight;
+    earned = flatBase!.earned;
   }
 
   const droppedSet = new Set<string>(droppedAssessmentIds);
@@ -456,21 +467,24 @@ export function evaluateCourseGrades(
 
   const effectiveWeight = (a: Assessment): number => {
     if (droppedSet.has(a.id) || a.state === "excused") return 0;
-    const c = categories.find((cat) => cat.id === a.categoryId);
+    const c = a.categoryId !== undefined ? categoryById.get(a.categoryId) : undefined;
     if (categoryMode && c?.itemWeighting === "weighted") {
       return (c.weight * (a.categoryWeight ?? 0)) / 100;
     }
     if (categoryMode && c) {
-      const count = activeAssessments.filter((x) => x.categoryId === c.id).length;
+      const count = itemsByCategory.get(c.id)?.length ?? 0;
       return c.weight / Math.max(1, count - c.dropLowest);
     }
     return a.weight ?? 0;
   };
 
   let heaviestOpen: Assessment | null = null;
+  let heaviestOpenWeight = -1;
   for (const a of open) {
-    if (!heaviestOpen || effectiveWeight(a) > effectiveWeight(heaviestOpen)) {
+    const w = effectiveWeight(a);
+    if (!heaviestOpen || w > heaviestOpenWeight) {
       heaviestOpen = a;
+      heaviestOpenWeight = w;
     }
   }
 
