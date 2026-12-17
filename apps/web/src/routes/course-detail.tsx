@@ -885,6 +885,10 @@ const KIND_PLURAL: Readonly<Record<AssessmentKind, string>> = {
 
 export default function CourseDetailPage() {
   const { courseId } = useParams({ from: "/courses/$courseId" });
+  return <CourseDetail key={courseId} courseId={courseId} />;
+}
+
+function CourseDetail({ courseId }: { readonly courseId: string }) {
   const semester = useSemester();
   const now = useNow();
   const { settings } = useHayzen();
