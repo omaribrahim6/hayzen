@@ -8,7 +8,7 @@ const CHECKBOXES = [
   { match: /no student pii/i, label: "No student PII, credentials, cookies, or tokens committed" },
   {
     match: /verified with/i,
-    label: "Verified with `pnpm typecheck`, `pnpm test`, and `pnpm build`",
+    label: "Verified with `pnpm check` and `pnpm build`",
   },
 ];
 

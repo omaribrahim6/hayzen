@@ -24,4 +24,4 @@ For UI changes, upload before/after screenshots to GitHub (never commit PR-only 
 Confirm that no student PII, student IDs, real grades, cookies, or API tokens appear in code, fixtures, or logs. -->
 
 - [ ] No student PII, credentials, cookies, or tokens committed in code or test fixtures.
-- [ ] Verified with `pnpm typecheck`, `pnpm test`, and `pnpm build` (for affected packages).
+- [ ] Verified with `pnpm check` and `pnpm build`.

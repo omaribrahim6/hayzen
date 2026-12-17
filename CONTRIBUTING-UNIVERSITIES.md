@@ -52,10 +52,9 @@ For a PeopleSoft Campus Solutions school, copy the `uottawa` entry instead: `sis
 prefix you see in Student Center URLs) and component names. Set `failingGrades` / `zeroPointGrades`
 if your school has non-letter failing grades that count in the GPA.
 
-3. Run tests and typecheck:
+3. Run the checks CI runs (format, lint, typecheck, tests). `pnpm fmt` fixes formatting:
    ```bash
-   pnpm typecheck
-   pnpm test
+   pnpm check
    ```
 4. **Never commit personal student data** (student IDs, real grades, names, cookies, or tokens). If you add a custom parser (e.g. for your school's exam schedule page), write unit tests using anonymized fixture HTML in `packages/core/src/`.
 5. Open a Pull Request!

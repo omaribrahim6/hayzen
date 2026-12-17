@@ -34,7 +34,7 @@ Before calling a cross-cutting change done, walk this list:
 
 ## Verifying changes
 
-- Run `pnpm typecheck` and `pnpm test` across affected packages (or the full workspace before pushing).
+- Run `pnpm check` (format check, oxlint with warnings as errors, typecheck, tests) before pushing. `pnpm fmt` fixes formatting.
 - When editing `apps/server`, `apps/desktop`, or `packages/*`, run `pnpm --filter @hayzen/desktop build` so `apps/desktop/dist-electron/{main,preload,sqlite-worker,ai-service,updater}.cjs` stays in sync.
 - When touching packaging or startup, `pnpm dist` builds an installer for your OS into `apps/desktop/release/`; smoke-test it with `HAYZEN_USER_DATA_DIR=<temp dir> HAYZEN_BENCHMARK_EXIT=1` so it never opens real student data.
 - Check startup/memory budgets with `node scripts/profile-memory.mjs` when touching startup paths or SQLite pragmas.

@@ -12,8 +12,7 @@
 git clone https://github.com/omaribrahim6/hayzen.git
 cd hayzen
 pnpm install
-pnpm typecheck
-pnpm test
+pnpm check
 pnpm build
 ```
 
@@ -68,6 +67,9 @@ Contents:
 ## Useful Verification Commands
 
 ```bash
+pnpm check                                     # Everything CI checks except the build: format, lint, typecheck, tests
+pnpm fmt                                       # Format the repo with oxfmt (fixes what fmt:check reports)
+pnpm lint                                      # oxlint; CI fails on any warning
 pnpm typecheck                                 # Typecheck all 5 workspace packages
 pnpm test                                      # Run core + server Vitest suites
 pnpm build                                     # Build contracts, core, server, web, desktop

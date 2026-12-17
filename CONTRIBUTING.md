@@ -17,7 +17,7 @@ Anyone can open issues and PRs. Only the lead maintainer ([@omaribrahim6](https:
 To merge, a PR needs:
 
 - the maintainer's approving review (see [.github/CODEOWNERS](.github/CODEOWNERS)),
-- a passing **Typecheck, Test & Build** check,
+- a passing **Typecheck, Test & Build** check (it also checks formatting and lint),
 - a passing **PR rules** check (see below),
 - a passing **Dependency review** check: no new dependency with a known high or critical vulnerability, and no Playwright, Puppeteer, or other second browser binary,
 - no new high or critical **CodeQL** security alerts,
@@ -67,7 +67,7 @@ When contributing a university parser or bug fix:
 
 In your PR description, explain what changed, how you verified it, and what you observed. `"Tests pass"` alone is not enough.
 
-- Run focused checks: `pnpm typecheck`, `pnpm test`, and `pnpm build` for affected packages.
+- Run `pnpm check` (format, lint, typecheck, and tests, the same as CI) and `pnpm build`. `pnpm fmt` fixes formatting.
 - For UI changes, attach before/after screenshots (or a short recording for motion/interaction changes) directly to the GitHub PR. Never commit PR-only screenshots into git.
 
 ### Conventional commits
