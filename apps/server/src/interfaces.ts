@@ -104,7 +104,10 @@ export interface PortalFetchResult {
 }
 
 export interface BrightspaceBridge {
-  readonly openSignInWindow: (universityId: UniversityId, platform?: ConnectionProvider) => Promise<void>;
+  readonly openSignInWindow: (
+    universityId: UniversityId,
+    platform?: ConnectionProvider,
+  ) => Promise<void>;
   readonly checkSession: (universityId: UniversityId) => Promise<boolean>;
   /** Fast, zero-window cookie-jar check so the app never displays fake green Connected badges after restart. */
   readonly hasSessionCookies?: (universityId: UniversityId) => Promise<boolean>;
@@ -151,7 +154,9 @@ export interface ProposeChangeInput {
 export interface SemesterStore {
   readonly getOrigin: () => Promise<SemesterOrigin>;
   readonly getSemester: () => Promise<SemesterView>;
-  readonly subscribe: (listener: (event: { revision: number; origin: SemesterOrigin }) => void) => () => void;
+  readonly subscribe: (
+    listener: (event: { revision: number; origin: SemesterOrigin }) => void,
+  ) => () => void;
 
   // Courses & Assessments
   readonly updateCourse: (input: {
@@ -295,10 +300,17 @@ export interface SemesterStore {
   // Course Materials, Live Annotations & Flashcards
   readonly listMaterials: (courseId?: CourseId) => Promise<ReadonlyArray<CourseMaterial>>;
   readonly getMaterial: (id: MaterialId) => Promise<CourseMaterial | null>;
-  readonly getMaterialBySha256: (sha256: string, courseId?: CourseId) => Promise<CourseMaterial | null>;
+  readonly getMaterialBySha256: (
+    sha256: string,
+    courseId?: CourseId,
+  ) => Promise<CourseMaterial | null>;
   readonly upsertMaterial: (
     material: CourseMaterial,
-    pages?: ReadonlyArray<{ pageNumber: number; heading?: string | undefined; textContent: string }>,
+    pages?: ReadonlyArray<{
+      pageNumber: number;
+      heading?: string | undefined;
+      textContent: string;
+    }>,
     options?: { readonly notify?: boolean | undefined },
   ) => Promise<CourseMaterial>;
   /** Emits a single semester revision event for any earlier silent `upsertMaterial(..., { notify: false })` writes. */
@@ -347,7 +359,10 @@ export interface SemesterStore {
     id: AnnotationId,
     deviceId?: string,
   ) => Promise<{ deleted: boolean; op?: AnnotationOp | undefined }>;
-  readonly listAnnotationOps: (sinceSeq: number, materialId?: MaterialId) => Promise<ReadonlyArray<AnnotationOp>>;
+  readonly listAnnotationOps: (
+    sinceSeq: number,
+    materialId?: MaterialId,
+  ) => Promise<ReadonlyArray<AnnotationOp>>;
   readonly subscribeAnnotations: (listener: (op: AnnotationOp) => void) => () => void;
 
   readonly listFlashcards: (filter?: {
@@ -375,9 +390,7 @@ export interface SemesterStore {
 export interface AiService {
   readonly listProviders: () => Promise<ReadonlyArray<ProviderConfig>>;
   readonly saveProvider: (input: SaveProviderInput) => Promise<ProviderConfig>;
-  readonly testProvider: (
-    id: AiProviderId,
-  ) => Promise<RpcOutput<"ai.provider.test">>;
+  readonly testProvider: (id: AiProviderId) => Promise<RpcOutput<"ai.provider.test">>;
   readonly removeProvider: (id: AiProviderId) => Promise<ProviderConfig>;
   readonly chatGptStatus: () => Promise<ChatGptAuthStatus>;
   readonly chatGptSignIn: () => Promise<ChatGptAuthStatus>;

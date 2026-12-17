@@ -25,8 +25,14 @@ export function parseWindowBounds(raw: string): WindowBounds {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return { width: DEFAULT_WIDTH, height: DEFAULT_HEIGHT };
     }
-    const rawW = typeof parsed.width === "number" && Number.isFinite(parsed.width) ? parsed.width : DEFAULT_WIDTH;
-    const rawH = typeof parsed.height === "number" && Number.isFinite(parsed.height) ? parsed.height : DEFAULT_HEIGHT;
+    const rawW =
+      typeof parsed.width === "number" && Number.isFinite(parsed.width)
+        ? parsed.width
+        : DEFAULT_WIDTH;
+    const rawH =
+      typeof parsed.height === "number" && Number.isFinite(parsed.height)
+        ? parsed.height
+        : DEFAULT_HEIGHT;
     const width = Math.min(MAX_DIMENSION, Math.max(MIN_WIDTH, Math.round(rawW)));
     const height = Math.min(MAX_DIMENSION, Math.max(MIN_HEIGHT, Math.round(rawH)));
     const hasCoords =
@@ -37,7 +43,9 @@ export function parseWindowBounds(raw: string): WindowBounds {
     return {
       width,
       height,
-      ...(hasCoords ? { x: Math.round(parsed.x as number), y: Math.round(parsed.y as number) } : {}),
+      ...(hasCoords
+        ? { x: Math.round(parsed.x as number), y: Math.round(parsed.y as number) }
+        : {}),
       ...(typeof parsed.maximized === "boolean" ? { maximized: parsed.maximized } : {}),
     };
   } catch {
@@ -51,7 +59,12 @@ export function isTrustedRendererOrigin(candidate: string | undefined, devUrl?: 
     const parsed = new URL(candidate);
     // Custom schemes like `app:` have `parsed.origin === "null"` under Node's WHATWG URL parser,
     // so check protocol + host explicitly instead of `parsed.origin === "app://hayzen"`.
-    if (parsed.protocol === "app:" && parsed.host === "hayzen" && !parsed.username && !parsed.password) {
+    if (
+      parsed.protocol === "app:" &&
+      parsed.host === "hayzen" &&
+      !parsed.username &&
+      !parsed.password
+    ) {
       return true;
     }
     if (devUrl) {
@@ -85,7 +98,10 @@ export type AppProtocolResolution =
  * Resolves an `app://hayzen/...` request to a file inside `webDist`, preventing path traversal,
  * null-byte tricks, and cross-drive escapes, with SPA fallback to `index.html`.
  */
-export function resolveAppProtocolPath(webDistDir: string, requestUrl: string): AppProtocolResolution {
+export function resolveAppProtocolPath(
+  webDistDir: string,
+  requestUrl: string,
+): AppProtocolResolution {
   let url: URL;
   try {
     url = new URL(requestUrl);

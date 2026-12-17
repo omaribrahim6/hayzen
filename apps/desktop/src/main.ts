@@ -2,7 +2,18 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, isAbsolute, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, ipcMain, Menu, nativeTheme, net, Notification, protocol, shell, type IpcMainInvokeEvent } from "electron";
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  Menu,
+  nativeTheme,
+  net,
+  Notification,
+  protocol,
+  shell,
+  type IpcMainInvokeEvent,
+} from "electron";
 import {
   NOTIFICATION_ROUTE_PATTERN,
   PROTOCOL_VERSION,
@@ -34,7 +45,9 @@ const bootStartMs = performance.now();
 const userDataOverride = process.env.HAYZEN_USER_DATA_DIR;
 app.setPath(
   "userData",
-  userDataOverride && isAbsolute(userDataOverride) ? userDataOverride : join(app.getPath("appData"), "@hayzen", "desktop"),
+  userDataOverride && isAbsolute(userDataOverride)
+    ? userDataOverride
+    : join(app.getPath("appData"), "@hayzen", "desktop"),
 );
 
 // Trim unused Chromium background subsystems (spare idle renderer, BFCache DOM snapshots,
@@ -106,7 +119,8 @@ let serverInstance: HayzenServerInstance | null = null;
 // Windows attributes toasts to the AppUserModelId; installers register "ca.hayzen.desktop" (the
 // electron-builder appId) on the Start Menu shortcut. Dev runs use the exe path so toasts still show.
 // Same idea as t3code apps/desktop/src/app/DesktopAppIdentity.ts.
-if (process.platform === "win32") app.setAppUserModelId(app.isPackaged ? "ca.hayzen.desktop" : process.execPath);
+if (process.platform === "win32")
+  app.setAppUserModelId(app.isPackaged ? "ca.hayzen.desktop" : process.execPath);
 
 /**
  * Notifications still on screen. Electron drops click handlers of a garbage-collected
@@ -320,7 +334,8 @@ async function createMainWindow(): Promise<BrowserWindow> {
     win.show();
     if (process.env.HAYZEN_BENCHMARK_EXIT === "1") {
       setTimeout(async () => {
-        const result = await win.webContents.executeJavaScript(`
+        const result = await win.webContents
+          .executeJavaScript(`
           new Promise(resolve => {
             const deadline = Date.now() + 15_000;
             function check() {
@@ -332,7 +347,8 @@ async function createMainWindow(): Promise<BrowserWindow> {
             }
             check();
           })
-        `).catch(() => "renderer failed");
+        `)
+          .catch(() => "renderer failed");
         if (result !== "ready") {
           console.error(`Hayzen did not reach setup or the workspace (${result}).`);
           app.exit(1);
@@ -343,9 +359,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
         if (capturePath && !win.isDestroyed()) {
           const route = process.env.HAYZEN_CAPTURE_ROUTE;
           if (route) {
-            await win.webContents.executeJavaScript(
-              `location.hash = ${JSON.stringify(route)};`,
-            );
+            await win.webContents.executeJavaScript(`location.hash = ${JSON.stringify(route)};`);
             await new Promise((r) => setTimeout(r, 900));
           }
           const image = await win.webContents.capturePage();
@@ -416,7 +430,9 @@ if (!gotLock) {
       win.webContents.on("did-start-navigation", (_event, _url, inplace, main) => {
         if (main && !inplace && mainWindow === win) studyBrowser.reset();
       });
-      win.once("closed", () => { if (!mainWindow || win === mainWindow) studyBrowser.reset(); });
+      win.once("closed", () => {
+        if (!mainWindow || win === mainWindow) studyBrowser.reset();
+      });
     });
     const allowedOrigins = ["app://hayzen"];
     if (isDev) {
@@ -475,7 +491,8 @@ if (!gotLock) {
       dataDir,
       // Close SQLite and the RPC server before the installer replaces the app files.
       beforeInstall: async () => {
-        const srv = serverInstance ?? (serverPromise ? await serverPromise.catch(() => null) : null);
+        const srv =
+          serverInstance ?? (serverPromise ? await serverPromise.catch(() => null) : null);
         serverInstance = null;
         serverPromise = null;
         await srv?.close();

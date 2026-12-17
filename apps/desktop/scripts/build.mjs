@@ -43,7 +43,9 @@ const workerOnlySqlitePlugin = {
   name: "hayzen-worker-only-sqlite",
   setup(b) {
     b.onResolve({ filter: /^\.\.\/db\/sqlite-engine\.js$/ }, (args) =>
-      args.importer.includes("sqlite-store") ? { path: "hayzen-sqlite-stub", namespace: "hayzen-stub" } : undefined,
+      args.importer.includes("sqlite-store")
+        ? { path: "hayzen-sqlite-stub", namespace: "hayzen-stub" }
+        : undefined,
     );
     b.onLoad({ filter: /.*/, namespace: "hayzen-stub" }, () => ({
       contents: `export class SqliteEngine { constructor() { throw new Error("SQLite must run in sqlite-worker.cjs in desktop builds."); } }`,
@@ -105,7 +107,13 @@ await Promise.all([
     sourcemap: true,
     minify: true,
     external,
-    plugins: [lazyAiExternalPlugin, lazyUpdaterExternalPlugin, workerOnlySqlitePlugin, sharedZodExternalPlugin, englishOnlyZodLocalesPlugin],
+    plugins: [
+      lazyAiExternalPlugin,
+      lazyUpdaterExternalPlugin,
+      workerOnlySqlitePlugin,
+      sharedZodExternalPlugin,
+      englishOnlyZodLocalesPlugin,
+    ],
     entryPoints: [resolve(desktopDir, "src/main.ts")],
     outfile: resolve(outDir, "main.cjs"),
   }),
@@ -157,4 +165,6 @@ await Promise.all([
   }),
 ]);
 
-console.log("Built apps/desktop/dist-electron/{main,preload,sqlite-worker,ai-service,updater,zod}.cjs");
+console.log(
+  "Built apps/desktop/dist-electron/{main,preload,sqlite-worker,ai-service,updater,zod}.cjs",
+);

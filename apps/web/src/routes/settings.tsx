@@ -90,7 +90,14 @@ import { modelFullName } from "~/components/chat/modelName";
 import { isReady, useProviderList } from "~/components/chat/providers";
 import { providerList } from "~/components/chat/providerList";
 import { useThemeGallery } from "~/lib/useThemeGallery";
-import { themePreference, useHayzen, useNow, useSyncProgress, useUi, type ThemePreference } from "~/state/store";
+import {
+  themePreference,
+  useHayzen,
+  useNow,
+  useSyncProgress,
+  useUi,
+  type ThemePreference,
+} from "~/state/store";
 
 const SECTIONS = [
   ["appearance", "Appearance"],
@@ -180,14 +187,20 @@ function FieldBlock(props: {
     <label className="block space-y-1">
       <span className="block text-xs font-medium text-foreground">{props.label}</span>
       {props.children}
-      {props.hint && <span className="block text-[0.7rem] text-muted-foreground">{props.hint}</span>}
+      {props.hint && (
+        <span className="block text-[0.7rem] text-muted-foreground">{props.hint}</span>
+      )}
     </label>
   );
 }
 
 // ── Appearance ───────────────────────────────────────────────────────────────
 // Modelled on t3code's Settings → Appearance: a palette, light/dark/system, contrast and text size.
-const MODES: ReadonlyArray<{ readonly value: ThemePreference; readonly label: string; readonly icon: ReactNode }> = [
+const MODES: ReadonlyArray<{
+  readonly value: ThemePreference;
+  readonly label: string;
+  readonly icon: ReactNode;
+}> = [
   { value: "light", label: "Light", icon: <Sun /> },
   { value: "dark", label: "Dark", icon: <Moon /> },
   { value: "system", label: "System", icon: <Monitor /> },
@@ -197,7 +210,11 @@ const MODES: ReadonlyArray<{ readonly value: ThemePreference; readonly label: st
 function Segmented<T extends string>(props: {
   readonly label: string;
   readonly value: T | undefined;
-  readonly options: ReadonlyArray<{ readonly value: T; readonly label: string; readonly icon?: ReactNode }>;
+  readonly options: ReadonlyArray<{
+    readonly value: T;
+    readonly label: string;
+    readonly icon?: ReactNode;
+  }>;
   readonly onChange: (value: T) => void;
   readonly disabled?: boolean;
 }) {
@@ -212,7 +229,12 @@ function Segmented<T extends string>(props: {
       }}
     >
       {props.options.map((o) => (
-        <ToggleGroupItem key={o.value} value={o.value} aria-label={o.label} className="gap-1.5 px-2.5 text-xs [&_svg]:size-3.5">
+        <ToggleGroupItem
+          key={o.value}
+          value={o.value}
+          aria-label={o.label}
+          className="gap-1.5 px-2.5 text-xs [&_svg]:size-3.5"
+        >
           {o.icon}
           {o.label}
         </ToggleGroupItem>
@@ -224,14 +246,20 @@ function Segmented<T extends string>(props: {
 function ThemePreview({ swatch }: { readonly swatch: ThemeSwatch }) {
   return (
     <div className="flex h-16 gap-1.5 p-2" style={{ background: swatch.canvas }}>
-      <span className="flex w-6 flex-col gap-1 rounded-sm p-1" style={{ background: `color-mix(in oklab, ${swatch.ink} 5%, ${swatch.canvas})` }}>
+      <span
+        className="flex w-6 flex-col gap-1 rounded-sm p-1"
+        style={{ background: `color-mix(in oklab, ${swatch.ink} 5%, ${swatch.canvas})` }}
+      >
         <span className="h-1 rounded-full" style={{ background: swatch.accent }} />
         <span className="h-1 rounded-full opacity-30" style={{ background: swatch.ink }} />
         <span className="h-1 rounded-full opacity-30" style={{ background: swatch.ink }} />
       </span>
       <span
         className="flex flex-1 flex-col justify-between rounded-sm p-1.5"
-        style={{ background: swatch.card, boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${swatch.ink} 12%, transparent)` }}
+        style={{
+          background: swatch.card,
+          boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${swatch.ink} 12%, transparent)`,
+        }}
       >
         <span className="h-1.5 w-2/3 rounded-full opacity-80" style={{ background: swatch.ink }} />
         <span className="h-1 w-1/2 rounded-full opacity-30" style={{ background: swatch.ink }} />
@@ -243,7 +271,9 @@ function ThemePreview({ swatch }: { readonly swatch: ThemeSwatch }) {
 
 /** When the theme in use only comes in one appearance, the Mode row says so. */
 function activePackModes(settings: ReturnType<typeof useHayzen>["settings"]): string | null {
-  const pack = settings?.themePackId ? settings.installedThemes.find((p) => p.id === settings.themePackId) : undefined;
+  const pack = settings?.themePackId
+    ? settings.installedThemes.find((p) => p.id === settings.themePackId)
+    : undefined;
   if (!pack || (pack.light && pack.dark)) return null;
   return `${pack.name} only comes in ${pack.dark ? "dark" : "light"}. Your choice here returns with any other theme.`;
 }
@@ -258,12 +288,21 @@ function Appearance({ onError }: { readonly onError: (m: string | null) => void 
   const themeId = settings?.themeId ?? "hayzen";
   const { pickStockPalette } = useThemeGallery();
   // Stock previews show the student's own preference, even while a one-mode theme pack forces the other.
-  const preferred: "light" | "dark" = mode === "system" ? (window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark") : mode;
+  const preferred: "light" | "dark" =
+    mode === "system"
+      ? window.matchMedia?.("(prefers-color-scheme: light)").matches
+        ? "light"
+        : "dark"
+      : mode;
   const packInUse = Boolean(settings?.themePackId);
 
   return (
     <>
-      <div role="radiogroup" aria-label="Palette" className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+      <div
+        role="radiogroup"
+        aria-label="Palette"
+        className="grid grid-cols-2 gap-2.5 sm:grid-cols-4"
+      >
         {THEME_PRESETS.map((t) => {
           const active = !packInUse && themeId === t.id;
           return (
@@ -279,12 +318,18 @@ function Appearance({ onError }: { readonly onError: (m: string | null) => void 
               }}
               className={cx(
                 "cursor-pointer overflow-hidden rounded-xl border bg-card/50 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                active ? "border-primary ring-1 ring-primary" : "border-border/60 hover:border-border",
+                active
+                  ? "border-primary ring-1 ring-primary"
+                  : "border-border/60 hover:border-border",
               )}
             >
               <ThemePreview swatch={preferred === "dark" ? t.dark : t.light} />
               <div className="flex items-center gap-1.5 border-t border-border/50 px-2.5 py-1.5 text-xs font-medium text-foreground">
-                <span aria-hidden className="size-2.5 rounded-full" style={{ background: (preferred === "dark" ? t.dark : t.light).accent }} />
+                <span
+                  aria-hidden
+                  className="size-2.5 rounded-full"
+                  style={{ background: (preferred === "dark" ? t.dark : t.light).accent }}
+                />
                 {t.label}
                 {active && <Check className="ml-auto size-3.5 text-primary" />}
               </div>
@@ -297,9 +342,18 @@ function Appearance({ onError }: { readonly onError: (m: string | null) => void 
         <SettingsRow
           title="Mode"
           description={
-            activePackModes(settings) ?? "System follows your computer's light or dark setting as it changes."
+            activePackModes(settings) ??
+            "System follows your computer's light or dark setting as it changes."
           }
-          control={<Segmented label="Mode" value={settings ? mode : undefined} options={MODES} disabled={!settings} onChange={(v) => patch({ theme: v })} />}
+          control={
+            <Segmented
+              label="Mode"
+              value={settings ? mode : undefined}
+              options={MODES}
+              disabled={!settings}
+              onChange={(v) => patch({ theme: v })}
+            />
+          }
         />
         <SettingsRow
           title="Contrast"
@@ -408,7 +462,9 @@ function Notifications({ onError }: { readonly onError: (m: string | null) => vo
         if (sentTimer.current) clearTimeout(sentTimer.current);
         sentTimer.current = setTimeout(() => setTestSent(false), 2400);
       } else {
-        setLocalError("Your system didn't show the notification. Check that notifications are allowed for Hayzen in your OS settings.");
+        setLocalError(
+          "Your system didn't show the notification. Check that notifications are allowed for Hayzen in your OS settings.",
+        );
       }
     } catch (e) {
       setLocalError(errorMessage(e));
@@ -434,7 +490,12 @@ function Notifications({ onError }: { readonly onError: (m: string | null) => vo
           control={
             <>
               {on && mode === "live" && (
-                <Button size="sm" variant="outline" disabled={testing} onClick={() => void sendTest()}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={testing}
+                  onClick={() => void sendTest()}
+                >
                   {testSent ? <Check className="text-success" /> : <Bell />}
                   {testSent ? "Sent" : testing ? "Sending…" : "Send test"}
                 </Button>
@@ -484,7 +545,11 @@ function Notifications({ onError }: { readonly onError: (m: string | null) => vo
                         type="button"
                         aria-pressed={active}
                         disabled={disabled}
-                        onClick={() => patchPrefs({ deadlineLeads: toggleDeadlineLead(prefs.deadlineLeads, opt.minutes) })}
+                        onClick={() =>
+                          patchPrefs({
+                            deadlineLeads: toggleDeadlineLead(prefs.deadlineLeads, opt.minutes),
+                          })
+                        }
                         className={cx(
                           "nums cursor-pointer rounded-md border px-2 py-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45",
                           active
@@ -496,7 +561,9 @@ function Notifications({ onError }: { readonly onError: (m: string | null) => vo
                       </button>
                     );
                   })}
-                  <span className="ml-1 text-[0.7rem] text-muted-foreground">Up to {MAX_DEADLINE_LEADS}</span>
+                  <span className="ml-1 text-[0.7rem] text-muted-foreground">
+                    Up to {MAX_DEADLINE_LEADS}
+                  </span>
                 </div>
               )}
             </SettingsRow>
@@ -526,7 +593,8 @@ function Notifications({ onError }: { readonly onError: (m: string | null) => vo
                         disabled={!settings}
                         onValueChange={(v) => {
                           const n = Number(v);
-                          if (Number.isInteger(n) && n >= 5 && n <= 60) patchPrefs({ classLeadMin: n });
+                          if (Number.isInteger(n) && n >= 5 && n <= 60)
+                            patchPrefs({ classLeadMin: n });
                         }}
                       >
                         <SelectTrigger size="sm" aria-label="Class reminder lead time">
@@ -593,7 +661,9 @@ function Notifications({ onError }: { readonly onError: (m: string | null) => vo
                         }}
                       >
                         <SelectTrigger size="sm" aria-label="Morning summary time">
-                          <SelectValue className="nums">{clockLabel(prefs.summaryTime)}</SelectValue>
+                          <SelectValue className="nums">
+                            {clockLabel(prefs.summaryTime)}
+                          </SelectValue>
                         </SelectTrigger>
                         <SelectPopup>
                           {summaryClockOptions.map((t) => (
@@ -633,7 +703,9 @@ function Notifications({ onError }: { readonly onError: (m: string | null) => vo
                           }}
                         >
                           <SelectTrigger size="sm" aria-label="Quiet hours start">
-                            <SelectValue className="nums">{clockLabel(prefs.quietStart)}</SelectValue>
+                            <SelectValue className="nums">
+                              {clockLabel(prefs.quietStart)}
+                            </SelectValue>
                           </SelectTrigger>
                           <SelectPopup>
                             {quietStartOptions.map((t) => (
@@ -698,7 +770,8 @@ function Notifications({ onError }: { readonly onError: (m: string | null) => vo
 
 // ── University ───────────────────────────────────────────────────────────────
 function University({ onError }: { readonly onError: (m: string | null) => void }) {
-  const { settings, updateSettings, semester, transport, syncAll, syncing, refresh, mode } = useHayzen();
+  const { settings, updateSettings, semester, transport, syncAll, syncing, refresh, mode } =
+    useHayzen();
   const { syncProgress } = useSyncProgress();
   const { setConnectOpen } = useUi();
   const navigate = useNavigate();
@@ -711,12 +784,16 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
 
   const visiblePlatforms = PROVIDER_ORDER.filter((p) => {
     if (p === "brightspace") return true;
-    if (p === "banner_sis") return summary?.capabilities.timetable ?? Boolean(connectionOf(semester?.connections, p));
-    if (p === "uachieve_audit") return summary?.capabilities.degreeAudit ?? Boolean(connectionOf(semester?.connections, p));
+    if (p === "banner_sis")
+      return summary?.capabilities.timetable ?? Boolean(connectionOf(semester?.connections, p));
+    if (p === "uachieve_audit")
+      return summary?.capabilities.degreeAudit ?? Boolean(connectionOf(semester?.connections, p));
     return false;
   });
 
-  const anyConnected = visiblePlatforms.some((p) => connectionOf(semester?.connections, p)?.state === "connected");
+  const anyConnected = visiblePlatforms.some(
+    (p) => connectionOf(semester?.connections, p)?.state === "connected",
+  );
 
   const signInPlatform = async (platform: ConnectionProvider) => {
     setSigningInPlatform(platform);
@@ -749,7 +826,9 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
                 onValueChange={(v) => {
                   if (!v) return;
                   onError(null);
-                  updateSettings({ universityId: v as UniversityId }).catch((e) => onError(errorMessage(e)));
+                  updateSettings({ universityId: v as UniversityId }).catch((e) =>
+                    onError(errorMessage(e)),
+                  );
                 }}
               >
                 <SelectTrigger size="sm" aria-label="University">
@@ -791,18 +870,22 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
             ? "waiting_for_signin"
             : isThisSyncing
               ? "syncing"
-              : c?.state ?? "disconnected";
+              : (c?.state ?? "disconnected");
           const needsAction =
             !isThisSyncing &&
             !isThisSigningIn &&
-            (effectiveState === "needs_reauth" || effectiveState === "disconnected" || effectiveState === "error");
+            (effectiveState === "needs_reauth" ||
+              effectiveState === "disconnected" ||
+              effectiveState === "error");
 
           return (
             <div key={p} className="flex flex-wrap items-center gap-3 px-4 py-3">
               <span className={cx("size-2 flex-none rounded-full", stateDot(effectiveState))} />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-medium text-foreground">{PROVIDER_LABEL[p].name}</span>
+                  <span className="text-sm font-medium text-foreground">
+                    {PROVIDER_LABEL[p].name}
+                  </span>
                   <span
                     className={cx(
                       "text-xs",
@@ -878,7 +961,12 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
 
 // ── AI providers ─────────────────────────────────────────────────────────────
 function KeyBadge({ p }: { readonly p: ProviderConfig }) {
-  if (p.unavailable) return <Badge variant="outline" size="sm">Status unavailable</Badge>;
+  if (p.unavailable)
+    return (
+      <Badge variant="outline" size="sm">
+        Status unavailable
+      </Badge>
+    );
   if (!p.requiresKey) {
     return (
       <Badge variant="secondary" size="sm">
@@ -899,7 +987,15 @@ function KeyBadge({ p }: { readonly p: ProviderConfig }) {
 
 type ProviderChanged = (saved?: ProviderConfig) => void;
 
-function DefaultButton({ id, onChanged, onError }: { readonly id: AiProviderId; readonly onChanged: ProviderChanged; readonly onError: (message: string) => void }) {
+function DefaultButton({
+  id,
+  onChanged,
+  onError,
+}: {
+  readonly id: AiProviderId;
+  readonly onChanged: ProviderChanged;
+  readonly onError: (message: string) => void;
+}) {
   const { transport } = useHayzen();
   const [busy, setBusy] = useState(false);
   return (
@@ -910,7 +1006,9 @@ function DefaultButton({ id, onChanged, onError }: { readonly id: AiProviderId; 
       onClick={async () => {
         setBusy(true);
         try {
-          onChanged(await transport.call("ai.provider.save", { id, isDefault: true, enabled: true }));
+          onChanged(
+            await transport.call("ai.provider.save", { id, isDefault: true, enabled: true }),
+          );
         } catch (e) {
           onError(errorMessage(e));
         } finally {
@@ -952,7 +1050,15 @@ function ChatGptCard({
     try {
       const next = await transport.call(method);
       setStatus(next);
-      onChanged(provider && { ...provider, enabled: next.signedIn, hasKey: next.signedIn, accountEmail: next.email, isDefault: next.signedIn && provider.isDefault });
+      onChanged(
+        provider && {
+          ...provider,
+          enabled: next.signedIn,
+          hasKey: next.signedIn,
+          accountEmail: next.email,
+          isDefault: next.signedIn && provider.isDefault,
+        },
+      );
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -988,8 +1094,15 @@ function ChatGptCard({
         <div className="flex flex-wrap items-center gap-2">
           {signedIn ? (
             <>
-              {provider && !provider.isDefault && <DefaultButton id="chatgpt_oauth" onChanged={onChanged} onError={setError} />}
-              <Button size="sm" variant="ghost" disabled={busy} onClick={() => void act("ai.chatgpt.signOut")}>
+              {provider && !provider.isDefault && (
+                <DefaultButton id="chatgpt_oauth" onChanged={onChanged} onError={setError} />
+              )}
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => void act("ai.chatgpt.signOut")}
+              >
                 <LogOut /> Sign out
               </Button>
             </>
@@ -1021,7 +1134,13 @@ const PROVIDER_BLURB: Partial<Record<AiProviderId, string>> = {
   gemini: "Google Gemini with your AI Studio API key.",
 };
 
-function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly onChanged: ProviderChanged }) {
+function ProviderCard({
+  p,
+  onChanged,
+}: {
+  readonly p: ProviderConfig;
+  readonly onChanged: ProviderChanged;
+}) {
   const { transport } = useHayzen();
   const [open, setOpen] = useState(p.isDefault);
   const [apiKey, setApiKey] = useState("");
@@ -1040,7 +1159,11 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
     setBaseUrl(p.baseUrl ?? "");
   }, [p.model, p.baseUrl]);
 
-  const dirty = (!p.enabled && !p.requiresKey) || apiKey.length > 0 || model !== p.model || (showBaseUrl && baseUrl !== (p.baseUrl ?? ""));
+  const dirty =
+    (!p.enabled && !p.requiresKey) ||
+    apiKey.length > 0 ||
+    model !== p.model ||
+    (showBaseUrl && baseUrl !== (p.baseUrl ?? ""));
 
   const save = async () => {
     setBusy("save");
@@ -1108,9 +1231,17 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
         className="flex w-full cursor-pointer items-center gap-2.5 px-4 py-3 text-left transition-colors hover:bg-accent/40"
       >
         <ChevronRight
-          className={cx("size-3.5 flex-none text-muted-foreground transition-transform", open && "rotate-90")}
+          className={cx(
+            "size-3.5 flex-none text-muted-foreground transition-transform",
+            open && "rotate-90",
+          )}
         />
-        <span className={cx("size-1.5 flex-none rounded-full", ready ? "bg-success" : "border border-muted-foreground/60")} />
+        <span
+          className={cx(
+            "size-1.5 flex-none rounded-full",
+            ready ? "bg-success" : "border border-muted-foreground/60",
+          )}
+        />
         <ProviderLogo id={p.id} />
         <span className="text-sm font-medium text-foreground">{p.label}</span>
         <KeyBadge p={p} />
@@ -1130,7 +1261,11 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
             {p.requiresKey && (
               <FieldBlock
                 label="API key"
-                hint={p.hasKey ? "A key is saved. Paste a new one to replace it." : "Stored encrypted on this computer. Never shown again."}
+                hint={
+                  p.hasKey
+                    ? "A key is saved. Paste a new one to replace it."
+                    : "Stored encrypted on this computer. Never shown again."
+                }
               >
                 <Input
                   type="password"
@@ -1145,7 +1280,10 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
               </FieldBlock>
             )}
 
-            <FieldBlock label="Default model" hint="You can also switch models per message from the composer.">
+            <FieldBlock
+              label="Default model"
+              hint="You can also switch models per message from the composer."
+            >
               {modelOptions ? (
                 <Select value={model} onValueChange={(v) => v && setModel(v)}>
                   <SelectTrigger size="sm" aria-label="Default model">
@@ -1177,7 +1315,9 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
                   font="mono"
                   value={baseUrl}
                   spellCheck={false}
-                  placeholder={p.id === "ollama" ? "http://127.0.0.1:11434" : "https://api.openai.com/v1"}
+                  placeholder={
+                    p.id === "ollama" ? "http://127.0.0.1:11434" : "https://api.openai.com/v1"
+                  }
                   onChange={(e) => setBaseUrl(e.target.value)}
                 />
               </FieldBlock>
@@ -1187,7 +1327,9 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
           {result && (
             <Alert variant={result.ok ? "success" : "error"}>
               {result.ok ? <CheckCircle2 /> : <AlertCircle />}
-              <AlertTitle>{result.ok ? cli ? "CLI detected" : "Connection works" : "Connection failed"}</AlertTitle>
+              <AlertTitle>
+                {result.ok ? (cli ? "CLI detected" : "Connection works") : "Connection failed"}
+              </AlertTitle>
               <AlertDescription>{result.message}</AlertDescription>
             </Alert>
           )}
@@ -1213,9 +1355,16 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
               {busy === "test" ? <Spinner /> : <Zap />}
               {busy === "test" ? "Testing…" : "Test connection"}
             </Button>
-            {!p.isDefault && ready && <DefaultButton id={p.id} onChanged={onChanged} onError={setError} />}
+            {!p.isDefault && ready && (
+              <DefaultButton id={p.id} onChanged={onChanged} onError={setError} />
+            )}
             {ready && cli && (
-              <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void remove()}>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy !== null}
+                onClick={() => void remove()}
+              >
                 Disable
               </Button>
             )}
@@ -1247,7 +1396,11 @@ const PROVIDER_GROUPS: ReadonlyArray<{
     note: "Use the AI plans you already pay for, through their official CLIs on this computer.",
     ids: ["claude_cli", "agy_cli", "codex_cli"],
   },
-  { title: "Local models", note: "Private and free — nothing leaves this computer.", ids: ["ollama"] },
+  {
+    title: "Local models",
+    note: "Private and free — nothing leaves this computer.",
+    ids: ["ollama"],
+  },
   {
     title: "API keys",
     note: "Bring your own key. Stored encrypted with your OS keychain.",
@@ -1274,12 +1427,14 @@ function AiProviders() {
   return (
     <div className="space-y-4">
       <ChatGptCard provider={chatgpt} onChanged={load} />
-      {(error || providers?.some(p => p.unavailable)) && (
+      {(error || providers?.some((p) => p.unavailable)) && (
         <Alert variant="error">
           <AlertCircle />
           <AlertDescription>
             {error ?? "Couldn't check some connections."}{" "}
-            <button type="button" className="underline" onClick={() => void load()}>Retry</button>
+            <button type="button" className="underline" onClick={() => void load()}>
+              Retry
+            </button>
           </AlertDescription>
         </Alert>
       )}
@@ -1489,12 +1644,8 @@ function DevicesGroup() {
   };
 
   const targets = grant?.lanTargets ?? [];
-  const activeTarget =
-    targets.find((t) => t.address === selectedAddress) ?? targets[0] ?? null;
-  const ipadUrl =
-    activeTarget?.ipadUrl ??
-    grant?.ipadUrls?.[0] ??
-    null;
+  const activeTarget = targets.find((t) => t.address === selectedAddress) ?? targets[0] ?? null;
+  const ipadUrl = activeTarget?.ipadUrl ?? grant?.ipadUrls?.[0] ?? null;
 
   const copyUrl = async () => {
     if (!ipadUrl) return;
@@ -1535,7 +1686,8 @@ function DevicesGroup() {
           <div className="flex items-center gap-2 bg-success/10 px-4 py-2.5 text-xs text-success-foreground">
             <CheckCircle2 className="size-4 flex-none text-success" />
             <span>
-              Paired <strong>{justPairedName}</strong>. Tap Safari&apos;s Share &rarr; Add to Home Screen on your iPad for fullscreen mode.
+              Paired <strong>{justPairedName}</strong>. Tap Safari&apos;s Share &rarr; Add to Home
+              Screen on your iPad for fullscreen mode.
             </span>
           </div>
         )}
@@ -1556,7 +1708,12 @@ function DevicesGroup() {
                   {grantExpired && (
                     <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 rounded-xl bg-background/70 p-2 text-center">
                       <span className="text-xs font-medium text-foreground">Code expired</span>
-                      <Button size="xs" variant="default" disabled={busy} onClick={() => void showQrCode()}>
+                      <Button
+                        size="xs"
+                        variant="default"
+                        disabled={busy}
+                        onClick={() => void showQrCode()}
+                      >
                         <RefreshCw /> Refresh QR
                       </Button>
                     </div>
@@ -1564,24 +1721,35 @@ function DevicesGroup() {
                 </div>
 
                 <div className="min-w-0 flex-1 space-y-2.5 text-xs">
-                  <span className="block font-medium text-foreground folder:font-display folder:text-base folder:font-bold">Scan with your iPad Camera</span>
+                  <span className="block font-medium text-foreground folder:font-display folder:text-base folder:font-bold">
+                    Scan with your iPad Camera
+                  </span>
 
                   <ol className="list-decimal space-y-1 pl-4 text-muted-foreground folder:list-none folder:space-y-2.5 folder:pl-0 folder:text-[0.8125rem] folder:text-foreground/85">
                     {[
                       <>Make sure your iPad is on the same Wi-Fi network.</>,
                       <>Point the Camera app at the QR code and tap the Safari banner.</>,
                       <>
-                        Tap <strong className="font-medium text-foreground folder:font-bold">Share &rarr; Add to Home Screen</strong>, then open Hayzen from the Home Screen. It runs full screen and stays paired.
+                        Tap{" "}
+                        <strong className="font-medium text-foreground folder:font-bold">
+                          Share &rarr; Add to Home Screen
+                        </strong>
+                        , then open Hayzen from the Home Screen. It runs full screen and stays
+                        paired.
                       </>,
                     ].map((step, i) => (
                       <li key={i} className="folder:flex folder:items-start folder:gap-3">
-                        <span className="hidden size-6 flex-none place-items-center rounded-[7px] border-[1.5px] border-input bg-(--surface-raised) text-[0.7rem] font-bold text-foreground folder:grid">{i + 1}</span>
+                        <span className="hidden size-6 flex-none place-items-center rounded-[7px] border-[1.5px] border-input bg-(--surface-raised) text-[0.7rem] font-bold text-foreground folder:grid">
+                          {i + 1}
+                        </span>
                         <span className="folder:pt-0.5">{step}</span>
                       </li>
                     ))}
                   </ol>
 
-                  <span className="block font-mono text-[0.72rem] text-muted-foreground">{grantExpired ? "Expired" : `Expires in ${formatCountdown(grantRemainingMs)}`}</span>
+                  <span className="block font-mono text-[0.72rem] text-muted-foreground">
+                    {grantExpired ? "Expired" : `Expires in ${formatCountdown(grantRemainingMs)}`}
+                  </span>
 
                   {targets.length > 1 && (
                     <div className="space-y-1 pt-0.5">
@@ -1636,7 +1804,8 @@ function DevicesGroup() {
                   No Wi-Fi or local network address detected.
                 </p>
                 <p className="text-muted-foreground">
-                  Connect this computer to Wi-Fi (same network as your iPad), then click <strong>New QR code</strong>.
+                  Connect this computer to Wi-Fi (same network as your iPad), then click{" "}
+                  <strong>New QR code</strong>.
                 </p>
               </div>
             )}
@@ -1674,7 +1843,12 @@ function DevicesGroup() {
             }
             description={`Last active ${relativeTime(d.lastSeenAt, now)} · scoped access (materials, annotations & flashcards only)`}
             control={
-              <Button size="xs" variant="ghost" className="text-destructive-foreground" onClick={() => void revoke(d.deviceId)}>
+              <Button
+                size="xs"
+                variant="ghost"
+                className="text-destructive-foreground"
+                onClick={() => void revoke(d.deviceId)}
+              >
                 <Trash2 /> Revoke
               </Button>
             }
@@ -1743,7 +1917,8 @@ function McpGroup() {
           description={
             status?.enabled ? (
               <span className="font-mono text-xs">
-                On · {status.toolCount} read-only tools{status.endpointUrl ? ` · ${status.endpointUrl}` : ""}
+                On · {status.toolCount} read-only tools
+                {status.endpointUrl ? ` · ${status.endpointUrl}` : ""}
               </span>
             ) : (
               "Off. Claude Desktop and other MCP clients can't see your semester."
@@ -1804,7 +1979,11 @@ function DataGroup() {
   const exportJson = () =>
     run("export", async () => {
       const data = await transport.call("data.export");
-      downloadText(`hayzen-export-${data.exportedAt.slice(0, 10)}.json`, JSON.stringify(data, null, 2), "application/json");
+      downloadText(
+        `hayzen-export-${data.exportedAt.slice(0, 10)}.json`,
+        JSON.stringify(data, null, 2),
+        "application/json",
+      );
     });
 
   return (
@@ -1814,7 +1993,12 @@ function DataGroup() {
           title="Export"
           description="Everything Hayzen knows about your semester, as one JSON file."
           control={
-            <Button size="sm" variant="outline" disabled={busy !== null || mode === "offline"} onClick={() => void exportJson()}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy !== null || mode === "offline"}
+              onClick={() => void exportJson()}
+            >
               <Download /> Export JSON
             </Button>
           }
@@ -1868,7 +2052,8 @@ function DataGroup() {
           <DialogHeader>
             <DialogTitle>Wipe everything?</DialogTitle>
             <DialogDescription>
-              Hayzen will forget your semester, change history, chats, and every saved key and sign-in on this computer.
+              Hayzen will forget your semester, change history, chats, and every saved key and
+              sign-in on this computer.
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
@@ -1948,7 +2133,9 @@ function UpdatesGroup() {
           }
           control={
             action === "none" ? (
-              busy ? <Spinner className="size-4" /> : null
+              busy ? (
+                <Spinner className="size-4" />
+              ) : null
             ) : (
               <Button
                 size="sm"
@@ -1957,7 +2144,13 @@ function UpdatesGroup() {
                 title={blockedBySync ? "Finish syncing first" : undefined}
                 onClick={() => void run(action)}
               >
-                {action === "install" ? <RotateCcw /> : action === "check" ? <RefreshCw /> : <Download />}
+                {action === "install" ? (
+                  <RotateCcw />
+                ) : action === "check" ? (
+                  <RefreshCw />
+                ) : (
+                  <Download />
+                )}
                 {ACTION_LABEL[action]}
               </Button>
             )
@@ -1981,7 +2174,9 @@ function UpdatesGroup() {
                   }}
                 >
                   <SelectTrigger size="sm" aria-label="Update track">
-                    <SelectValue>{TRACKS.find((t) => t.value === state.channel)?.label}</SelectValue>
+                    <SelectValue>
+                      {TRACKS.find((t) => t.value === state.channel)?.label}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectPopup>
                     {TRACKS.map((t) => (
@@ -2056,7 +2251,11 @@ export default function SettingsPage() {
         </Alert>
       )}
 
-      <SettingsSection id="appearance" title="Appearance" note="Palette, themes, light or dark, contrast and size.">
+      <SettingsSection
+        id="appearance"
+        title="Appearance"
+        note="Palette, themes, light or dark, contrast and size."
+      >
         <Appearance onError={setError} />
       </SettingsSection>
 
@@ -2109,7 +2308,11 @@ export default function SettingsPage() {
       </SettingsSection>
 
       {HAS_UPDATER && (
-        <SettingsSection id="updates" title="Updates" note="Downloads only when you say so. Your data stays put across updates.">
+        <SettingsSection
+          id="updates"
+          title="Updates"
+          note="Downloads only when you say so. Your data stays put across updates."
+        >
           <UpdatesGroup />
         </SettingsSection>
       )}

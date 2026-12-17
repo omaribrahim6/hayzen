@@ -1,6 +1,13 @@
 import type { Assessment, Course, ExamEvent, IsoDate, SemesterView } from "@hayzen/contracts";
 import { evaluateCourseGrades } from "./grades.js";
-import { addCalendarDays, clockToMinutes, DEFAULT_TIMEZONE, diffCalendarDays, dueCalendarDate, getLocalParts } from "./time.js";
+import {
+  addCalendarDays,
+  clockToMinutes,
+  DEFAULT_TIMEZONE,
+  diffCalendarDays,
+  dueCalendarDate,
+  getLocalParts,
+} from "./time.js";
 import { classifyUrgency } from "./today.js";
 
 export interface StudyRoiItem {
@@ -43,10 +50,17 @@ export function rankStudyRoi(
     const grades = evaluateCourseGrades(course, items);
     const standing = grades.summary.currentPercent;
     // Courses below 75% get a mild risk multiplier so struggling courses surface sooner.
-    const riskMultiplier = standing !== null && standing < 75 ? 1.25 : standing !== null && standing < 85 ? 1.1 : 1.0;
+    const riskMultiplier =
+      standing !== null && standing < 75 ? 1.25 : standing !== null && standing < 85 ? 1.1 : 1.0;
 
     for (const a of items) {
-      if (a.score !== null || a.state === "excused" || a.state === "submitted" || a.state === "graded" || a.state === "missed") {
+      if (
+        a.score !== null ||
+        a.state === "excused" ||
+        a.state === "submitted" ||
+        a.state === "graded" ||
+        a.state === "missed"
+      ) {
         continue;
       }
       const u = classifyUrgency(a, now, tz);
@@ -80,7 +94,8 @@ export function rankStudyRoi(
                 : 0.7;
 
       const examBoost = a.kind === "Exam" || a.kind === "Project" ? 1.15 : 1.0;
-      const priorityScore = Math.round(weight * urgencyFactor * riskMultiplier * examBoost * 10) / 10;
+      const priorityScore =
+        Math.round(weight * urgencyFactor * riskMultiplier * examBoost * 10) / 10;
 
       const parts: string[] = [];
       parts.push(`${Math.round(weight * 10) / 10}% course weight`);
@@ -106,7 +121,9 @@ export function rankStudyRoi(
     }
   }
 
-  return ranked.sort((a, b) => b.priorityScore - a.priorityScore || (a.daysUntil ?? 999) - (b.daysUntil ?? 999));
+  return ranked.sort(
+    (a, b) => b.priorityScore - a.priorityScore || (a.daysUntil ?? 999) - (b.daysUntil ?? 999),
+  );
 }
 
 export interface WorkloadWeekBucket {
@@ -165,7 +182,14 @@ export function computeWorkloadHeatmap(
     const examKeys = new Set<string>();
 
     for (const a of semester.assessments) {
-      if (!a.due || a.score !== null || a.state === "excused" || a.state === "missed" || a.state === "submitted" || a.state === "graded") {
+      if (
+        !a.due ||
+        a.score !== null ||
+        a.state === "excused" ||
+        a.state === "missed" ||
+        a.state === "submitted" ||
+        a.state === "graded"
+      ) {
         continue;
       }
       if (classifyUrgency(a, now, tz).missed) continue;
@@ -237,15 +261,24 @@ export function computeWorkloadHeatmap(
 export interface ExamConflictFinding {
   readonly kind: "direct_overlap" | "three_in_24h" | "back_to_back";
   readonly severity: "high" | "medium";
-  readonly exams: ReadonlyArray<{ readonly id: string; readonly courseCode: string; readonly date: IsoDate; readonly startTime: string; readonly endTime: string }>;
+  readonly exams: ReadonlyArray<{
+    readonly id: string;
+    readonly courseCode: string;
+    readonly date: IsoDate;
+    readonly startTime: string;
+    readonly endTime: string;
+  }>;
   readonly message: string;
 }
 
 /** Detects direct time overlaps, back-to-back exams (< 60 min gap), and 3-exams-in-24h university overload conflicts. */
 export function checkExamConflicts(exams: ReadonlyArray<ExamEvent>): ExamConflictFinding[] {
-  const sorted = exams.filter(e => !e.deferral?.timeTba).sort(
-    (a, b) => a.date.localeCompare(b.date) || clockToMinutes(a.startTime) - clockToMinutes(b.startTime),
-  );
+  const sorted = exams
+    .filter((e) => !e.deferral?.timeTba)
+    .sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) || clockToMinutes(a.startTime) - clockToMinutes(b.startTime),
+    );
   const findings: ExamConflictFinding[] = [];
   const toRef = (e: ExamEvent) => ({
     id: e.id,

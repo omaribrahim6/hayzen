@@ -122,107 +122,124 @@ export function seedDemoStudyData(db: DatabaseSync, semester: SemesterView): voi
       delFts.run(mat.id);
       for (const p of pages) {
         insPage.run(mat.id, p.pageNumber, p.heading ?? null, p.textContent);
-        insFts.run(mat.id, mat.courseId ?? "", String(p.pageNumber), p.heading ?? "", p.textContent);
+        insFts.run(
+          mat.id,
+          mat.courseId ?? "",
+          String(p.pageNumber),
+          p.heading ?? "",
+          p.textContent,
+        );
       }
     }
 
-  const demoAnnotations: MaterialAnnotation[] = [
-    {
-      id: "ann_demo_1" as AnnotationId,
-      materialId: "mat_demo_bplustree" as MaterialId,
-      courseId: comp.id,
-      pageNumber: 1,
-      kind: "highlight",
-      layer: "student",
-      color: "red",
-      tag: "confused",
-      quote: "Unlike leaf splits (copy up), splitting an internal node PUSHES UP the middle key",
-      comment: "Wait — when deleting from an internal node, does borrowing rotate through the parent too?",
-      rects: [],
-      strokes: [],
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: "ann_demo_2" as AnnotationId,
-      materialId: "mat_demo_fsm" as MaterialId,
-      courseId: sysc!.id,
-      pageNumber: 1,
-      kind: "highlight",
-      layer: "student",
-      color: "blue",
-      tag: "exam",
-      quote: "Violating hold time CANNOT be fixed by slowing down the clock frequency!",
-      comment: "Prof emphasized this twice in lecture — almost certainly on the midterm.",
-      rects: [],
-      strokes: [],
-      createdAt: now,
-      updatedAt: now,
-    },
-  ];
+    const demoAnnotations: MaterialAnnotation[] = [
+      {
+        id: "ann_demo_1" as AnnotationId,
+        materialId: "mat_demo_bplustree" as MaterialId,
+        courseId: comp.id,
+        pageNumber: 1,
+        kind: "highlight",
+        layer: "student",
+        color: "red",
+        tag: "confused",
+        quote: "Unlike leaf splits (copy up), splitting an internal node PUSHES UP the middle key",
+        comment:
+          "Wait — when deleting from an internal node, does borrowing rotate through the parent too?",
+        rects: [],
+        strokes: [],
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: "ann_demo_2" as AnnotationId,
+        materialId: "mat_demo_fsm" as MaterialId,
+        courseId: sysc!.id,
+        pageNumber: 1,
+        kind: "highlight",
+        layer: "student",
+        color: "blue",
+        tag: "exam",
+        quote: "Violating hold time CANNOT be fixed by slowing down the clock frequency!",
+        comment: "Prof emphasized this twice in lecture — almost certainly on the midterm.",
+        rects: [],
+        strokes: [],
+        createdAt: now,
+        updatedAt: now,
+      },
+    ];
 
-  const insAnn = db.prepare(
-    "INSERT OR REPLACE INTO annotations (id, material_id, course_id, page_number, layer, tag, updated_at, json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-  );
-  for (const a of demoAnnotations) {
-    insAnn.run(a.id, a.materialId, a.courseId ?? null, a.pageNumber, a.layer, a.tag, a.updatedAt, JSON.stringify(a));
-  }
+    const insAnn = db.prepare(
+      "INSERT OR REPLACE INTO annotations (id, material_id, course_id, page_number, layer, tag, updated_at, json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    );
+    for (const a of demoAnnotations) {
+      insAnn.run(
+        a.id,
+        a.materialId,
+        a.courseId ?? null,
+        a.pageNumber,
+        a.layer,
+        a.tag,
+        a.updatedAt,
+        JSON.stringify(a),
+      );
+    }
 
-  const demoCards: Flashcard[] = [
-    {
-      id: "fc_demo_1" as FlashcardId,
-      courseId: comp.id,
-      materialId: "mat_demo_bplustree" as MaterialId,
-      pageNumber: 1,
-      annotationId: "ann_demo_1" as AnnotationId,
-      front: "In a B+ tree, what is the key difference between a leaf node split and an internal node split?",
-      back: "Leaf split COPIES UP the smallest key of the new right leaf (key stays in leaf). Internal node split PUSHES UP the middle key (key moves out of both children).",
-      tags: [comp.code, "indexing"],
-      state: "new",
-      dueAt: now,
-      stability: 0,
-      difficulty: 5,
-      reps: 0,
-      lapses: 0,
-      createdAt: now,
-    },
-    {
-      id: "fc_demo_2" as FlashcardId,
-      courseId: sysc!.id,
-      materialId: "mat_demo_fsm" as MaterialId,
-      pageNumber: 1,
-      annotationId: "ann_demo_2" as AnnotationId,
-      front: "Can you fix a flip-flop hold-time violation by reducing the clock frequency?",
-      back: "No. Hold time (T_hold <= T_cq_min + T_comb_min) does not depend on clock period T_clk. You must add combinational delay or fix clock skew.",
-      tags: [sysc!.code, "timing"],
-      state: "new",
-      dueAt: now,
-      stability: 0,
-      difficulty: 5,
-      reps: 0,
-      lapses: 0,
-      createdAt: now,
-    },
-    {
-      id: "fc_demo_3" as FlashcardId,
-      courseId: comp.id,
-      materialId: "mat_demo_bplustree" as MaterialId,
-      pageNumber: 1,
-      front: "What is the I/O cost of a range scan of K records in a B+ tree of height log_B(N)?",
-      back: "O(log_B N + K/B) — descend once to the starting leaf, then follow sequential leaf sibling pointers.",
-      tags: [comp.code, "complexity"],
-      state: "new",
-      dueAt: now,
-      stability: 0,
-      difficulty: 5,
-      reps: 0,
-      lapses: 0,
-      createdAt: now,
-    },
-  ];
-  const insCard = db.prepare(
-    "INSERT OR REPLACE INTO flashcards (id, course_id, material_id, due_at, json) VALUES (?, ?, ?, ?, ?)",
-  );
+    const demoCards: Flashcard[] = [
+      {
+        id: "fc_demo_1" as FlashcardId,
+        courseId: comp.id,
+        materialId: "mat_demo_bplustree" as MaterialId,
+        pageNumber: 1,
+        annotationId: "ann_demo_1" as AnnotationId,
+        front:
+          "In a B+ tree, what is the key difference between a leaf node split and an internal node split?",
+        back: "Leaf split COPIES UP the smallest key of the new right leaf (key stays in leaf). Internal node split PUSHES UP the middle key (key moves out of both children).",
+        tags: [comp.code, "indexing"],
+        state: "new",
+        dueAt: now,
+        stability: 0,
+        difficulty: 5,
+        reps: 0,
+        lapses: 0,
+        createdAt: now,
+      },
+      {
+        id: "fc_demo_2" as FlashcardId,
+        courseId: sysc!.id,
+        materialId: "mat_demo_fsm" as MaterialId,
+        pageNumber: 1,
+        annotationId: "ann_demo_2" as AnnotationId,
+        front: "Can you fix a flip-flop hold-time violation by reducing the clock frequency?",
+        back: "No. Hold time (T_hold <= T_cq_min + T_comb_min) does not depend on clock period T_clk. You must add combinational delay or fix clock skew.",
+        tags: [sysc!.code, "timing"],
+        state: "new",
+        dueAt: now,
+        stability: 0,
+        difficulty: 5,
+        reps: 0,
+        lapses: 0,
+        createdAt: now,
+      },
+      {
+        id: "fc_demo_3" as FlashcardId,
+        courseId: comp.id,
+        materialId: "mat_demo_bplustree" as MaterialId,
+        pageNumber: 1,
+        front: "What is the I/O cost of a range scan of K records in a B+ tree of height log_B(N)?",
+        back: "O(log_B N + K/B) — descend once to the starting leaf, then follow sequential leaf sibling pointers.",
+        tags: [comp.code, "complexity"],
+        state: "new",
+        dueAt: now,
+        stability: 0,
+        difficulty: 5,
+        reps: 0,
+        lapses: 0,
+        createdAt: now,
+      },
+    ];
+    const insCard = db.prepare(
+      "INSERT OR REPLACE INTO flashcards (id, course_id, material_id, due_at, json) VALUES (?, ?, ?, ?, ?)",
+    );
     for (const c of demoCards) {
       insCard.run(c.id, c.courseId ?? null, c.materialId ?? null, c.dueAt, JSON.stringify(c));
     }
@@ -240,13 +257,19 @@ export function seedDemoStudyData(db: DatabaseSync, semester: SemesterView): voi
 
 export function listMaterialsDb(db: DatabaseSync, courseId?: CourseId): CourseMaterial[] {
   const rows = courseId
-    ? (db.prepare("SELECT json FROM materials WHERE course_id = ? ORDER BY updated_at DESC").all(courseId) as { json: string }[])
-    : (db.prepare("SELECT json FROM materials ORDER BY updated_at DESC").all() as { json: string }[]);
+    ? (db
+        .prepare("SELECT json FROM materials WHERE course_id = ? ORDER BY updated_at DESC")
+        .all(courseId) as { json: string }[])
+    : (db.prepare("SELECT json FROM materials ORDER BY updated_at DESC").all() as {
+        json: string;
+      }[]);
   return rows.map((r) => JSON.parse(r.json) as CourseMaterial);
 }
 
 export function getMaterialDb(db: DatabaseSync, id: MaterialId): CourseMaterial | null {
-  const row = db.prepare("SELECT json FROM materials WHERE id = ?").get(id) as { json: string } | undefined;
+  const row = db.prepare("SELECT json FROM materials WHERE id = ?").get(id) as
+    | { json: string }
+    | undefined;
   return row ? (JSON.parse(row.json) as CourseMaterial) : null;
 }
 
@@ -284,7 +307,13 @@ export function upsertMaterialDb(
          sha256 = excluded.sha256,
          updated_at = excluded.updated_at,
          json = excluded.json`,
-    ).run(material.id, material.courseId ?? null, material.sha256 ?? null, material.updatedAt, JSON.stringify(material));
+    ).run(
+      material.id,
+      material.courseId ?? null,
+      material.sha256 ?? null,
+      material.updatedAt,
+      JSON.stringify(material),
+    );
 
     if (pages) {
       db.prepare("DELETE FROM material_pages WHERE material_id = ?").run(material.id);
@@ -297,19 +326,37 @@ export function upsertMaterialDb(
       );
       for (const p of pages) {
         insPage.run(material.id, p.pageNumber, p.heading ?? null, p.textContent);
-        insFts.run(material.id, material.courseId ?? "", String(p.pageNumber), p.heading ?? "", p.textContent);
+        insFts.run(
+          material.id,
+          material.courseId ?? "",
+          String(p.pageNumber),
+          p.heading ?? "",
+          p.textContent,
+        );
       }
     } else if (prevRow && (prevRow.course_id ?? "") !== (material.courseId ?? "")) {
       // Keep FTS course_id in sync when a material moves between courses without re-extracting pages.
       const existingPages = db
-        .prepare("SELECT page_number, heading, text_content FROM material_pages WHERE material_id = ?")
-        .all(material.id) as Array<{ page_number: number; heading: string | null; text_content: string }>;
+        .prepare(
+          "SELECT page_number, heading, text_content FROM material_pages WHERE material_id = ?",
+        )
+        .all(material.id) as Array<{
+        page_number: number;
+        heading: string | null;
+        text_content: string;
+      }>;
       db.prepare("DELETE FROM material_chunks_fts WHERE material_id = ?").run(material.id);
       const insFts = db.prepare(
         "INSERT INTO material_chunks_fts (material_id, course_id, page_number, heading, content) VALUES (?, ?, ?, ?, ?)",
       );
       for (const p of existingPages) {
-        insFts.run(material.id, material.courseId ?? "", String(p.page_number), p.heading ?? "", p.text_content);
+        insFts.run(
+          material.id,
+          material.courseId ?? "",
+          String(p.page_number),
+          p.heading ?? "",
+          p.text_content,
+        );
       }
     }
 
@@ -344,7 +391,9 @@ export function deleteMaterialDb(
 }
 
 export function listFoldersDb(db: DatabaseSync): NoteFolder[] {
-  const rows = db.prepare("SELECT json FROM note_folders ORDER BY updated_at DESC").all() as Array<{ json: string }>;
+  const rows = db.prepare("SELECT json FROM note_folders ORDER BY updated_at DESC").all() as Array<{
+    json: string;
+  }>;
   return rows.map((r) => JSON.parse(r.json) as NoteFolder);
 }
 
@@ -381,7 +430,8 @@ export function readMaterialPagesDb(
 ): MaterialPage[] {
   const safeStart = Number.isFinite(startPage) ? Math.floor(startPage) : 1;
   const start = Math.max(1, safeStart);
-  const rawEnd = endPage !== undefined && Number.isFinite(endPage) ? Math.floor(endPage) : start + 4;
+  const rawEnd =
+    endPage !== undefined && Number.isFinite(endPage) ? Math.floor(endPage) : start + 4;
   const end = Math.min(start + MAX_READ_PAGES_RANGE - 1, Math.max(start, rawEnd));
   const rows = db
     .prepare(
@@ -413,7 +463,8 @@ export function searchMaterialsDb(
     limit?: number | undefined;
   },
 ): MaterialSearchHit[] {
-  const rawLimit = input.limit !== undefined && Number.isFinite(input.limit) ? Math.floor(input.limit) : 10;
+  const rawLimit =
+    input.limit !== undefined && Number.isFinite(input.limit) ? Math.floor(input.limit) : 10;
   const limit = Math.max(1, Math.min(30, rawLimit));
   const terms = input.query
     .trim()
@@ -545,19 +596,39 @@ export function upsertAnnotationDb(
   const annotation: MaterialAnnotation = {
     id,
     materialId: input.materialId,
-    ...(input.courseId ?? mat.courseId ? { courseId: (input.courseId ?? mat.courseId)! } : {}),
+    ...((input.courseId ?? mat.courseId) ? { courseId: (input.courseId ?? mat.courseId)! } : {}),
     pageNumber: Math.max(1, input.pageNumber),
     kind: input.kind,
     layer: input.layer ?? existing?.layer ?? (input.kind === "ai_note" ? "ai" : "student"),
     color: input.color ?? existing?.color ?? "yellow",
     tag: input.tag ?? existing?.tag ?? "key",
-    ...(input.quote !== undefined ? { quote: input.quote } : existing?.quote !== undefined ? { quote: existing.quote } : {}),
-    ...(input.comment !== undefined ? { comment: input.comment } : existing?.comment !== undefined ? { comment: existing.comment } : {}),
-    ...(input.ocrText !== undefined ? { ocrText: input.ocrText } : existing?.ocrText !== undefined ? { ocrText: existing.ocrText } : {}),
+    ...(input.quote !== undefined
+      ? { quote: input.quote }
+      : existing?.quote !== undefined
+        ? { quote: existing.quote }
+        : {}),
+    ...(input.comment !== undefined
+      ? { comment: input.comment }
+      : existing?.comment !== undefined
+        ? { comment: existing.comment }
+        : {}),
+    ...(input.ocrText !== undefined
+      ? { ocrText: input.ocrText }
+      : existing?.ocrText !== undefined
+        ? { ocrText: existing.ocrText }
+        : {}),
     rects: [...(input.rects ?? existing?.rects ?? [])],
     strokes: [...(input.strokes ?? existing?.strokes ?? [])],
-    ...(input.audioOffsetMs !== undefined ? { audioOffsetMs: input.audioOffsetMs } : existing?.audioOffsetMs !== undefined ? { audioOffsetMs: existing.audioOffsetMs } : {}),
-    ...(input.linkedAssessmentId !== undefined ? { linkedAssessmentId: input.linkedAssessmentId } : existing?.linkedAssessmentId !== undefined ? { linkedAssessmentId: existing.linkedAssessmentId } : {}),
+    ...(input.audioOffsetMs !== undefined
+      ? { audioOffsetMs: input.audioOffsetMs }
+      : existing?.audioOffsetMs !== undefined
+        ? { audioOffsetMs: existing.audioOffsetMs }
+        : {}),
+    ...(input.linkedAssessmentId !== undefined
+      ? { linkedAssessmentId: input.linkedAssessmentId }
+      : existing?.linkedAssessmentId !== undefined
+        ? { linkedAssessmentId: existing.linkedAssessmentId }
+        : {}),
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
@@ -597,7 +668,9 @@ export function upsertAnnotationDb(
       createdAt: now,
     };
     const ins = db
-      .prepare("INSERT INTO annotation_ops (op_id, material_id, annotation_id, json) VALUES (?, ?, ?, ?)")
+      .prepare(
+        "INSERT INTO annotation_ops (op_id, material_id, annotation_id, json) VALUES (?, ?, ?, ?)",
+      )
       .run(opId, annotation.materialId, annotation.id, JSON.stringify({ ...opBase, seq: 0 }));
     const seq = Number(ins.lastInsertRowid);
     const op: AnnotationOp = { ...opBase, seq };
@@ -639,7 +712,9 @@ export function deleteAnnotationDb(
       createdAt: now,
     };
     const ins = db
-      .prepare("INSERT INTO annotation_ops (op_id, material_id, annotation_id, json) VALUES (?, ?, ?, ?)")
+      .prepare(
+        "INSERT INTO annotation_ops (op_id, material_id, annotation_id, json) VALUES (?, ?, ?, ?)",
+      )
       .run(opId, existing.materialId, id, JSON.stringify({ ...opBase, seq: 0 }));
     const seq = Number(ins.lastInsertRowid);
     const op: AnnotationOp = { ...opBase, seq };
@@ -661,7 +736,9 @@ export function listAnnotationOpsDb(
 ): AnnotationOp[] {
   const rows = materialId
     ? (db
-        .prepare("SELECT json FROM annotation_ops WHERE seq > ? AND material_id = ? ORDER BY seq ASC LIMIT 500")
+        .prepare(
+          "SELECT json FROM annotation_ops WHERE seq > ? AND material_id = ? ORDER BY seq ASC LIMIT 500",
+        )
         .all(sinceSeq, materialId) as { json: string }[])
     : (db
         .prepare("SELECT json FROM annotation_ops WHERE seq > ? ORDER BY seq ASC LIMIT 500")
@@ -692,7 +769,9 @@ export function listFlashcardsDb(
     params.push(new Date().toISOString());
   }
   const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
-  const rows = db.prepare(`SELECT json FROM flashcards ${where} ORDER BY due_at ASC`).all(...params) as {
+  const rows = db
+    .prepare(`SELECT json FROM flashcards ${where} ORDER BY due_at ASC`)
+    .all(...params) as {
     json: string;
   }[];
   return rows.map((r) => JSON.parse(r.json) as Flashcard);
@@ -736,7 +815,13 @@ export function createFlashcardsDb(
         lapses: 0,
         createdAt: now,
       };
-      ins.run(card.id, card.courseId ?? null, card.materialId ?? null, card.dueAt, JSON.stringify(card));
+      ins.run(
+        card.id,
+        card.courseId ?? null,
+        card.materialId ?? null,
+        card.dueAt,
+        JSON.stringify(card),
+      );
       created.push(card);
     }
     const revision = bumpRevision();

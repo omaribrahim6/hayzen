@@ -43,7 +43,9 @@ import {
 
 const COURSE_COLORS: readonly CourseColor[] = ["denim", "moss", "ochre", "plum", "rose"];
 
-const D2lIdSchema = z.union([z.string().regex(/^\d+$/), z.number().int().positive()]).transform(String);
+const D2lIdSchema = z
+  .union([z.string().regex(/^\d+$/), z.number().int().positive()])
+  .transform(String);
 
 function extractRichText(val: unknown): string {
   if (typeof val === "string") return htmlToPlainText(val).slice(0, 20_000);
@@ -175,11 +177,10 @@ export function enrollmentToCourse(
     extractCompanionShellInfo(e.rawName ?? e.name) ??
     extractCompanionShellInfo(e.rawCode ?? e.code);
   const labelAlreadyPresent =
-    compInfo != null && new RegExp(`\\b(?:${compInfo.kind}|${compInfo.section})\\b`, "i").test(e.name);
+    compInfo != null &&
+    new RegExp(`\\b(?:${compInfo.kind}|${compInfo.section})\\b`, "i").test(e.name);
   const name =
-    compInfo && !labelAlreadyPresent
-      ? `${e.name} (${compInfo.kind} ${compInfo.section})`
-      : e.name;
+    compInfo && !labelAlreadyPresent ? `${e.name} (${compInfo.kind} ${compInfo.section})` : e.name;
 
   return {
     id: `course_bs_${e.orgId}` as CourseId,
@@ -276,11 +277,19 @@ export interface BrightspaceGradingBuild {
   readonly grading?: CourseGradingRules;
   readonly categoryByGradeId: ReadonlyMap<
     string,
-    { readonly categoryId: CategoryId; readonly categoryWeight?: number; readonly perItemWeight?: number }
+    {
+      readonly categoryId: CategoryId;
+      readonly categoryWeight?: number;
+      readonly perItemWeight?: number;
+    }
   >;
   readonly categoryByTitle: ReadonlyMap<
     string,
-    { readonly categoryId: CategoryId; readonly categoryWeight?: number; readonly perItemWeight?: number }
+    {
+      readonly categoryId: CategoryId;
+      readonly categoryWeight?: number;
+      readonly perItemWeight?: number;
+    }
   >;
 }
 
@@ -294,11 +303,19 @@ export function buildBrightspaceGradingRules(
 ): BrightspaceGradingBuild {
   const categoryByGradeId = new Map<
     string,
-    { readonly categoryId: CategoryId; readonly categoryWeight?: number; readonly perItemWeight?: number }
+    {
+      readonly categoryId: CategoryId;
+      readonly categoryWeight?: number;
+      readonly perItemWeight?: number;
+    }
   >();
   const categoryByTitle = new Map<
     string,
-    { readonly categoryId: CategoryId; readonly categoryWeight?: number; readonly perItemWeight?: number }
+    {
+      readonly categoryId: CategoryId;
+      readonly categoryWeight?: number;
+      readonly perItemWeight?: number;
+    }
   >();
 
   if (book.system !== "weighted" || !book.categories || book.categories.length === 0) {
@@ -328,7 +345,9 @@ export function buildBrightspaceGradingRules(
     const allEqual =
       c.weightDistributionType === 2 ||
       weightedItems.length === 0 ||
-      weightedItems.every((i) => Math.abs((i.weight ?? 0) - (weightedItems[0]!.weight ?? 0)) < 0.05);
+      weightedItems.every(
+        (i) => Math.abs((i.weight ?? 0) - (weightedItems[0]!.weight ?? 0)) < 0.05,
+      );
 
     const useWeighted =
       c.dropLowest === 0 &&
@@ -353,7 +372,7 @@ export function buildBrightspaceGradingRules(
         useWeighted && item.weight !== null
           ? Math.abs(weightSum - 100) < 0.5
             ? Math.round(item.weight * 100) / 100
-            : Math.round(((item.weight / c.weight) * 100) * 100) / 100
+            : Math.round((item.weight / c.weight) * 100 * 100) / 100
           : undefined;
       const perItemWeight =
         useWeighted && sharePct !== undefined
@@ -409,11 +428,14 @@ export function computeTrustedWeights(
             ? 1
             : null;
     for (const i of c.items) {
-      inCategory.set(i.id, scale !== null && i.counts && i.weight !== null ? i.weight * scale : null);
+      inCategory.set(
+        i.id,
+        scale !== null && i.counts && i.weight !== null ? i.weight * scale : null,
+      );
     }
   }
 
-  let total = (book.categories ?? []).reduce((n, c) => n + (c.excluded ? 0 : c.weight ?? 0), 0);
+  let total = (book.categories ?? []).reduce((n, c) => n + (c.excluded ? 0 : (c.weight ?? 0)), 0);
   for (const r of rows) {
     if (r.GradeObjectType !== 1 || r.GradeObjectIdentifier == null) continue;
     const key = String(r.GradeObjectIdentifier);
@@ -433,7 +455,10 @@ export function computeTrustedWeights(
 
 function unwrapList(raw: unknown): Record<string, unknown>[] {
   const list =
-    raw && typeof raw === "object" && !Array.isArray(raw) && Array.isArray((raw as { Objects?: unknown }).Objects)
+    raw &&
+    typeof raw === "object" &&
+    !Array.isArray(raw) &&
+    Array.isArray((raw as { Objects?: unknown }).Objects)
       ? (raw as { Objects: unknown[] }).Objects
       : raw;
   const parsed = z.array(z.record(z.string(), z.unknown())).max(2000).safeParse(list);
@@ -468,7 +493,9 @@ export function parseCourseBrightspacePayload(input: {
   const sources: Source[] = [];
   const byGradeItemId = new Map<string, Assessment>();
   const gradeItemIdOf = (v: unknown): string | null =>
-    (typeof v === "number" && Number.isFinite(v)) || (typeof v === "string" && /^\d+$/.test(v)) ? String(v) : null;
+    (typeof v === "number" && Number.isFinite(v)) || (typeof v === "string" && /^\d+$/.test(v))
+      ? String(v)
+      : null;
   const startsLater = (v: unknown): boolean => {
     const ms = typeof v === "string" ? Date.parse(v) : NaN;
     return Number.isFinite(ms) && ms > observedNow.getTime();
@@ -481,7 +508,10 @@ export function parseCourseBrightspacePayload(input: {
           ...(completion.completedAt ? { submittedAt: completion.completedAt } : {}),
         }
       : {};
-  const resolveState = (draft: Assessment, completion: LmsCompletion | undefined): Assessment["state"] => {
+  const resolveState = (
+    draft: Assessment,
+    completion: LmsCompletion | undefined,
+  ): Assessment["state"] => {
     if (completion?.exempt) return "excused";
     if (completion?.completedAt) return "submitted";
     return isAssessmentMissed(draft, observedNow, input.timezone) ? "missed" : "upcoming";
@@ -511,7 +541,9 @@ export function parseCourseBrightspacePayload(input: {
       url: announcement.url ?? courseHome,
       observedAt: announcement.postedAt,
       authority: "official",
-      contentHash: sha256(JSON.stringify({ title: announcement.title, fullBody, postedAt: announcement.postedAt })),
+      contentHash: sha256(
+        JSON.stringify({ title: announcement.title, fullBody, postedAt: announcement.postedAt }),
+      ),
     });
   }
 
@@ -544,14 +576,11 @@ export function parseCourseBrightspacePayload(input: {
       r.IsHidden === true ||
       (closesAt !== undefined && isDueAtInPast(closesAt, observedNow, input.timezone));
     const submittable =
-      r.IsHidden === true
-        ? false
-        : closesAt !== undefined
-          ? !isClosed
-          : undefined;
+      r.IsHidden === true ? false : closesAt !== undefined ? !isClosed : undefined;
     const body = extractRichText(r.CustomInstructions);
     const srcId = `src_bs_${orgId}_asmt_${idStr}` as SourceId;
-    const folderOpen = r.IsHidden !== true && !isClosed && !startsLater(availability?.StartDate ?? r.StartDate);
+    const folderOpen =
+      r.IsHidden !== true && !isClosed && !startsLater(availability?.StartDate ?? r.StartDate);
     const itemUrl = brightspaceDropboxUrl(origin, orgId, idStr, folderOpen);
     const completion = input.completions?.find(
       orgId,
@@ -757,7 +786,9 @@ export function parseCourseBrightspacePayload(input: {
         kind: inferAssessmentKind(title),
         weight,
         ...(catLink ? { categoryId: catLink.categoryId } : {}),
-        ...(catLink?.categoryWeight !== undefined ? { categoryWeight: catLink.categoryWeight } : {}),
+        ...(catLink?.categoryWeight !== undefined
+          ? { categoryWeight: catLink.categoryWeight }
+          : {}),
         score,
         ...(displayedGrade ? { displayedGrade } : {}),
         ...(feedback ? { feedback } : {}),

@@ -19,6 +19,7 @@ Hayzen is an open-source, 100% free, local-first AI desktop workspace for univer
 ## Hit every surface
 
 Before calling a cross-cutting change done, walk this list:
+
 - **Contracts:** Wire/schema changes live in `packages/contracts` so server, desktop, and web follow.
 - **Core math & parsers:** Pure deterministic logic lives in `packages/core` with unit tests.
 - **Server & SQLite:** Worker-safe persistence in `apps/server/src/db/` + service/RPC wiring in `apps/server/src/rpc/ws-server.ts`.

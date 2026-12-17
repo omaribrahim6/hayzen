@@ -30,6 +30,7 @@ To connect later, or to sign in again:
    - **My Academic Requirements** (uoCampus) — degree requirements, units still needed, and the courses that would satisfy them
 
 **How Hayzen keeps your course list honest and clean:**
+
 - **Honest session checks:** Hayzen checks whether a live session cookie exists in its isolated browser partition without spawning hidden windows or exposing cookies. If your university SSO expires, Hayzen marks the connection as needing sign-in rather than faking a successful sync.
 - **Automatic Lab / Tutorial merging:** Companion Brightspace shells (such as separate Lab or Tutorial sections) are automatically merged into their parent course so deadlines, files, and grades stay in one place.
 
@@ -65,6 +66,7 @@ Paired devices only receive scoped study access (materials, notebooks, annotatio
 ## 4. Choose Any AI Provider (Zero API Key Needed)
 
 Open **Settings → AI providers** and pick whichever option you prefer—you can also switch models right inside the chat composer:
+
 - **Local subscriptions (no API key):** Use your existing **Claude Code (`claude`)**, **Antigravity / Gemini (`agy`)**, or **Codex (`codex`)** CLI login on your laptop.
 - **Sign in with ChatGPT:** Connect your ChatGPT plan via browser sign-in.
 - **Ollama (100% offline & free):** Run local models on your own machine (`http://127.0.0.1:11434`).
@@ -72,12 +74,12 @@ Open **Settings → AI providers** and pick whichever option you prefer—you ca
 
 ## 5. What You Can Ask Hayzen
 
-- *"What's my exam schedule and where are my seat rows? Build a study plan around my classes."*
-- *"What do I need on the COMP 3005 final to finish with an A?"*
-- *"If I get two A's and two B+'s this term, what happens to my CGPA?"*
-- *"Check my degree audit — what requirements and electives do I still need?"*
-- *"Quiz me from the Lecture 7 PDF I just dropped in and create FSRS flashcards for the topics I miss."*
-- *"Summarize the latest Brightspace announcements and propose any deadline updates to my Inbox."*
+- _"What's my exam schedule and where are my seat rows? Build a study plan around my classes."_
+- _"What do I need on the COMP 3005 final to finish with an A?"_
+- _"If I get two A's and two B+'s this term, what happens to my CGPA?"_
+- _"Check my degree audit — what requirements and electives do I still need?"_
+- _"Quiz me from the Lecture 7 PDF I just dropped in and create FSRS flashcards for the topics I miss."_
+- _"Summarize the latest Brightspace announcements and propose any deadline updates to my Inbox."_
 
 Every grade and CGPA number is calculated deterministically by code, every citation `[S:...]` links straight to the archived source, and every proposed edit lands in your **Inbox** for one-click Approve, Dismiss, or Undo.
 

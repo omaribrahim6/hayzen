@@ -30,7 +30,7 @@ export interface CourseGradesResult {
   readonly simulation: GradeSimulation;
   readonly notes: ReadonlyArray<string>;
   readonly categoryMode: boolean;
-  readonly planInputs?: ReadonlyArray<{id:string; title:string; weight:number}>;
+  readonly planInputs?: ReadonlyArray<{ id: string; title: string; weight: number }>;
   readonly examBlocked: boolean;
   readonly effectiveWeights: Readonly<Record<string, number>>;
   /** IDs of assessments currently dropped under category drop-lowest rules (unattempted/missed work drops first). */
@@ -49,7 +49,9 @@ function isOpenAssessment(
   a: Assessment,
   scenario: Readonly<Record<string, number | null | undefined>>,
 ): boolean {
-  return a.score === null && a.state !== "missed" && a.state !== "excused" && scenario[a.id] == null;
+  return (
+    a.score === null && a.state !== "missed" && a.state !== "excused" && scenario[a.id] == null
+  );
 }
 
 function flatGradeSummary(assessments: ReadonlyArray<Assessment>, target: number): GradeSummary {
@@ -186,7 +188,8 @@ function evaluateEqualCategoryStanding(
     const keptResolved = ranked.slice(dropCount).filter((r) => r.priority !== 1);
     return {
       gradedWeight: (category.weight * keptResolved.length) / keptCount,
-      earned: (category.weight * keptResolved.reduce((sum, r) => sum + r.score, 0)) / keptCount / 100,
+      earned:
+        (category.weight * keptResolved.reduce((sum, r) => sum + r.score, 0)) / keptCount / 100,
       droppedIds,
     };
   }
@@ -218,7 +221,8 @@ export function evaluateCourseGrades(
   target = 85,
   scenario: Readonly<Record<string, number | null | undefined>> = {},
 ): CourseGradesResult {
-  if (course.syllabus?.plan) return evaluateGradePlan(course.syllabus.plan, assessments, target, scenario);
+  if (course.syllabus?.plan)
+    return evaluateGradePlan(course.syllabus.plan, assessments, target, scenario);
   const rules = course.grading;
   const categories = rules?.categories ?? [];
 
@@ -265,17 +269,24 @@ export function evaluateCourseGrades(
       }
       if (c.expectedItems !== undefined && items.length !== c.expectedItems) {
         complete = false;
-        notes.push(`${c.name} has ${items.length} recorded items; the outline expects ${c.expectedItems}.`);
+        notes.push(
+          `${c.name} has ${items.length} recorded items; the outline expects ${c.expectedItems}.`,
+        );
       }
       if (c.itemWeighting === "weighted") {
         const shareSum = items.reduce((sum, a) => sum + (a.categoryWeight ?? 0), 0);
-        if (items.some((a) => a.categoryWeight === undefined) || Math.abs(shareSum - 100) > 0.0001) {
+        if (
+          items.some((a) => a.categoryWeight === undefined) ||
+          Math.abs(shareSum - 100) > 0.0001
+        ) {
           complete = false;
           notes.push(`${c.name} item shares are incomplete or do not total 100%.`);
         }
         if (c.dropLowest > 0) {
           complete = false;
-          notes.push(`${c.name} combines unequal item weights and drops; confirmation is needed before projection.`);
+          notes.push(
+            `${c.name} combines unequal item weights and drops; confirmation is needed before projection.`,
+          );
         }
       } else if (items.some((a) => a.categoryWeight !== undefined)) {
         complete = false;
@@ -313,7 +324,10 @@ export function evaluateCourseGrades(
         const items = activeAssessments.filter((a) => a.categoryId === c.id);
         if (c.itemWeighting === "weighted") {
           points +=
-            (items.reduce((sum, a) => sum + (valueOf(a, openScore) * (a.categoryWeight ?? 0)) / 100, 0) *
+            (items.reduce(
+              (sum, a) => sum + (valueOf(a, openScore) * (a.categoryWeight ?? 0)) / 100,
+              0,
+            ) *
               c.weight) /
             100;
         } else {
@@ -351,10 +365,14 @@ export function evaluateCourseGrades(
       if (all.length > 0) {
         if (c.itemWeighting === "weighted") {
           const done = all.filter((a) => isResolvedScore(a));
-          gradedWeight += (c.weight * done.reduce((sum, a) => sum + (a.categoryWeight ?? 0), 0)) / 100;
+          gradedWeight +=
+            (c.weight * done.reduce((sum, a) => sum + (a.categoryWeight ?? 0), 0)) / 100;
           earned +=
             (c.weight *
-              done.reduce((sum, a) => sum + (resolvedScoreOf(a) * (a.categoryWeight ?? 0)) / 100, 0)) /
+              done.reduce(
+                (sum, a) => sum + (resolvedScoreOf(a) * (a.categoryWeight ?? 0)) / 100,
+                0,
+              )) /
             100;
         } else {
           const standing = evaluateEqualCategoryStanding(c, all);
@@ -431,7 +449,9 @@ export function evaluateCourseGrades(
     );
   }
   if (rules.bonusPoints) {
-    notes.push(`${rules.bonusPoints} confirmed bonus percentage points added to the final, capped at 100%.`);
+    notes.push(
+      `${rules.bonusPoints} confirmed bonus percentage points added to the final, capped at 100%.`,
+    );
   }
 
   const effectiveWeight = (a: Assessment): number => {
@@ -456,7 +476,10 @@ export function evaluateCourseGrades(
 
   const unweightedGradedCount = categoryMode
     ? activeAssessments.filter(
-        (a) => a.score !== null && !categoryIds.has(a.categoryId as never) && (a.weight === null || a.weight <= 0),
+        (a) =>
+          a.score !== null &&
+          !categoryIds.has(a.categoryId as never) &&
+          (a.weight === null || a.weight <= 0),
       ).length
     : activeAssessments.filter((a) => a.score !== null && a.weight === null).length;
 

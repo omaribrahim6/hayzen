@@ -1,6 +1,14 @@
 import type { AppSettings, ThemePack, ThemePackTokens } from "@hayzen/contracts";
 import { THEME_TOKEN_KEYS, type ThemeTokenKey } from "@hayzen/contracts/protocol";
-import { parseThemePackJson, serializeThemePack, THEME_TEXTURE_ALPHA, THEME_TEXTURE_EFFECTS, themePackMode, validateThemePack, type ThemeMode } from "@hayzen/core";
+import {
+  parseThemePackJson,
+  serializeThemePack,
+  THEME_TEXTURE_ALPHA,
+  THEME_TEXTURE_EFFECTS,
+  themePackMode,
+  validateThemePack,
+  type ThemeMode,
+} from "@hayzen/core";
 
 type ThemeSettings = Pick<AppSettings, "installedThemes" | "themePackId">;
 
@@ -17,7 +25,10 @@ export function activeThemePack(settings: ThemeSettings | null | undefined): The
 /** The parts of <html> this module touches; a plain object stands in for it in tests. */
 export interface ThemeRoot {
   readonly dataset: Record<string, string | undefined>;
-  readonly style: { setProperty(name: string, value: string): void; removeProperty(name: string): string };
+  readonly style: {
+    setProperty(name: string, value: string): void;
+    removeProperty(name: string): string;
+  };
 }
 
 const TOKEN_VARS: Readonly<Record<ThemeTokenKey, string>> = {
@@ -32,7 +43,16 @@ const TOKEN_VARS: Readonly<Record<ThemeTokenKey, string>> = {
   glow: "--hz-glow",
 };
 const PACK_VARS = [...Object.values(TOKEN_VARS), "--hz-tex-alpha"];
-const PACK_DATA = ["themePack", "fx", "packBody", "packDisplay", "packRadius", "packBorder", "packShadow", "backdrop"] as const;
+const PACK_DATA = [
+  "themePack",
+  "fx",
+  "packBody",
+  "packDisplay",
+  "packRadius",
+  "packBorder",
+  "packShadow",
+  "backdrop",
+] as const;
 
 /** The custom properties a pack sets for one appearance. accentInk and glow fall back to the accent. */
 export function themePackVars(pack: ThemePack, mode: ThemeMode): Record<string, string> {
@@ -51,7 +71,9 @@ export function themePackVars(pack: ThemePack, mode: ThemeMode): Record<string, 
 }
 
 /** The data attributes a pack sets (names as dataset keys). */
-export function themePackData(pack: ThemePack): Record<(typeof PACK_DATA)[number], string | undefined> {
+export function themePackData(
+  pack: ThemePack,
+): Record<(typeof PACK_DATA)[number], string | undefined> {
   return {
     themePack: pack.id,
     fx: pack.effects && pack.effects.length > 0 ? pack.effects.join(" ") : undefined,
@@ -68,13 +90,19 @@ export function themePackData(pack: ThemePack): Record<(typeof PACK_DATA)[number
  * Paints a pack (re-validated here) for one appearance, or clears every trace of one when `pack`
  * is null.
  */
-export function paintThemePack(root: ThemeRoot, pack: ThemePack | null, mode: ThemeMode): ThemePack | null {
+export function paintThemePack(
+  root: ThemeRoot,
+  pack: ThemePack | null,
+  mode: ThemeMode,
+): ThemePack | null {
   const checked = pack ? validateThemePack(pack) : null;
   for (const name of PACK_VARS) root.style.removeProperty(name);
   for (const key of PACK_DATA) delete root.dataset[key];
   if (!checked?.ok) return null;
-  for (const [name, value] of Object.entries(themePackVars(checked.pack, mode))) root.style.setProperty(name, value);
-  for (const [key, value] of Object.entries(themePackData(checked.pack))) if (value !== undefined) root.dataset[key] = value;
+  for (const [name, value] of Object.entries(themePackVars(checked.pack, mode)))
+    root.style.setProperty(name, value);
+  for (const [key, value] of Object.entries(themePackData(checked.pack)))
+    if (value !== undefined) root.dataset[key] = value;
   if (
     typeof document !== "undefined" &&
     (checked.pack.font?.body === "inter" || checked.pack.font?.display === "inter")

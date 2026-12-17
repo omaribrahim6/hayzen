@@ -1,4 +1,9 @@
-import { StudyBlockSchema, type ChatMessage, type StudyBlock, type StudyState } from "@hayzen/contracts";
+import {
+  StudyBlockSchema,
+  type ChatMessage,
+  type StudyBlock,
+  type StudyState,
+} from "@hayzen/contracts";
 import { studyProgress } from "@hayzen/core";
 
 export function parseLesson(
@@ -15,7 +20,10 @@ export function parseLesson(
         const block = StudyBlockSchema.parse(JSON.parse(body));
         if (block.type === "figure" && !pages.has(block.materialId + ":" + block.page))
           return "The requested figure could not be verified against the pages read this turn.";
-        if (block.type === "diagram" && block.edges.some(([a, b]) => !block.nodes[a] || !block.nodes[b]))
+        if (
+          block.type === "diagram" &&
+          block.edges.some(([a, b]) => !block.nodes[a] || !block.nodes[b])
+        )
           throw new Error();
         if (block.type === "plot" && !block.points && !block.formula) throw new Error();
         blocks.push(block);
@@ -33,11 +41,17 @@ export function parseLesson(
     const { plan } = studyProgress(history, new Date());
     if (
       plan &&
-      (replacement.examId ? replacement.examId === plan.data.examId : replacement.title === plan.data.title)
+      (replacement.examId
+        ? replacement.examId === plan.data.examId
+        : replacement.title === plan.data.title)
     ) {
       replacement.modules.forEach((m, item) => {
-        const old = plan.data.modules.findIndex((p) => p.name === m.name && p.sections === m.sections);
-        const record = plan.message.study?.records.find((r) => r.block === plan.block && r.item === old);
+        const old = plan.data.modules.findIndex(
+          (p) => p.name === m.name && p.sections === m.sections,
+        );
+        const record = plan.message.study?.records.find(
+          (r) => r.block === plan.block && r.item === old,
+        );
         if (record) records.push({ ...record, item, block: index });
       });
     }
@@ -105,5 +119,9 @@ export function lessonContext(history: readonly ChatMessage[], prompt: string, n
       .at(-1)
       ?.study?.blocks.map((b) => ("title" in b ? b.title : b.type)),
   };
-  return { examId: plan?.data.examId, instructions: teaching, memory: memory.last ? JSON.stringify(memory) : "" };
+  return {
+    examId: plan?.data.examId,
+    instructions: teaching,
+    memory: memory.last ? JSON.stringify(memory) : "",
+  };
 }

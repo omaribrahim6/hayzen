@@ -1,7 +1,15 @@
 import type { MaterialAnnotation } from "@hayzen/contracts";
 import { simplifyInkPoints } from "@hayzen/core";
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
-import { drawAnnotations, drawStroke, HIGHLIGHTER_WIDTH, HIGHLIGHTERS, PEN_COLORS, PEN_WIDTHS, type Point } from "./ink";
+import {
+  drawAnnotations,
+  drawStroke,
+  HIGHLIGHTER_WIDTH,
+  HIGHLIGHTERS,
+  PEN_COLORS,
+  PEN_WIDTHS,
+  type Point,
+} from "./ink";
 import { isPalmContact, pen } from "./palm";
 
 export type Tool =
@@ -21,7 +29,10 @@ export interface FinishedStroke {
 const MAX_INK_PIXELS = 8_000_000;
 
 function sizeCanvas(canvas: HTMLCanvasElement, width: number, height: number): number {
-  const dpr = Math.min(window.devicePixelRatio || 1, Math.sqrt(MAX_INK_PIXELS / Math.max(1, width * height)));
+  const dpr = Math.min(
+    window.devicePixelRatio || 1,
+    Math.sqrt(MAX_INK_PIXELS / Math.max(1, width * height)),
+  );
   const w = Math.max(1, Math.round(width * dpr));
   const h = Math.max(1, Math.round(height * dpr));
   if (canvas.width !== w || canvas.height !== h) {
@@ -32,7 +43,12 @@ function sizeCanvas(canvas: HTMLCanvasElement, width: number, height: number): n
 }
 
 function strokeStyle(tool: Tool): { color: string; width: number; highlighter: boolean } {
-  if (tool.kind === "highlighter") return { color: HIGHLIGHTERS[tool.index]?.ink ?? HIGHLIGHTERS[0]!.ink, width: HIGHLIGHTER_WIDTH, highlighter: true };
+  if (tool.kind === "highlighter")
+    return {
+      color: HIGHLIGHTERS[tool.index]?.ink ?? HIGHLIGHTERS[0]!.ink,
+      width: HIGHLIGHTER_WIDTH,
+      highlighter: true,
+    };
   if (tool.kind === "pen") return { color: tool.color, width: tool.width, highlighter: false };
   return { color: "#64748b", width: 0.0016, highlighter: false };
 }
@@ -63,7 +79,12 @@ export function InkSurface({
 }) {
   const baseRef = useRef<HTMLCanvasElement>(null);
   const liveRef = useRef<HTMLCanvasElement>(null);
-  const gesture = useRef<{ pointerId: number; touch: boolean; points: Array<[number, number]>; frame: number } | null>(null);
+  const gesture = useRef<{
+    pointerId: number;
+    touch: boolean;
+    points: Array<[number, number]>;
+    frame: number;
+  } | null>(null);
   const clearFrame = useRef(0);
   const penDownRef = useRef(onPenDown);
   penDownRef.current = onPenDown;
@@ -97,7 +118,10 @@ export function InkSurface({
 
   const toPoint = (e: { clientX: number; clientY: number }): [number, number] => {
     const box = liveRef.current!.getBoundingClientRect();
-    return [Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)), Math.min(1, Math.max(0, (e.clientY - box.top) / box.height))];
+    return [
+      Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)),
+      Math.min(1, Math.max(0, (e.clientY - box.top) / box.height)),
+    ];
   };
 
   const paintLive = () => {
@@ -112,7 +136,13 @@ export function InkSurface({
     if (tool.kind === "eraser") return;
     const style = strokeStyle(tool);
     if (tool.kind === "lasso") ctx.setLineDash([6, 5]);
-    drawStroke(ctx, { color: style.color, width: style.width, points: g.points }, style.highlighter, width, height);
+    drawStroke(
+      ctx,
+      { color: style.color, width: style.width, points: g.points },
+      style.highlighter,
+      width,
+      height,
+    );
     ctx.setLineDash([]);
   };
 
@@ -127,7 +157,8 @@ export function InkSurface({
 
   // A finger writes only when it's alone on the glass, fingertip-sized, and the Pencil isn't in use.
   const accepts = (e: ReactPointerEvent) =>
-    e.pointerType !== "touch" || (fingerDraws && !pen.active() && pen.touchCount <= 1 && !isPalmContact(e.nativeEvent));
+    e.pointerType !== "touch" ||
+    (fingerDraws && !pen.active() && pen.touchCount <= 1 && !isPalmContact(e.nativeEvent));
 
   /** Throw away a finger stroke that turned out to be the hand: nothing reaches the page. */
   const dropTouchStroke = () => {
@@ -145,7 +176,11 @@ export function InkSurface({
 
   return (
     <>
-      <canvas ref={baseRef} aria-hidden className="pointer-events-none absolute inset-0 z-10 size-full" />
+      <canvas
+        ref={baseRef}
+        aria-hidden
+        className="pointer-events-none absolute inset-0 z-10 size-full"
+      />
       <canvas
         ref={liveRef}
         aria-label="Writing surface"
@@ -160,7 +195,12 @@ export function InkSurface({
           }
           e.currentTarget.setPointerCapture(e.pointerId);
           const p = toPoint(e);
-          gesture.current = { pointerId: e.pointerId, touch: e.pointerType === "touch", points: [p], frame: 0 };
+          gesture.current = {
+            pointerId: e.pointerId,
+            touch: e.pointerType === "touch",
+            points: [p],
+            frame: 0,
+          };
           onPenDown?.(true);
           if (tool.kind === "eraser") onErase(p);
           else gesture.current.frame = requestAnimationFrame(paintLive);

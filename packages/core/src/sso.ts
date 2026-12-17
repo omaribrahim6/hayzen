@@ -1,5 +1,10 @@
 import type { Connection, ConnectionProvider, UniversityId } from "@hayzen/contracts";
-import { getUniversity, isBrightspaceHomeUrl, isPeopleSoftHomeUrl, isSisHomeUrl } from "./universities.js";
+import {
+  getUniversity,
+  isBrightspaceHomeUrl,
+  isPeopleSoftHomeUrl,
+  isSisHomeUrl,
+} from "./universities.js";
 
 /**
  * Pure, zero-DOM URL predicates, SSO page classifiers, and connection state transition helpers.
@@ -76,7 +81,11 @@ export function isSsoBouncePath(url: string): boolean {
       LOGIN_QUERY_PATTERN.test(parsed.search)
     );
   } catch {
-    return SSO_BOUNCE_PATH_PATTERN.test(url) || LOGOUT_QUERY_PATTERN.test(url) || LOGIN_QUERY_PATTERN.test(url);
+    return (
+      SSO_BOUNCE_PATH_PATTERN.test(url) ||
+      LOGOUT_QUERY_PATTERN.test(url) ||
+      LOGIN_QUERY_PATTERN.test(url)
+    );
   }
 }
 
@@ -117,7 +126,9 @@ export function isBrightspaceLoginUrl(url: string, universityId: UniversityId): 
   try {
     const uni = getUniversity(universityId);
     const parsed = new URL(url);
-    return parsed.origin === uni.brightspaceOrigin && /^\/d2l\/login(?:\/|$)/i.test(parsed.pathname);
+    return (
+      parsed.origin === uni.brightspaceOrigin && /^\/d2l\/login(?:\/|$)/i.test(parsed.pathname)
+    );
   } catch {
     return false;
   }

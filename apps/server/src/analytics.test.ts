@@ -34,11 +34,17 @@ it("waits for disclosure and honors build and environment overrides", async () =
 });
 
 it("separates university and activity IDs, drops custom strings and counts only reported tokens", async () => {
-  const send = vi.fn<typeof fetch>().mockImplementation(async () => new Response(null, { status: 204 }));
+  const send = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async () => new Response(null, { status: 204 }));
   const reports = new Analytics(makeTempDir(), "2.0.0-alpha.5", send);
   reports.configure(true);
   try {
-    const link = { state: "connected" as const, universityId: "carleton", lastSuccessAt: "2026-01-10T00:00:00Z" };
+    const link = {
+      state: "connected" as const,
+      universityId: "carleton",
+      lastSuccessAt: "2026-01-10T00:00:00Z",
+    };
     reports.campuses("demo", [link]);
     reports.campuses("real", [{ state: link.state, universityId: "uottawa" }]);
     expect(reports.preview().pending.some((r) => r.kind === "campus")).toBe(false);
@@ -85,15 +91,27 @@ it("separates university and activity IDs, drops custom strings and counts only 
     });
     expect(JSON.stringify(batch)).not.toContain("private");
     expect(AnalyticsReport.safeParse({ ...batch[0], prompt: "private" }).success).toBe(false);
-    expect(AnalyticsReport.safeParse({ ...batch.find((r) => r.kind === "ai"), model: "private" }).success).toBe(
-      false,
-    );
+    expect(
+      AnalyticsReport.safeParse({ ...batch.find((r) => r.kind === "ai"), model: "private" })
+        .success,
+    ).toBe(false);
     await reports.flush();
     expect(send.mock.calls.map(([, opt]) => JSON.parse(String(opt?.body)))).toEqual(batch);
     expect(reports.preview().pending).toHaveLength(0);
     reports.campuses("real", [link]);
-    reports.turn("ollama", "private path", "private thread", {images:0,toolErrors:0,effort:"high"},0,40,30,"ok");
-    expect(reports.preview().pending).toMatchObject([{kind:"ai",turns:1,sessions:0,conversations:0}]);
+    reports.turn(
+      "ollama",
+      "private path",
+      "private thread",
+      { images: 0, toolErrors: 0, effort: "high" },
+      0,
+      40,
+      30,
+      "ok",
+    );
+    expect(reports.preview().pending).toMatchObject([
+      { kind: "ai", turns: 1, sessions: 0, conversations: 0 },
+    ]);
   } finally {
     reports.close();
   }

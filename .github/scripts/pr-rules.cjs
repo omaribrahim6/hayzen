@@ -6,7 +6,10 @@ const TITLE_PATTERN =
 const SECTIONS = ["Problem", "Change", "Scope", "Verification"];
 const CHECKBOXES = [
   { match: /no student pii/i, label: "No student PII, credentials, cookies, or tokens committed" },
-  { match: /verified with/i, label: "Verified with `pnpm typecheck`, `pnpm test`, and `pnpm build`" },
+  {
+    match: /verified with/i,
+    label: "Verified with `pnpm typecheck`, `pnpm test`, and `pnpm build`",
+  },
 ];
 
 function stripComments(text) {
@@ -58,7 +61,8 @@ function check({ title, body }) {
   for (const box of CHECKBOXES) {
     const line = text.split(/\r?\n/).find((l) => /^\s*-\s*\[[ xX]\]/.test(l) && box.match.test(l));
     if (!line) problems.push(`The checklist item "${box.label}" is missing.`);
-    else if (!/\[[xX]\]/.test(line)) problems.push(`The checklist item "${box.label}" is not ticked.`);
+    else if (!/\[[xX]\]/.test(line))
+      problems.push(`The checklist item "${box.label}" is not ticked.`);
   }
 
   return problems;

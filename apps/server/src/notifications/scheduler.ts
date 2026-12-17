@@ -1,7 +1,12 @@
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DesktopNotice } from "@hayzen/contracts";
-import { EMPTY_NOTIFICATION_LEDGER, parseNotificationLedger, planNotifications, type NotificationLedger } from "@hayzen/core";
+import {
+  EMPTY_NOTIFICATION_LEDGER,
+  parseNotificationLedger,
+  planNotifications,
+  type NotificationLedger,
+} from "@hayzen/core";
 import type { SemesterStore } from "../interfaces.js";
 
 /**

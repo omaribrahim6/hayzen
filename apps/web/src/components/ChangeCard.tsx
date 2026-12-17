@@ -1,4 +1,11 @@
-import type { CourseSyllabus, MaterialId, Change, ChangeField, ChangeId, DueAt } from "@hayzen/contracts";
+import type {
+  CourseSyllabus,
+  MaterialId,
+  Change,
+  ChangeField,
+  ChangeId,
+  DueAt,
+} from "@hayzen/contracts";
 import { AlertCircle, Bot, Check, GitCompareArrows, RefreshCw, Undo2, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, AlertDescription } from "~/components/ui/alert";
@@ -22,14 +29,22 @@ export const FIELD_LABEL: Readonly<Record<ChangeField, string>> = {
   syllabus: "Course outline",
 };
 
-export const PROPOSER: Readonly<Record<Change["proposedBy"], { readonly label: string; readonly icon: ReactNode }>> = {
+export const PROPOSER: Readonly<
+  Record<Change["proposedBy"], { readonly label: string; readonly icon: ReactNode }>
+> = {
   brightspace_sync: { label: "Found during sync", icon: <RefreshCw className="size-3" /> },
   ai_assistant: { label: "Suggested by Hayzen", icon: <Bot className="size-3" /> },
-  reconciler: { label: "Found by comparing sources", icon: <GitCompareArrows className="size-3" /> },
+  reconciler: {
+    label: "Found by comparing sources",
+    icon: <GitCompareArrows className="size-3" />,
+  },
 };
 
 export const STATUS_BADGE: Readonly<
-  Record<Change["status"], { readonly word: string; readonly variant: "info" | "success" | "secondary" | "warning" }>
+  Record<
+    Change["status"],
+    { readonly word: string; readonly variant: "info" | "success" | "secondary" | "warning" }
+  >
 > = {
   pending: { word: "Pending", variant: "info" },
   approved: { word: "Approved", variant: "success" },
@@ -67,7 +82,13 @@ export function changeValueLabel(change: Change, side: "old" | "new", now: Date)
   return change.field === "due" && isDueAt(value) ? dueLabel(value, now, value.tz) : display;
 }
 
-export function DiffBlock({ change, compact }: { readonly change: Change; readonly compact?: boolean | undefined }) {
+export function DiffBlock({
+  change,
+  compact,
+}: {
+  readonly change: Change;
+  readonly compact?: boolean | undefined;
+}) {
   const now = useNow();
   const isNew = change.field === "new_assessment" || change.field === "new_task";
   return (
@@ -94,7 +115,9 @@ export function DiffBlock({ change, compact }: { readonly change: Change; readon
         <span aria-hidden className="select-none opacity-70">
           +
         </span>
-        <span className="min-w-0 break-words font-semibold tabular-nums">{changeValueLabel(change, "new", now)}</span>
+        <span className="min-w-0 break-words font-semibold tabular-nums">
+          {changeValueLabel(change, "new", now)}
+        </span>
       </div>
     </div>
   );
@@ -102,15 +125,38 @@ export function DiffBlock({ change, compact }: { readonly change: Change; readon
 
 function SyllabusReview({ syllabus }: { syllabus: CourseSyllabus }) {
   const { openMaterialTab } = useStudy();
-  return <div className="w-full space-y-2 text-xs">
-    {syllabus.plan?.components.map(c => <details key={c.name}>
-      <summary className="cursor-pointer">{c.name} {c.weight}% / Best {c.keepBest ?? c.items.length} of {c.items.length}</summary>
-      {c.items.map(i => <div key={i.title} className="pl-3 text-muted-foreground">{i.title} {i.points != null && ("(" + i.points + " pts)")}</div>)}
-    </details>)}
-    {syllabus.plan?.minimums.map((m,i) => <p key={i}>{m.components.join(" + ")} require {m.points} points</p>)}
-    {syllabus.facts.map((f,i) => <p key={i}><b>{f.topic}</b> {f.detail}{" "}
-      <button className="underline" onClick={() => openMaterialTab(syllabus.materialId as MaterialId, f.page)}>p. {f.page}</button></p>)}
-  </div>;
+  return (
+    <div className="w-full space-y-2 text-xs">
+      {syllabus.plan?.components.map((c) => (
+        <details key={c.name}>
+          <summary className="cursor-pointer">
+            {c.name} {c.weight}% / Best {c.keepBest ?? c.items.length} of {c.items.length}
+          </summary>
+          {c.items.map((i) => (
+            <div key={i.title} className="pl-3 text-muted-foreground">
+              {i.title} {i.points != null && "(" + i.points + " pts)"}
+            </div>
+          ))}
+        </details>
+      ))}
+      {syllabus.plan?.minimums.map((m, i) => (
+        <p key={i}>
+          {m.components.join(" + ")} require {m.points} points
+        </p>
+      ))}
+      {syllabus.facts.map((f, i) => (
+        <p key={i}>
+          <b>{f.topic}</b> {f.detail}{" "}
+          <button
+            className="underline"
+            onClick={() => openMaterialTab(syllabus.materialId as MaterialId, f.page)}
+          >
+            p. {f.page}
+          </button>
+        </p>
+      ))}
+    </div>
+  );
 }
 
 /** A proposed change with its evidence and review actions. */
@@ -127,7 +173,9 @@ export function ChangeCard({
   const now = useNow();
   const { run, busy, error } = useChangeAction();
   const ref = useRef<HTMLDivElement>(null);
-  const course = change.courseId ? semester.courses.find((c) => c.id === change.courseId) : undefined;
+  const course = change.courseId
+    ? semester.courses.find((c) => c.id === change.courseId)
+    : undefined;
   const status = STATUS_BADGE[change.status];
   const proposer = PROPOSER[change.proposedBy];
 
@@ -145,23 +193,31 @@ export function ChangeCard({
     >
       <div className="flex flex-wrap items-center gap-2 border-b border-border/50 px-3.5 py-2.5">
         <CourseTag course={course} />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{change.entityTitle}</span>
+        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+          {change.entityTitle}
+        </span>
         {change.status !== "pending" && (
           <Badge variant={status.variant} size="sm">
             {status.word}
           </Badge>
         )}
-        <span className="text-[0.7rem] tabular-nums text-muted-foreground">{relativeTime(change.createdAt, now)}</span>
+        <span className="text-[0.7rem] tabular-nums text-muted-foreground">
+          {relativeTime(change.createdAt, now)}
+        </span>
       </div>
 
       <div className={cx("space-y-2.5 px-3.5", compact ? "py-2.5" : "py-3")}>
         <DiffBlock change={change} compact={compact} />
         <p className="text-xs leading-relaxed text-muted-foreground">{change.reason}</p>
         <div className="flex flex-wrap items-center gap-1.5">
-          {change.field === "syllabus" ? <SyllabusReview syllabus={change.newValue as CourseSyllabus} /> : change.sourceIds.length > 0 ? (
+          {change.field === "syllabus" ? (
+            <SyllabusReview syllabus={change.newValue as CourseSyllabus} />
+          ) : change.sourceIds.length > 0 ? (
             change.sourceIds.map((id) => <SourceChip key={id} sourceId={id} />)
           ) : (
-            <span className="text-xs text-warning-foreground">No source attached. Check before approving.</span>
+            <span className="text-xs text-warning-foreground">
+              No source attached. Check before approving.
+            </span>
           )}
         </div>
       </div>
@@ -217,7 +273,9 @@ export function CompactChange({ change }: { readonly change: Change }) {
   const semester = useSemester();
   const now = useNow();
   const { run, busy, error } = useChangeAction();
-  const course = change.courseId ? semester.courses.find((c) => c.id === change.courseId) : undefined;
+  const course = change.courseId
+    ? semester.courses.find((c) => c.id === change.courseId)
+    : undefined;
   const isNew = change.field === "new_assessment" || change.field === "new_task";
   return (
     <div className="py-2.5 first:pt-0">
@@ -227,15 +285,30 @@ export function CompactChange({ change }: { readonly change: Change }) {
       </div>
       <p className="mt-1 text-[0.8125rem] tabular-nums">
         <span className="text-muted-foreground">{FIELD_LABEL[change.field]}: </span>
-        {!isNew && <span className="text-muted-foreground line-through">{changeValueLabel(change, "old", now) || "none"}</span>}
+        {!isNew && (
+          <span className="text-muted-foreground line-through">
+            {changeValueLabel(change, "old", now) || "none"}
+          </span>
+        )}
         {!isNew && " → "}
-        <span className="font-semibold text-foreground">{changeValueLabel(change, "new", now)}</span>
+        <span className="font-semibold text-foreground">
+          {changeValueLabel(change, "new", now)}
+        </span>
       </p>
       <div className="mt-2 flex items-center gap-1.5">
-        <Button size="xs" disabled={busy !== null} onClick={() => void run(change.id, "change.approve")}>
+        <Button
+          size="xs"
+          disabled={busy !== null}
+          onClick={() => void run(change.id, "change.approve")}
+        >
           {busy?.endsWith("approve") ? "Applying…" : isNew ? "Add" : "Update"}
         </Button>
-        <Button size="xs" variant="ghost" disabled={busy !== null} onClick={() => void run(change.id, "change.dismiss")}>
+        <Button
+          size="xs"
+          variant="ghost"
+          disabled={busy !== null}
+          onClick={() => void run(change.id, "change.dismiss")}
+        >
           {isNew ? "Skip" : "Keep current"}
         </Button>
       </div>

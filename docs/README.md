@@ -1,10 +1,12 @@
 # Hayzen Documentation
 
 ## For Students (`docs/user/`)
+
 - [Getting Started & User Guide](user/README.md) — Installing Hayzen, connecting your university in one SSO login, setting up AI with zero API keys, and privacy/data controls.
 - [Make Your Own Theme](user/themes.md) — The `.hayzen-theme.json` format, what each field may hold, how readability is checked, and how to submit a theme to the gallery.
 
 ## For Contributors & Maintainers (`docs/internals/`)
+
 - [00 · Glossary](internals/00_glossary.md) — Shared domain vocabulary across contracts, core, server, desktop, and web.
 - [01 · Architecture](internals/01_architecture.md) — Local-first SQLite worker, single RPC catalog, lazy AI loading, verified citations, and transactional Inbox receipts.
 - [02 · University Connectors & Single-SSO](internals/02_university-connectors.md) — How single-SSO sync works across Brightspace, Ellucian Banner SSB, and uAchieve, Banner traps, and how to add your university or a new platform driver.
@@ -13,8 +15,10 @@
 - [05 · Materials, Annotations, Side View & iPad](internals/05_materials-annotations-ipad.md) — Brightspace/local course materials, T3 Code-style multi-tab Side View, universal drag-and-drop, live iPad PencilKit sync, and deferred AI tool engine.
 
 ## Operations & Maintenance (`docs/operations/`)
+
 - [00 · Development Runbook](operations/00_development.md) — Prerequisites, local dev commands, Windows `ELECTRON_RUN_AS_NODE` gotcha, and data directory locations.
 - [01 · Release & Maintenance](operations/01_release.md) — Cutting Stable and Nightly releases, installers and auto-updates, signing secrets, pre-release checklist, security triage.
 
 ## Governance
+
 - [CONTRIBUTING.md](../CONTRIBUTING.md) · [CONTRIBUTING-UNIVERSITIES.md](../CONTRIBUTING-UNIVERSITIES.md) · [SECURITY.md](../SECURITY.md) · [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) · [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)

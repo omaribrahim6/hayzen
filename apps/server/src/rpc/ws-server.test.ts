@@ -4,7 +4,13 @@ import type { BrightspaceService } from "../brightspace/sync.js";
 import type { BrightspaceBridge } from "../interfaces.js";
 import { createDevFileSecretStore } from "../secrets/file-secret-store.js";
 import { createSqliteSemesterStore } from "../store/sqlite-store.js";
-import { cleanupTempDirs, connectRpc, makeTempDir, startTestServer, stubAi } from "../test-support.js";
+import {
+  cleanupTempDirs,
+  connectRpc,
+  makeTempDir,
+  startTestServer,
+  stubAi,
+} from "../test-support.js";
 import { startRpcServer } from "./ws-server.js";
 
 afterEach(() => {
@@ -50,7 +56,9 @@ describe("loopback RPC frame handling", () => {
     const { rpc } = server;
     const desktop = { authorization: `Bearer ${rpc.token}` };
     try {
-      const grant = (await (await fetch(`${rpc.httpUrl}/pair/grant`, { method: "POST", headers: desktop })).json()) as { code: string };
+      const grant = (await (
+        await fetch(`${rpc.httpUrl}/pair/grant`, { method: "POST", headers: desktop })
+      ).json()) as { code: string };
       const paired = (await (
         await fetch(`${rpc.httpUrl}/pair/redeem`, {
           method: "POST",
@@ -63,13 +71,29 @@ describe("loopback RPC frame handling", () => {
 
       const raw = (ipad.ws as unknown as { _socket: import("node:net").Socket })._socket;
       raw.pause(); // never reads the server's close frame, so the client stays OPEN and keeps sending
-      expect((await fetch(`${rpc.httpUrl}/devices/${paired.deviceId}`, { method: "DELETE", headers: desktop })).status).toBe(200);
-      ipad.ws.send(JSON.stringify({ type: "request", id: "late", method: "folders.save", params: { name: "after revoke" } }));
+      expect(
+        (
+          await fetch(`${rpc.httpUrl}/devices/${paired.deviceId}`, {
+            method: "DELETE",
+            headers: desktop,
+          })
+        ).status,
+      ).toBe(200);
+      ipad.ws.send(
+        JSON.stringify({
+          type: "request",
+          id: "late",
+          method: "folders.save",
+          params: { name: "after revoke" },
+        }),
+      );
       await new Promise((r) => setTimeout(r, 300));
 
       const admin = await connectRpc(rpc.wsUrl, rpc.token);
       const folders = await admin.call("folders.list", {});
-      expect(folders.ok && (folders.result as Array<{ name: string }>).map((f) => f.name)).toEqual([]);
+      expect(folders.ok && (folders.result as Array<{ name: string }>).map((f) => f.name)).toEqual(
+        [],
+      );
       admin.close();
       raw.resume();
       await ipad.closed;
@@ -84,9 +108,15 @@ describe("loopback RPC frame handling", () => {
     const desktop = { authorization: `Bearer ${rpc.token}` };
     const json = { "content-type": "application/json" };
     const lan = (await (
-      await fetch(`${rpc.httpUrl}/pair/lan`, { method: "POST", headers: { ...desktop, ...json }, body: JSON.stringify({ enabled: true }) })
+      await fetch(`${rpc.httpUrl}/pair/lan`, {
+        method: "POST",
+        headers: { ...desktop, ...json },
+        body: JSON.stringify({ enabled: true }),
+      })
     ).json()) as { lanPort: number };
-    const grant = (await (await fetch(`${rpc.httpUrl}/pair/grant`, { method: "POST", headers: desktop })).json()) as { code: string };
+    const grant = (await (
+      await fetch(`${rpc.httpUrl}/pair/grant`, { method: "POST", headers: desktop })
+    ).json()) as { code: string };
     const paired = (await (
       await fetch(`http://127.0.0.1:${lan.lanPort}/pair/redeem`, {
         method: "POST",
@@ -113,7 +143,11 @@ describe("loopback RPC frame handling", () => {
       dataDir: dir,
       store,
       secrets: createDevFileSecretStore(dir),
-      brightspace: { syncNow: async () => { throw new Error("not used"); } } as unknown as BrightspaceService,
+      brightspace: {
+        syncNow: async () => {
+          throw new Error("not used");
+        },
+      } as unknown as BrightspaceService,
       bridge: null,
       ai: {
         ...stubAi,
@@ -124,7 +158,9 @@ describe("loopback RPC frame handling", () => {
     });
     const desktop = { authorization: `Bearer ${rpc.token}` };
     try {
-      const grant = (await (await fetch(`${rpc.httpUrl}/pair/grant`, { method: "POST", headers: desktop })).json()) as { code: string };
+      const grant = (await (
+        await fetch(`${rpc.httpUrl}/pair/grant`, { method: "POST", headers: desktop })
+      ).json()) as { code: string };
       const paired = (await (
         await fetch(`${rpc.httpUrl}/pair/redeem`, {
           method: "POST",
@@ -168,10 +204,9 @@ describe("loopback RPC frame handling", () => {
     });
 
     // Pause listAnnotationOps so a live op arrives mid-catchup
-    (server.store as { listAnnotationOps: typeof server.store.listAnnotationOps }).listAnnotationOps = async (
-      sinceSeq,
-      materialId,
-    ) => {
+    (
+      server.store as { listAnnotationOps: typeof server.store.listAnnotationOps }
+    ).listAnnotationOps = async (sinceSeq, materialId) => {
       catchupStarted();
       await catchupGate;
       return origList(sinceSeq, materialId);
@@ -219,7 +254,9 @@ describe("loopback RPC frame handling", () => {
 
   it("handles listAnnotationOps rejection in annotations.subscribe without crashing the server", async () => {
     const server = await startTestServer();
-    (server.store as { listAnnotationOps: typeof server.store.listAnnotationOps }).listAnnotationOps = async () => {
+    (
+      server.store as { listAnnotationOps: typeof server.store.listAnnotationOps }
+    ).listAnnotationOps = async () => {
       throw new Error("Simulated SQLite read failure");
     };
 
@@ -275,9 +312,13 @@ describe("loopback RPC frame handling", () => {
     });
 
     let firstStarted!: () => void;
-    const firstStartedP = new Promise<void>((r) => { firstStarted = r; });
+    const firstStartedP = new Promise<void>((r) => {
+      firstStarted = r;
+    });
     let releaseFirst!: () => void;
-    const firstGate = new Promise<void>((r) => { releaseFirst = r; });
+    const firstGate = new Promise<void>((r) => {
+      releaseFirst = r;
+    });
     const fetchedTopics: string[] = [];
     const clearedUniversities: string[] = [];
     const pdfBytes = Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Page >>\nendobj\n", "latin1");
@@ -293,13 +334,25 @@ describe("loopback RPC frame handling", () => {
           firstStarted();
           await Promise.race([
             firstGate,
-            new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve(), { once: true })),
+            new Promise<void>((resolve) =>
+              signal?.addEventListener("abort", () => resolve(), { once: true }),
+            ),
           ]);
           if (signal?.aborted) {
-            return { status: 0, bytes: Buffer.alloc(0), contentType: "application/octet-stream", redirectedToSso: false };
+            return {
+              status: 0,
+              bytes: Buffer.alloc(0),
+              contentType: "application/octet-stream",
+              redirectedToSso: false,
+            };
           }
         }
-        return { status: 200, bytes: pdfBytes, contentType: "application/pdf", redirectedToSso: false };
+        return {
+          status: 200,
+          bytes: pdfBytes,
+          contentType: "application/pdf",
+          redirectedToSso: false,
+        };
       }),
       clearSession: vi.fn(async (uni) => {
         clearedUniversities.push(uni);
@@ -321,7 +374,10 @@ describe("loopback RPC frame handling", () => {
           courses: [],
           assessments: [],
           sources: [],
-          materials: syncCount === 1 ? [makePdfMat("mat_1", "1")] : [makePdfMat("mat_1", "1"), makePdfMat("mat_2", "2")],
+          materials:
+            syncCount === 1
+              ? [makePdfMat("mat_1", "1")]
+              : [makePdfMat("mat_1", "1"), makePdfMat("mat_2", "2")],
           proposedChanges: [],
           syncedAt: new Date().toISOString(),
         });
@@ -350,11 +406,14 @@ describe("loopback RPC frame handling", () => {
       expect(s2.ok).toBe(true);
       releaseFirst();
 
-      await vi.waitFor(async () => {
-        const list = await store.listMaterials();
-        const m2 = list.find((m) => m.id === "mat_2");
-        expect(m2?.downloadState).toBe("indexed");
-      }, { timeout: 2000 });
+      await vi.waitFor(
+        async () => {
+          const list = await store.listMaterials();
+          const m2 = list.find((m) => m.id === "mat_2");
+          expect(m2?.downloadState).toBe("indexed");
+        },
+        { timeout: 2000 },
+      );
 
       // Switch settings.universityId away from carleton while carleton connection exists, then wipeAll.
       await store.updateSettings({ universityId: "uottawa" as never });

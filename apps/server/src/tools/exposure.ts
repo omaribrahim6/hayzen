@@ -60,7 +60,10 @@ export function compactToolSchema(schema: z.ZodType): Record<string, unknown> {
   return compactJsonSchema(raw);
 }
 
-function scoreTool(tool: Pick<HayzenToolDef, "name" | "description">, terms: ReadonlyArray<string>): number {
+function scoreTool(
+  tool: Pick<HayzenToolDef, "name" | "description">,
+  terms: ReadonlyArray<string>,
+): number {
   const name = tool.name.toLowerCase();
   const desc = tool.description.toLowerCase();
   let total = 0;

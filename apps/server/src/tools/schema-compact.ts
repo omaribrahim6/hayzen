@@ -11,7 +11,8 @@
 type Json = unknown;
 type JsonObject = Record<string, Json>;
 
-const isObj = (v: Json): v is JsonObject => typeof v === "object" && v !== null && !Array.isArray(v);
+const isObj = (v: Json): v is JsonObject =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
 
 const isNullSchema = (v: Json) => isObj(v) && v.type === "null" && Object.keys(v).length === 1;
 
@@ -29,7 +30,9 @@ const isNonStringEnum = (key: string, v: Json) =>
 
 const tagOf = (branch: JsonObject, key: string): Json => {
   const prop = isObj(branch.properties) ? branch.properties[key] : undefined;
-  return isObj(prop) && Array.isArray(prop.enum) && prop.enum.length === 1 ? prop.enum[0] : undefined;
+  return isObj(prop) && Array.isArray(prop.enum) && prop.enum.length === 1
+    ? prop.enum[0]
+    : undefined;
 };
 
 /** Flattens a discriminated union of objects into one object with a single tag enum. */

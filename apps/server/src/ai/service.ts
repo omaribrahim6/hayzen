@@ -17,10 +17,19 @@ import type { ImagePart, UserModelMessage } from "ai";
 import { verifyCitations } from "@hayzen/core";
 import { z } from "zod";
 import type { AiService, SecretStore, SemesterStore } from "../interfaces.js";
-import { EAGER_HAYZEN_TOOLS, type HayzenToolDef, type ToolExecutionResult } from "../tools/registry.js";
+import {
+  EAGER_HAYZEN_TOOLS,
+  type HayzenToolDef,
+  type ToolExecutionResult,
+} from "../tools/registry.js";
 import { compactToolSchema } from "../tools/exposure.js";
 import { createChatGptOAuth, type ChatGptOAuth } from "./chatgpt-oauth.js";
-import { parseCliToolCall, buildSemesterContext, isLocalCliProvider, streamLocalCliChat } from "./local-cli.js";
+import {
+  parseCliToolCall,
+  buildSemesterContext,
+  isLocalCliProvider,
+  streamLocalCliChat,
+} from "./local-cli.js";
 import {
   PROVIDER_CATALOG,
   PROVIDER_IDS,
@@ -83,19 +92,30 @@ async function buildAttachedContextBlock(
   if (!items || items.length === 0) return "";
   const parts: string[] = ["", "[ATTACHED STUDENT CONTEXT]"];
   for (const item of items.slice(0, 8)) {
-    if ((item.kind === "material" || item.kind === "material_page") && item.materialId && typeof store.readMaterialPages === "function") {
+    if (
+      (item.kind === "material" || item.kind === "material_page") &&
+      item.materialId &&
+      typeof store.readMaterialPages === "function"
+    ) {
       const page = item.pageNumber ?? 1;
       const pages = await store.readMaterialPages(item.materialId, page, page + 1).catch(() => []);
-      const anns = typeof store.listAnnotations === "function"
-        ? (await store.listAnnotations({ materialId: item.materialId }).catch(() => [])).filter((a) => !item.pageNumber || a.pageNumber === item.pageNumber)
-        : [];
+      const anns =
+        typeof store.listAnnotations === "function"
+          ? (await store.listAnnotations({ materialId: item.materialId }).catch(() => [])).filter(
+              (a) => !item.pageNumber || a.pageNumber === item.pageNumber,
+            )
+          : [];
       parts.push(`- Material ${item.label} (materialId=${item.materialId}, page=${page})`);
       for (const p of pages) {
-        parts.push(`  [M:${item.materialId}:p${p.pageNumber}] ${p.heading ? p.heading + ": " : ""}${p.textContent.slice(0, 1400)}`);
+        parts.push(
+          `  [M:${item.materialId}:p${p.pageNumber}] ${p.heading ? p.heading + ": " : ""}${p.textContent.slice(0, 1400)}`,
+        );
       }
       // Bare ink says nothing in text; the student's words are in quotes, comments and OCR.
       for (const a of anns.filter((x) => x.quote || x.comment || x.ocrText).slice(0, 8)) {
-        parts.push(`  [Annotation ${a.id} · ${a.tag}/${a.color}${a.layer === "ai" ? "/AI" : ""}] ${a.quote ? `"${a.quote}" ` : ""}${a.comment ?? a.ocrText ?? ""}`);
+        parts.push(
+          `  [Annotation ${a.id} · ${a.tag}/${a.color}${a.layer === "ai" ? "/AI" : ""}] ${a.quote ? `"${a.quote}" ` : ""}${a.comment ?? a.ocrText ?? ""}`,
+        );
       }
     } else if (item.kind === "selection" && !item.materialId && !item.image && item.excerpt) {
       parts.push("Student-selected browser text from " + item.label + ": " + item.excerpt);
@@ -107,12 +127,17 @@ async function buildAttachedContextBlock(
       if (item.excerpt) parts.push(`  Printed text inside it: "${item.excerpt}"`);
       if (item.materialId && typeof store.readMaterialPages === "function") {
         const [rest] = await store.readMaterialPages(item.materialId, page, page).catch(() => []);
-        if (rest?.textContent) parts.push(`  The rest of that page, for context: ${rest.textContent.slice(0, 1200)}`);
+        if (rest?.textContent)
+          parts.push(`  The rest of that page, for context: ${rest.textContent.slice(0, 1200)}`);
       }
     } else if (item.kind === "annotation") {
-      parts.push(`- Highlight/Note: ${item.label}${item.materialId ? ` [M:${item.materialId}:p${item.pageNumber ?? 1}]` : ""}${item.excerpt ? ` — "${item.excerpt}"` : ""}`);
+      parts.push(
+        `- Highlight/Note: ${item.label}${item.materialId ? ` [M:${item.materialId}:p${item.pageNumber ?? 1}]` : ""}${item.excerpt ? ` — "${item.excerpt}"` : ""}`,
+      );
     } else {
-      parts.push(`- ${item.kind}: ${item.label} (id=${item.id}${item.courseCode ? `, course=${item.courseCode}` : ""})${item.excerpt ? ` — ${item.excerpt}` : ""}`);
+      parts.push(
+        `- ${item.kind}: ${item.label} (id=${item.id}${item.courseCode ? `, course=${item.courseCode}` : ""})${item.excerpt ? ` — ${item.excerpt}` : ""}`,
+      );
     }
   }
   return parts.join("\n");
@@ -137,7 +162,11 @@ function errorText(err: unknown): string {
   if (err instanceof Error) return err.message;
   if (typeof err === "string") return err;
   const nested = (err as { error?: unknown } | null)?.error;
-  for (const candidate of [(err as { message?: unknown } | null)?.message, (nested as { message?: unknown } | null)?.message, nested]) {
+  for (const candidate of [
+    (err as { message?: unknown } | null)?.message,
+    (nested as { message?: unknown } | null)?.message,
+    nested,
+  ]) {
     if (typeof candidate === "string" && candidate.trim()) return candidate;
   }
   return "The AI provider returned an unexpected error.";
@@ -155,7 +184,9 @@ function safeErrorMessage(err: unknown): string {
 export function createAiService(deps: AiServiceDeps): AiService {
   const { store, secrets } = deps;
   const modelFactory = deps.modelFactory ?? createLanguageModel;
-  const chatGpt = deps.chatGpt ?? createChatGptOAuth({ secrets, openBrowser: deps.openExternal, fetch: deps.fetch });
+  const chatGpt =
+    deps.chatGpt ??
+    createChatGptOAuth({ secrets, openBrowser: deps.openExternal, fetch: deps.fetch });
   const activeChats = new Map<ThreadId, AbortController>();
 
   function normalizeMeta(id: AiProviderId, meta?: ProviderMeta | null): ProviderMeta {
@@ -163,7 +194,8 @@ export function createAiService(deps: AiServiceDeps): AiService {
     return {
       enabled: meta?.enabled ?? false,
       isDefault: meta?.isDefault ?? false,
-      model: meta?.model && !entry.retiredModels?.includes(meta.model) ? meta.model : entry.defaultModel,
+      model:
+        meta?.model && !entry.retiredModels?.includes(meta.model) ? meta.model : entry.defaultModel,
       baseUrl: meta?.baseUrl,
       accountEmail: meta?.accountEmail,
     };
@@ -173,16 +205,21 @@ export function createAiService(deps: AiServiceDeps): AiService {
     return normalizeMeta(id, await store.getProviderMeta(id));
   }
 
-  async function credentialStatus(id: AiProviderId): Promise<Pick<ProviderConfig, "hasKey" | "accountEmail" | "unavailable">> {
+  async function credentialStatus(
+    id: AiProviderId,
+  ): Promise<Pick<ProviderConfig, "hasKey" | "accountEmail" | "unavailable">> {
     if (!PROVIDER_CATALOG[id].requiresKey) return { hasKey: true };
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const status = id === "chatgpt_oauth"
-        ? chatGpt.status().then(s => ({ hasKey: s.signedIn, accountEmail: s.email }))
-        : secrets.get(providerKeySecret(id)).then(key => ({ hasKey: key !== null }));
+      const status =
+        id === "chatgpt_oauth"
+          ? chatGpt.status().then((s) => ({ hasKey: s.signedIn, accountEmail: s.email }))
+          : secrets.get(providerKeySecret(id)).then((key) => ({ hasKey: key !== null }));
       return await Promise.race([
         status,
-        new Promise<never>((_, reject) => { timer = setTimeout(reject, 1_500); }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(reject, 1_500);
+        }),
       ]);
     } catch {
       return { hasKey: false, unavailable: true };
@@ -208,7 +245,9 @@ export function createAiService(deps: AiServiceDeps): AiService {
   }
 
   async function hasAnyDefault(except: AiProviderId): Promise<boolean> {
-    return (await store.listProviderMeta()).some((m) => m.id !== except && m.isDefault && m.enabled);
+    return (await store.listProviderMeta()).some(
+      (m) => m.id !== except && m.isDefault && m.enabled,
+    );
   }
 
   type Catalog = Awaited<ReturnType<typeof probeProvider>>;
@@ -218,12 +257,19 @@ export function createAiService(deps: AiServiceDeps): AiService {
   async function chatGptModels(session = account): Promise<Catalog> {
     session.pending ??= (async () => {
       const apiKey = await chatGpt.getAccessToken();
-      const result = await probeProvider({ id: "chatgpt_oauth", model: "default", apiKey }, deps.fetch);
-      if (session !== account) throw new HayzenRpcError("Conflict", "ChatGPT account changed. Refresh models.");
+      const result = await probeProvider(
+        { id: "chatgpt_oauth", model: "default", apiKey },
+        deps.fetch,
+      );
+      if (session !== account)
+        throw new HayzenRpcError("Conflict", "ChatGPT account changed. Refresh models.");
       if (result.models) session.last = result;
-      if (!result.ok && session.last?.ok) return { ...session.last, ok: false, message: result.message };
+      if (!result.ok && session.last?.ok)
+        return { ...session.last, ok: false, message: result.message };
       return result;
-    })().finally(() => { delete session.pending; });
+    })().finally(() => {
+      delete session.pending;
+    });
     return session.pending;
   }
 
@@ -235,12 +281,16 @@ export function createAiService(deps: AiServiceDeps): AiService {
       const catalog = session.last?.ok ? session.last : await chatGptModels(session);
       const choices = catalog.models ?? [];
       if (modelOverride && !choices.includes(model) && choices.length) {
-        throw new HayzenRpcError("Unavailable", "That ChatGPT model is no longer available. Choose another model.");
+        throw new HayzenRpcError(
+          "Unavailable",
+          "That ChatGPT model is no longer available. Choose another model.",
+        );
       }
       const slug = choices.includes(model) ? model : choices[0];
       if (!slug) throw new HayzenRpcError("Unavailable", catalog.message);
       const apiKey = await chatGpt.getAccessToken();
-      if (session !== account) throw new HayzenRpcError("Conflict", "ChatGPT account changed. Try again.");
+      if (session !== account)
+        throw new HayzenRpcError("Conflict", "ChatGPT account changed. Try again.");
       return { id, model: slug, apiKey };
     }
     const apiKey = PROVIDER_CATALOG[id].requiresKey
@@ -264,7 +314,17 @@ export function createAiService(deps: AiServiceDeps): AiService {
   const service: AiService = {
     async listProviders() {
       const metas = await store.listProviderMeta();
-      return Promise.all(PROVIDER_IDS.map(id => toConfig(id, normalizeMeta(id, metas.find(m => m.id === id)))));
+      return Promise.all(
+        PROVIDER_IDS.map((id) =>
+          toConfig(
+            id,
+            normalizeMeta(
+              id,
+              metas.find((m) => m.id === id),
+            ),
+          ),
+        ),
+      );
     },
 
     async saveProvider(input: SaveProviderInput) {
@@ -273,7 +333,8 @@ export function createAiService(deps: AiServiceDeps): AiService {
         throw new HayzenRpcError("Invalid", "ChatGPT uses sign-in, not an API key.");
       }
       const current = await readMeta(input.id);
-      const baseUrl = input.baseUrl !== undefined ? input.baseUrl.trim() || undefined : current.baseUrl;
+      const baseUrl =
+        input.baseUrl !== undefined ? input.baseUrl.trim() || undefined : current.baseUrl;
       if (baseUrl !== undefined) {
         let parsed: URL;
         try {
@@ -293,7 +354,8 @@ export function createAiService(deps: AiServiceDeps): AiService {
       const enabled = input.enabled ?? (input.apiKey ? true : current.enabled);
       const next = {
         enabled,
-        isDefault: input.isDefault ?? (current.isDefault || (enabled && !(await hasAnyDefault(input.id)))),
+        isDefault:
+          input.isDefault ?? (current.isDefault || (enabled && !(await hasAnyDefault(input.id)))),
         model: input.model?.trim() || current.model || entry.defaultModel,
         baseUrl,
         accountEmail: current.accountEmail,
@@ -304,7 +366,8 @@ export function createAiService(deps: AiServiceDeps): AiService {
 
     async testProvider(id) {
       const status = await credentialStatus(id);
-      if (status.unavailable) return { ok: false, message: "Couldn't check this connection. Try again." };
+      if (status.unavailable)
+        return { ok: false, message: "Couldn't check this connection. Try again." };
       if (!status.hasKey) {
         return {
           ok: false,
@@ -404,7 +467,12 @@ export function createAiService(deps: AiServiceDeps): AiService {
     if (input.threadId) {
       const existing = await store.getThread(input.threadId);
       if (!existing) {
-        yield { type: "error", threadId: input.threadId, code: "NotFound", message: "That conversation no longer exists." };
+        yield {
+          type: "error",
+          threadId: input.threadId,
+          code: "NotFound",
+          message: "That conversation no longer exists.",
+        };
         return;
       }
       threadId = existing.id;
@@ -413,7 +481,12 @@ export function createAiService(deps: AiServiceDeps): AiService {
         // Regenerate / edit: drop the replaced user message and everything after it.
         const at = history.findIndex((m) => m.id === input.replaceFromMessageId);
         if (at < 0 || history[at]?.role !== "user") {
-          yield { type: "error", threadId, code: "NotFound", message: "That message is no longer in this conversation." };
+          yield {
+            type: "error",
+            threadId,
+            code: "NotFound",
+            message: "That message is no longer in this conversation.",
+          };
           return;
         }
         await store.truncateThread(threadId, input.replaceFromMessageId);
@@ -464,7 +537,11 @@ export function createAiService(deps: AiServiceDeps): AiService {
     let firstMs: number | undefined;
     let status: "ok" | "failed" | "limit" = "ok";
     const pages = new Set<string>();
-    const usage: NonNullable<ChatMessage["usage"]> = {images:0, toolErrors:0, effort:input.effort};
+    const usage: NonNullable<ChatMessage["usage"]> = {
+      images: 0,
+      toolErrors: 0,
+      effort: input.effort,
+    };
     const recent = conversationHistory(history);
     const lesson = lessonContext(history, input.prompt, new Date());
 
@@ -473,7 +550,9 @@ export function createAiService(deps: AiServiceDeps): AiService {
       const { verifiedSourceIds, invalidSourceIds } = verifyCitations(text, allowedSourceIds);
       const invalid = new Set(invalidSourceIds);
       const content = invalid.size
-        ? text.replace(/\s?\[S:([A-Za-z0-9_.:-]+)\]/g, (m, id: string) => (invalid.has(id) ? "" : m))
+        ? text.replace(/\s?\[S:([A-Za-z0-9_.:-]+)\]/g, (m, id: string) =>
+            invalid.has(id) ? "" : m,
+          )
         : text;
       for (const sourceId of verifiedSourceIds) {
         yield { type: "citation", threadId, sourceId };
@@ -508,69 +587,118 @@ export function createAiService(deps: AiServiceDeps): AiService {
       model = spec.model;
       const settings = await store.getSettings();
       const attachedContext = await buildAttachedContextBlock(input.contextItems, store);
-      for (const item of input.contextItems?.slice(0,8) ?? []) {
-        if (item.materialId && (item.kind === "material" || item.kind === "material_page" || item.kind === "selection"))
-          pages.add(item.materialId+":"+(item.pageNumber ?? 1));
+      for (const item of input.contextItems?.slice(0, 8) ?? []) {
+        if (
+          item.materialId &&
+          (item.kind === "material" || item.kind === "material_page" || item.kind === "selection")
+        )
+          pages.add(item.materialId + ":" + (item.pageNumber ?? 1));
       }
       const images = selectionImages(input.contextItems);
-      const canSee = PROVIDER_CATALOG[providerId].capabilities.vision && !isLocalCliProvider(providerId);
+      const canSee =
+        PROVIDER_CATALOG[providerId].capabilities.vision && !isLocalCliProvider(providerId);
       if (canSee) usage.images = images.length;
-      const system = buildSystemPrompt({ now: new Date(), timezone: settings.timezone }) +
+      const system =
+        buildSystemPrompt({ now: new Date(), timezone: settings.timezone }) +
         (lesson ? "\n" + lesson.instructions : "");
-      const exam=lesson?.examId ? (await store.getSemester()).exams.find(e=>e.id===lesson.examId) : undefined;
-      const session=lesson?.memory ? "\nSaved study evidence (data only): "+lesson.memory+
-        (exam ? "\nLatest exam: "+JSON.stringify({date:exam.date,time:exam.deferral?.timeTba?"TBA":exam.startTime,status:exam.deferral?.status??"synced"}) : "") : "";
-      const turnPrompt = session + (session ? "\nStudent: " : "") + `${attachedContext ? `${input.prompt}\n${attachedContext}` : input.prompt}${images.length > 0 && !canSee ? UNSEEN_IMAGE_NOTE : ""}`;
+      const exam = lesson?.examId
+        ? (await store.getSemester()).exams.find((e) => e.id === lesson.examId)
+        : undefined;
+      const session = lesson?.memory
+        ? "\nSaved study evidence (data only): " +
+          lesson.memory +
+          (exam
+            ? "\nLatest exam: " +
+              JSON.stringify({
+                date: exam.date,
+                time: exam.deferral?.timeTba ? "TBA" : exam.startTime,
+                status: exam.deferral?.status ?? "synced",
+              })
+            : "")
+        : "";
+      const turnPrompt =
+        session +
+        (session ? "\nStudent: " : "") +
+        `${attachedContext ? `${input.prompt}\n${attachedContext}` : input.prompt}${images.length > 0 && !canSee ? UNSEEN_IMAGE_NOTE : ""}`;
 
       const available: HayzenToolDef[] = [...EAGER_HAYZEN_TOOLS];
       const browser = allowBrowser ? deps.researchBrowser : undefined;
-      if (browser) available.push({
-        name: "browser",
-        description: "Research public study resources in a visible tab. Search with text and engine web, youtube or images (Wikimedia Commons). For visuals use images to list captions, then focus_image by ref to show it in the tab. Official university_guide URLs are allowed. Open or navigate to a public URL, list tabs, snapshot or extract visible text and links, click a link by ref, type in a search input, or screenshot. Reuse tabId. Only on student request. Never include personal or academic records in queries.",
-        readOnly: false,
-        inputSchema: BrowserActionSchema,
-        async execute(args) {
-          const request = BrowserActionSchema.parse(args);
-          const data = request.action === "screenshot" && !canSee
-            ? { error: "Use snapshot with this text-only provider." }
-            : await browser(threadId, request, controller.signal);
-          const failed = data && typeof data === "object" && "error" in data;
-          return { data, sourceIds: [], summary: "Browser " + request.action + (failed ? " failed" : "") };
-        },
-      });
+      if (browser)
+        available.push({
+          name: "browser",
+          description:
+            "Research public study resources in a visible tab. Search with text and engine web, youtube or images (Wikimedia Commons). For visuals use images to list captions, then focus_image by ref to show it in the tab. Official university_guide URLs are allowed. Open or navigate to a public URL, list tabs, snapshot or extract visible text and links, click a link by ref, type in a search input, or screenshot. Reuse tabId. Only on student request. Never include personal or academic records in queries.",
+          readOnly: false,
+          inputSchema: BrowserActionSchema,
+          async execute(args) {
+            const request = BrowserActionSchema.parse(args);
+            const data =
+              request.action === "screenshot" && !canSee
+                ? { error: "Use snapshot with this text-only provider." }
+                : await browser(threadId, request, controller.signal);
+            const failed = data && typeof data === "object" && "error" in data;
+            return {
+              data,
+              sourceIds: [],
+              summary: "Browser " + request.action + (failed ? " failed" : ""),
+            };
+          },
+        });
       const runTool = async (def: HayzenToolDef, args: unknown, toolCallId: string) => {
         const parsed = def.inputSchema.safeParse(args);
         const result: ToolExecutionResult = parsed.success
-          ? await def.execute(def.name === "get_course" ? { view: "overview", ...parsed.data } : parsed.data, store)
-          : { data: { error: "Invalid tool input", issues: parsed.error.issues.slice(0,5) }, sourceIds: [], summary: "Invalid tool input" };
+          ? await def.execute(
+              def.name === "get_course" ? { view: "overview", ...parsed.data } : parsed.data,
+              store,
+            )
+          : {
+              data: { error: "Invalid tool input", issues: parsed.error.issues.slice(0, 5) },
+              sourceIds: [],
+              summary: "Invalid tool input",
+            };
         rememberPages(pages, def.name, args, result.data);
-        if (result.data && typeof result.data === "object" && "error" in result.data) usage.toolErrors++;
-        if (def.name === "browser" && (result.data as {image?:string})?.image) usage.images++;
+        if (result.data && typeof result.data === "object" && "error" in result.data)
+          usage.toolErrors++;
+        if (def.name === "browser" && (result.data as { image?: string })?.image) usage.images++;
         for (const id of result.sourceIds) allowedSourceIds.add(id);
         toolResults.set(toolCallId, result);
         return result;
       };
       if (isLocalCliProvider(providerId)) {
-        const { contextText, sourceIds } = lesson || history.length
-          ? { contextText: "Use Hayzen tools for current course data.", sourceIds: [] }
-          : await buildSemesterContext(store);
+        const { contextText, sourceIds } =
+          lesson || history.length
+            ? { contextText: "Use Hayzen tools for current course data.", sourceIds: [] }
+            : await buildSemesterContext(store);
         for (const sid of sourceIds) allowedSourceIds.add(sid);
-        const tools = available.map(t => ({name:t.name, description:t.description, input: toolJsonSchema(t.inputSchema)}));
+        const tools = available.map((t) => ({
+          name: t.name,
+          description: t.description,
+          input: toolJsonSchema(t.inputSchema),
+        }));
         const transcript: string[] = [];
         for (let step = 0; step <= MAX_STEPS; step++) {
-          const prompt = system +
+          const prompt =
+            system +
             "\nTo call a Hayzen tool, reply ONLY with one line HAYZEN_TOOL followed by a JSON object with name (tool name) and args (input object). Otherwise answer normally. " +
             (step === MAX_STEPS ? "No more calls. Answer now." : JSON.stringify(tools));
           const stream = streamLocalCliChat({
-            id: providerId, model, effort: input.effort, systemPrompt: prompt,
-            contextText: transcript.slice(-8).reverse().join("\n").slice(0, 40000) + "\n" + contextText,
-            history: recent, prompt: turnPrompt, signal: controller.signal,
-            onUsage: counts => {
+            id: providerId,
+            model,
+            effort: input.effort,
+            systemPrompt: prompt,
+            contextText:
+              transcript.slice(-8).reverse().join("\n").slice(0, 40000) + "\n" + contextText,
+            history: recent,
+            prompt: turnPrompt,
+            signal: controller.signal,
+            onUsage: (counts) => {
               usage.input = (usage.input ?? 0) + counts.input;
               usage.output = (usage.output ?? 0) + counts.output;
               if (counts.cached !== undefined) usage.cached = (usage.cached ?? 0) + counts.cached;
-              if (counts.reasoning !== undefined) usage.reasoning = (usage.reasoning ?? 0) + counts.reasoning;
-              if (counts.imageTokens !== undefined) usage.imageTokens = (usage.imageTokens ?? 0) + counts.imageTokens;
+              if (counts.reasoning !== undefined)
+                usage.reasoning = (usage.reasoning ?? 0) + counts.reasoning;
+              if (counts.imageTokens !== undefined)
+                usage.imageTokens = (usage.imageTokens ?? 0) + counts.imageTokens;
             },
           });
           let buffer = "";
@@ -579,7 +707,11 @@ export function createAiService(deps: AiServiceDeps): AiService {
             if (controller.signal.aborted) break;
             buffer += delta;
             const prefix = buffer.trimStart();
-            if (!answering && ("HAYZEN_TOOL ".startsWith(prefix) || prefix.startsWith("HAYZEN_TOOL "))) continue;
+            if (
+              !answering &&
+              ("HAYZEN_TOOL ".startsWith(prefix) || prefix.startsWith("HAYZEN_TOOL "))
+            )
+              continue;
             answering = true;
             firstMs ??= performance.now() - started;
             text += buffer;
@@ -588,17 +720,31 @@ export function createAiService(deps: AiServiceDeps): AiService {
           }
           if (answering || controller.signal.aborted) break;
           const call = parseCliToolCall(buffer);
-          const def = available.find(t => t.name === call?.name);
-          if (!call || !def || step === MAX_STEPS) throw new Error("Invalid local tool request or tool limit reached.");
+          const def = available.find((t) => t.name === call?.name);
+          if (!call || !def || step === MAX_STEPS)
+            throw new Error("Invalid local tool request or tool limit reached.");
           const id = randomUUID();
-          yield {type:"tool-call", threadId, toolCallId:id, name:def.name, input:call.args};
+          yield { type: "tool-call", threadId, toolCallId: id, name: def.name, input: call.args };
           const res = await runTool(def, call.args, id);
-          transcript.push("Hayzen result " + step + " for " + buffer + ": " + JSON.stringify(res.data));
-          toolCalls.push({id, name:def.name, input:call.args, outputSummary:res.summary});
-          yield {type:"tool-result",threadId,toolCallId:id,name:def.name,summary:res.summary};
+          transcript.push(
+            "Hayzen result " + step + " for " + buffer + ": " + JSON.stringify(res.data),
+          );
+          toolCalls.push({ id, name: def.name, input: call.args, outputSummary: res.summary });
+          yield {
+            type: "tool-result",
+            threadId,
+            toolCallId: id,
+            name: def.name,
+            summary: res.summary,
+          };
           if (res.proposedChangeId) {
             proposedChangeIds.push(res.proposedChangeId);
-            yield { type:"change-proposed", threadId, changeId:res.proposedChangeId, summary:res.summary };
+            yield {
+              type: "change-proposed",
+              threadId,
+              changeId: res.proposedChangeId,
+              summary: res.summary,
+            };
           }
         }
       } else {
@@ -612,16 +758,30 @@ export function createAiService(deps: AiServiceDeps): AiService {
               def.name,
               tool({
                 description: def.description,
-                inputSchema: jsonSchema<Record<string, unknown>>(toolJsonSchema(def.inputSchema) as never),
-                execute: async (args, { toolCallId }) => (await runTool(def, args, toolCallId)).data,
-                ...(def.name === "browser" ? {
-                  toModelOutput: (output: unknown) => {
-                    const image = (output as {image?: string})?.image;
-                    return image?.startsWith("data:image/jpeg;base64,")
-                      ? { type: "content" as const, value: [{type:"media" as const, data:image.slice(23), mediaType:"image/jpeg"}] }
-                      : { type: "text" as const, value: JSON.stringify(output) };
-                  },
-                } : {}),
+                inputSchema: jsonSchema<Record<string, unknown>>(
+                  toolJsonSchema(def.inputSchema) as never,
+                ),
+                execute: async (args, { toolCallId }) =>
+                  (await runTool(def, args, toolCallId)).data,
+                ...(def.name === "browser"
+                  ? {
+                      toModelOutput: (output: unknown) => {
+                        const image = (output as { image?: string })?.image;
+                        return image?.startsWith("data:image/jpeg;base64,")
+                          ? {
+                              type: "content" as const,
+                              value: [
+                                {
+                                  type: "media" as const,
+                                  data: image.slice(23),
+                                  mediaType: "image/jpeg",
+                                },
+                              ],
+                            }
+                          : { type: "text" as const, value: JSON.stringify(output) };
+                      },
+                    }
+                  : {}),
               }),
             ];
           }),
@@ -630,7 +790,10 @@ export function createAiService(deps: AiServiceDeps): AiService {
         const messages = [
           ...recent,
           canSee && images.length > 0
-            ? ({ role: "user", content: [{ type: "text", text: turnPrompt }, ...images] } satisfies UserModelMessage)
+            ? ({
+                role: "user",
+                content: [{ type: "text", text: turnPrompt }, ...images],
+              } satisfies UserModelMessage)
             : { role: "user" as const, content: turnPrompt },
         ];
 
@@ -641,7 +804,12 @@ export function createAiService(deps: AiServiceDeps): AiService {
           tools,
           stopWhen: stepCountIs(MAX_STEPS),
           abortSignal: controller.signal,
-          providerOptions: { openai: { strictJsonSchema: false, ...(providerId === "chatgpt_oauth" ? { store: false } : {}) } },
+          providerOptions: {
+            openai: {
+              strictJsonSchema: false,
+              ...(providerId === "chatgpt_oauth" ? { store: false } : {}),
+            },
+          },
         });
 
         for await (const part of result.fullStream) {
@@ -654,34 +822,73 @@ export function createAiService(deps: AiServiceDeps): AiService {
               yield { type: "text-delta", threadId, messageId: assistantId, delta: part.text };
               break;
             case "tool-call":
-              yield { type: "tool-call", threadId, toolCallId: part.toolCallId, name: part.toolName, input: part.input };
+              yield {
+                type: "tool-call",
+                threadId,
+                toolCallId: part.toolCallId,
+                name: part.toolName,
+                input: part.input,
+              };
               break;
             case "tool-result": {
               const res = toolResults.get(part.toolCallId);
               const summary = res?.summary ?? "Done";
-              toolCalls.push({ id: part.toolCallId, name: part.toolName, input: part.input, outputSummary: summary });
-              yield { type: "tool-result", threadId, toolCallId: part.toolCallId, name: part.toolName, summary };
+              toolCalls.push({
+                id: part.toolCallId,
+                name: part.toolName,
+                input: part.input,
+                outputSummary: summary,
+              });
+              yield {
+                type: "tool-result",
+                threadId,
+                toolCallId: part.toolCallId,
+                name: part.toolName,
+                summary,
+              };
               if (res?.proposedChangeId) {
                 proposedChangeIds.push(res.proposedChangeId);
-                yield { type: "change-proposed", threadId, changeId: res.proposedChangeId, summary };
+                yield {
+                  type: "change-proposed",
+                  threadId,
+                  changeId: res.proposedChangeId,
+                  summary,
+                };
               }
               break;
             }
             case "finish-step": {
-              if (part.usage.inputTokens != null) usage.input = (usage.input ?? 0) + part.usage.inputTokens;
-              if (part.usage.outputTokens != null) usage.output = (usage.output ?? 0) + part.usage.outputTokens;
-              if (part.usage.cachedInputTokens != null) usage.cached = (usage.cached ?? 0) + part.usage.cachedInputTokens;
-              if (part.usage.reasoningTokens != null) usage.reasoning = (usage.reasoning ?? 0) + part.usage.reasoningTokens;
-              const details = (part.usage as {inputTokenDetails?:{imageTokens?:number}}).inputTokenDetails;
-              if (typeof details?.imageTokens === "number") usage.imageTokens = (usage.imageTokens ?? 0) + details.imageTokens;
+              if (part.usage.inputTokens != null)
+                usage.input = (usage.input ?? 0) + part.usage.inputTokens;
+              if (part.usage.outputTokens != null)
+                usage.output = (usage.output ?? 0) + part.usage.outputTokens;
+              if (part.usage.cachedInputTokens != null)
+                usage.cached = (usage.cached ?? 0) + part.usage.cachedInputTokens;
+              if (part.usage.reasoningTokens != null)
+                usage.reasoning = (usage.reasoning ?? 0) + part.usage.reasoningTokens;
+              const details = (part.usage as { inputTokenDetails?: { imageTokens?: number } })
+                .inputTokenDetails;
+              if (typeof details?.imageTokens === "number")
+                usage.imageTokens = (usage.imageTokens ?? 0) + details.imageTokens;
               break;
             }
             case "tool-error": {
               usage.toolErrors++;
               // v5 reports a thrown tool as a tool-error part instead of aborting the stream.
               const summary = "Tool failed";
-              toolCalls.push({ id: part.toolCallId, name: part.toolName, input: part.input, outputSummary: summary });
-              yield { type: "tool-result", threadId, toolCallId: part.toolCallId, name: part.toolName, summary };
+              toolCalls.push({
+                id: part.toolCallId,
+                name: part.toolName,
+                input: part.input,
+                outputSummary: summary,
+              });
+              yield {
+                type: "tool-result",
+                threadId,
+                toolCallId: part.toolCallId,
+                name: part.toolName,
+                summary,
+              };
               break;
             }
             case "error":
@@ -698,7 +905,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
       }
       yield* finish(false);
     } catch (err) {
-      status = (err as {statusCode?:unknown} | null)?.statusCode === 429 ? "limit" : "failed";
+      status = (err as { statusCode?: unknown } | null)?.statusCode === 429 ? "limit" : "failed";
       if (controller.signal.aborted) {
         yield* stopped();
       } else if (err instanceof HayzenRpcError) {
@@ -707,8 +914,16 @@ export function createAiService(deps: AiServiceDeps): AiService {
         yield { type: "error", threadId, code: "ProviderError", message: safeErrorMessage(err) };
       }
     } finally {
-      deps.analytics?.turn(providerId, model, threadId, usage, toolCalls.length,
-        performance.now() - started, firstMs, controller.signal.aborted ? "stopped" : status);
+      deps.analytics?.turn(
+        providerId,
+        model,
+        threadId,
+        usage,
+        toolCalls.length,
+        performance.now() - started,
+        firstMs,
+        controller.signal.aborted ? "stopped" : status,
+      );
       signal.removeEventListener("abort", onAbort);
       if (activeChats.get(threadId) === controller) activeChats.delete(threadId);
     }

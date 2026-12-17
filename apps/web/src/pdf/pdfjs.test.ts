@@ -12,7 +12,9 @@ function letterPage(rotation: 0 | 90): PDFPageProxy {
       : { width: H, height: W, convertToViewportPoint: (x: number, y: number) => [y, x] };
   return {
     getViewport: () => viewport,
-    getTextContent: async () => ({ items: [{ str: "Mealy", transform: [12, 0, 0, 12, 72, 700], width: 100, height: 12 }] }),
+    getTextContent: async () => ({
+      items: [{ str: "Mealy", transform: [12, 0, 0, 12, 72, 700], width: 100, height: 12 }],
+    }),
   } as unknown as PDFPageProxy;
 }
 
@@ -37,7 +39,9 @@ describe("pageTextRuns", () => {
 
 describe("pdfLoadErrorMessage", () => {
   it("never shows the tokenized file URL from a pdf.js load error", () => {
-    const err = new Error('Unexpected server response (404) while retrieving PDF "http://127.0.0.1:47821/files/abc123?token=SECRET".');
+    const err = new Error(
+      'Unexpected server response (404) while retrieving PDF "http://127.0.0.1:47821/files/abc123?token=SECRET".',
+    );
     const message = pdfLoadErrorMessage(err);
     expect(message).not.toContain("SECRET");
     expect(message).not.toContain("/files/");

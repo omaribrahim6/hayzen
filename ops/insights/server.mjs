@@ -61,7 +61,8 @@ createServer({ requestTimeout: 10000, headersTimeout: 10000 }, async (req, res) 
     }
     if (req.method !== "POST" || req.url !== "/v1/report") return reply(404);
     if (!allowed(req)) return reply(429);
-    if (req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json") return reply(415);
+    if (req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json")
+      return reply(415);
     let size = 0;
     const chunks = [];
     for await (const chunk of req) {

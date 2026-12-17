@@ -110,7 +110,11 @@ export function PdfPage({
     el.style.setProperty("--total-scale-factor", String(viewport.scale));
     void loadPdfJs().then((pdfjs) => {
       if (cancelled) return;
-      const tl = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: el, viewport });
+      const tl = new pdfjs.TextLayer({
+        textContentSource: page.streamTextContent(),
+        container: el,
+        viewport,
+      });
       layer = tl;
       void tl.render().catch(() => undefined);
     });
@@ -122,7 +126,9 @@ export function PdfPage({
 
   return (
     <div
-      className={["hz-pdf-page relative overflow-hidden bg-white", className].filter(Boolean).join(" ")}
+      className={["hz-pdf-page relative overflow-hidden bg-white", className]
+        .filter(Boolean)
+        .join(" ")}
       style={{ width, height }}
       data-page-number={page?.pageNumber}
     >
