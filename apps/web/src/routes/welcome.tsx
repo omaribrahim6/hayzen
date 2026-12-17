@@ -534,6 +534,9 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
               e.preventDefault();
               void saveKey(id);
             }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setKeyFor(null);
+            }}
           >
             <Input
               type="password"
@@ -555,7 +558,10 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
             <Button size="xs" variant="ghost-muted" type="button" onClick={() => setKeyFor(null)}>
               Cancel
             </Button>
-            <p className="w-full text-[0.6875rem] text-muted-foreground">Encrypted with your system keychain. Never shown again.</p>
+            <p className="w-full text-[0.6875rem] text-muted-foreground">
+              Encrypted with your system keychain. Never shown again.
+              {id === "openai_compat" && " This connects to OpenAI. For OpenRouter, Groq or another service, set its address in Settings → AI providers."}
+            </p>
           </form>
         )}
       </div>
