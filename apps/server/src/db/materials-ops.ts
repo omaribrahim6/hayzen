@@ -141,9 +141,9 @@ export function seedDemoStudyData(db: DatabaseSync, semester: SemesterView): voi
         createdAt: now,
         updatedAt: now,
       };
-      insMat.run(mat.id, mat.courseId ?? null, null, mat.updatedAt, JSON.stringify(mat));
       delFts.run(mat.id);
       delPages.run(mat.id);
+      insMat.run(mat.id, mat.courseId ?? null, null, mat.updatedAt, JSON.stringify(mat));
       for (const p of pages) {
         const res = insPage.run(mat.id, p.pageNumber, p.heading ?? null, p.textContent);
         insFts.run(
@@ -832,10 +832,9 @@ export function listFlashcardsDb(
     params.push(new Date().toISOString());
   }
   const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
-  const rows = stmt(
-    db,
-    `SELECT json FROM flashcards ${where} ORDER BY due_at ASC`,
-  ).all(...params) as {
+  const rows = stmt(db, `SELECT json FROM flashcards ${where} ORDER BY due_at ASC`).all(
+    ...params,
+  ) as {
     json: string;
   }[];
   return rows.map((r) => JSON.parse(r.json) as Flashcard);

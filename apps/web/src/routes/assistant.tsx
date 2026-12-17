@@ -663,10 +663,7 @@ const CompletedMessages = memo(function CompletedMessages({
               }
               providers={providers}
               onRegenerate={
-                canMutate &&
-                i === lastAssistantIndex &&
-                i === shown.length - 1 &&
-                providerReady
+                canMutate && i === lastAssistantIndex && i === shown.length - 1 && providerReady
                   ? () => onRegenerate(i)
                   : undefined
               }
@@ -778,10 +775,13 @@ export default function AssistantPage() {
   const providerState = useProviders();
 
   const [messages, setMessages] = useState<ReadonlyArray<ChatMessage>>([]);
-  const saveProgress = async (input: StudyRecord) => {
-    const updated = await transport.call("study.record", input);
-    setMessages((list) => list.map((msg) => (msg.id === updated.id ? updated : msg)));
-  };
+  const saveProgress = useCallback(
+    async (input: StudyRecord) => {
+      const updated = await transport.call("study.record", input);
+      setMessages((list) => list.map((msg) => (msg.id === updated.id ? updated : msg)));
+    },
+    [transport],
+  );
   const [loadedThreadId, setLoadedThreadId] = useState<ThreadId | null>(null);
   const [showSkeleton, setShowSkeleton] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -999,6 +999,13 @@ export default function AssistantPage() {
       // Coalesce high-frequency token deltas into one React state commit per animation frame (~60fps max).
       let deltaBuf = "";
       let deltaRaf = 0;
+      const dropPendingDelta = () => {
+        if (deltaRaf) {
+          cancelAnimationFrame(deltaRaf);
+          deltaRaf = 0;
+        }
+        deltaBuf = "";
+      };
       const flushDelta = () => {
         if (deltaRaf) {
           cancelAnimationFrame(deltaRaf);
@@ -1007,9 +1014,10 @@ export default function AssistantPage() {
         if (!deltaBuf) return;
         const chunk = deltaBuf;
         deltaBuf = "";
+        if (!ownsCancel() || (streamThreadId && activeThreadRef.current !== streamThreadId)) return;
         setTurn((t) => (t ? { ...t, text: t.text + chunk } : t));
       };
-      cancel = transport.stream(
+      const rawCancel = transport.stream(
         "chat.send",
         {
           prompt: text,
@@ -1034,7 +1042,10 @@ export default function AssistantPage() {
             }
             if (evt.type === "done") recordAnswer();
             // Ignore late events if the user navigated to a different thread.
-            if (activeThreadRef.current !== streamThreadId) return;
+            if (activeThreadRef.current !== streamThreadId) {
+              dropPendingDelta();
+              return;
+            }
             if (evt.type === "text-delta") {
               deltaBuf += evt.delta;
               if (!deltaRaf) {
@@ -1124,6 +1135,10 @@ export default function AssistantPage() {
           },
         },
       );
+      cancel = () => {
+        dropPendingDelta();
+        rawCancel();
+      };
       cancelRef.current = cancel;
     },
     [
@@ -1198,10 +1213,12 @@ export default function AssistantPage() {
   const turnShowsUnanswered =
     turn !== null && unanswered !== null && unanswered.content.trim() === turn.prompt;
   const shown = turnShowsUnanswered ? messages.slice(0, -1) : messages;
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
   const lastUserIndex = shown.findLastIndex((m) => m.role === "user");
   const lastAssistantIndex = shown.findLastIndex((m) => m.role === "assistant");
 
-  const startEdit = (m: ChatMessage) => {
+  const startEdit = useCallback((m: ChatMessage) => {
     setEditing(m);
     setDraft(m.content);
     setHistory(PROMPT_HISTORY_IDLE);
@@ -1211,17 +1228,20 @@ export default function AssistantPage() {
       el.focus();
       el.setSelectionRange(el.value.length, el.value.length);
     });
-  };
+  }, []);
   const cancelEdit = () => {
     setEditing(null);
     setDraft("");
     inputRef.current?.focus();
   };
-  const regenerate = (answerIndex: number) => {
-    const question = shown[answerIndex - 1];
-    if (question?.role !== "user") return;
-    send(question.content, { replace: question, contextItems: question.contextItems });
-  };
+  const regenerate = useCallback(
+    (answerIndex: number) => {
+      const question = shownRef.current[answerIndex - 1];
+      if (question?.role !== "user") return;
+      send(question.content, { replace: question, contextItems: question.contextItems });
+    },
+    [send],
+  );
   const retry = (prompt: string, contextItems: ReadonlyArray<ChatContextItem>) => {
     send(prompt, { replace: unanswered ?? undefined, contextItems });
   };

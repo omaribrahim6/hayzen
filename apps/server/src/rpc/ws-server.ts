@@ -261,10 +261,16 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     return [{ address: listenHost, label: "LAN", kind: "other", url: `http://${hostFmt}:${port}` }];
   };
 
-  type CachedBlobMeta = { readonly blobPath: string; readonly mimeType: string; readonly size: number };
+  type CachedBlobMeta = {
+    readonly blobPath: string;
+    readonly mimeType: string;
+    readonly size: number;
+  };
   const blobMetaCache = new Map<string, CachedBlobMeta>();
   const wireSemesterCache: { key: string; value: unknown } = { key: "", value: null };
+  let cacheEpoch = 0;
   const unsubCache = deps.store.subscribe(() => {
+    cacheEpoch += 1;
     blobMetaCache.clear();
     wireSemesterCache.key = "";
     wireSemesterCache.value = null;
@@ -617,6 +623,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
         res.end();
         return;
       }
+      const reqEpoch = cacheEpoch;
       void deps.store
         .getMaterialBySha256(sha256)
         .then((mat) => {
@@ -628,8 +635,10 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           let size: number | undefined;
           try {
             size = statSync(blobPath).size;
-            if (blobMetaCache.size >= 128) blobMetaCache.clear();
-            blobMetaCache.set(sha256, { blobPath, mimeType: mat.mimeType, size });
+            if (reqEpoch === cacheEpoch) {
+              if (blobMetaCache.size >= 128) blobMetaCache.clear();
+              blobMetaCache.set(sha256, { blobPath, mimeType: mat.mimeType, size });
+            }
           } catch {
             // Serve path will return 404 if file disappeared
           }
@@ -1156,7 +1165,7 @@ async function dispatchUnary(
     case "semester.get": {
       const semester = await store.getSemester();
       ctx.deps.analytics?.campuses(semester.origin, semester.connections);
-      const key = `${semester.origin}:${semester.revision}`;
+      const key = `${semester.origin}:${semester.revision}:${semester.universityId}`;
       if (ctx.wireSemesterCache.key === key && ctx.wireSemesterCache.value) {
         return ctx.wireSemesterCache.value;
       }
@@ -1281,6 +1290,8 @@ async function dispatchUnary(
       return ctx.deps.analytics?.preview() ?? { available: false, enabled: false, pending: [] };
     case "settings.update": {
       const updated = await store.updateSettings(input as never);
+      ctx.wireSemesterCache.key = "";
+      ctx.wireSemesterCache.value = null;
       if (input.shareUsage !== undefined) {
         ctx.deps.analytics?.configure(updated.shareUsage);
         if (ctx.deps.analytics?.enabled) {

@@ -104,7 +104,7 @@ function compactOlderToolMessages(messages: ReadonlyArray<ModelMessage>): ModelM
       const out = part.output;
       if (!out || typeof out !== "object") return part;
       if (out.type === "json" || out.type === "text") {
-        const serialized = out.type === "text" ? out.value : JSON.stringify(out.value);
+        const serialized = out.type === "text" ? out.value : (JSON.stringify(out.value) ?? "");
         if (serialized.length > COMPACT_OLD_TOOL_RESULT_CHARS) {
           msgChanged = true;
           return {
@@ -176,7 +176,11 @@ function createTurnStore(base: SemesterStore): SemesterStore {
       ) {
         return (...args: unknown[]) => {
           invalidate();
-          return (value as (...a: unknown[]) => unknown).apply(target, args);
+          const out = (value as (...a: unknown[]) => unknown).apply(target, args);
+          if (out && typeof (out as PromiseLike<unknown>).then === "function") {
+            return Promise.resolve(out).finally(invalidate);
+          }
+          return out;
         };
       }
       return value.bind(target);
@@ -811,9 +815,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
             history: recent,
             prompt: turnPrompt,
             toolTranscript:
-              transcript.length > 0
-                ? transcript.slice(-8).join("\n").slice(-32_000)
-                : undefined,
+              transcript.length > 0 ? transcript.slice(-8).join("\n").slice(-32_000) : undefined,
             signal: controller.signal,
             onUsage: (counts) => {
               usage.input = (usage.input ?? 0) + counts.input;
@@ -921,6 +923,17 @@ export function createAiService(deps: AiServiceDeps): AiService {
             : { role: "user" as const, content: turnPrompt },
         ];
 
+        const isOpenAiEndpoint =
+          providerId === "chatgpt_oauth" ||
+          (providerId === "openai_compat" &&
+            (!spec.baseUrl ||
+              (() => {
+                try {
+                  return new URL(spec.baseUrl).hostname === "api.openai.com";
+                } catch {
+                  return false;
+                }
+              })()));
         const result = streamText({
           model: languageModel,
           system,
@@ -939,7 +952,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
             },
             openai: {
               strictJsonSchema: false,
-              promptCacheKey: threadId,
+              ...(isOpenAiEndpoint ? { promptCacheKey: threadId } : {}),
               ...(providerId === "chatgpt_oauth" ? { store: false } : {}),
             },
           },

@@ -44,7 +44,8 @@ function historyText(message: ChatMessage, expandStudyBlocks: boolean): string {
       const block = blocks[Number(index)];
       if (!block) return "[exercise]";
       if (!expandStudyBlocks) {
-        const title = "title" in block && typeof block.title === "string" ? ` "${block.title}"` : "";
+        const title =
+          "title" in block && typeof block.title === "string" ? ` "${block.title}"` : "";
         return `[Prior ${block.type}${title}]`;
       }
       const visible =

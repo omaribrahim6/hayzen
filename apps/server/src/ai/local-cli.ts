@@ -120,7 +120,11 @@ export async function resolveLocalCliBinary(
   const cacheKey = `${id}\0${process.env.PATH ?? ""}`;
   const cached = resolvedCliCache.get(cacheKey);
   if (cached && Date.now() - cached.at < CLI_CACHE_TTL_MS) {
-    if (!cached.bin || !cached.bin.command.includes("/") && !cached.bin.command.includes("\\") || existsSync(cached.bin.command)) {
+    if (
+      !cached.bin ||
+      (!cached.bin.command.includes("/") && !cached.bin.command.includes("\\")) ||
+      existsSync(cached.bin.command)
+    ) {
       return cached.bin;
     }
   }
@@ -196,8 +200,12 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
   const [semester, settings, materials, anns, dueCards] = await Promise.all([
     store.getSemester(),
     store.getSettings(),
-    typeof store.listMaterials === "function" ? store.listMaterials().catch(() => []) : Promise.resolve([]),
-    typeof store.listAnnotations === "function" ? store.listAnnotations().catch(() => []) : Promise.resolve([]),
+    typeof store.listMaterials === "function"
+      ? store.listMaterials().catch(() => [])
+      : Promise.resolve([]),
+    typeof store.listAnnotations === "function"
+      ? store.listAnnotations().catch(() => [])
+      : Promise.resolve([]),
     typeof store.listFlashcards === "function"
       ? store.listFlashcards({ dueOnly: true }).catch(() => [])
       : Promise.resolve([]),

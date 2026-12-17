@@ -343,8 +343,8 @@ export function evaluateCourseGrades(
           for (const a of items) sum += valueOf(a, openScore);
           points += ((sum / items.length) * c.weight) / 100;
         } else {
-          const scores = new Array<number>(items.length);
-          for (let i = 0; i < items.length; i++) scores[i] = valueOf(items[i]!, openScore);
+          const scores: number[] = [];
+          for (const a of items) scores.push(valueOf(a, openScore));
           scores.sort((a, b) => a - b);
           const kept = scores.length - c.dropLowest;
           if (kept > 0) {

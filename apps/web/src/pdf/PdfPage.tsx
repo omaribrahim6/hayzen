@@ -6,6 +6,23 @@ import "./pdf.css";
 /** iOS refuses canvases much past 16.7M pixels; stay under it with room for the ink layer. */
 const MAX_CANVAS_PIXELS = 12_000_000;
 
+/** Active `usePdfPage` holders per `PDFPageProxy`, so `cleanup()` only runs when the last holder unmounts. */
+const pageHolders = new WeakMap<PDFPageProxy, number>();
+
+function releasePdfPage(p: PDFPageProxy): void {
+  const next = (pageHolders.get(p) ?? 1) - 1;
+  if (next > 0) {
+    pageHolders.set(p, next);
+    return;
+  }
+  pageHolders.delete(p);
+  try {
+    p.cleanup();
+  } catch {
+    // ignore cleanup errors on destroyed docs
+  }
+}
+
 export function usePdfPage(doc: PDFDocumentProxy | null, pageNumber: number): PDFPageProxy | null {
   const [page, setPage] = useState<PDFPageProxy | null>(null);
   useEffect(() => {
@@ -16,13 +33,16 @@ export function usePdfPage(doc: PDFDocumentProxy | null, pageNumber: number): PD
     doc.getPage(pageNumber).then(
       (p) => {
         if (!alive) {
-          try {
-            p.cleanup();
-          } catch {
-            // ignore cleanup errors on destroyed docs
+          if (!pageHolders.has(p)) {
+            try {
+              p.cleanup();
+            } catch {
+              // ignore cleanup errors on destroyed docs
+            }
           }
           return;
         }
+        pageHolders.set(p, (pageHolders.get(p) ?? 0) + 1);
         resolved = p;
         setPage(p);
       },
@@ -30,13 +50,7 @@ export function usePdfPage(doc: PDFDocumentProxy | null, pageNumber: number): PD
     );
     return () => {
       alive = false;
-      if (resolved) {
-        try {
-          resolved.cleanup();
-        } catch {
-          // ignore cleanup errors on destroyed docs
-        }
-      }
+      if (resolved) releasePdfPage(resolved);
     };
   }, [doc, pageNumber]);
   return page;
@@ -137,7 +151,9 @@ export function PdfPage({
     if (!textLayer || !page || !el || renderWidth <= 0) return;
     let cancelled = false;
     let layer: { cancel: () => void } | null = null;
-    const viewport = page.getViewport({ scale: renderWidth / page.getViewport({ scale: 1 }).width });
+    const viewport = page.getViewport({
+      scale: renderWidth / page.getViewport({ scale: 1 }).width,
+    });
     el.replaceChildren();
     el.style.setProperty("--total-scale-factor", String(viewport.scale));
     void loadPdfJs().then((pdfjs) => {

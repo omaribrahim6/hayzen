@@ -528,7 +528,13 @@ export async function syncUniversityAll(deps: {
                 if (
                   cached &&
                   cached.length > 0 &&
-                  cached.every((c) => c.finalGrade && !/^(?:IP|IN\s*PROGRESS)$/i.test(c.finalGrade))
+                  cached.every(
+                    (c) =>
+                      c.finalGrade &&
+                      !/^(?:IP|IN\s*PROGRESS|DEF|INC|I|GNA|NR|CIP|CTN|T)$/i.test(
+                        c.finalGrade.trim(),
+                      ),
+                  )
                 ) {
                   transcript.push(...cached);
                   continue;

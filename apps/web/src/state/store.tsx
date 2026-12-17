@@ -443,7 +443,13 @@ function useStudyState(
   const origin = semester?.origin;
   const lastLoadedMaterialsKey = useRef<string | null>(null);
   useEffect(() => {
-    if (!ready) return;
+    lastLoadedMaterialsKey.current = null;
+  }, [transport]);
+  useEffect(() => {
+    if (!ready) {
+      lastLoadedMaterialsKey.current = null;
+      return;
+    }
     // Wait for initial semester to arrive on live connections so we don't fire materials.list twice at boot.
     if (revision === undefined && live) return;
     const key = `${origin ?? "init"}:${revision ?? 0}`;
@@ -951,7 +957,9 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
   // ── Semester read model: coalesced refreshes ──
   const inflight = useRef<Promise<void> | null>(null);
   const again = useRef(false);
-  const lastFetchedRevision = useRef<{ revision: number; origin: SemesterView["origin"] } | null>(null);
+  const lastFetchedRevision = useRef<{ revision: number; origin: SemesterView["origin"] } | null>(
+    null,
+  );
   const refresh = useCallback(
     (hint?: { revision: number; origin: SemesterView["origin"] }): Promise<void> => {
       if (
@@ -973,7 +981,10 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
             const next = await transport.call("semester.get");
             lastFetchedRevision.current = { revision: next.revision, origin: next.origin };
             setSemester((prev) =>
-              prev && prev.revision === next.revision && prev.origin === next.origin && !again.current
+              prev &&
+              prev.revision === next.revision &&
+              prev.origin === next.origin &&
+              !again.current
                 ? prev
                 : next,
             );
@@ -992,6 +1003,10 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
   );
 
   const ready = transport.mode === "offline" || status.kind === "open";
+
+  useEffect(() => {
+    lastFetchedRevision.current = null;
+  }, [transport, ready]);
 
   useEffect(() => {
     if (!ready) return;

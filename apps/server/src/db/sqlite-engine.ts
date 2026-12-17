@@ -230,8 +230,7 @@ export class SqliteEngine {
 
   private bumpRevision(): number {
     this.cachedSemester = null;
-    const current =
-      this.cachedRevision ?? Number(this.getMeta(this.activeDb, "revision") ?? "0");
+    const current = this.cachedRevision ?? Number(this.getMeta(this.activeDb, "revision") ?? "0");
     const next = current + 1;
     this.setMeta(this.activeDb, "revision", String(next));
     this.cachedRevision = next;

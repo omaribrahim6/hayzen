@@ -204,7 +204,7 @@ export function computeWorkloadHeatmap(
       : dueCalendarDate(a.due);
     const diff = diffCalendarDays(today, d);
     const w = Math.floor(diff / 7);
-    if (w < 0 || w >= weekCount) continue;
+    if (!(w >= 0 && w < weekCount)) continue;
     if (classifyUrgency(a, now, tz).missed) continue;
 
     const bucket = weekBuilders[w]!;
@@ -226,7 +226,7 @@ export function computeWorkloadHeatmap(
   for (const e of semester.exams ?? []) {
     const diff = diffCalendarDays(today, e.date);
     const w = Math.floor(diff / 7);
-    if (w < 0 || w >= weekCount) continue;
+    if (!(w >= 0 && w < weekCount)) continue;
     const bucket = weekBuilders[w]!;
     bucket.examCount += 1;
     if (bucket.examKeys.has(`${e.courseCode.toUpperCase()}@${e.date}`)) {

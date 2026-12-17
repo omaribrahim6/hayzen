@@ -116,7 +116,10 @@ function useChatGptModels(enabled: boolean) {
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!enabled || status.kind !== "open") {
-      if (!enabled) setCatalog(null);
+      if (!enabled) {
+        chatGptCatalogCache.delete(transport);
+        setCatalog(null);
+      }
       return;
     }
     const cached = attempt === 0 ? chatGptCatalogCache.get(transport) : undefined;
@@ -124,7 +127,10 @@ function useChatGptModels(enabled: boolean) {
       setCatalog(cached);
       return;
     }
-    if (attempt > 0) setCatalog(null);
+    if (attempt > 0) {
+      chatGptCatalogCache.delete(transport);
+      setCatalog(null);
+    }
     let alive = true;
     transport.call("ai.provider.test", { id: "chatgpt_oauth" }).then(
       (r) => {
