@@ -36,10 +36,6 @@ export default function WelcomeRoute() {
   // Reopened from Settings after setup: the student can always go back to where they were.
   const reopened = Boolean(settings?.onboardingCompletedAt);
 
-  useEffect(() => {
-    document.title = "Welcome · Hayzen";
-  }, []);
-
   const finish = async (how: "open" | "demo") => {
     setFinishing(how);
     setError(null);

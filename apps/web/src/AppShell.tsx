@@ -309,11 +309,13 @@ export function AppShell() {
   const navigate = useNavigate();
   // Setup owns the whole window, so app shortcuts wait until it's done.
   useGlobalShortcuts(setShortcutsOpen, location !== "/welcome");
-  // A new page starts at its top, and an editor opened on the old page doesn't follow along.
+  // An editor opened on the old page doesn't follow along to the next one.
   useEffect(() => {
-    document.getElementById("main")?.scrollTo({ top: 0 });
     setAddDialog(null);
   }, [location, setAddDialog]);
+  useEffect(() => {
+    if (location === "/welcome") document.title = "Welcome · Hayzen";
+  }, [location]);
   // Clicking a native desktop notification asks the renderer to open the relevant page.
   useEffect(() => {
     return window.hayzen?.onNavigate?.((route) => {
