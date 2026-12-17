@@ -22,7 +22,7 @@
     "lint": "oxlint --deny-warnings",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
-    "test:github": "node --test .github/scripts/",
+    "test:github": "node --test .github/scripts/*.test.cjs",
     "check": "pnpm fmt:check && pnpm lint && pnpm typecheck && pnpm test && pnpm test:github",
     "profile:memory": "node scripts/profile-memory.mjs"
   },
