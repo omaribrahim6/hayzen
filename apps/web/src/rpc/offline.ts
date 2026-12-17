@@ -199,6 +199,12 @@ export class OfflinePreviewTransport implements RpcTransport {
           origin: this.semester.origin,
           capabilities: { embeddedBrowser: false, safeStorage: false, mcp: false },
         };
+      case "terms.list":
+        return [];
+      case "terms.read":
+      case "terms.study":
+      case "terms.page":
+        throw new Error("No archived terms in this local demo.");
       case "semester.get":
         return this.semester;
       case "analytics.preview":

@@ -204,7 +204,18 @@ function MaterialsSearch() {
   );
 }
 
+import { TermBrowser } from "~/components/TermBrowser";
+
 export default function CoursesPage() {
+  const semester = useSemester();
+  return (
+    <TermBrowser key={semester.origin + ":" + semester.universityId} revision={semester.revision}>
+      <LiveCourses />
+    </TermBrowser>
+  );
+}
+
+function LiveCourses() {
   const semester = useSemester();
   const now = useNow();
   const { settings, mode } = useHayzen();
