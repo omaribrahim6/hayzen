@@ -53,7 +53,7 @@ function Excerpt({ source }: { readonly source: Source }) {
     <div>
       <blockquote className="whitespace-pre-line rounded-lg border border-border/70 bg-muted/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
         {parts.before}
-        <mark className="evidence">{parts.quote}</mark>
+        {parts.anchored ? <mark className="evidence">{parts.quote}</mark> : parts.quote}
         {parts.after}
       </blockquote>
       {!parts.anchored && source.fullText && (
