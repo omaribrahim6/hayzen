@@ -63,6 +63,33 @@ function truncateChars(text: string | undefined, maxChars: number): string {
   return `${text.slice(0, Math.max(0, maxChars - 1))}…`;
 }
 
+/** An archived LMS ID can be reused by the live term. Do not pass it to a
+ * live mutation, citation resolver or file opener via an archived tool result. */
+function scopedToolData(termId: string | undefined, data: Record<string, unknown>): unknown {
+  if (!termId) return data;
+  const omit = new Set([
+    "id",
+    "courseId",
+    "materialId",
+    "sourceId",
+    "sourceIds",
+    "assessmentId",
+    "droppedAssessmentIds",
+    "effectiveWeights",
+  ]);
+  const portable = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(portable)
+      : v && typeof v === "object"
+        ? Object.fromEntries(
+            Object.entries(v)
+              .filter(([key]) => !omit.has(key))
+              .map(([k, x]) => [k, portable(x)]),
+          )
+        : v;
+  return portable(data);
+}
+
 function compactSourceSummary(s: Source) {
   return {
     id: s.id,
@@ -81,6 +108,21 @@ function compactSourceSummary(s: Source) {
  * creating a pending Inbox Change for explicit student approval.
  */
 const BASE_TOOLS = [
+  defineTool({
+    name: "list_terms",
+    description:
+      "List the live semester and read-only past terms. Use an archive ID with search_semester or get_course only when the student asks about a past term.",
+    readOnly: true,
+    inputSchema: z.object({}),
+    async execute(_input, store) {
+      const [live, archived] = await Promise.all([store.getSemester(), store.listArchivedTerms()]);
+      return {
+        data: { live: live.termLabel, archived },
+        sourceIds: [],
+        summary: `${archived.length} archived terms`,
+      };
+    },
+  }),
   defineTool({
     name: "get_today",
     description:
@@ -172,9 +214,14 @@ const BASE_TOOLS = [
     readOnly: true,
     inputSchema: z.object({
       query: z.string().min(1).max(200).describe("Keyword, course code, assessment name, or topic"),
+      termId: z
+        .string()
+        .uuid()
+        .optional()
+        .describe("Explicit read-only archive ID from list_terms; omitted searches the live term"),
     }),
-    async execute({ query }, store) {
-      const semester = await store.getSemester();
+    async execute({ query, termId }, store) {
+      const semester = termId ? await store.getArchivedSemester(termId) : await store.getSemester();
       const q = query.toLowerCase().trim();
       const terms = q.split(/\s+/).filter(Boolean);
       const matches = (hay: string) => {
@@ -220,7 +267,8 @@ const BASE_TOOLS = [
       }
 
       return {
-        data: {
+        data: scopedToolData(termId, {
+          ...(termId ? { archive: semester.termLabel, readOnly: true } : {}),
           courses: courses.map((c) => ({
             id: c.id,
             code: c.code,
@@ -253,9 +301,9 @@ const BASE_TOOLS = [
           exams,
           transcript,
           sources: sources.map(compactSourceSummary),
-        },
-        sourceIds: [...sourceIds],
-        summary: `Found ${courses.length} courses, ${assessments.length} assessments, ${announcements.length} announcements, ${exams.length} exams, ${sources.length} sources`,
+        }),
+        sourceIds: termId ? [] : [...sourceIds],
+        summary: `${termId ? semester.termLabel + " archive: " : ""}Found ${courses.length} courses, ${assessments.length} assessments, ${announcements.length} announcements, ${exams.length} exams, ${sources.length} sources`,
       };
     },
   }),
@@ -269,9 +317,14 @@ const BASE_TOOLS = [
       courseId: CourseIdSchema.optional(),
       courseCode: z.string().min(2).max(40).optional(),
       view: z.enum(["overview", "full"]).optional(),
+      termId: z
+        .string()
+        .uuid()
+        .optional()
+        .describe("Explicit read-only archive ID from list_terms; omitted reads the live term"),
     }),
-    async execute({ courseId, courseCode, view }, store) {
-      const semester = await store.getSemester();
+    async execute({ courseId, courseCode, view, termId }, store) {
+      const semester = termId ? await store.getArchivedSemester(termId) : await store.getSemester();
       const course = courseId
         ? semester.courses.find((c) => c.id === courseId)
         : courseCode
@@ -286,7 +339,14 @@ const BASE_TOOLS = [
       }
       if (view === "overview") {
         const { id, code, name } = course;
-        return { data: { course: { id, code, name } }, sourceIds: [], summary: code };
+        return {
+          data: scopedToolData(termId, {
+            course: { id, code, name },
+            ...(termId ? { archive: semester.termLabel, readOnly: true } : {}),
+          }),
+          sourceIds: [],
+          summary: code,
+        };
       }
       const assessments = semester.assessments.filter((a) => a.courseId === course.id);
       const meetings = semester.meetings.filter((m) => m.courseId === course.id);
@@ -296,7 +356,11 @@ const BASE_TOOLS = [
       const allSources = semester.sources.filter((s) => s.courseId === course.id);
       const sources = allSources.slice(0, MAX_COURSE_SOURCES);
       const grades = evaluateCourseGrades(course, assessments, 85);
-      const outlines = ((await store.listMaterials?.(course.id)) ?? [])
+      const outlines = (
+        termId
+          ? (await store.getArchivedStudy(termId)).materials.filter((m) => m.courseId === course.id)
+          : ((await store.listMaterials?.(course.id)) ?? [])
+      )
         .filter(
           (m) =>
             m.sha256 &&
@@ -323,13 +387,14 @@ const BASE_TOOLS = [
           };
         });
       const unread = outlines.find((m) => m.status === "unread");
-      const outlinePages = unread
-        ? (await store.readMaterialPages(unread.id, 1, 5)).map((p) => ({
-            page: p.pageNumber,
-            text: p.textContent.slice(0, 3000),
-            truncated: p.textContent.length > 3000,
-          }))
-        : [];
+      const outlinePages =
+        unread && !termId
+          ? (await store.readMaterialPages(unread.id, 1, 5)).map((p) => ({
+              page: p.pageNumber,
+              text: p.textContent.slice(0, 3000),
+              truncated: p.textContent.length > 3000,
+            }))
+          : [];
       const sourceIdSet = new Set<SourceId>(sources.map((s) => s.id));
       const courseSourceIds = new Set(allSources.map((s) => s.id));
       for (const a of assessments) {
@@ -340,10 +405,13 @@ const BASE_TOOLS = [
       }
 
       return {
-        data: {
+        data: scopedToolData(termId, {
           course,
+          ...(termId ? { archive: semester.termLabel, readOnly: true } : {}),
           outlines,
-          ...(unread ? { firstRead: { materialId: unread.id, pages: outlinePages } } : {}),
+          ...(unread && !termId
+            ? { firstRead: { materialId: unread.id, pages: outlinePages } }
+            : {}),
           meetings,
           assessments: assessments.map((a) => ({
             id: a.id,
@@ -380,8 +448,8 @@ const BASE_TOOLS = [
           },
           sources: sources.map(compactSourceSummary),
           ...(allSources.length > sources.length ? { totalSources: allSources.length } : {}),
-        },
-        sourceIds: [...sourceIdSet],
+        }),
+        sourceIds: termId ? [] : [...sourceIdSet],
         summary: `${course.code} (${assessments.length} assessments, ${announcements.length} announcements, ${allSources.length} sources)`,
       };
     },

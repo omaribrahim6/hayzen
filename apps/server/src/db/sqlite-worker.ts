@@ -11,6 +11,11 @@ interface WorkerRequest {
 const ALLOWED_ENGINE_OPS = new Set([
   "getOrigin",
   "getSemester",
+  "listArchivedTerms",
+  "getArchivedSemester",
+  "getArchivedStudy",
+  "getArchivedPage",
+  "archivedBlobReference",
   "updateCourse",
   "createAssessment",
   "updateAssessment",

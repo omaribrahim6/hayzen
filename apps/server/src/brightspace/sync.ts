@@ -68,6 +68,8 @@ const REQUEST_LIMIT = 160;
 const SHELL_PATHS = 8;
 const MY_ITEMS_PAGES = 6;
 
+import { singleAcademicTerm, incomingCourseTerm } from "../db/term-archive.js";
+
 export interface BrightspaceService {
   readonly status: () => Promise<Connection>;
   /** Fast, zero-window cookie check to transition stale `connected` rows to `needs_reauth` when cookies are gone. */
@@ -518,9 +520,14 @@ export function createBrightspaceService(deps: {
           const courses: Course[] = courseGroups.map((g, idx) =>
             enrollmentToCourse(g.primary, idx, universityId),
           );
-          const existingById = isRealDb
-            ? new Map(existingSemester.assessments.map((a) => [a.id, a]))
-            : new Map<string, Assessment>();
+          // Never carry a prior attempt's user-approved due date into a new term
+          // just because a provider happens to reuse its assessment ID.
+          const priorTerm = singleAcademicTerm(existingSemester.termLabel);
+          const nextTerm = incomingCourseTerm(courses);
+          const existingById =
+            isRealDb && (!priorTerm || !nextTerm || priorTerm.label === nextTerm)
+              ? new Map(existingSemester.assessments.map((a) => [a.id, a]))
+              : new Map<string, Assessment>();
           const allAssessments: Assessment[] = [];
           const allAnnouncements: Announcement[] = [];
           const allSources: Source[] = [];

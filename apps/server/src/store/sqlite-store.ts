@@ -196,6 +196,11 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
       cachedOrigin = origin;
       return origin;
     },
+    listArchivedTerms: () => call("listArchivedTerms"),
+    getArchivedSemester: (id) => call("getArchivedSemester", id),
+    getArchivedStudy: (id) => call("getArchivedStudy", id),
+    getArchivedPage: (input) => call("getArchivedPage", input),
+    archivedBlobReference: (hash) => call("archivedBlobReference", hash),
     async getSemester() {
       const sem = await call<Awaited<ReturnType<SemesterStore["getSemester"]>>>("getSemester");
       cachedOrigin = sem.origin;
