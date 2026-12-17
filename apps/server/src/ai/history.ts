@@ -29,7 +29,7 @@ function reference(call: ChatToolCallRecord) {
   }
 }
 
-function historyText(message: ChatMessage): string {
+function historyText(message: ChatMessage, expandStudyBlocks: boolean): string {
   const parts: string[] = [];
   if (message.contextItems?.length) {
     const attached = message.contextItems.map(({ image: _image, ...item }) => item);
@@ -43,6 +43,10 @@ function historyText(message: ChatMessage): string {
     message.content.replace(/`{3}study\n(\d+)\n`{3}/g, (_, index: string) => {
       const block = blocks[Number(index)];
       if (!block) return "[exercise]";
+      if (!expandStudyBlocks) {
+        const title = "title" in block && typeof block.title === "string" ? ` "${block.title}"` : "";
+        return `[Prior ${block.type}${title}]`;
+      }
       const visible =
         block.type === "quiz"
           ? {
@@ -64,10 +68,14 @@ function historyText(message: ChatMessage): string {
 export function conversationHistory(history: readonly ChatMessage[]): HistoryMessage[] {
   const recent: HistoryMessage[] = [];
   let remaining = HISTORY_CHARS - COURSE_REMINDER_CHARS;
+  let expandedStudyTurns = 0;
   let i = history.length - 1;
   for (; i >= 0 && remaining > 0; i--) {
     const message = history[i]!;
-    let content = historyText(message);
+    const hasStudyBlocks = Boolean(message.study?.blocks?.length);
+    const expandStudy = hasStudyBlocks && expandedStudyTurns < 2;
+    if (expandStudy) expandedStudyTurns++;
+    let content = historyText(message, expandStudy);
     if (content.length > remaining) {
       if (recent.length && recent.at(-1)?.role === "user") break;
       const gap = "\n[... omitted ...]\n";

@@ -83,6 +83,7 @@ function compact(schema: Json, optional: boolean): Json {
   for (const [key, value] of Object.entries(schema)) {
     if (key === "$schema") continue;
     if (key === "additionalProperties" && value === true) continue;
+    if (key === "propertyNames" && isObj(value) && value.type === "string" && Object.keys(value).length === 1) continue;
     if (Object.hasOwn(SAFE_INTEGER_BOUNDS, key) && SAFE_INTEGER_BOUNDS[key] === value) continue;
     if (isNonStringEnum(key, value)) continue;
     result[key] =

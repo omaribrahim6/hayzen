@@ -55,9 +55,15 @@ const QUERY_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
   timetable: ["get_class_schedule", "find_study_slots"],
 };
 
+const compactedSchemaCache = new WeakMap<z.ZodType, Record<string, unknown>>();
+
 export function compactToolSchema(schema: z.ZodType): Record<string, unknown> {
+  const cached = compactedSchemaCache.get(schema);
+  if (cached) return cached;
   const raw = z.toJSONSchema(schema, { io: "input" }) as Record<string, unknown>;
-  return compactJsonSchema(raw);
+  const compacted = compactJsonSchema(raw);
+  compactedSchemaCache.set(schema, compacted);
+  return compacted;
 }
 
 function scoreTool(

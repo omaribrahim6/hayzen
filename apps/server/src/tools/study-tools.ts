@@ -216,7 +216,10 @@ export const STUDY_TOOLS = [
       materialId: MaterialIdSchema,
     }),
     async execute({ materialId }, store) {
-      const mat = await store.getMaterial(materialId);
+      const [mat, anns] = await Promise.all([
+        store.getMaterial(materialId),
+        store.listAnnotations({ materialId }),
+      ]);
       if (!mat)
         return {
           data: { error: "Material not found." },
@@ -228,7 +231,6 @@ export const STUDY_TOOLS = [
         1,
         Math.max(1, Math.min(200, mat.pageCount || 60)),
       );
-      const anns = await store.listAnnotations({ materialId });
       const annByPage = new Map<number, { count: number; tags: Set<string> }>();
       for (const a of anns) {
         const entry = annByPage.get(a.pageNumber) ?? { count: 0, tags: new Set<string>() };
@@ -565,11 +567,17 @@ export const STUDY_TOOLS = [
       courseId: CourseIdSchema,
     }),
     async execute({ courseId }, store) {
-      const semester = await store.getSemester();
+      const [semester, materials, annotations, cards] = await Promise.all([
+        store.getSemester(),
+        store.listMaterials(courseId),
+        store.listAnnotations({ courseId }),
+        store.listFlashcards({ courseId }),
+      ]);
       const course = semester.courses.find((c) => c.id === courseId);
-      const materials = await store.listMaterials(courseId);
-      const annotations = await store.listAnnotations({ courseId });
-      const cards = await store.listFlashcards({ courseId });
+      const topMaterials = materials.slice(0, 6);
+      const allPages = await Promise.all(
+        topMaterials.map((m) => store.readMaterialPages(m.id, 1, 3)),
+      );
       const excerpts: Array<{
         materialId: string;
         title: string;
@@ -577,9 +585,9 @@ export const STUDY_TOOLS = [
         heading?: string;
         preview: string;
       }> = [];
-      for (const m of materials.slice(0, 6)) {
-        const pages = await store.readMaterialPages(m.id, 1, 3);
-        for (const p of pages) {
+      for (let i = 0; i < topMaterials.length; i++) {
+        const m = topMaterials[i]!;
+        for (const p of allPages[i] ?? []) {
           excerpts.push({
             materialId: m.id,
             title: m.title,

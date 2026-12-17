@@ -111,14 +111,26 @@ async function execProbe(
   }
 }
 
+const resolvedCliCache = new Map<string, { bin: ResolvedBinary | null; at: number }>();
+const CLI_CACHE_TTL_MS = 60_000;
+
 export async function resolveLocalCliBinary(
   id: LocalCliProviderId,
 ): Promise<ResolvedBinary | null> {
+  const cacheKey = `${id}\0${process.env.PATH ?? ""}`;
+  const cached = resolvedCliCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < CLI_CACHE_TTL_MS) {
+    if (!cached.bin || !cached.bin.command.includes("/") && !cached.bin.command.includes("\\") || existsSync(cached.bin.command)) {
+      return cached.bin;
+    }
+  }
   const candidates = resolveCandidatePaths(id);
   for (const candidate of candidates) {
     if (candidate.includes("/") || candidate.includes("\\")) {
       if (existsSync(candidate)) {
-        return resolveWindowsCommand(candidate);
+        const bin = resolveWindowsCommand(candidate);
+        resolvedCliCache.set(cacheKey, { bin, at: Date.now() });
+        return bin;
       }
       continue;
     }
@@ -127,9 +139,14 @@ export async function resolveLocalCliBinary(
     });
     if (probe.ok && probe.stdout.trim()) {
       const first = probe.stdout.trim().split(/\r?\n/)[0]?.trim();
-      if (first) return resolveWindowsCommand(first);
+      if (first) {
+        const bin = resolveWindowsCommand(first);
+        resolvedCliCache.set(cacheKey, { bin, at: Date.now() });
+        return bin;
+      }
     }
   }
+  resolvedCliCache.set(cacheKey, { bin: null, at: Date.now() });
   return null;
 }
 
@@ -176,8 +193,15 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
   readonly contextText: string;
   readonly sourceIds: ReadonlyArray<SourceId>;
 }> {
-  const semester = await store.getSemester();
-  const settings = await store.getSettings();
+  const [semester, settings, materials, anns, dueCards] = await Promise.all([
+    store.getSemester(),
+    store.getSettings(),
+    typeof store.listMaterials === "function" ? store.listMaterials().catch(() => []) : Promise.resolve([]),
+    typeof store.listAnnotations === "function" ? store.listAnnotations().catch(() => []) : Promise.resolve([]),
+    typeof store.listFlashcards === "function"
+      ? store.listFlashcards({ dueOnly: true }).catch(() => [])
+      : Promise.resolve([]),
+  ]);
   const now = new Date();
   const today = selectToday(semester, now, settings.timezone);
 
@@ -219,7 +243,7 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
       `- ${c.code}: ${c.name} | Standing: ${cur} | Graded: ${grades.summary.gradedWeight.toFixed(0)}% | For 85%: ${req}${updatesStr}`,
     );
     if (c.syllabus)
-      lines.push("  Consolidated syllabus: " + JSON.stringify(c.syllabus).slice(0, 6000));
+      lines.push("  Consolidated syllabus: " + JSON.stringify(c.syllabus).slice(0, 1500));
     const droppedSet = new Set<string>(grades.droppedAssessmentIds);
     for (const a of asmt) {
       const dueStr = formatDueLabel(a.due, now, settings.timezone);
@@ -355,44 +379,35 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
     }
   }
 
-  const includedSources = semester.sources.slice(0, 25);
+  const includedSources = semester.sources.slice(0, 20);
   for (const s of includedSources) allowedSources.add(s.id);
   if (includedSources.length > 0) {
     lines.push("", "ARCHIVED SOURCES (cite inline as [S:<id>] using ONLY these exact IDs):");
     for (const s of includedSources) {
       lines.push(
-        `- [S:${s.id}] (${s.authority}, ${s.location}) ${s.title}: "${s.quote.replace(/\s+/g, " ").slice(0, 320)}"`,
+        `- [S:${s.id}] (${s.authority}, ${s.location}) ${s.title}: "${s.quote.replace(/\s+/g, " ").slice(0, 200)}"`,
       );
     }
   }
 
-  if (typeof store.listMaterials === "function") {
-    const materials = await store.listMaterials().catch(() => []);
-    if (materials.length > 0) {
-      lines.push("", "COURSE MATERIALS (PDFs & Notes):");
-      for (const m of materials.slice(0, 20)) {
-        lines.push(
-          `- ${m.title} (${m.fileName}, ${m.pageCount}p, ${m.downloadState}) [M:${m.id}:p1]`,
-        );
-      }
+  if (materials.length > 0) {
+    lines.push("", "COURSE MATERIALS (PDFs & Notes):");
+    for (const m of materials.slice(0, 20)) {
+      lines.push(
+        `- ${m.title} (${m.fileName}, ${m.pageCount}p, ${m.downloadState}) [M:${m.id}:p1]`,
+      );
     }
   }
-  if (typeof store.listAnnotations === "function") {
-    const anns = await store.listAnnotations().catch(() => []);
-    if (anns.length > 0) {
-      lines.push("", "STUDENT HIGHLIGHTS & NOTES (from Desktop & iPad):");
-      for (const a of anns.slice(0, 20)) {
-        lines.push(
-          `- [${a.tag}/${a.color}] [M:${a.materialId}:p${a.pageNumber}] ${a.quote ? `"${a.quote.slice(0, 140)}" ` : ""}${(a.comment ?? a.ocrText ?? "").slice(0, 300)}`,
-        );
-      }
+  if (anns.length > 0) {
+    lines.push("", "STUDENT HIGHLIGHTS & NOTES (from Desktop & iPad):");
+    for (const a of anns.slice(0, 20)) {
+      lines.push(
+        `- [${a.tag}/${a.color}] [M:${a.materialId}:p${a.pageNumber}] ${a.quote ? `"${a.quote.slice(0, 140)}" ` : ""}${(a.comment ?? a.ocrText ?? "").slice(0, 220)}`,
+      );
     }
   }
-  if (typeof store.listFlashcards === "function") {
-    const dueCards = await store.listFlashcards({ dueOnly: true }).catch(() => []);
-    if (dueCards.length > 0) {
-      lines.push("", `FLASHCARDS DUE NOW: ${dueCards.length} card(s) ready for FSRS review.`);
-    }
+  if (dueCards.length > 0) {
+    lines.push("", `FLASHCARDS DUE NOW: ${dueCards.length} card(s) ready for FSRS review.`);
   }
 
   return {
@@ -503,6 +518,7 @@ export async function* streamLocalCliChat(input: {
   readonly contextText: string;
   readonly history: ReadonlyArray<Pick<ChatMessage, "role" | "content">>;
   readonly prompt: string;
+  readonly toolTranscript?: string | undefined;
   readonly signal: AbortSignal;
 }): AsyncGenerator<string> {
   const bin = await resolveLocalCliBinary(input.id);
@@ -526,6 +542,7 @@ export async function* streamLocalCliChat(input: {
     historyBlock,
     "",
     `Student: ${input.prompt}`,
+    ...(input.toolTranscript ? ["", "TOOL RESULTS THIS TURN:", input.toolTranscript] : []),
     "",
     "Answer or request a Hayzen tool as instructed. Cite verified [S:<sourceId>] markers. Do not run shell commands or inspect local files.",
   ].join("\n");

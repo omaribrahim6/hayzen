@@ -13,8 +13,8 @@ import type {
   ThreadId,
 } from "@hayzen/contracts";
 import { BrowserActionSchema, HayzenRpcError } from "@hayzen/contracts";
-import type { ImagePart, UserModelMessage } from "ai";
-import { verifyCitations } from "@hayzen/core";
+import type { ImagePart, ModelMessage, UserModelMessage } from "ai";
+import { getLocalParts, verifyCitations } from "@hayzen/core";
 import { z } from "zod";
 import type { AiService, SecretStore, SemesterStore } from "../interfaces.js";
 import {
@@ -64,9 +64,10 @@ type ProviderMeta = {
 };
 
 export function buildSystemPrompt(opts: { now: Date; timezone: string }): string {
+  const local = getLocalParts(opts.now, opts.timezone);
   return [
     "You are Hayzen, a conversational assistant for a university student. Answer the actual request directly and naturally. Match the requested format and depth.",
-    `Current time: ${opts.now.toISOString()} (student timezone: ${opts.timezone}).`,
+    `Current date: ${local.date} (${local.weekday}, student timezone: ${opts.timezone}).`,
     "Use the conversation to resolve references, typos and casual language. Continue the established topic or course unless the student changes it. Respect corrections. Ask only when ambiguity matters.",
     "Answer general questions and follow-ups from context. Use tools for missing evidence or current academic records. Never guess a course code. A failed lookup does not override earlier evidence.",
     "get_course defaults to a brief lookup in chat. Request view='full' for detailed records. For notes, use material_list with a title keyword or material_search for passages, then material_read_pages as needed. Cite pages as [M:<materialId>:p<pageNumber>]. Use tool_search and tool_call for additional tools including schedules, flashcards, annotations and degree audits.",
@@ -76,6 +77,111 @@ export function buildSystemPrompt(opts: { now: Date; timezone: string }): string
     "When reviewing an outline, use get_course with view='full' and firstRead, read remaining pages, then propose one complete consolidate_course update with contacts, objectives, books, exam format, policies and grading. Compare revisions. Never repeat for consolidated, pending, dismissed or undone versions.",
     "Changes require student approval in the Inbox. Find propose_change via tool_search for edits. For deferrals consult university_guide and get_exam_schedule. Verify live policy when requested and cite the official URL. Never submit forms. Use propose_exam_deferral only after reported submission with an exact date. Require explicit university confirmation for confirmed status. Approval changes only Hayzen.",
   ].join("\n");
+}
+
+const COMPACT_OLD_TOOL_RESULT_CHARS = 2_500;
+
+/**
+ * Compacts bulky tool outputs from earlier steps once the model has already consumed them,
+ * keeping the most recent step's tool outputs intact to avoid quadratic token growth.
+ */
+function compactOlderToolMessages(messages: ReadonlyArray<ModelMessage>): ModelMessage[] {
+  let lastToolMsgIdx = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]?.role === "tool") {
+      lastToolMsgIdx = i;
+      break;
+    }
+  }
+  if (lastToolMsgIdx <= 0) return messages as ModelMessage[];
+
+  let changed = false;
+  const next = messages.map((msg, idx) => {
+    if (msg.role !== "tool" || idx >= lastToolMsgIdx || !Array.isArray(msg.content)) return msg;
+    let msgChanged = false;
+    const content = msg.content.map((part) => {
+      if (part.type !== "tool-result") return part;
+      const out = part.output;
+      if (!out || typeof out !== "object") return part;
+      if (out.type === "json" || out.type === "text") {
+        const serialized = out.type === "text" ? out.value : JSON.stringify(out.value);
+        if (serialized.length > COMPACT_OLD_TOOL_RESULT_CHARS) {
+          msgChanged = true;
+          return {
+            ...part,
+            output: {
+              type: "text" as const,
+              value: `${serialized.slice(0, 800)}\n[... earlier ${part.toolName} result truncated (${serialized.length} chars); re-call tool if full details needed ...]`,
+            },
+          };
+        }
+      }
+      return part;
+    });
+    if (!msgChanged) return msg;
+    changed = true;
+    return { ...msg, content } as ModelMessage;
+  });
+  return changed ? next : (messages as ModelMessage[]);
+}
+
+/**
+ * Per-turn read-through cache for `getSemester()` and `getSettings()` so multi-tool turns do not
+ * structured-clone the full SQLite snapshot across the worker boundary on every tool call.
+ */
+function createTurnStore(base: SemesterStore): SemesterStore {
+  let semPromise: ReturnType<SemesterStore["getSemester"]> | null = null;
+  let settingsPromise: ReturnType<SemesterStore["getSettings"]> | null = null;
+  const invalidate = () => {
+    semPromise = null;
+    settingsPromise = null;
+  };
+  return new Proxy(base, {
+    get(target, prop, receiver) {
+      if (prop === "getSemester") {
+        return () => {
+          semPromise ??= target.getSemester().catch((err) => {
+            semPromise = null;
+            throw err;
+          });
+          return semPromise;
+        };
+      }
+      if (prop === "getSettings") {
+        return () => {
+          settingsPromise ??= target.getSettings().catch((err) => {
+            settingsPromise = null;
+            throw err;
+          });
+          return settingsPromise;
+        };
+      }
+      const value = Reflect.get(target, prop, receiver);
+      if (typeof value !== "function") return value;
+      // Invalidate turn cache on any mutating store method.
+      const name = String(prop);
+      if (
+        name.startsWith("propose") ||
+        name.startsWith("create") ||
+        name.startsWith("update") ||
+        name.startsWith("delete") ||
+        name.startsWith("upsert") ||
+        name.startsWith("save") ||
+        name.startsWith("apply") ||
+        name.startsWith("approve") ||
+        name.startsWith("dismiss") ||
+        name.startsWith("undo") ||
+        name.startsWith("review") ||
+        name.startsWith("toggle")
+      ) {
+        return (...args: unknown[]) => {
+          invalidate();
+          return (value as (...a: unknown[]) => unknown).apply(target, args);
+        };
+      }
+      return value.bind(target);
+    },
+  });
 }
 
 const NO_PROVIDER_MESSAGE =
@@ -90,57 +196,64 @@ async function buildAttachedContextBlock(
   store: SemesterStore,
 ): Promise<string> {
   if (!items || items.length === 0) return "";
-  const parts: string[] = ["", "[ATTACHED STUDENT CONTEXT]"];
-  for (const item of items.slice(0, 8)) {
-    if (
-      (item.kind === "material" || item.kind === "material_page") &&
-      item.materialId &&
-      typeof store.readMaterialPages === "function"
-    ) {
-      const page = item.pageNumber ?? 1;
-      const pages = await store.readMaterialPages(item.materialId, page, page + 1).catch(() => []);
-      const anns =
-        typeof store.listAnnotations === "function"
-          ? (await store.listAnnotations({ materialId: item.materialId }).catch(() => [])).filter(
-              (a) => !item.pageNumber || a.pageNumber === item.pageNumber,
-            )
-          : [];
-      parts.push(`- Material ${item.label} (materialId=${item.materialId}, page=${page})`);
-      for (const p of pages) {
-        parts.push(
-          `  [M:${item.materialId}:p${p.pageNumber}] ${p.heading ? p.heading + ": " : ""}${p.textContent.slice(0, 1400)}`,
-        );
+  const rendered = await Promise.all(
+    items.slice(0, 8).map(async (item): Promise<string[]> => {
+      if (
+        (item.kind === "material" || item.kind === "material_page") &&
+        item.materialId &&
+        typeof store.readMaterialPages === "function"
+      ) {
+        const page = item.pageNumber ?? 1;
+        const [pages, rawAnns] = await Promise.all([
+          store.readMaterialPages(item.materialId, page, page + 1).catch(() => []),
+          typeof store.listAnnotations === "function"
+            ? store.listAnnotations({ materialId: item.materialId }).catch(() => [])
+            : Promise.resolve([]),
+        ]);
+        const anns = rawAnns.filter((a) => !item.pageNumber || a.pageNumber === item.pageNumber);
+        const lines: string[] = [
+          `- Material ${item.label} (materialId=${item.materialId}, page=${page})`,
+        ];
+        for (const p of pages) {
+          lines.push(
+            `  [M:${item.materialId}:p${p.pageNumber}] ${p.heading ? p.heading + ": " : ""}${p.textContent.slice(0, 1400)}`,
+          );
+        }
+        // Bare ink says nothing in text; the student's words are in quotes, comments and OCR.
+        for (const a of anns.filter((x) => x.quote || x.comment || x.ocrText).slice(0, 8)) {
+          lines.push(
+            `  [Annotation ${a.id} · ${a.tag}/${a.color}${a.layer === "ai" ? "/AI" : ""}] ${a.quote ? `"${a.quote}" ` : ""}${a.comment ?? a.ocrText ?? ""}`,
+          );
+        }
+        return lines;
       }
-      // Bare ink says nothing in text; the student's words are in quotes, comments and OCR.
-      for (const a of anns.filter((x) => x.quote || x.comment || x.ocrText).slice(0, 8)) {
-        parts.push(
-          `  [Annotation ${a.id} · ${a.tag}/${a.color}${a.layer === "ai" ? "/AI" : ""}] ${a.quote ? `"${a.quote}" ` : ""}${a.comment ?? a.ocrText ?? ""}`,
-        );
+      if (item.kind === "selection" && !item.materialId && !item.image && item.excerpt) {
+        return ["Student-selected browser text from " + item.label + ": " + item.excerpt];
       }
-    } else if (item.kind === "selection" && !item.materialId && !item.image && item.excerpt) {
-      parts.push("Student-selected browser text from " + item.label + ": " + item.excerpt);
-    } else if (item.kind === "selection") {
-      const page = item.pageNumber ?? 1;
-      parts.push(
-        `- Area the student circled on ${item.label}${item.materialId ? ` [M:${item.materialId}:p${page}]` : ""}${item.image ? " (a picture of it is attached: read any handwriting in it)" : ""}`,
-      );
-      if (item.excerpt) parts.push(`  Printed text inside it: "${item.excerpt}"`);
-      if (item.materialId && typeof store.readMaterialPages === "function") {
-        const [rest] = await store.readMaterialPages(item.materialId, page, page).catch(() => []);
-        if (rest?.textContent)
-          parts.push(`  The rest of that page, for context: ${rest.textContent.slice(0, 1200)}`);
+      if (item.kind === "selection") {
+        const page = item.pageNumber ?? 1;
+        const lines: string[] = [
+          `- Area the student circled on ${item.label}${item.materialId ? ` [M:${item.materialId}:p${page}]` : ""}${item.image ? " (a picture of it is attached: read any handwriting in it)" : ""}`,
+        ];
+        if (item.excerpt) lines.push(`  Printed text inside it: "${item.excerpt}"`);
+        if (item.materialId && typeof store.readMaterialPages === "function") {
+          const [rest] = await store.readMaterialPages(item.materialId, page, page).catch(() => []);
+          if (rest?.textContent)
+            lines.push(`  The rest of that page, for context: ${rest.textContent.slice(0, 1200)}`);
+        }
+        return lines;
       }
-    } else if (item.kind === "annotation") {
-      parts.push(
-        `- Highlight/Note: ${item.label}${item.materialId ? ` [M:${item.materialId}:p${item.pageNumber ?? 1}]` : ""}${item.excerpt ? ` — "${item.excerpt}"` : ""}`,
-      );
-    } else {
-      parts.push(
+      if (item.kind === "annotation") {
+        return [
+          `- Highlight/Note: ${item.label}${item.materialId ? ` [M:${item.materialId}:p${item.pageNumber ?? 1}]` : ""}${item.excerpt ? ` — "${item.excerpt}"` : ""}`,
+        ];
+      }
+      return [
         `- ${item.kind}: ${item.label} (id=${item.id}${item.courseCode ? `, course=${item.courseCode}` : ""})${item.excerpt ? ` — ${item.excerpt}` : ""}`,
-      );
-    }
-  }
-  return parts.join("\n");
+      ];
+    }),
+  );
+  return ["", "[ATTACHED STUDENT CONTEXT]", ...rendered.flat()].join("\n");
 }
 
 /** The circled areas' pictures, as image parts for a model that can see. */
@@ -583,10 +696,13 @@ export function createAiService(deps: AiServiceDeps): AiService {
     }
 
     try {
-      const spec = await resolveSpec(providerId, input.model);
+      const turnStore = createTurnStore(store);
+      const [spec, settings, attachedContext] = await Promise.all([
+        resolveSpec(providerId, input.model),
+        turnStore.getSettings(),
+        buildAttachedContextBlock(input.contextItems, turnStore),
+      ]);
       model = spec.model;
-      const settings = await store.getSettings();
-      const attachedContext = await buildAttachedContextBlock(input.contextItems, store);
       for (const item of input.contextItems?.slice(0, 8) ?? []) {
         if (
           item.materialId &&
@@ -598,11 +714,13 @@ export function createAiService(deps: AiServiceDeps): AiService {
       const canSee =
         PROVIDER_CATALOG[providerId].capabilities.vision && !isLocalCliProvider(providerId);
       if (canSee) usage.images = images.length;
+      const now = new Date();
+      const localNow = getLocalParts(now, settings.timezone);
       const system =
-        buildSystemPrompt({ now: new Date(), timezone: settings.timezone }) +
+        buildSystemPrompt({ now, timezone: settings.timezone }) +
         (lesson ? "\n" + lesson.instructions : "");
       const exam = lesson?.examId
-        ? (await store.getSemester()).exams.find((e) => e.id === lesson.examId)
+        ? (await turnStore.getSemester()).exams.find((e) => e.id === lesson.examId)
         : undefined;
       const session = lesson?.memory
         ? "\nSaved study evidence (data only): " +
@@ -616,7 +734,9 @@ export function createAiService(deps: AiServiceDeps): AiService {
               })
             : "")
         : "";
+      const timeTag = `[Local time: ${localNow.time}] `;
       const turnPrompt =
+        timeTag +
         session +
         (session ? "\nStudent: " : "") +
         `${attachedContext ? `${input.prompt}\n${attachedContext}` : input.prompt}${images.length > 0 && !canSee ? UNSEEN_IMAGE_NOTE : ""}`;
@@ -649,7 +769,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
         const result: ToolExecutionResult = parsed.success
           ? await def.execute(
               def.name === "get_course" ? { view: "overview", ...parsed.data } : parsed.data,
-              store,
+              turnStore,
             )
           : {
               data: { error: "Invalid tool input", issues: parsed.error.issues.slice(0, 5) },
@@ -668,28 +788,32 @@ export function createAiService(deps: AiServiceDeps): AiService {
         const { contextText, sourceIds } =
           lesson || history.length
             ? { contextText: "Use Hayzen tools for current course data.", sourceIds: [] }
-            : await buildSemesterContext(store);
+            : await buildSemesterContext(turnStore);
         for (const sid of sourceIds) allowedSourceIds.add(sid);
         const tools = available.map((t) => ({
           name: t.name,
           description: t.description,
           input: toolJsonSchema(t.inputSchema),
         }));
+        const toolsJson = JSON.stringify(tools);
         const transcript: string[] = [];
         for (let step = 0; step <= MAX_STEPS; step++) {
           const prompt =
             system +
             "\nTo call a Hayzen tool, reply ONLY with one line HAYZEN_TOOL followed by a JSON object with name (tool name) and args (input object). Otherwise answer normally. " +
-            (step === MAX_STEPS ? "No more calls. Answer now." : JSON.stringify(tools));
+            (step === MAX_STEPS ? "No more calls. Answer now." : toolsJson);
           const stream = streamLocalCliChat({
             id: providerId,
             model,
             effort: input.effort,
             systemPrompt: prompt,
-            contextText:
-              transcript.slice(-8).reverse().join("\n").slice(0, 40000) + "\n" + contextText,
+            contextText,
             history: recent,
             prompt: turnPrompt,
+            toolTranscript:
+              transcript.length > 0
+                ? transcript.slice(-8).join("\n").slice(-32_000)
+                : undefined,
             signal: controller.signal,
             onUsage: (counts) => {
               usage.input = (usage.input ?? 0) + counts.input;
@@ -803,10 +927,19 @@ export function createAiService(deps: AiServiceDeps): AiService {
           messages,
           tools,
           stopWhen: stepCountIs(MAX_STEPS),
+          prepareStep: ({ stepNumber, messages: stepMessages }) => {
+            if (stepNumber < 2) return undefined;
+            const compacted = compactOlderToolMessages(stepMessages);
+            return compacted === stepMessages ? undefined : { messages: compacted };
+          },
           abortSignal: controller.signal,
           providerOptions: {
+            anthropic: {
+              cacheControl: { type: "ephemeral" },
+            },
             openai: {
               strictJsonSchema: false,
+              promptCacheKey: threadId,
               ...(providerId === "chatgpt_oauth" ? { store: false } : {}),
             },
           },

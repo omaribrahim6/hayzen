@@ -239,7 +239,7 @@ const BASE_TOOLS = [
             score: a.score,
             state: a.state,
             ...(a.submittedAt ? { submittedAt: a.submittedAt } : {}),
-            ...(a.feedback ? { feedback: a.feedback } : {}),
+            ...(a.feedback ? { feedback: truncateChars(a.feedback, 600) } : {}),
             sourceIds: a.sourceIds,
           })),
           announcements: announcements.map((ann) => ({
@@ -324,10 +324,10 @@ const BASE_TOOLS = [
         });
       const unread = outlines.find((m) => m.status === "unread");
       const outlinePages = unread
-        ? (await store.readMaterialPages(unread.id, 1, 8)).map((p) => ({
+        ? (await store.readMaterialPages(unread.id, 1, 5)).map((p) => ({
             page: p.pageNumber,
-            text: p.textContent.slice(0, 4000),
-            truncated: p.textContent.length > 4000,
+            text: p.textContent.slice(0, 3000),
+            truncated: p.textContent.length > 3000,
           }))
         : [];
       const sourceIdSet = new Set<SourceId>(sources.map((s) => s.id));
@@ -345,7 +345,22 @@ const BASE_TOOLS = [
           outlines,
           ...(unread ? { firstRead: { materialId: unread.id, pages: outlinePages } } : {}),
           meetings,
-          assessments,
+          assessments: assessments.map((a) => ({
+            id: a.id,
+            title: a.title,
+            kind: a.kind,
+            ...(a.categoryId ? { categoryId: a.categoryId } : {}),
+            ...(a.due ? { due: a.due } : {}),
+            ...(a.availableFrom ? { availableFrom: a.availableFrom } : {}),
+            ...(a.closesAt ? { closesAt: a.closesAt } : {}),
+            weight: a.weight,
+            score: a.score,
+            state: a.state,
+            ...(a.submittedAt ? { submittedAt: a.submittedAt } : {}),
+            ...(a.notes ? { notes: truncateChars(a.notes, 400) } : {}),
+            ...(a.feedback ? { feedback: truncateChars(a.feedback, 400) } : {}),
+            ...(a.sourceIds.length > 0 ? { sourceIds: a.sourceIds } : {}),
+          })),
           announcements: announcements.map((ann) => ({
             id: ann.id,
             title: ann.title,
@@ -480,13 +495,14 @@ const BASE_TOOLS = [
         )
       )
         return failure("Use assessment IDs from this course only.");
-      for (const page of new Set(facts.map((f) => f.page))) {
-        if (
-          page > mat.pageCount ||
-          !(await store.readMaterialPages(materialId, page, page))[0]?.textContent.trim()
-        )
-          return failure("Reference existing readable outline pages.");
-      }
+      const uniquePages = [...new Set(facts.map((f) => f.page))];
+      if (uniquePages.some((p) => p > mat.pageCount))
+        return failure("Reference existing readable outline pages.");
+      const checkedPages = await Promise.all(
+        uniquePages.map((page) => store.readMaterialPages(materialId, page, page)),
+      );
+      if (checkedPages.some((rows) => !rows[0]?.textContent.trim()))
+        return failure("Reference existing readable outline pages.");
       const syllabus = CourseSyllabusSchema.parse({
         materialId,
         contentHash: mat.sha256,
