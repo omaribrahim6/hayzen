@@ -50,9 +50,11 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
  */
 export function DictateButton(props: {
   readonly disabled?: boolean;
+  /** Why the button is off, shown in its tooltip. */
+  readonly disabledReason?: string | undefined;
   readonly onTranscript: (text: string) => void;
 }) {
-  const { disabled, onTranscript } = props;
+  const { disabled, disabledReason, onTranscript } = props;
   const [listening, setListening] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const recRef = useRef<SpeechRecognitionLike | null>(null);
@@ -173,7 +175,7 @@ export function DictateButton(props: {
           <Mic className="size-4" />
         </button>
       </TooltipTrigger>
-      <TooltipPopup>{notice ?? "Dictate"}</TooltipPopup>
+      <TooltipPopup>{notice ?? (disabled && disabledReason ? disabledReason : "Dictate")}</TooltipPopup>
     </Tooltip>
   );
 }

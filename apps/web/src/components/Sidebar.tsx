@@ -611,7 +611,7 @@ function AskNav() {
     <>
       <div className="flex flex-none flex-col gap-0.5 px-(--sidebar-content-inset)">
         <button type="button" onClick={newChat} className={cx(ROW, "text-sidebar-foreground")}>
-          <SquarePen /> New job
+          <SquarePen /> New chat
         </button>
         <button type="button" onClick={() => setPaletteOpen(true)} className={ROW}>
           <Search /> Search

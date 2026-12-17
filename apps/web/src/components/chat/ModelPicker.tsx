@@ -104,7 +104,13 @@ export function ModelPicker({ state, disabled }: { readonly state: ProviderState
           <ComposerControl
             size="sm"
             disabled={disabled}
-            aria-label={selected ? `${PROVIDER_SHORT[selected.id]}, ${trigger}${triggerEffort ? `, ${triggerEffort} reasoning` : ""}` : "Choose an AI provider"}
+            aria-label={
+              selected
+                ? [PROVIDER_SHORT[selected.id], trigger !== PROVIDER_SHORT[selected.id] ? trigger : null, triggerEffort ? `${triggerEffort} reasoning` : null]
+                    .filter(Boolean)
+                    .join(", ")
+                : "Choose an AI provider"
+            }
             className="min-w-0 max-w-64 shrink whitespace-nowrap"
           />
         }
@@ -115,7 +121,7 @@ export function ModelPicker({ state, disabled }: { readonly state: ProviderState
         </span>
         {triggerEffort && <span className="font-normal text-muted-foreground">{triggerEffort}</span>}
       </PopoverTrigger>
-      <PopoverPopup side="top" align="end" sideOffset={8} padding="none" className="w-[min(36rem,calc(100vw-2rem))]">
+      <PopoverPopup side="top" align="end" sideOffset={8} padding="none" aria-label="Choose AI model" className="w-[min(36rem,calc(100vw-2rem))]">
         <div
           className="flex h-80 min-h-0"
           onKeyDown={(e) => {

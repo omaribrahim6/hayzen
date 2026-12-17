@@ -34,10 +34,14 @@ export function useTimelineFollow(scroller: RefObject<HTMLElement | null>, conte
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
+    let lastTop = el.scrollTop;
     const onScroll = () => {
       const end = atEnd();
-      following.current = end;
-      setShowPill(!end && el.scrollHeight > el.clientHeight);
+      // Only scrolling up lets go; the steps of a smooth jump down to the end never do.
+      if (end) following.current = true;
+      else if (el.scrollTop < lastTop) following.current = false;
+      lastTop = el.scrollTop;
+      setShowPill(!following.current && el.scrollHeight > el.clientHeight);
     };
     el.addEventListener("scroll", onScroll, { passive: true });
     return () => el.removeEventListener("scroll", onScroll);

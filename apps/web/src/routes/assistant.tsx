@@ -45,6 +45,7 @@ import { ProviderLogo } from "~/components/ProviderLogo";
 import { cx, formatDay } from "~/lib/format";
 import { recordAnswer } from "~/lib/starPrompt";
 import { upcomingExams } from "~/lib/schedule";
+import { toast } from "~/lib/toast";
 import { errorMessage } from "~/rpc/client";
 import { useHayzen, useNow, useSemester, useStudy, useUi } from "~/state/store";
 
@@ -471,6 +472,28 @@ const STOP_GRACE_MS = 4000;
 /** Wait briefly before painting a skeleton so fast local SQLite reads never flicker. */
 const THREAD_SKELETON_DELAY_MS = 120;
 
+/** A stop the student asked for: said quietly, not as an error. */
+const STOPPED = "Stopped.";
+
+const DRAFT_KEY = "hayzen:ask-draft";
+
+function readSavedDraft(): string {
+  try {
+    return sessionStorage.getItem(DRAFT_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function saveDraft(text: string): void {
+  try {
+    if (text.trim()) sessionStorage.setItem(DRAFT_KEY, text);
+    else sessionStorage.removeItem(DRAFT_KEY);
+  } catch {
+    // Storage can be unavailable (private mode); the draft then lives only while the page is open.
+  }
+}
+
 export default function AssistantPage() {
   const { transport, mode, reloadThreads } = useHayzen();
   const { newChatNonce, requestNewChat } = useUi();
@@ -491,9 +514,13 @@ export default function AssistantPage() {
   const [reloadNonce, setReloadNonce] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [turn, setTurn] = useState<Turn | null>(null);
-  const [draft, setDraft] = useState(search.send ? "" : (search.q ?? ""));
+  const [draft, setDraft] = useState(search.send ? "" : (search.q ?? readSavedDraft()));
   /** Set while the composer holds an edit of the latest question. */
   const [editing, setEditing] = useState<ChatMessage | null>(null);
+  // An unsent question survives a trip to Calendar and a reload (an edit of an old one doesn't).
+  useEffect(() => {
+    if (!editing) saveDraft(draft);
+  }, [draft, editing]);
   const [history, setHistory] = useState<PromptHistoryState>(PROMPT_HISTORY_IDLE);
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
@@ -560,9 +587,12 @@ export default function AssistantPage() {
       setLoadedThreadId(threadId);
       return;
     }
-    // Switching away from another thread while it streams: detach its UI turn state so streams never cross-pollinate.
+    // Switching away from another thread while it streams: let that answer finish in the background
+    // (its handlers ignore a thread that isn't on screen and refresh the thread list when done),
+    // and drop only its on-screen turn so streams never cross-pollinate.
     if (turn && turnThread.current !== threadId) {
-      detach();
+      window.clearTimeout(stopTimer.current);
+      cancelRef.current = null;
       setTurn(null);
       turnThread.current = null;
     }
@@ -603,7 +633,7 @@ export default function AssistantPage() {
     const tid = turnThread.current;
     const giveUp = () => {
       detach();
-      setTurn((t) => (t?.running ? { ...t, running: false, stopping: false, error: t.text ? null : "Stopped." } : t));
+      setTurn((t) => (t?.running ? { ...t, running: false, stopping: false, error: t.text ? null : STOPPED } : t));
       if (tid) reloadThreads();
     };
     if (!tid || !cancelRef.current) {
@@ -643,6 +673,10 @@ export default function AssistantPage() {
   const send = useCallback(
     (prompt: string, opts: SendOptions = {}) => {
       const text = prompt.trim();
+      if (text && providerReady === false) {
+        toast({ message: "Choose an AI provider first.", action: { label: "Set up AI", run: () => void navigate({ to: "/settings", hash: "ai" }) } });
+        return;
+      }
       if (!text || turn?.running || !providerReady) return;
       const replace = opts.replace;
       const contextItems = [...(opts.contextItems ?? composerContext)];
@@ -659,13 +693,16 @@ export default function AssistantPage() {
         });
       }
       let streamThreadId = threadId;
+      const startedOn = threadId;
       turnThread.current = threadId;
       setTurn({ prompt: text, text: "", tools: [], proposed: [], error: null, running: true, stopping: false, startedAt: Date.now(), contextItems });
       scrollToEnd();
       const selected = providerState.selected;
       const overrideModel = providerState.model;
       const effort = selected && EFFORTS[selected.id] ? providerState.prefs.efforts[selected.id] : undefined;
-      cancelRef.current = transport.stream(
+      let cancel: (() => void) | undefined;
+      const ownsCancel = () => cancel !== undefined && cancelRef.current === cancel;
+      cancel = transport.stream(
         "chat.send",
         {
           prompt: text,
@@ -680,10 +717,13 @@ export default function AssistantPage() {
           onEvent: (evt) => {
             if (!streamThreadId) {
               streamThreadId = evt.threadId;
-              turnThread.current = evt.threadId;
-              activeThreadRef.current = evt.threadId;
-              setLoadedThreadId(evt.threadId);
-              void navigate({ search: { thread: evt.threadId }, replace: true });
+              // Only follow the new thread if the student is still on the chat that asked it.
+              if (activeThreadRef.current === startedOn) {
+                turnThread.current = evt.threadId;
+                activeThreadRef.current = evt.threadId;
+                setLoadedThreadId(evt.threadId);
+                void navigate({ search: { thread: evt.threadId }, replace: true });
+              }
             }
             if (evt.type === "done") recordAnswer();
             // Ignore late events if the user navigated to a different thread.
@@ -729,8 +769,10 @@ export default function AssistantPage() {
             });
           },
           onEnd: () => {
-            window.clearTimeout(stopTimer.current);
-            cancelRef.current = null;
+            if (ownsCancel()) {
+              window.clearTimeout(stopTimer.current);
+              cancelRef.current = null;
+            }
             reloadThreads();
             if (streamThreadId && activeThreadRef.current === streamThreadId) {
               setTurn((t) => (t ? { ...t, running: false, stopping: false } : t));
@@ -744,14 +786,17 @@ export default function AssistantPage() {
             }
           },
           onError: (err) => {
-            window.clearTimeout(stopTimer.current);
-            cancelRef.current = null;
+            if (ownsCancel()) {
+              window.clearTimeout(stopTimer.current);
+              cancelRef.current = null;
+            }
             if (!streamThreadId || activeThreadRef.current === streamThreadId) {
               setTurn((t) => (t ? { ...t, error: errorMessage(err), running: false, stopping: false } : t));
             }
           },
         },
       );
+      cancelRef.current = cancel;
     },
     [turn?.running, providerReady, threadId, providerState.selected, providerState.model, providerState.prefs, transport, navigate, reloadThreads, composerContext, clearContextItems, scrollToEnd, openMaterialTab],
   );
@@ -977,9 +1022,9 @@ export default function AssistantPage() {
                       <ToolActivityRow tools={turn.tools} running={turn.running} startedAt={turn.text ? undefined : turn.startedAt} />
                       {turn.text ? (
                         <MessageBody content={turn.text} verifiedIds={null} streaming={turn.running} />
-                      ) : turn.running && turn.tools.length === 0 ? (
+                      ) : turn.running && turn.tools.every((t) => t.summary !== null) ? (
                         <p className="flex items-center gap-1.5 text-[0.8125rem]">
-                          <span className="shimmer-text font-medium">{turn.stopping ? "Stopping…" : "Thinking…"}</span>
+                          <span className="shimmer-text font-medium">{turn.stopping ? "Stopping…" : turn.tools.length === 0 ? "Thinking…" : "Writing…"}</span>
                           <Elapsed startedAt={turn.startedAt} />
                         </p>
                       ) : null}
@@ -987,7 +1032,11 @@ export default function AssistantPage() {
                         <p className="mt-2 text-[0.68rem] text-fg-subtle">{turn.stopping ? "Stopping — keeping what's written so far…" : "Citations are verified when the answer finishes."}</p>
                       )}
                       <ProposalCards items={turn.proposed} />
-                      <InlineError message={turn.error} />
+                      {turn.error === STOPPED ? (
+                        <p className="text-[0.8125rem] text-fg-subtle">Stopped.</p>
+                      ) : (
+                        <InlineError message={turn.error} />
+                      )}
                       {turn.error && !turn.running && retryActions(turn.prompt, turn.contextItems)}
                     </div>
                   </li>
@@ -1112,7 +1161,10 @@ export default function AssistantPage() {
                         if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !editing) {
                           const el = e.currentTarget;
                           const older = e.key === "ArrowUp";
-                          const atEdge = older ? el.selectionStart === 0 && el.selectionEnd === 0 : el.selectionStart === el.value.length;
+                          // On the first line going up, or the last line going down, like a terminal.
+                          const atEdge = older
+                            ? !el.value.slice(0, el.selectionStart).includes("\n")
+                            : !el.value.slice(el.selectionEnd).includes("\n");
                           if (!atEdge || !canRecall(recallable, history, draft)) return;
                           const step = stepPromptHistory(recallable, history, draft, older ? "older" : "newer");
                           if (!step) return;
@@ -1127,7 +1179,7 @@ export default function AssistantPage() {
                       }}
                       placeholder={
                         providerReady === false
-                          ? "Choose an AI provider below to start…"
+                          ? "Choose an AI provider to start…"
                           : composerContext.length > 0
                             ? "Ask about what you attached…"
                             : "Ask anything. + to attach, / for commands"
@@ -1147,6 +1199,7 @@ export default function AssistantPage() {
                       />
                       <DictateButton
                         disabled={running || providerReady === false || providerState.offline}
+                        disabledReason={providerReady === false ? "Choose an AI provider first" : undefined}
                         onTranscript={(spoken) => {
                           setDraft((prev) => (prev.trim() ? `${prev.trimEnd()} ${spoken}` : spoken));
                           inputRef.current?.focus();
