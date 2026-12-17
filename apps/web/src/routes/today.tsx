@@ -401,7 +401,14 @@ function YourTasks() {
               aria-label={`Mark “${t.title}” done`}
               className="mt-[3px] flex-none"
               onChange={() =>
-                void mutate("task.toggle", { id: t.id, done: true }).catch((e: unknown) => toast({ message: errorMessage(e), tone: "error" }))
+                void mutate("task.toggle", { id: t.id, done: true })
+                  .then(() =>
+                    toast({
+                      message: `Done: “${t.title}”`,
+                      action: { label: "Undo", run: () => mutate("task.toggle", { id: t.id, done: false }) },
+                    }),
+                  )
+                  .catch((e: unknown) => toast({ message: errorMessage(e), tone: "error" }))
               }
             />
             <span className="min-w-0 flex-1">
@@ -446,7 +453,7 @@ function ViewSwitch() {
 function AskLine() {
   const { setPaletteOpen } = useUi();
   return (
-    <div className="sticky bottom-0 -mx-1 mt-4 bg-gradient-to-t from-bg via-bg to-transparent px-1 pb-4 pt-6">
+    <div className="sticky bottom-0 -mx-1 mt-4 bg-gradient-to-t xl:col-start-1 from-bg via-bg to-transparent px-1 pb-4 pt-6">
       <button
         type="button"
         onClick={() => setPaletteOpen(true)}
@@ -678,7 +685,11 @@ export default function TodayPage() {
   };
   const overdue = snap.urgentAssessments.filter((a) => a.status === "overdue" && !onTimeline(a));
   const undated = snap.upcomingAssessments.filter((a) => a.urgency === "no_date");
-  const isEmpty = semester.courses.length === 0 && semester.meetings.length === 0 && (semester.exams ?? []).length === 0;
+  const isEmpty =
+    semester.courses.length === 0 &&
+    semester.meetings.length === 0 &&
+    (semester.exams ?? []).length === 0 &&
+    !semester.tasks.some((t) => !t.done);
 
   if (isEmpty) {
     return (
@@ -724,13 +735,13 @@ export default function TodayPage() {
             <span className="nums">{snap.missedAssessments.length}</span> past missed assessment{snap.missedAssessments.length === 1 ? "" : "s"}. See each course.
           </p>
         )}
-        <AskLine />
       </div>
       <aside className="min-w-0 xl:border-l xl:border-line xl:pl-8">
         <NeedsYourOk />
         <ComingUpMargin after={tomorrow} />
         <YourTasks />
       </aside>
+      <AskLine />
     </div>
   );
 }
