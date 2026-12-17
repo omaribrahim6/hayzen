@@ -33,11 +33,12 @@ import {
   ANNOTATION_TONE,
   annotationContextItem,
   materialPageContextItem,
+  MAX_CONTEXT_ITEMS,
   setDragContext,
   TAG_COLOR,
   TAG_LABEL,
 } from "~/lib/studyContext";
-import { isLassoSelection, lassoBounds, renderLassoImage, selectionContextItem, textInLasso, type LassoPoint } from "~/lib/lasso";
+import { isLassoSelection, lassoBounds, MAX_SELECTION_CHARS, renderLassoImage, selectionContextItem, textInLasso, type LassoPoint } from "~/lib/lasso";
 import { NOTEBOOK_ASPECT, paperBackground } from "~/lib/paper";
 import { pageAspect, PdfPage, usePdfPage } from "~/pdf/PdfPage";
 import { pageTextRuns } from "~/pdf/pdfjs";
@@ -704,11 +705,12 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
     }
   };
 
+  const fullMessage = `A message can carry up to ${MAX_CONTEXT_ITEMS} attachments. Remove one first.`;
   const attachPage = () => {
     if (!material) return;
     const ok = attach(materialPageContextItem(material, page, course, pageText || undefined));
     if (ok) setAttachedPage(true);
-    else setActionError("A message can carry up to 12 attachments. Remove one first.");
+    setActionError(ok ? null : fullMessage);
   };
 
   if (!materialId) return null;
@@ -729,6 +731,23 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
   }
 
   const needsDownload = !material.sha256 && (material.downloadState === "metadata" || material.downloadState === "error");
+  // Page chips ask for the page; a selection must keep the exact words even if that page is already attached.
+  const attachSelection = (text: string, image?: string) => {
+    if (!text && !image) {
+      setActionError("Couldn't capture that area. Try again or attach the page.");
+      return;
+    }
+    if (text.length > MAX_SELECTION_CHARS) {
+      setActionError(`Select up to ${MAX_SELECTION_CHARS} characters or attach the whole page.`);
+      return;
+    }
+    if (!attach(selectionContextItem({ material, course, pageNumber: page, text, image }))) {
+      setActionError(fullMessage);
+      return;
+    }
+    setActionError(null);
+    setSelection(null);
+  };
   // Handwriting shows on the page itself; a card per pen stroke would bury the real notes.
   const listItems = (scope === "page" ? onPage : visible).filter((a) => !isBareInk(a) && (!tagFilter || a.tag === tagFilter));
   const textAnns = onPage.filter((a) => a.kind !== "ink");
@@ -780,10 +799,7 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  if (!attach(materialPageContextItem(material, page, course, selection.text))) setActionError("A message can carry up to 12 attachments.");
-                  setSelection(null);
-                }}
+                onClick={() => attachSelection(selection.text)}
                 className="flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
                 title="Ask AI about this"
                 aria-label="Ask AI about this selection"
@@ -815,7 +831,7 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
         // The picture still carries it.
       }
     }
-    attach(selectionContextItem({ material, course, pageNumber: page, text, image }));
+    attachSelection(text, image);
   };
 
   const pageCardHandlers = {
@@ -1069,7 +1085,7 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
       </div>
 
       {(actionError || annError) && (
-        <p className="flex flex-none items-center gap-1.5 border-b border-border/70 bg-error-surface px-3 py-1.5 text-xs text-destructive-foreground">
+        <p role="alert" className="flex flex-none items-center gap-1.5 border-b border-border/70 bg-error-surface px-3 py-1.5 text-xs text-destructive-foreground">
           <AlertCircle className="size-3.5 shrink-0" /> {actionError ?? annError}
           <button type="button" className="ml-auto cursor-pointer underline-offset-2 hover:underline" onClick={() => { setActionError(null); setAnnError(null); }}>
             Dismiss

@@ -1,4 +1,5 @@
 import { conversationHistory } from "./history.js";
+import { validateMaterialCitations } from "./material-citations.js";
 import { lessonContext, parseLesson, rememberPages } from "./study.js";
 import { randomUUID } from "node:crypto";
 import type {
@@ -20,7 +21,7 @@ import type { AiService, SecretStore, SemesterStore } from "../interfaces.js";
 import { EAGER_HAYZEN_TOOLS, type HayzenToolDef, type ToolExecutionResult } from "../tools/registry.js";
 import { compactToolSchema } from "../tools/exposure.js";
 import { createChatGptOAuth, type ChatGptOAuth } from "./chatgpt-oauth.js";
-import { parseCliToolCall, buildSemesterContext, isLocalCliProvider, streamLocalCliChat } from "./local-cli.js";
+import { parseCliToolCall, isLocalCliProvider, streamLocalCliChat } from "./local-cli.js";
 import {
   PROVIDER_CATALOG,
   PROVIDER_IDS,
@@ -79,6 +80,7 @@ function toolJsonSchema(schema: z.ZodType): Record<string, unknown> {
 async function buildAttachedContextBlock(
   items: ReadonlyArray<ChatContextItem> | undefined,
   store: SemesterStore,
+  evidencePages: Set<string>,
 ): Promise<string> {
   if (!items || items.length === 0) return "";
   const parts: string[] = ["", "[ATTACHED STUDENT CONTEXT]"];
@@ -91,6 +93,7 @@ async function buildAttachedContextBlock(
         : [];
       parts.push(`- Material ${item.label} (materialId=${item.materialId}, page=${page})`);
       for (const p of pages) {
+        if (p.textContent.trim()) evidencePages.add(item.materialId + ":" + p.pageNumber);
         parts.push(`  [M:${item.materialId}:p${p.pageNumber}] ${p.heading ? p.heading + ": " : ""}${p.textContent.slice(0, 1400)}`);
       }
       // Bare ink says nothing in text; the student's words are in quotes, comments and OCR.
@@ -104,10 +107,16 @@ async function buildAttachedContextBlock(
       parts.push(
         `- Area the student circled on ${item.label}${item.materialId ? ` [M:${item.materialId}:p${page}]` : ""}${item.image ? " (a picture of it is attached: read any handwriting in it)" : ""}`,
       );
-      if (item.excerpt) parts.push(`  Printed text inside it: "${item.excerpt}"`);
+      if (item.excerpt) {
+        if (item.materialId) evidencePages.add(item.materialId + ":" + page);
+        parts.push(`  Printed text inside it: "${item.excerpt}"`);
+      }
       if (item.materialId && typeof store.readMaterialPages === "function") {
         const [rest] = await store.readMaterialPages(item.materialId, page, page).catch(() => []);
-        if (rest?.textContent) parts.push(`  The rest of that page, for context: ${rest.textContent.slice(0, 1200)}`);
+        if (rest?.textContent.trim()) {
+          evidencePages.add(item.materialId + ":" + rest.pageNumber);
+          parts.push(`  The rest of that page, for context: ${rest.textContent.slice(0, 1200)}`);
+        }
       }
     } else if (item.kind === "annotation") {
       parts.push(`- Highlight/Note: ${item.label}${item.materialId ? ` [M:${item.materialId}:p${item.pageNumber ?? 1}]` : ""}${item.excerpt ? ` — "${item.excerpt}"` : ""}`);
@@ -229,7 +238,9 @@ export function createAiService(deps: AiServiceDeps): AiService {
 
   async function resolveSpec(id: AiProviderId, modelOverride?: string): Promise<ModelSpec> {
     const meta = await readMeta(id);
-    const model = modelOverride?.trim() || meta.model;
+    const requested = modelOverride?.trim() || meta.model;
+    // Older composer preferences can outlast a provider's documented migration.
+    const model = id === "gemini" && requested === "gemini-2.5-flash" ? PROVIDER_CATALOG.gemini.defaultModel : requested;
     if (id === "chatgpt_oauth") {
       const session = account;
       const catalog = session.last?.ok ? session.last : await chatGptModels(session);
@@ -475,6 +486,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
       const content = invalid.size
         ? text.replace(/\s?\[S:([A-Za-z0-9_.:-]+)\]/g, (m, id: string) => (invalid.has(id) ? "" : m))
         : text;
+      const checkedPages = validateMaterialCitations(content, pages);
       for (const sourceId of verifiedSourceIds) {
         yield { type: "citation", threadId, sourceId };
       }
@@ -482,10 +494,10 @@ export function createAiService(deps: AiServiceDeps): AiService {
         id: assistantId,
         threadId,
         role: "assistant",
-        ...parseLesson(content, pages, history),
+        ...parseLesson(checkedPages.content, pages, history),
         usage,
         verifiedSourceIds: [...verifiedSourceIds],
-        unverifiedClaims: invalid.size > 0,
+        unverifiedClaims: invalid.size > 0 || checkedPages.hasUnverified,
         toolCalls,
         proposedChangeIds,
         contextItems: [],
@@ -507,11 +519,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
       const spec = await resolveSpec(providerId, input.model);
       model = spec.model;
       const settings = await store.getSettings();
-      const attachedContext = await buildAttachedContextBlock(input.contextItems, store);
-      for (const item of input.contextItems?.slice(0,8) ?? []) {
-        if (item.materialId && (item.kind === "material" || item.kind === "material_page" || item.kind === "selection"))
-          pages.add(item.materialId+":"+(item.pageNumber ?? 1));
-      }
+      const attachedContext = await buildAttachedContextBlock(input.contextItems, store, pages);
       const images = selectionImages(input.contextItems);
       const canSee = PROVIDER_CATALOG[providerId].capabilities.vision && !isLocalCliProvider(providerId);
       if (canSee) usage.images = images.length;
@@ -551,10 +559,9 @@ export function createAiService(deps: AiServiceDeps): AiService {
         return result;
       };
       if (isLocalCliProvider(providerId)) {
-        const { contextText, sourceIds } = lesson || history.length
-          ? { contextText: "Use Hayzen tools for current course data.", sourceIds: [] }
-          : await buildSemesterContext(store);
-        for (const sid of sourceIds) allowedSourceIds.add(sid);
+        // Keep every provider on the same evidence path. Don't preload unrelated grades,
+        // transcript, notes or holds into a new chat; fetch only what the question needs.
+        const contextText = "Use Hayzen tools for current course data relevant to the student's question.";
         const tools = available.map(t => ({name:t.name, description:t.description, input: toolJsonSchema(t.inputSchema)}));
         const transcript: string[] = [];
         for (let step = 0; step <= MAX_STEPS; step++) {
@@ -668,6 +675,9 @@ export function createAiService(deps: AiServiceDeps): AiService {
               break;
             }
             case "finish-step": {
+              // The API can resolve an alias or route to a newer model.
+              const servedModel = part.response.modelId.trim();
+              if (servedModel && servedModel.length <= 160) model = servedModel;
               if (part.usage.inputTokens != null) usage.input = (usage.input ?? 0) + part.usage.inputTokens;
               if (part.usage.outputTokens != null) usage.output = (usage.output ?? 0) + part.usage.outputTokens;
               if (part.usage.cachedInputTokens != null) usage.cached = (usage.cached ?? 0) + part.usage.cachedInputTokens;

@@ -8,8 +8,8 @@ import { ProviderLogo } from "~/components/ProviderLogo";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { cn } from "~/lib/utils";
 import { ComposerControl } from "./ComposerControl";
-import { modelFullName, modelShortName } from "./modelName";
-import { EFFORT_LABEL, EFFORTS, isReady, MODEL_HINTS, PROVIDER_GROUP, PROVIDER_SHORT, type ProviderState } from "./providers";
+import { catalogModelName, modelShortName } from "./modelName";
+import { EFFORT_LABEL, EFFORTS, isReady, modelChoices, PROVIDER_GROUP, PROVIDER_SHORT, useProviderModelCatalog, type ProviderState } from "./providers";
 
 const GROUP_ORDER = ["Subscriptions", "Local", "API keys"] as const;
 
@@ -20,10 +20,6 @@ function shortcut(n: number): string {
 /** "default" means the CLI picks; name it after the provider instead of the word. */
 function shortLabel(provider: ProviderConfig, model: string): string {
   return !model || model === "default" ? PROVIDER_SHORT[provider.id] : modelShortName(model);
-}
-
-function fullLabel(model: string): string {
-  return model === "default" ? "Default model" : modelFullName(model);
 }
 
 /**
@@ -43,25 +39,26 @@ export function ModelPicker({ state, disabled }: { readonly state: ProviderState
   );
   const browsed = ordered.find((p) => p.id === browsing) ?? selected ?? state.unavailable;
   const browsedModel = browsed ? state.modelFor(browsed) : "";
-  const { catalog, retry } = state.chatGpt;
   const isChatGpt = browsed?.id === "chatgpt_oauth";
-  const label = (id: string) => isChatGpt ? catalog?.names[id] ?? fullLabel(id) : fullLabel(id);
-  const trigger = selected?.id === "chatgpt_oauth" ? catalog?.names[model] ?? "ChatGPT" : selected && shortLabel(selected, model);
+  const ready = !!browsed && isReady(browsed);
+  const other = useProviderModelCatalog(browsed ?? undefined, open && ready && !isChatGpt);
+  const { catalog, retry } = isChatGpt ? state.chatGpt : other;
+  const label = (id: string) => catalogModelName(id, catalog?.names[id]);
+  const trigger = selected?.id === "chatgpt_oauth"
+    ? (model ? modelShortName(model, state.chatGpt.catalog?.names[model]) : "ChatGPT")
+    : selected && shortLabel(selected, model);
   const efforts = browsed ? EFFORTS[browsed.id] : undefined;
   const browsedEffort = browsed && efforts ? (prefs.efforts[browsed.id] ?? efforts.fallback) : undefined;
 
   const models = (() => {
     if (!browsed) return [];
-    const all = isChatGpt
-      ? catalog?.models ?? []
-      : [browsed.model, ...(MODEL_HINTS[browsed.id] ?? []), prefs.models[browsed.id] ?? ""].filter(Boolean);
-    const unique = Array.from(new Set(all));
+    const all = isChatGpt ? catalog?.models ?? [] : modelChoices(catalog, browsed.model, browsedModel);
+    // Where an installed CLI only reports family aliases/default, retain the account's explicit setting.
+    const cli = browsed.id === "claude_cli" || browsed.id === "agy_cli" || browsed.id === "codex_cli";
+    const unique = [...new Set(cli && !isChatGpt ? [...all, browsedModel].filter(Boolean) : all)];
     const q = query.trim().toLowerCase();
     return q ? unique.filter((m) => m.toLowerCase().includes(q) || label(m).toLowerCase().includes(q)) : unique;
   })();
-
-  const custom = query.trim();
-  const showCustom = !isChatGpt && browsed !== null && custom.length > 0 && !models.includes(custom);
 
   const choose = (provider: ProviderConfig, modelId: string) => {
     const next = { ...prefs.models };
@@ -86,7 +83,6 @@ export function ModelPicker({ state, disabled }: { readonly state: ProviderState
 
   const selectedEfforts = selected ? EFFORTS[selected.id] : undefined;
   const triggerEffort = selected && selectedEfforts ? EFFORT_LABEL[state.effort ?? selectedEfforts.fallback] : null;
-  const ready = browsed !== null && isReady(browsed);
 
   return (
     <Popover
@@ -176,7 +172,7 @@ export function ModelPicker({ state, disabled }: { readonly state: ProviderState
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && browsed && ready) {
                     e.preventDefault();
-                    if (models[0] || showCustom) choose(browsed, models[0] ?? custom);
+                    if (models[0]) choose(browsed, models[0]);
                   }
                 }}
                 placeholder="Search models…"
@@ -208,12 +204,14 @@ export function ModelPicker({ state, disabled }: { readonly state: ProviderState
                 </div>
               ) : (
                 <>
-                  {isChatGpt && !catalog && <p className="p-3 text-sm text-muted-foreground">Loading ChatGPT models…</p>}
-                  {isChatGpt && catalog?.error && (
-                    <p className="p-3 text-sm text-muted-foreground">
-                      {catalog.error} {catalog.models.length > 0 && "Showing the last available models."}{" "}
-                      <button type="button" className="underline" onClick={retry}>Retry</button>
+                  {!catalog && <p className="p-3 text-xs text-muted-foreground">Checking the provider’s model list…</p>}
+                  {catalog?.error && (
+                    <p className="p-3 text-xs text-muted-foreground">
+                      {catalog.error} <button type="button" className="underline" onClick={retry}>Retry</button>
                     </p>
+                  )}
+                  {!isChatGpt && catalog && !catalog.error && browsedModel && !catalog.models.includes(browsedModel) && (
+                    <p className="p-3 text-xs text-muted-foreground">Your saved model wasn’t listed by this provider. Choose a listed model or check its exact ID in Settings.</p>
                   )}
                   {models.map((m, i) => {
                     const active = selected?.id === browsed.id && m === browsedModel;
@@ -221,6 +219,7 @@ export function ModelPicker({ state, disabled }: { readonly state: ProviderState
                       <button
                         key={m}
                         type="button"
+                        title={m}
                         onClick={() => choose(browsed, m)}
                         className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent"
                       >
@@ -232,19 +231,7 @@ export function ModelPicker({ state, disabled }: { readonly state: ProviderState
                       </button>
                     );
                   })}
-                  {showCustom && (
-                    <button
-                      type="button"
-                      onClick={() => choose(browsed, custom)}
-                      className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent"
-                    >
-                      <span className="min-w-0 flex-1 truncate">
-                        Use <span className="font-mono">{custom}</span>
-                      </span>
-                      <kbd className="text-xs text-muted-foreground">Enter</kbd>
-                    </button>
-                  )}
-                  {models.length === 0 && !showCustom && (!isChatGpt || !!catalog?.models.length) && <p className="px-3 py-6 text-center text-sm text-muted-foreground">No matching models.</p>}
+                  {models.length === 0 && !!catalog && !catalog.error && <p className="px-3 py-6 text-center text-sm text-muted-foreground">No matching models. Check the provider in Settings.</p>}
                 </>
               )}
             </div>

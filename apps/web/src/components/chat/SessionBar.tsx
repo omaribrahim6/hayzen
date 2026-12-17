@@ -1,3 +1,4 @@
+import { modelFullName } from "./modelName";
 import { useState } from "react";
 import type { ChatMessage, StudyRecord } from "@hayzen/contracts";
 import { studyProgress } from "@hayzen/core";
@@ -131,7 +132,7 @@ export function SessionBar({
       </p>
       {turns.map((m, i) => (
         <p key={m.id}>
-          {i + 1}. {m.providerId ? (PROVIDER_SHORT[m.providerId] ?? m.providerId) : "?"} / {m.model} · requested effort {m.usage?.effort ?? "default"} ·{" "}
+          {i + 1}. {m.providerId ? (PROVIDER_SHORT[m.providerId] ?? m.providerId) : "?"} / {m.model ? modelFullName(m.model) : "Unknown model"} · requested effort {m.usage?.effort ?? "default"} ·{" "}
           {m.usage?.input?.toLocaleString() ?? "?"} in / {m.usage?.output?.toLocaleString() ?? "?"} out
           {m.usage?.cached !== undefined && ` · ${m.usage.cached.toLocaleString()} cached`}
           {!!m.usage?.toolErrors && ` · ${m.usage.toolErrors} tool error${m.usage.toolErrors === 1 ? "" : "s"}`}

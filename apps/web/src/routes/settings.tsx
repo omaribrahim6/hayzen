@@ -86,7 +86,7 @@ import { THEME_PRESETS, type ThemeSwatch } from "~/lib/themes";
 import { ThemeGallery } from "~/components/ThemeGallery";
 import { QrCode } from "~/components/QrCode";
 import { ProviderLogo } from "~/components/ProviderLogo";
-import { modelFullName } from "~/components/chat/modelName";
+import { catalogModelName, modelFullName } from "~/components/chat/modelName";
 import { isReady, useProviderList } from "~/components/chat/providers";
 import { providerList } from "~/components/chat/providerList";
 import { useThemeGallery } from "~/lib/useThemeGallery";
@@ -981,9 +981,10 @@ function ChatGptCard({
           </div>
           <p className="text-xs leading-normal text-muted-foreground">
             {signedIn
-              ? `Signed in${email ? ` as ${email}` : ""}. Hayzen uses your existing subscription.`
-              : "Sign in once with your ChatGPT account — no API key, nothing extra to pay for."}
+              ? `Signed in${email ? ` as ${email}` : ""}. AI requests use your ChatGPT plan allowance and any credits you’ve allowed.`
+              : "No API key needed. AI requests use your ChatGPT plan allowance, which can be shared with Codex."}
           </p>
+          <a className="inline-block text-xs text-foreground underline underline-offset-2" href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage ChatGPT app limits</a>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {signedIn ? (
@@ -1013,12 +1014,12 @@ function ChatGptCard({
 
 const PROVIDER_BLURB: Partial<Record<AiProviderId, string>> = {
   claude_cli: "Your local Claude Code subscription — no API key.",
-  agy_cli: "Your Antigravity / Google subscription via agy — no API key.",
-  codex_cli: "Your local ChatGPT / Codex CLI login — no API key.",
+  agy_cli: "Uses your configured Antigravity CLI account and its applicable limits. Not Gemini web chat or NotebookLM.",
+  codex_cli: "Uses the allowance tied to your local Codex CLI login. No API key.",
   ollama: "Free and fully local. Runs models on this computer.",
   openai_compat: "OpenAI, OpenRouter, Groq, LM Studio or any OpenAI-compatible endpoint.",
   anthropic: "Claude models with your Anthropic API key.",
-  gemini: "Google Gemini with your AI Studio API key.",
+  gemini: "Use a Google AI Studio key. Eligible Gemini API models have a free tier with separate limits.",
 };
 
 function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly onChanged: ProviderChanged }) {
@@ -1028,6 +1029,8 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
   const [model, setModel] = useState(p.model);
   const [baseUrl, setBaseUrl] = useState(p.baseUrl ?? "");
   const [models, setModels] = useState<string[] | null>(null);
+  const [modelNames, setModelNames] = useState<Record<string, string>>({});
+  const [customModel, setCustomModel] = useState(false);
   const [busy, setBusy] = useState<"save" | "test" | "remove" | null>(null);
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1038,7 +1041,10 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
   useEffect(() => {
     setModel(p.model);
     setBaseUrl(p.baseUrl ?? "");
-  }, [p.model, p.baseUrl]);
+    setModels(null);
+    setModelNames({});
+  }, [p.id, p.baseUrl]);
+  useEffect(() => { setModel(p.model); }, [p.model]);
 
   const dirty = (!p.enabled && !p.requiresKey) || apiKey.length > 0 || model !== p.model || (showBaseUrl && baseUrl !== (p.baseUrl ?? ""));
 
@@ -1075,7 +1081,10 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
     try {
       const r = await transport.call("ai.provider.test", { id: p.id });
       setResult({ ok: r.ok, message: r.message });
-      if (r.models?.length && (!cli || r.models.length > 1)) setModels(r.models);
+      if (r.ok && r.models) {
+        setModels(r.models);
+        setModelNames(r.modelNames ?? {});
+      }
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -1097,7 +1106,11 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
     }
   };
 
-  const modelOptions = models ? Array.from(new Set([p.model, ...models])).filter(Boolean) : null;
+  const modelOptions = models?.length && !customModel ? [...new Set([model, ...models].filter(Boolean))] : null;
+  const modelHint = p.id === "agy_cli" ? "Use the provider default or paste an exact ID from agy models."
+    : p.id === "codex_cli" ? "Use the Codex default or enter an exact ID supported by your CLI and account."
+    : p.id === "claude_cli" ? "Use an exact ID or a Claude Code alias such as opus or sonnet."
+    : "Test the saved connection to load models from this provider.";
 
   return (
     <div className="overflow-hidden rounded-xl border border-border/60 bg-card/40 shadow-xs/5">
@@ -1145,29 +1158,38 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
               </FieldBlock>
             )}
 
-            <FieldBlock label="Default model" hint="You can also switch models per message from the composer.">
+            <FieldBlock label="Default model" hint={modelHint}>
               {modelOptions ? (
                 <Select value={model} onValueChange={(v) => v && setModel(v)}>
                   <SelectTrigger size="sm" aria-label="Default model">
-                    <SelectValue>{modelFullName(model)}</SelectValue>
+                    <SelectValue>{catalogModelName(model, modelNames[model])}</SelectValue>
                   </SelectTrigger>
                   <SelectPopup>
                     {modelOptions.map((m) => (
                       <SelectItem key={m} value={m}>
-                        {modelFullName(m)}
+                        {catalogModelName(m, modelNames[m])}{!models?.includes(m) && " (not listed)"}
                       </SelectItem>
                     ))}
                   </SelectPopup>
                 </Select>
               ) : (
-                <Input
-                  size="sm"
-                  font="mono"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  spellCheck={false}
-                />
+                <>
+                  <p className="text-sm text-foreground">{modelFullName(model)}</p>
+                  <Input
+                    aria-label="Exact model ID"
+                    size="sm"
+                    font="mono"
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                    spellCheck={false}
+                  />
+                </>
               )}
+              {models?.length ? (
+                <button type="button" className="text-xs text-muted-foreground underline underline-offset-2" onClick={() => setCustomModel(v => !v)}>
+                  {customModel ? "Use the provider’s model list" : "Enter an exact model ID"}
+                </button>
+              ) : null}
             </FieldBlock>
 
             {showBaseUrl && (
@@ -1247,7 +1269,7 @@ const PROVIDER_GROUPS: ReadonlyArray<{
     note: "Use the AI plans you already pay for, through their official CLIs on this computer.",
     ids: ["claude_cli", "agy_cli", "codex_cli"],
   },
-  { title: "Local models", note: "Private and free — nothing leaves this computer.", ids: ["ollama"] },
+  { title: "Local models", note: "No cloud AI quota when you connect to Ollama on this computer.", ids: ["ollama"] },
   {
     title: "API keys",
     note: "Bring your own key. Stored encrypted with your OS keychain.",
@@ -1273,6 +1295,17 @@ function AiProviders() {
 
   return (
     <div className="space-y-4">
+      <div className="rounded-xl border border-border px-4 py-3">
+        <h3 className="text-sm font-semibold text-foreground">Keep your Codex allowance for coding</h3>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+          Choose Gemini with an AI Studio API key, or run a model locally with Ollama. Gemini limits and pricing are separate from your ChatGPT plan. Don’t send personal or confidential material on the Gemini free tier. Select the provider in Ask before sending.
+        </p>
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-foreground">
+          <a className="underline underline-offset-2" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer">Get a Gemini API key</a>
+          <a className="underline underline-offset-2" href="https://ai.google.dev/gemini-api/docs/pricing" target="_blank" rel="noreferrer">Gemini pricing &amp; data usage</a>
+          <a className="underline underline-offset-2" href="https://ollama.com/download" target="_blank" rel="noreferrer">Get Ollama</a>
+        </div>
+      </div>
       <ChatGptCard provider={chatgpt} onChanged={load} />
       {(error || providers?.some(p => p.unavailable)) && (
         <Alert variant="error">

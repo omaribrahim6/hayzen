@@ -62,13 +62,15 @@ For security, Hayzen stays loopback-only (`127.0.0.1`) until you turn on iPad pa
 
 Paired devices only receive scoped study access (materials, notebooks, annotations, flashcards, and asking Hayzen about what you circled — never AI keys, university cookies, MCP, other chat threads, or grade edits). Questions asked from the iPad use the AI provider set up on your computer. You can toggle local Wi-Fi access off or revoke any paired device anytime in **Settings → iPad & Tablets**.
 
-## 4. Choose Any AI Provider (Zero API Key Needed)
+## 4. Choose an AI Provider
 
 Open **Settings → AI providers** and pick whichever option you prefer—you can also switch models right inside the chat composer:
 - **Local subscriptions (no API key):** Use your existing **Claude Code (`claude`)**, **Antigravity / Gemini (`agy`)**, or **Codex (`codex`)** CLI login on your laptop.
-- **Sign in with ChatGPT:** Connect your ChatGPT plan via browser sign-in.
+- **Sign in with ChatGPT:** Connect your plan without an API key. Requests use the plan’s eligible allowance, which can be shared with Codex, and may use credits if you allow them. Set an app limit in [ChatGPT → Settings → Usage](https://chatgpt.com/settings/usage).
 - **Ollama (100% offline & free):** Run local models on your own machine (`http://127.0.0.1:11434`).
 - **API keys:** Bring your own Anthropic, Google Gemini, OpenAI, OpenRouter, or Groq key (stored encrypted in your OS keychain/DPAPI).
+
+**Want to preserve Codex usage?** Choose Google Gemini with an [AI Studio API key](https://aistudio.google.com/app/apikey), then select Gemini in Ask. An eligible [Gemini API free tier](https://ai.google.dev/gemini-api/docs/pricing) has separate limits and data-use terms. Don’t send personal, confidential or sensitive information on the unpaid tier. It is not the same as a Gemini or NotebookLM consumer subscription. For sensitive material, consider Ollama on your own computer; local model quality and speed depend on your hardware.
 
 ## 5. What You Can Ask Hayzen
 

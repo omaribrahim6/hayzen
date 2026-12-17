@@ -141,6 +141,7 @@ function scriptedModel(): ModelFactory {
                 { type: "finish", finishReason: "tool-calls", usage },
               ]
             : [
+                { type: "response-metadata", modelId: "claude-opus-5-5" },
                 { type: "text-start", id: "t1" },
                 { type: "text-delta", id: "t1", delta: "The midterm is worth 25% [S:src_real]" },
                 { type: "text-delta", id: "t1", delta: " and the final is open book [S:src_fake]." },
@@ -361,6 +362,7 @@ describe("AiService chat", () => {
       expect(done.message.content).not.toContain("src_fake");
       expect(done.message.toolCalls[0]?.name).toBe("get_source");
       expect(done.message.providerId).toBe("anthropic");
+      expect(done.message.model).toBe("claude-opus-5-5");
       expect(done.message.usage).toMatchObject({input:2,output:2,images:0,toolErrors:0});
     }
 

@@ -7,6 +7,8 @@ import {
   MaterialIdSchema,
   DueAtSchema,
   SourceIdSchema,
+  type Assessment,
+  type GradePlan,
   type Source,
   type SourceId,
 } from "@hayzen/contracts";
@@ -69,8 +71,28 @@ function compactSourceSummary(s: Source) {
     quote: truncateChars(s.quote, MAX_SOURCE_QUOTE_SUMMARY_CHARS),
     location: s.location,
     authority: s.authority,
+    observedAt: s.observedAt,
     ...(s.fullText ? { hasFullText: true } : {}),
   };
+}
+
+/** Resolve only exact identities. A plan title can differ from the LMS title.
+ * Mirror evaluateGradePlan's explicit-ID/unique-title linking, including reserved IDs. */
+function gradeItems(plan: GradePlan | undefined, assessments: readonly Assessment[]) {
+  if (!plan) return assessments.map(a => ({ title: a.title, record: a }));
+  const items = plan.components.flatMap(c => c.items);
+  const reserved = new Set(items.map(i => i.assessmentId));
+  const byId = new Map(assessments.map(a => [a.id, a]));
+  const byTitle = new Map<string, Assessment | undefined>();
+  for (const a of assessments) {
+    const key = a.title.trim().toLowerCase();
+    byTitle.set(key, byTitle.has(key) ? undefined : a);
+  }
+  return items.map(({ title, assessmentId }) => {
+    const match = byTitle.get(title.toLowerCase());
+    const record = assessmentId ? byId.get(assessmentId) : match && !reserved.has(match.id) ? match : undefined;
+    return { title, record };
+  });
 }
 
 /**
@@ -460,11 +482,11 @@ const BASE_TOOLS = [
       courseId: CourseIdSchema,
       targetPercent: z.number().min(0).max(100).default(85),
       plan: GradePlanSchema.optional().describe("Temporary full syllabus or hypothetical plan, including exams absent from the LMS"),
-      solveFor: z.string().max(240).optional().describe("Item title to isolate. Returns bounds if other scores are unknown."),
+      solveFor: z.string().trim().min(1).max(240).optional().describe("Open item title or ID. Report bounds, not the equal-score average, if others remain."),
       scenarioScores: z
         .record(z.string(), z.number().min(0).max(100))
         .optional()
-        .describe("Map of assessmentId or plan item title to hypothetical percent. Leave the item to solve for unset."),
+        .describe("Map of assessment ID or item title to hypothetical percent. Regrades are temporary. Leave the item to solve for unset."),
     }),
     async execute({ courseId, targetPercent, scenarioScores, plan, solveFor }, store) {
       const semester = await store.getSemester();
@@ -474,39 +496,102 @@ const BASE_TOOLS = [
       }
       const assessments = semester.assessments.filter((a) => a.courseId === course.id);
       const selected = plan ?? course.syllabus?.plan;
-      const projection = selected ? evaluateGradePlan(selected, assessments, targetPercent, scenarioScores) : undefined;
-      const other = projection?.openItems.filter(t => t !== solveFor) ?? [];
-      const bound = (score: number) => {
-        if (!selected) return null;
-        const assumed = Object.fromEntries(other.map(t => [t, score]));
-        const run = evaluateGradePlan(selected, assessments, targetPercent, {...scenarioScores, ...assumed});
-        return { achievable: run.attainable, needed: run.attainable ? run.simulation.requiredOnOpen : null };
+      const items = gradeItems(selected, assessments).filter(i => i.record?.state !== "excused");
+      const key = (item: typeof items[number]) => item.record?.id ?? item.title;
+      const resolve = (name: string) => {
+        const matches = items.filter(i => key(i) === name || i.title.trim().toLowerCase() === name.trim().toLowerCase());
+        return matches.length === 1 ? matches[0] : undefined;
       };
-      const bounds = solveFor && projection?.openItems.includes(solveFor) && other.length
-        ? { solveFor, other, otherAtZero: bound(0), otherAtFull: bound(100) } : undefined;
-      const result = projection ?? evaluateCourseGrades(course, assessments, targetPercent, scenarioScores ?? {});
-      const sourceIds = semester.sources
-        .filter((s) => s.courseId === course.id && s.kind === "syllabus")
-        .map((s) => s.id);
+      const invalid = (error: string) => ({
+        data: { error, items: items.map(i => ({ title: i.title, id: i.record?.id, recorded: i.record?.score })) },
+        sourceIds: [], summary: "Check the grade scenario",
+      });
+      const assumed = new Map<string, number>();
+      const regrades = [];
+      for (const [name, score] of Object.entries(scenarioScores ?? {})) {
+        const item = resolve(name);
+        if (!item || assumed.has(key(item))) return invalid("Use a distinct, unambiguous ID or title for each score: " + name);
+        assumed.set(key(item), score);
+        if (item.record?.score != null && item.record.score !== score) {
+          regrades.push({ title: item.title, recorded: item.record.score, hypothetical: score });
+        }
+      }
+      // The core deliberately prioritizes recorded marks. Only the what-if copy can change.
+      const rows = regrades.length ? assessments.map(a =>
+        a.score !== null && assumed.has(a.id) ? { ...a, score: assumed.get(a.id)! } : a
+      ) : assessments;
+      const scores = Object.fromEntries(assumed);
+      const projection = selected ? evaluateGradePlan(selected, rows, targetPercent, scores) : undefined;
+      const result = projection ?? evaluateCourseGrades(course, rows, targetPercent, scores);
+      const openTitles = projection && new Set(projection.openItems);
+      const open = items.filter(i => openTitles ? openTitles.has(i.title) :
+        i.record?.score === null && i.record.state !== "missed" && !assumed.has(key(i)) &&
+        (result.categoryMode || (i.record.weight ?? 0) > 0));
+      const target = solveFor ? resolve(solveFor) : undefined;
+      if (target && !result.categoryMode && !target.record?.weight) {
+        return invalid("The requested item has no positive weight. Confirm the grading rules before calculating its target.");
+      }
+      if (solveFor && (!target || !open.includes(target))) {
+        return invalid("Choose one ungraded item by ID or exact title, without assuming its score: " + solveFor);
+      }
+      const other = open.filter(i => i !== target);
+      const bound = (score: number) => {
+        const scenario = { ...scores, ...Object.fromEntries(other.map(i => [key(i), score])) };
+        const run = selected ? evaluateGradePlan(selected, rows, targetPercent, scenario)
+          : evaluateCourseGrades(course, rows, targetPercent, scenario);
+        const required = run.simulation.requiredOnOpen;
+        const achievable = required !== null && required <= 100 && !run.examBlocked;
+        return { achievable, needed: achievable ? required : null };
+      };
+      const bounds = target && other.length && result.simulation.complete
+        ? { solveFor: target.title, other: other.map(i => i.title), otherAtZero: bound(0), otherAtFull: bound(100) } : undefined;
+      const warnings: string[] = [];
+      if (!result.simulation.complete) warnings.push("Grading rules are incomplete. Do not give a required score.");
+      if (result.summary.unweightedGradedCount) {
+        warnings.push("Some recorded marks are not included in these rules. Verify the item links and weights.");
+      }
+      if (!plan && course.syllabus?.plan) {
+        const outline = await store.getMaterial?.(MaterialIdSchema.parse(course.syllabus.materialId));
+        if (!outline || outline.courseId !== course.id || outline.sha256 !== course.syllabus.contentHash) {
+          warnings.push("The saved outline no longer matches an available file. Verify its rules before relying on this estimate.");
+        }
+      }
+      if (semester.changes?.some(c => c.status === "pending" && c.courseId === course.id &&
+        (c.field === "syllabus" || c.field === "score" || c.field === "weight"))) {
+        warnings.push("An Inbox grading change is pending and has not been applied.");
+      }
+      const linked = new Set(items.flatMap(i => i.record?.sourceIds ?? []));
+      const sources = semester.sources
+        .filter(s => s.courseId === course.id && linked.has(s.id) &&
+          (s.kind === "brightspace_grade" || s.kind === "syllabus" || s.kind === "manual"))
+        .slice(0, MAX_COURSE_SOURCES)
+        .map(({ id, kind, title, observedAt }) => ({ id, kind, title, observedAt }));
       return {
         data: {
           courseCode: course.code,
           universityId: course.universityId,
           targetPercent,
           targetLetter: universityLetterGrade(targetPercent, course.universityId),
-          estimate: Boolean(bounds || plan || Object.keys(scenarioScores ?? {}).length),
+          estimate: Boolean(bounds || plan || assumed.size || warnings.length),
+          basis: plan ? "temporary plan" : selected ? "saved outline" : "course gradebook",
+          ...(sources.length ? { sources } : {}),
+          ...(regrades.length ? { hypotheticalRegrades: regrades } : {}),
           ...(bounds ? { bounds } : {}),
-          ...(projection ? { openItems: projection.openItems, attainable: projection.attainable,
+          openItems: projection?.openItems ?? open.map(i => i.title),
+          ...(projection ? { attainable: projection.attainable,
             atRequiredScore: projection.atRequiredScore, componentPoints: projection.componentPoints,
             failedMinimumsAtBest: projection.failedMinimumsAtBest } : {}),
-          summary: result.summary,
+          summary: assumed.size ? (selected ? evaluateGradePlan(selected, assessments, targetPercent)
+            : evaluateCourseGrades(course, assessments, targetPercent)).summary : result.summary,
           simulation: result.simulation,
           droppedAssessmentIds: result.droppedAssessmentIds,
           effectiveWeights: result.effectiveWeights,
           examBlocked: result.examBlocked,
-          notes: result.notes,
+          notes: [...warnings, ...result.notes,
+            ...(regrades.length ? ["Summary uses recorded marks. Simulation uses hypothetical regrades only; no grades changed."] : []),
+            ...(bounds ? ["Use bounds for the requested item. requiredOnOpen is the equal score across all open items."] : [])],
         },
-        sourceIds,
+        sourceIds: sources.map(s => s.id),
         summary: `Simulated ${course.code} for target ${targetPercent}%`,
       };
     },
