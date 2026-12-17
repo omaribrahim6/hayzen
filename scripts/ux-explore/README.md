@@ -1,8 +1,9 @@
 # UX explore: agent-driven student testing
 
 A dev-only harness for having agents use Hayzen the way a student would (click everything, reload,
-restart, resize) and report bugs and annoyances. It is not part of the pnpm workspace or the app, so the
-"no Playwright" rule for the shipped app still holds.
+restart, resize) and report bugs and annoyances. It is not part of the pnpm workspace or the app, and it
+commits no dependency manifest: `ux.sh` fetches a pinned `@playwright/cli` through `npx` on demand, so the
+"no Playwright" rule and the Dependency review check still hold.
 
 Each **lane** is one tester's isolated copy of the app: a real local server on a throwaway data dir, a web
 build that points at it, and a headless browser session. Lane `n` serves the app at
@@ -12,8 +13,7 @@ build that points at it, and a headless browser session. Lane `n` serves the app
 ## Setup (once)
 
 ```bash
-npm --prefix scripts/ux-explore install
-scripts/ux-explore/node_modules/.bin/playwright-cli install-browser chromium
+scripts/ux-explore/ux.sh 0 install-browser chromium
 ```
 
 ## Run
