@@ -2,7 +2,7 @@ import type { AiProviderId, UniversityId, UniversityManifestSummary } from "@hay
 import { HayzenMark } from "~/components/HayzenMark";
 import { getUniversity } from "@hayzen/core";
 import { useNavigate } from "@tanstack/react-router";
-import { AlertCircle, Check, ChevronDown, GraduationCap, LogIn, Plus, RotateCw } from "lucide-react";
+import { AlertCircle, ArrowLeft, Check, ChevronDown, GraduationCap, LogIn, Plus, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useUniversities } from "~/components/ConnectSheet";
 import { isReady, PROVIDER_SHORT, useProviderList } from "~/components/chat/providers";
@@ -33,6 +33,12 @@ export default function WelcomeRoute() {
   const [error, setError] = useState<string | null>(null);
   const own = semester ? hasOwnSemester(semester) : false;
   const offline = mode === "offline";
+  // Reopened from Settings after setup: the student can always go back to where they were.
+  const reopened = Boolean(settings?.onboardingCompletedAt);
+
+  useEffect(() => {
+    document.title = "Welcome · Hayzen";
+  }, []);
 
   const finish = async (how: "open" | "demo") => {
     setFinishing(how);
@@ -52,6 +58,11 @@ export default function WelcomeRoute() {
 
   return (
     <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pb-8 pt-10 sm:pt-16">
+      {reopened && (
+        <Button variant="ghost-muted" size="sm" className="-ml-2 mb-6 self-start" onClick={() => (window.history.length > 1 ? window.history.back() : void navigate({ to: "/" }))}>
+          <ArrowLeft /> Back
+        </Button>
+      )}
       <HayzenMark className="mb-5 h-7 w-8 text-foreground" />
       <h1 className="text-2xl font-semibold tracking-tight text-foreground folder:font-display folder:font-bold folder:tracking-normal folder:text-[2rem]">Welcome to Hayzen</h1>
       <p className="mt-1.5 text-sm text-muted-foreground">
@@ -531,7 +542,7 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
               autoFocus
               autoComplete="off"
               spellCheck={false}
-              aria-label={`${PROVIDER_SHORT[id]} API key`}
+              aria-label={`${PROVIDER_SHORT[id].replace(/ API$/, "")} API key`}
               placeholder="Paste your key"
               value={key}
               onChange={(e) => setKey(e.target.value)}

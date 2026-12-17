@@ -242,7 +242,7 @@ function SyncBanner() {
   );
 }
 
-function useGlobalShortcuts(setShortcutsOpen: Dispatch<SetStateAction<boolean>>) {
+function useGlobalShortcuts(setShortcutsOpen: Dispatch<SetStateAction<boolean>>, enabled: boolean) {
   const { paletteOpen, setPaletteOpen, toggleSidebar, requestNewChat } = useUi();
   const { threads } = useHayzen();
   const { toggleSideView } = useStudy();
@@ -250,8 +250,10 @@ function useGlobalShortcuts(setShortcutsOpen: Dispatch<SetStateAction<boolean>>)
   const activeThread = useRouterState({
     select: (s) => (s.location.pathname === "/ask" ? (s.location.search as { thread?: string }).thread : undefined),
   });
+  const inStudy = useRouterState({ select: (s) => modeOf(s.location.pathname) === "study" });
 
   useEffect(() => {
+    if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
       if (!mod || e.altKey) return;
@@ -265,7 +267,8 @@ function useGlobalShortcuts(setShortcutsOpen: Dispatch<SetStateAction<boolean>>)
         toggleSidebar();
       } else if (key === "j" && !e.shiftKey) {
         e.preventDefault();
-        toggleSideView();
+        // Study is the desk itself; there is no Side View to open there.
+        if (!inStudy) toggleSideView();
       } else if (key === "n" && !e.shiftKey) {
         e.preventDefault();
         setPaletteOpen(false);
@@ -294,17 +297,23 @@ function useGlobalShortcuts(setShortcutsOpen: Dispatch<SetStateAction<boolean>>)
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [paletteOpen, setPaletteOpen, toggleSidebar, toggleSideView, requestNewChat, navigate, threads, activeThread, setShortcutsOpen]);
+  }, [enabled, inStudy, paletteOpen, setPaletteOpen, toggleSidebar, toggleSideView, requestNewChat, navigate, threads, activeThread, setShortcutsOpen]);
 }
 
 export function AppShell() {
   const { semester } = useHayzen();
   const { sideView } = useStudy();
-  const { paletteOpen, connectOpen, addDialog } = useUi();
+  const { paletteOpen, connectOpen, addDialog, setAddDialog } = useUi();
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const location = useRouterState({ select: (s) => s.location.pathname });
   const navigate = useNavigate();
-  useGlobalShortcuts(setShortcutsOpen);
+  // Setup owns the whole window, so app shortcuts wait until it's done.
+  useGlobalShortcuts(setShortcutsOpen, location !== "/welcome");
+  // A new page starts at its top, and an editor opened on the old page doesn't follow along.
+  useEffect(() => {
+    document.getElementById("main")?.scrollTo({ top: 0 });
+    setAddDialog(null);
+  }, [location, setAddDialog]);
   // Clicking a native desktop notification asks the renderer to open the relevant page.
   useEffect(() => {
     return window.hayzen?.onNavigate?.((route) => {
