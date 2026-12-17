@@ -274,7 +274,7 @@ export default function CalendarPage() {
         }
       />
       <WorkloadLine />
-      <Section title={view === "week" ? "Weekly timetable" : view === "month" ? "Deadlines and exams" : "Next two weeks"}>
+      <Section title={view === "week" ? "Weekly timetable" : view === "month" ? "Deadlines and exams" : "Two weeks"}>
         {view === "week" ? (
           <Timetable
             semester={semester}

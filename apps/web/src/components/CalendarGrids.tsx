@@ -47,8 +47,44 @@ const HOUR_PX = 44;
 const DAY_START = 8;
 const DAY_END = 21;
 
+/** "9 AM" or "09:00", following the student's clock setting. */
 function hourLabel(h: number): string {
-  return `${String(h).padStart(2, "0")}:00`;
+  const label = clockLabel(`${String(h).padStart(2, "0")}:00`);
+  return /[AP]M/.test(label) ? label.replace(":00", "") : label;
+}
+
+/**
+ * Side-by-side columns for overlapping blocks in one day, like any calendar app:
+ * each block gets a column and the number of columns its overlap cluster needs.
+ */
+export function overlapColumns(
+  blocks: ReadonlyArray<{ readonly key: string; readonly start: number; readonly end: number }>,
+): ReadonlyMap<string, { readonly col: number; readonly cols: number }> {
+  const out = new Map<string, { col: number; cols: number }>();
+  const sorted = [...blocks].sort((a, b) => a.start - b.start || b.end - a.end);
+  let cluster: Array<{ key: string; col: number }> = [];
+  let clusterEnd = -Infinity;
+  let colEnds: number[] = [];
+  const flush = () => {
+    for (const c of cluster) out.set(c.key, { col: c.col, cols: colEnds.length });
+    cluster = [];
+    colEnds = [];
+  };
+  for (const b of sorted) {
+    if (b.start >= clusterEnd) flush();
+    let col = colEnds.findIndex((end) => end <= b.start);
+    if (col === -1) col = colEnds.push(b.end) - 1;
+    else colEnds[col] = b.end;
+    cluster.push({ key: b.key, col });
+    clusterEnd = Math.max(clusterEnd === -Infinity ? b.end : clusterEnd, b.end);
+  }
+  flush();
+  return out;
+}
+
+function columnStyle(slot: { readonly col: number; readonly cols: number } | undefined): { left: string; width: string } | undefined {
+  if (!slot || slot.cols <= 1) return undefined;
+  return { left: `calc(${(slot.col / slot.cols) * 100}% + 2px)`, width: `calc(${100 / slot.cols}% - 4px)` };
 }
 
 export interface GridProps {
@@ -125,7 +161,13 @@ export function Timetable({ semester, now, tz, start, today, courses, onOpenCour
             </span>
           ))}
         </div>
-        {days.map((d) => (
+        {days.map((d) => {
+          const timedExams = d.exams.filter((e) => !e.deferral?.timeTba);
+          const slots = overlapColumns([
+            ...d.meetings.map((m) => ({ key: m.id, start: clockToMinutes(m.startTime), end: clockToMinutes(m.endTime) })),
+            ...timedExams.map((e) => ({ key: e.id, start: clockToMinutes(e.startTime), end: clockToMinutes(e.endTime) })),
+          ]);
+          return (
           <div key={d.date} className={cx("relative border-l border-line", d.date === today && "bg-brand-soft/40")} style={{ height: hours.length * HOUR_PX }}>
             {hours.map((h, i) => (
               <div key={h} className="absolute inset-x-0 border-t border-line" style={{ top: i * HOUR_PX }} />
@@ -142,7 +184,7 @@ export function Timetable({ semester, now, tz, start, today, courses, onOpenCour
                     "absolute inset-x-1 overflow-hidden rounded-md border-l-[3px] px-1.5 py-1 text-[0.68rem] leading-tight",
                     color ? `${color.soft} ${color.text}` : "bg-surface-2 text-fg-muted",
                   )}
-                  style={{ top: top + 1, height, borderLeftColor: "currentColor" }}
+                  style={{ top: top + 1, height, borderLeftColor: "currentColor", ...columnStyle(slots.get(m.id)) }}
                   title={`${course?.code ?? m.courseCode ?? ""} ${m.kind} ${clockLabel(m.startTime)}–${clockLabel(m.endTime)}${m.location ? ` · ${m.location}` : ""}${m.instructor ? ` · ${m.instructor}` : ""}`}
                 >
                   <div className="flex items-center gap-1">
@@ -154,14 +196,14 @@ export function Timetable({ semester, now, tz, start, today, courses, onOpenCour
                 </div>
               );
             })}
-            {d.exams.filter(e => !e.deferral?.timeTba).map((e) => {
+            {timedExams.map((e) => {
               const top = ((clockToMinutes(e.startTime) - firstHour * 60) / 60) * HOUR_PX;
               const height = Math.max(26, ((clockToMinutes(e.endTime) - clockToMinutes(e.startTime)) / 60) * HOUR_PX - 2);
               return (
                 <div
                   key={e.id}
                   className="absolute inset-x-1 z-[5] overflow-hidden rounded-md border border-warn/50 bg-warn-soft px-1.5 py-1 text-[0.68rem] leading-tight text-warn [background-image:repeating-linear-gradient(135deg,transparent_0_6px,color-mix(in_srgb,var(--warn)_10%,transparent)_6px_12px)]"
-                  style={{ top: top + 1, height }}
+                  style={{ top: top + 1, height, ...columnStyle(slots.get(e.id)) }}
                   title={`${e.courseCode} ${e.examType} exam ${clockLabel(e.startTime)}–${clockLabel(e.endTime)}${e.location ? ` · ${e.location}` : ""}${e.rows ? ` · Rows ${e.rows}` : ""}`}
                 >
                   <div className="flex items-center gap-1">
@@ -179,7 +221,8 @@ export function Timetable({ semester, now, tz, start, today, courses, onOpenCour
               </div>
             )}
           </div>
-        ))}
+          );
+        })}
       </div>
       {semester.meetings.length === 0 && (
         <p className="border-t border-line px-4 py-3 text-[0.75rem] text-fg-subtle">No class meetings yet. Your SIS timetable fills this grid after you connect and sync.</p>
@@ -223,7 +266,7 @@ export function MonthGrid({ semester, first, today, courses, onPickWeek }: Omit<
                   title="Open this week"
                   className={cx(
                     "nums mb-1 grid size-6 cursor-pointer place-items-center rounded-full text-[0.75rem] font-medium hover:bg-hover",
-                    date === today ? "bg-brand text-white hover:bg-brand" : inMonth ? "text-fg" : "text-fg-subtle",
+                    date === today ? "bg-brand text-brand-fg hover:bg-brand" : inMonth ? "text-fg" : "text-fg-subtle",
                   )}
                 >
                   {Number(date.slice(8, 10))}
