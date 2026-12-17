@@ -232,7 +232,7 @@ export default function CoursesPage() {
                   <div className="flex items-start gap-3 px-4 pb-3 pt-3.5">
                     <div className="min-w-0 flex-1">
                       <CourseTag course={course} />
-                      <h2 className="mt-1.5 line-clamp-2 text-[0.9rem] font-semibold group-hover:text-brand-ink">{course.name}</h2>
+                      <h2 title={course.name} className="mt-1.5 line-clamp-2 text-[0.9rem] font-semibold group-hover:text-brand-ink">{course.name}</h2>
                       <p className="mt-0.5 truncate text-[0.72rem] text-fg-subtle">
                         {course.instructor ?? "Instructor not listed"}
                         {days.length > 0 && (
