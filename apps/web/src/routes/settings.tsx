@@ -462,7 +462,7 @@ function Notifications({ onError }: { readonly onError: (m: string | null) => vo
           <SettingsGroup>
             <SettingsRow
               title="Deadlines"
-              description="Unsubmitted assessments and your dated tasks. Date-only work reminds at 9:00 AM."
+              description={`Unsubmitted assessments and your dated tasks. Date-only work reminds at ${clockLabel("09:00")}.`}
               control={
                 <Switch
                   aria-label="Deadline reminders"
@@ -503,7 +503,7 @@ function Notifications({ onError }: { readonly onError: (m: string | null) => vo
 
             <SettingsRow
               title="Exams"
-              description="The evening before (6:00 PM) and an hour before an exam starts."
+              description={`The evening before (${clockLabel("18:00")}) and an hour before an exam starts.`}
               control={
                 <Switch
                   aria-label="Exam reminders"

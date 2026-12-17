@@ -221,7 +221,7 @@ const SLOT_VALUES: ReadonlyArray<string> = [
   "23:59",
 ];
 
-export function TimeSelect(props: { readonly value: string | null; readonly onChange: (v: string | null) => void; readonly label: string }) {
+export function TimeSelect(props: { readonly value: string | null; readonly onChange: (v: string | null) => void; readonly label: string; readonly disabled?: boolean }) {
   // An existing due time off the half-hour grid (10:15) still shows as itself.
   const values = props.value && !SLOT_VALUES.includes(props.value) ? [...SLOT_VALUES, props.value].sort() : SLOT_VALUES;
   const options: ReadonlyArray<SelectOption<string>> = [{ value: "none", label: "No time" }, ...values.map((v) => ({ value: v, label: clockLabel(v) }))];
@@ -231,6 +231,7 @@ export function TimeSelect(props: { readonly value: string | null; readonly onCh
       value={props.value ?? "none"}
       options={options}
       onChange={(v) => props.onChange(v === "none" ? null : v)}
+      {...(props.disabled ? { disabled: true } : {})}
     />
   );
 }

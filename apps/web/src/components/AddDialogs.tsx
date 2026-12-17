@@ -313,7 +313,7 @@ function ItemEditor({ req, close }: { readonly req: Extract<EditorRequest, { kin
               <DatePicker label="Due date" value={date} onChange={setDate} today={today} />
             </Field>
             <Field label="Time">
-              <TimeSelect label="Due time" value={date ? time : null} onChange={setTime} />
+              <TimeSelect label="Due time" value={date ? time : null} onChange={setTime} disabled={!date} />
             </Field>
           </div>
 

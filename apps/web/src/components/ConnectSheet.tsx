@@ -446,9 +446,16 @@ export function ConnectSheet() {
           <div className="flex gap-2.5 text-xs text-muted-foreground">
             <GitPullRequest className="mt-0.5 size-3.5 flex-none" />
             <p className="leading-relaxed">
-              <span className="font-medium text-foreground">Don't see your university?</span> Hayzen is open source — add your school's manifest in{" "}
-              <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">packages/core/src/universities.ts</code>{" "}
-              and open a PR so every student at your school benefits.
+              <span className="font-medium text-foreground">Don't see your university?</span>{" "}
+              <a
+                href="https://github.com/omaribrahim6/hayzen/blob/main/CONTRIBUTING-UNIVERSITIES.md"
+                target="_blank"
+                rel="noreferrer noopener"
+                className="underline decoration-current/40 underline-offset-2 hover:text-foreground"
+              >
+                Add your university
+              </a>
+              . Each one is a small file any student can contribute, and every student there benefits.
             </p>
           </div>
         </DialogPanel>
