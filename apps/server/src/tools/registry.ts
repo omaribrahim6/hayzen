@@ -4,6 +4,7 @@ import {
   CourseIdSchema,
   CourseSyllabusSchema,
   GradePlanSchema,
+  LateWorkScenarioSchema,
   MaterialIdSchema,
   DueAtSchema,
   SourceIdSchema,
@@ -15,6 +16,8 @@ import {
   describeAvailabilityWindow,
   evaluateCourseGrades,
   evaluateGradePlan,
+  solveGradePlanItem,
+  InvalidGradeScenario,
   findFreeStudySlots,
   formatDueLabel,
   getLocalParts,
@@ -551,6 +554,9 @@ const BASE_TOOLS = [
       plan: GradePlanSchema.optional().describe(
         "Temporary full syllabus or hypothetical plan, including exams absent from the LMS",
       ),
+      lateWork: LateWorkScenarioSchema.optional().describe(
+        "Optional explicit late-day and shared grace-day allocation for ungraded hypothetical plan items.",
+      ),
       solveFor: z
         .string()
         .max(240)
@@ -563,7 +569,7 @@ const BASE_TOOLS = [
           "Map of assessmentId or plan item title to hypothetical percent. Leave the item to solve for unset.",
         ),
     }),
-    async execute({ courseId, targetPercent, scenarioScores, plan, solveFor }, store) {
+    async execute({ courseId, targetPercent, scenarioScores, plan, solveFor, lateWork }, store) {
       const semester = await store.getSemester();
       const course = semester.courses.find((c) => c.id === courseId);
       if (!course) {
@@ -571,26 +577,37 @@ const BASE_TOOLS = [
       }
       const assessments = semester.assessments.filter((a) => a.courseId === course.id);
       const selected = plan ?? course.syllabus?.plan;
-      const projection = selected
-        ? evaluateGradePlan(selected, assessments, targetPercent, scenarioScores)
-        : undefined;
-      const other = projection?.openItems.filter((t) => t !== solveFor) ?? [];
-      const bound = (score: number) => {
-        if (!selected) return null;
-        const assumed = Object.fromEntries(other.map((t) => [t, score]));
-        const run = evaluateGradePlan(selected, assessments, targetPercent, {
-          ...scenarioScores,
-          ...assumed,
-        });
-        return {
-          achievable: run.attainable,
-          needed: run.attainable ? run.simulation.requiredOnOpen : null,
-        };
-      };
-      const bounds =
-        solveFor && projection?.openItems.includes(solveFor) && other.length
-          ? { solveFor, other, otherAtZero: bound(0), otherAtFull: bound(100) }
-          : undefined;
+      let projection: ReturnType<typeof evaluateGradePlan> | undefined;
+      let bounds: ReturnType<typeof solveGradePlanItem>["bounds"] | undefined;
+      try {
+        if (lateWork?.length && !selected)
+          throw new InvalidGradeScenario(
+            "Late work requires a confirmed or hypothetical syllabus plan.",
+          );
+        if (selected) {
+          if (solveFor) {
+            ({ projection, bounds } = solveGradePlanItem(
+              selected,
+              assessments,
+              targetPercent,
+              solveFor,
+              scenarioScores,
+              lateWork,
+            ));
+          } else {
+            projection = evaluateGradePlan(
+              selected,
+              assessments,
+              targetPercent,
+              scenarioScores,
+              lateWork,
+            );
+          }
+        }
+      } catch (error) {
+        if (!(error instanceof InvalidGradeScenario)) throw error;
+        return { data: { error: error.message }, sourceIds: [], summary: "Invalid grade scenario" };
+      }
       const result =
         projection ??
         evaluateCourseGrades(course, assessments, targetPercent, scenarioScores ?? {});
@@ -603,7 +620,9 @@ const BASE_TOOLS = [
           universityId: course.universityId,
           targetPercent,
           targetLetter: universityLetterGrade(targetPercent, course.universityId),
-          estimate: Boolean(bounds || plan || Object.keys(scenarioScores ?? {}).length),
+          estimate: Boolean(
+            bounds || plan || lateWork?.length || Object.keys(scenarioScores ?? {}).length,
+          ),
           ...(bounds ? { bounds } : {}),
           ...(projection
             ? {
@@ -612,6 +631,9 @@ const BASE_TOOLS = [
                 atRequiredScore: projection.atRequiredScore,
                 componentPoints: projection.componentPoints,
                 failedMinimumsAtBest: projection.failedMinimumsAtBest,
+                failedPassCountsAtBest: projection.failedPassCountsAtBest,
+                winningSchemes: projection.winningSchemes,
+                marginalPoints: projection.marginalPoints,
               }
             : {}),
           summary: result.summary,
