@@ -482,6 +482,7 @@ function SidebarFooter() {
       )}
       <Link
         to="/settings"
+        data-tour="settings"
         onClick={() => closeOnNarrow(setSidebarOpen)}
         className={ROW}
         activeProps={{ className: ROW_ACTIVE, "aria-current": "page" }}
@@ -541,6 +542,7 @@ function PlanNav() {
 
       <Link
         to="/courses"
+        data-tour="courses"
         activeOptions={{ exact: true }}
         onClick={() => closeOnNarrow(setSidebarOpen)}
         className={cx(GROUP_LABEL, "mt-4 mb-1 flex items-center rounded-md py-0.5 hover:text-sidebar-foreground")}

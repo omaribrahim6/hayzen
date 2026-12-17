@@ -14,7 +14,9 @@ Hayzen checks for updates in the background. When one is out, an **Update availa
 
 ## 1. Connect Your University (1-Click Sign in & Sync)
 
-The first time you open Hayzen, a one-page setup asks for two things: your university, and (optionally) an AI. It finds Claude Code, Codex and Antigravity already installed on your computer, so using one is a single click. You can skip setup with **Explore sample data first** and come back any time from **Settings → University → Open setup**. Quitting halfway is fine: setup picks up where you left off.
+On first launch, choose your university and sign in on its own page, or select **Skip setup** to go straight to Today. A new installation opens with a separate demo semester. **Connect an AI provider** is optional and separate from your university login.
+
+Select **Take the tour** for five short pointers inside the workspace. Move with **Next** and **Back**, or leave at any point with **Skip tour** or **Esc**. Under **Settings → University**, use **Open setup** to review your connections or **Take the tour** to replay the guide. Neither action signs you in or changes your semester on its own.
 
 To connect later, or to sign in again:
 
