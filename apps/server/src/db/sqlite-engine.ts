@@ -1056,6 +1056,9 @@ export class SqliteEngine {
     sources: ReadonlyArray<Source>;
     materials?: ReadonlyArray<CourseMaterial> | undefined;
     proposedChanges: ReadonlyArray<ProposeChangeInput>;
+    retiredAssessments?:
+      | ReadonlyArray<{ readonly id: AssessmentId; readonly into: AssessmentId }>
+      | undefined;
     syncedAt: string;
   }): { coursesSynced: number; changesProposed: number; revision: number } {
     return this.runRealDbTransaction(() => {
@@ -1116,8 +1119,53 @@ export class SqliteEngine {
       const prevAssessments = new Map(
         this.readAllJson<Assessment>("assessments").map((a) => [a.id, a]),
       );
+      // An item folded into another passes the student's notes, score and tasks to the survivor.
+      const retiredInto = new Map<string, Assessment[]>();
+      const delAsmt = this.activeDb.prepare(
+        "DELETE FROM assessments WHERE id = ? AND id LIKE 'asmt_bs_%'",
+      );
+      for (const { id, into } of payload.retiredAssessments ?? []) {
+        const prev = prevAssessments.get(id);
+        if (!prev) continue;
+        retiredInto.set(into, [...(retiredInto.get(into) ?? []), prev]);
+        delAsmt.run(id);
+        prevAssessments.delete(id);
+      }
+      if (payload.retiredAssessments && payload.retiredAssessments.length > 0) {
+        const into = new Map(payload.retiredAssessments.map((r) => [r.id as string, r.into]));
+        const updTask = this.activeDb.prepare("UPDATE tasks SET json = ? WHERE id = ?");
+        for (const task of this.readAllJson<Task>("tasks")) {
+          const target = task.assessmentId ? into.get(task.assessmentId) : undefined;
+          if (target) updTask.run(JSON.stringify({ ...task, assessmentId: target }), task.id);
+        }
+        const updChange = this.activeDb.prepare("UPDATE changes SET json = ? WHERE id = ?");
+        const pending = this.activeDb
+          .prepare("SELECT json FROM changes WHERE status = 'pending'")
+          .all() as Array<{ json: string }>;
+        for (const row of pending) {
+          const change = JSON.parse(row.json) as Change;
+          const target = change.entityType === "assessment" ? into.get(change.entityId) : undefined;
+          if (target) updChange.run(JSON.stringify({ ...change, entityId: target }), change.id);
+        }
+      }
       for (const fresh of payload.assessments) {
-        const a = mergeSyncedAssessment(prevAssessments.get(fresh.id), fresh);
+        const own = prevAssessments.get(fresh.id);
+        const retired = retiredInto.get(fresh.id) ?? [];
+        const base = own ?? retired[0];
+        const earlier = [own, ...retired].filter((x): x is Assessment => x !== undefined);
+        const notes = [
+          ...new Set(earlier.map((x) => x.notes?.trim()).filter((n): n is string => Boolean(n))),
+        ]
+          .join("\n\n")
+          .slice(0, 4000);
+        const prev: Assessment | undefined = base && {
+          ...base,
+          score: earlier.find((x) => x.score !== null)?.score ?? null,
+          weight: earlier.find((x) => x.weight !== null)?.weight ?? null,
+          ...(earlier.some((x) => x.state === "excused") ? { state: "excused" as const } : {}),
+          ...(notes ? { notes } : {}),
+        };
+        const a = mergeSyncedAssessment(prev, fresh);
         insAsmt.run(a.id, a.courseId, JSON.stringify(a));
       }
 

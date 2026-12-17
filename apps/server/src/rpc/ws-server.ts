@@ -42,6 +42,7 @@ import {
   downloadBrightspaceMaterial,
   importLocalMaterial,
   prefetchBrightspacePdfs,
+  wipeWithMaterialWritesStopped,
 } from "../materials/service.js";
 import {
   DEFAULT_LAN_PORT,
@@ -1265,7 +1266,7 @@ async function dispatchUnary(
         await bridge?.clearSession(uid).catch(() => undefined);
       }
       ctx.deps.analytics?.configure(false);
-      await store.wipeAll();
+      await wipeWithMaterialWritesStopped(store, () => store.wipeAll());
       ctx.deps.notifications?.reset();
       // Revoke all paired devices and close their sockets.
       for (const dev of ctx.pairing.listDevices()) {

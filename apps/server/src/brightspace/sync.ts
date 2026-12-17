@@ -506,6 +506,7 @@ export function createBrightspaceService(deps: {
           const allSources: Source[] = [];
           const allMaterials: CourseMaterial[] = [];
           const proposedChanges: ProposeChangeInput[] = [];
+          const retiredAssessments: Array<{ id: Assessment["id"]; into: Assessment["id"] }> = [];
           const observedAt = new Date().toISOString();
 
           // One "Work To Do" read covers every shell: it says which dropboxes and quizzes the
@@ -649,6 +650,7 @@ export function createBrightspaceService(deps: {
               ...(staff.email ? { email: staff.email } : {}),
             };
             allSources.push(...parsed.sources);
+            retiredAssessments.push(...parsed.absorbed);
             const courseAnnouncements: Announcement[] = [...parsed.announcements];
             const seenAnnSignatures = new Set(
               courseAnnouncements.map((a) => `${a.title.trim().toLowerCase()}|${a.postedAt}`),
@@ -677,6 +679,12 @@ export function createBrightspaceService(deps: {
               unreadDiscussions += compParsed.updates?.unreadDiscussions ?? 0;
               unattemptedQuizzes += compParsed.updates?.unattemptedQuizzes ?? 0;
               allSources.push(...compParsed.sources);
+              for (const r of compParsed.absorbed) {
+                retiredAssessments.push({
+                  id: `${r.id}_c${comp.orgId}` as Assessment["id"],
+                  into: `${r.into}_c${comp.orgId}` as Assessment["id"],
+                });
+              }
               for (const ann of compParsed.announcements) {
                 const sig = `${ann.title.trim().toLowerCase()}|${ann.postedAt}`;
                 if (seenAnnSignatures.has(sig)) continue;
@@ -761,6 +769,7 @@ export function createBrightspaceService(deps: {
             sources: allSources,
             materials: allMaterials,
             proposedChanges,
+            retiredAssessments,
             syncedAt: observedAt,
           });
 

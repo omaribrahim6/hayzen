@@ -1419,7 +1419,10 @@ describe("uOttawa uoCampus (PeopleSoft) sync", () => {
         "Total Units Summary - 120 units incomplete",
       ]);
       expect(
-        sem.sources.some((s) => s.kind === "banner_schedule" && s.url?.startsWith(PS_ORIGIN)),
+        sem.sources.some(
+          (s) =>
+            s.kind === "banner_schedule" && s.url != null && new URL(s.url).origin === PS_ORIGIN,
+        ),
       ).toBe(true);
 
       // Every request stays on uoCampus, enters through the Student Center or the audit page, and the
