@@ -220,6 +220,8 @@ export interface SemesterStore {
     sources: ReadonlyArray<Source>;
     materials?: ReadonlyArray<CourseMaterial> | undefined;
     proposedChanges: ReadonlyArray<ProposeChangeInput>;
+    /** Synced items folded into another one that is the same work; the store removes them. */
+    retiredAssessments?: ReadonlyArray<{ readonly id: AssessmentId; readonly into: AssessmentId }> | undefined;
     syncedAt: string;
   }) => Promise<{ coursesSynced: number; changesProposed: number }>;
   readonly applySisSync: (payload: {

@@ -172,6 +172,51 @@ describe("Assessment categories", () => {
   });
 });
 
+describe("Brightspace duplicate retirement", () => {
+  it("removes a quiz folded into its dropbox and hands its notes, score and tasks to the dropbox", async () => {
+    const dir = makeTempDir();
+    const store = createSqliteSemesterStore({ dataDir: dir });
+    try {
+      const semester = await store.getSemester();
+      const course = semester.courses[0]!;
+      const synced = (id: string, title: string) => ({
+        id: id as never,
+        courseId: course.id,
+        title,
+        kind: "Assignment" as const,
+        weight: null,
+        score: null,
+        state: "upcoming" as const,
+        sourceIds: [],
+        brightspaceKey: id,
+      });
+      const base = { universityId: semester.universityId, courses: [course], sources: [], proposedChanges: [] };
+      await store.applyBrightspaceSync({
+        ...base,
+        assessments: [synced("asmt_bs_1_drop_11", "Assignment 1"), synced("asmt_bs_1_quiz_21", "Assignment 1")],
+        syncedAt: "2026-10-01T12:00:00.000Z",
+      });
+      await store.updateAssessment({ id: "asmt_bs_1_quiz_21" as never, notes: "Question 4 was tricky", score: 80 });
+      const task = await store.createTask({ title: "Redo question 4", assessmentId: "asmt_bs_1_quiz_21" as never });
+
+      await store.applyBrightspaceSync({
+        ...base,
+        assessments: [synced("asmt_bs_1_drop_11", "Assignment 1")],
+        retiredAssessments: [{ id: "asmt_bs_1_quiz_21" as never, into: "asmt_bs_1_drop_11" as never }],
+        syncedAt: "2026-10-02T12:00:00.000Z",
+      });
+
+      const after = await store.getSemester();
+      const items = after.assessments.filter((a) => a.title === "Assignment 1" && a.courseId === course.id);
+      expect(items.map((a) => a.id)).toEqual(["asmt_bs_1_drop_11"]);
+      expect(items[0]).toMatchObject({ notes: "Question 4 was tricky", score: 80, state: "graded" });
+      expect(after.tasks.find((t) => t.id === task.id)?.assessmentId).toBe("asmt_bs_1_drop_11");
+    } finally {
+      await store.close();
+    }
+  });
+});
+
 describe("SQLite direct store lifecycle", () => {
   it("opens the database on first use, and a store closed before any use never opens one", async () => {
     const unusedDir = join(makeTempDir(), "unused");

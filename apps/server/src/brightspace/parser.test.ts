@@ -403,6 +403,51 @@ describe("Brightspace D2L parser", () => {
     expect(byId("3").submissionTracked).toBeUndefined();
   });
 
+  it("shows a quiz and its show-your-work dropbox as one item that takes the quiz grade", () => {
+    const course = enrollmentToCourse(
+      { orgId: "740", code: "MATH 1104", name: "Synthetic Algebra", term: "Fall 2026", canAccess: true },
+      0,
+      "carleton",
+    );
+    const payload = parseCourseBrightspacePayload({
+      course,
+      universityId: "carleton",
+      timezone: "America/Toronto",
+      observedAt: "2026-10-14T18:00:00.000Z",
+      assignmentsRaw: [
+        { Id: 11, Name: "Assignment 1 - Submit your show your work PDF", DueDate: "2026-10-09T03:59:00Z" },
+        { Id: 12, Name: "Assignment 2 - Submit your show your work PDF", DueDate: "2026-10-23T03:59:00Z" },
+      ],
+      quizzesRaw: [
+        { QuizId: 21, Name: "Assignment 1 (Multiple Choice)", IsActive: true, DueDate: "2026-10-09T03:59:00Z", GradeItemId: 900 },
+        { QuizId: 22, Name: "Assignment 2 (Multiple Choice)", IsActive: true, DueDate: "2026-10-23T03:59:00Z", GradeItemId: 901 },
+      ],
+      gradesRaw: [
+        {
+          GradeObjectType: 1,
+          GradeObjectIdentifier: "900",
+          GradeObjectName: "Assignment 1",
+          PointsNumerator: 17,
+          PointsDenominator: 20,
+          DisplayedGrade: "85 %",
+        },
+      ],
+    });
+
+    expect(payload.assessments.map((a) => a.title)).toEqual(["Assignment 1", "Assignment 2"]);
+    expect(payload.assessments[0]).toMatchObject({
+      id: "asmt_bs_740_drop_11",
+      state: "graded",
+      score: 85,
+      sourceIds: ["src_bs_740_asmt_11", "src_bs_740_quiz_21", "src_bs_740_grade_900"],
+    });
+    expect(payload.assessments[1]).toMatchObject({ id: "asmt_bs_740_drop_12", state: "upcoming", score: null });
+    expect(payload.absorbed).toEqual([
+      { id: "asmt_bs_740_quiz_21", into: "asmt_bs_740_drop_11" },
+      { id: "asmt_bs_740_quiz_22", into: "asmt_bs_740_drop_12" },
+    ]);
+  });
+
   it("extracts availability windows for dropboxes and quizzes and structured announcements", () => {
     const course = enrollmentToCourse(
       { orgId: "730", code: "CS 220", name: "Synthetic Algorithms", term: "Fall 2026", canAccess: true },

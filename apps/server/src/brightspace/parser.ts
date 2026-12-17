@@ -28,6 +28,7 @@ import {
   inferAssessmentKind,
   isAssessmentMissed,
   isDueAtInPast,
+  mergeActivityDuplicates,
   normalizeActivityName,
   parseAcademicTerm,
   parseBrightspaceAnnouncements,
@@ -39,6 +40,7 @@ import {
   type LmsCompletion,
   type EnrollmentCandidate,
   type SemesterOrgUnit,
+  type SyncedActivity,
 } from "@hayzen/core";
 
 const COURSE_COLORS: readonly CourseColor[] = ["denim", "moss", "ochre", "plum", "rose"];
@@ -458,6 +460,8 @@ export function parseCourseBrightspacePayload(input: {
   readonly announcements: Announcement[];
   readonly sources: Source[];
   readonly grading?: CourseGradingRules;
+  /** Dropbox, quiz or grade entries folded into another item that is the same work. */
+  readonly absorbed: ReadonlyArray<{ readonly id: AssessmentId; readonly into: AssessmentId }>;
 } {
   const origin = getUniversity(input.universityId).brightspaceOrigin;
   const orgId = input.course.brightspaceOrgId ?? input.course.id;
@@ -467,6 +471,13 @@ export function parseCourseBrightspacePayload(input: {
   const assessments: Assessment[] = [];
   const sources: Source[] = [];
   const byGradeItemId = new Map<string, Assessment>();
+  const activityOf = new Map<Assessment, SyncedActivity>();
+  const gradeItemsOf = new Map<Assessment, Set<string>>();
+  const linkGradeItem = (a: Assessment, gid: string) => {
+    const set = gradeItemsOf.get(a) ?? new Set<string>();
+    set.add(gid);
+    gradeItemsOf.set(a, set);
+  };
   const gradeItemIdOf = (v: unknown): string | null =>
     (typeof v === "number" && Number.isFinite(v)) || (typeof v === "string" && /^\d+$/.test(v)) ? String(v) : null;
   const startsLater = (v: unknown): boolean => {
@@ -599,8 +610,12 @@ export function parseCourseBrightspacePayload(input: {
       ...(state === "missed" && draft.submittable === undefined ? { submittable: false } : {}),
     };
     assessments.push(asmt);
+    activityOf.set(asmt, "dropbox");
     const gid = gradeItemIdOf(r.GradeItemId);
-    if (gid) byGradeItemId.set(gid, asmt);
+    if (gid) {
+      byGradeItemId.set(gid, asmt);
+      linkGradeItem(asmt, gid);
+    }
   }
 
   // Quizzes
@@ -670,8 +685,12 @@ export function parseCourseBrightspacePayload(input: {
       ...(state === "missed" && draft.submittable === undefined ? { submittable: false } : {}),
     };
     assessments.push(asmt);
+    activityOf.set(asmt, "quiz");
     const gid = gradeItemIdOf(r.GradeItemId);
-    if (gid) byGradeItemId.set(gid, asmt);
+    if (gid) {
+      byGradeItemId.set(gid, asmt);
+      linkGradeItem(asmt, gid);
+    }
   }
 
   // Grades -> merge into matching assessments by normalized title or add as graded assessment
@@ -734,6 +753,7 @@ export function parseCourseBrightspacePayload(input: {
       byGradeItemId.get(idStr) ??
       assessments.find((a) => a.title.toLowerCase() === title.toLowerCase());
     if (match) {
+      linkGradeItem(match, idStr);
       if (feedback) (match as { feedback?: string }).feedback = feedback;
       if (score !== null) {
         (match as { score: number | null }).score = score;
@@ -749,7 +769,7 @@ export function parseCourseBrightspacePayload(input: {
       }
       match.sourceIds.push(srcId);
     } else {
-      assessments.push({
+      const gradeOnly: Assessment = {
         id: `asmt_bs_${orgId}_grade_${idStr}` as AssessmentId,
         courseId: input.course.id,
         title,
@@ -764,16 +784,28 @@ export function parseCourseBrightspacePayload(input: {
         state: score !== null ? "graded" : "upcoming",
         sourceIds: [srcId],
         brightspaceKey: `${orgId}:grade:${idStr}`,
-      });
+      };
+      assessments.push(gradeOnly);
+      activityOf.set(gradeOnly, "grade");
+      linkGradeItem(gradeOnly, idStr);
     }
   }
+
+  // A quiz and a "show your work" dropbox (or a gradebook entry) for the same work become one item.
+  const deduped = mergeActivityDuplicates(
+    assessments.map((a) => ({
+      assessment: a,
+      activity: activityOf.get(a) ?? "grade",
+      gradeItemIds: [...(gradeItemsOf.get(a) ?? [])],
+    })),
+  );
 
   // Combine Brightspace gradebook rules with any drop-lowest rules found in syllabus or announcement text
   let resolvedCourse: Course =
     builtGrading.grading && builtGrading.grading.categories.length > 0
       ? { ...input.course, grading: builtGrading.grading }
       : input.course;
-  let finalAssessments = assessments;
+  let finalAssessments = deduped.assessments;
 
   const syllabusCorpus = [
     input.syllabusText ?? "",
@@ -798,5 +830,6 @@ export function parseCourseBrightspacePayload(input: {
     announcements,
     sources,
     ...(finalGrading ? { grading: finalGrading } : {}),
+    absorbed: deduped.absorbed,
   };
 }
