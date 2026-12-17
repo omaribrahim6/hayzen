@@ -98,3 +98,7 @@ Every grade and CGPA number is calculated deterministically by code, every citat
 - Everything is stored locally on your computer (`hayzen-data/`).
 - Demo mode runs in a separate `demo.db` file and never touches your real semester.
 - Open **Settings → Your data** at any time to **Export JSON** or **Wipe all data**.
+
+## Something not working?
+
+See [Troubleshooting](./troubleshooting.md), which also shows how your coding agent can investigate and draft a bug report for you.

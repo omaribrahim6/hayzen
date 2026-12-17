@@ -3,6 +3,7 @@
 ## For Students (`docs/user/`)
 
 - [Getting Started & User Guide](user/README.md) — Installing Hayzen, connecting your university in one SSO login, setting up AI with zero API keys, and privacy/data controls.
+- [Troubleshooting](user/troubleshooting.md) — Sign-in and sync problems, missing AI providers, iPad pairing, and letting your coding agent investigate and draft a bug report.
 - [Make Your Own Theme](user/themes.md) — The `.hayzen-theme.json` format, what each field may hold, how readability is checked, and how to submit a theme to the gallery.
 
 ## For Contributors & Maintainers (`docs/internals/`)
@@ -21,4 +22,4 @@
 
 ## Governance
 
-- [CONTRIBUTING.md](../CONTRIBUTING.md) · [CONTRIBUTING-UNIVERSITIES.md](../CONTRIBUTING-UNIVERSITIES.md) · [SECURITY.md](../SECURITY.md) · [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) · [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)
+- [CONTRIBUTING.md](../CONTRIBUTING.md) · [CONTRIBUTING-UNIVERSITIES.md](../CONTRIBUTING-UNIVERSITIES.md) · [SECURITY.md](../SECURITY.md) · [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) · [TRADEMARK.md](../TRADEMARK.md) · [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)
