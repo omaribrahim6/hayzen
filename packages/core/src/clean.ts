@@ -1,7 +1,7 @@
 import type { AssessmentKind } from "@hayzen/contracts";
 import { removeElementBlocks } from "./html-text.js";
 
-function escapeRegExp(raw: string): string {
+export function escapeRegExp(raw: string): string {
   return raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 

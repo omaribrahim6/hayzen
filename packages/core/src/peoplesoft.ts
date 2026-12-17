@@ -14,6 +14,7 @@ import type {
   Weekday,
 } from "@hayzen/contracts";
 import { parseBannerClockTime } from "./banner.js";
+import { escapeRegExp } from "./clean.js";
 import { stripHtml, validateIsoDate } from "./html-text.js";
 
 /**
@@ -460,7 +461,7 @@ export function parsePeopleSoftClassSchedule(
       header.text.replace(/^[A-Z]{2,5}\s*\d{4}[A-Z]?\s*[-–—]\s*/i, "").trim() || courseCode;
     const slice = html.slice(header.index, headers[i + 1]?.index ?? html.length);
     const rowsIn = (field: string): string[] => {
-      const re = new RegExp(`\\bid\\s*=\\s*['"]${field.replace(/\$/g, "\\$")}\\$(\\d+)['"]`, "g");
+      const re = new RegExp(`\\bid\\s*=\\s*['"]${escapeRegExp(field)}\\$(\\d+)['"]`, "g");
       return [...slice.matchAll(re)].map((x) => x[1]!);
     };
     const status = rowsIn("STATUS").map((r) => page.text(`STATUS$${r}`))[0] ?? "";
