@@ -448,6 +448,8 @@ export class SqliteEngine {
     }
     if (input.score !== undefined && input.score !== null && input.state === undefined) {
       next.state = "graded";
+    } else if (input.score === null && input.state === undefined && existing.state === "graded") {
+      next.state = "upcoming";
     }
     this.activeDb
       .prepare("UPDATE assessments SET json = ? WHERE id = ?")

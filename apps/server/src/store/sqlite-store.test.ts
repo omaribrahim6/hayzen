@@ -137,6 +137,23 @@ describe("Assessment change conflicts", () => {
   });
 });
 
+describe("Assessment score edits", () => {
+  it("returns a graded assessment to upcoming when its score is cleared", async () => {
+    const dir = makeTempDir();
+    const store = createSqliteSemesterStore({ dataDir: dir });
+    try {
+      const course = (await store.getSemester()).courses[0]!;
+      const asmt = await store.createAssessment({ courseId: course.id, title: "Lab report", kind: "Assignment", weight: 5 });
+      expect((await store.updateAssessment({ id: asmt.id, score: 88 })).state).toBe("graded");
+      const cleared = await store.updateAssessment({ id: asmt.id, score: null });
+      expect(cleared.score).toBeNull();
+      expect(cleared.state).toBe("upcoming");
+    } finally {
+      await store.close();
+    }
+  });
+});
+
 describe("SQLite direct store lifecycle", () => {
   it("opens the database on first use, and a store closed before any use never opens one", async () => {
     const unusedDir = join(makeTempDir(), "unused");
