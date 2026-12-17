@@ -111,7 +111,7 @@ describe("SqliteSemesterStore", () => {
       const initial = await store.getSemester();
       expect(initial.origin).toBe("demo");
       expect(initial.courses.length).toBe(4);
-      expect(initial.changes.filter((c) => c.status === "pending").length).toBe(2);
+      expect(initial.changes.filter((c) => c.status === "pending").length).toBe(3);
 
       // Approve the deadline extension change and verify assessment updated + receipt stored
       const dueChange = initial.changes.find((c) => c.field === "due")!;

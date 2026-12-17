@@ -267,7 +267,7 @@ describe("citations, KeyedLock, and selectToday", () => {
     const now = new Date("2026-10-14T14:00:00-04:00");
     const demo = createDemoSemester(now);
     const today = selectToday(demo, now);
-    expect(today.pendingChanges.length).toBe(2);
+    expect(today.pendingChanges.length).toBe(3);
     expect(today.urgentAssessments.length).toBeGreaterThan(0);
     expect(today.openTasks.length).toBe(3);
   });
