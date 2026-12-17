@@ -198,6 +198,20 @@ describe("Brightspace duplicate retirement", () => {
       });
       await store.updateAssessment({ id: "asmt_bs_1_quiz_21" as never, notes: "Question 4 was tricky", score: 80 });
       const task = await store.createTask({ title: "Redo question 4", assessmentId: "asmt_bs_1_quiz_21" as never });
+      const change = await store.proposeChange({
+        courseId: course.id,
+        entityType: "assessment",
+        entityId: "asmt_bs_1_quiz_21",
+        entityTitle: "Assignment 1",
+        field: "weight",
+        oldValue: null,
+        newValue: 5,
+        oldDisplay: "Not set",
+        newDisplay: "5%",
+        reason: "Outline lists Assignment 1 at 5%.",
+        proposedBy: "brightspace_sync",
+        sourceIds: [],
+      });
 
       await store.applyBrightspaceSync({
         ...base,
@@ -211,6 +225,7 @@ describe("Brightspace duplicate retirement", () => {
       expect(items.map((a) => a.id)).toEqual(["asmt_bs_1_drop_11"]);
       expect(items[0]).toMatchObject({ notes: "Question 4 was tricky", score: 80, state: "graded" });
       expect(after.tasks.find((t) => t.id === task.id)?.assessmentId).toBe("asmt_bs_1_drop_11");
+      expect((await store.approveChange(change.id)).change.status).toBe("approved");
     } finally {
       await store.close();
     }

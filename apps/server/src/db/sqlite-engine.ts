@@ -1036,6 +1036,13 @@ export class SqliteEngine {
           const target = task.assessmentId ? into.get(task.assessmentId) : undefined;
           if (target) updTask.run(JSON.stringify({ ...task, assessmentId: target }), task.id);
         }
+        const updChange = this.activeDb.prepare("UPDATE changes SET json = ? WHERE id = ?");
+        const pending = this.activeDb.prepare("SELECT json FROM changes WHERE status = 'pending'").all() as Array<{ json: string }>;
+        for (const row of pending) {
+          const change = JSON.parse(row.json) as Change;
+          const target = change.entityType === "assessment" ? into.get(change.entityId) : undefined;
+          if (target) updChange.run(JSON.stringify({ ...change, entityId: target }), change.id);
+        }
       }
       for (const fresh of payload.assessments) {
         const own = prevAssessments.get(fresh.id);
