@@ -5,7 +5,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { pipeline } from "node:stream";
 import { promisify } from "node:util";
-import { crc32, inflate, inflateRaw, inflateRawSync } from "node:zlib";
+import { crc32, inflate, inflateRaw } from "node:zlib";
 import {
   segmentHtmlDocument,
   extractTextFromPdfStream,
@@ -56,8 +56,12 @@ export function resolveBlobPath(dataDir: string, sha256: string): string | null 
 export async function writeBlob(
   dataDir: string,
   bytes: Buffer,
+  precomputedSha256?: string,
 ): Promise<{ sha256: string; byteSize: number; path: string }> {
-  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const sha256 =
+    precomputedSha256 && SHA256_RE.test(precomputedSha256)
+      ? precomputedSha256
+      : createHash("sha256").update(bytes).digest("hex");
   const dir = join(dataDir, "blobs", sha256.slice(0, 2));
   await mkdir(dir, { recursive: true });
   const filePath = join(dir, sha256);
@@ -226,7 +230,7 @@ interface ZipEntry {
 interface ZipReader {
   readonly names: ReadonlyArray<string>;
   /** Returns the UTF-8 text of an entry, or null when missing, encrypted, unsupported, corrupt, or over budget. */
-  readText(name: string): string | null;
+  readText(name: string): Promise<string | null>;
 }
 
 function findEndOfCentralDirectory(bytes: Buffer): number {
@@ -286,7 +290,7 @@ function openZip(bytes: Buffer): ZipReader | null {
   let budget = ZIP_MAX_TOTAL_BYTES;
   return {
     names: [...entries.keys()],
-    readText(name) {
+    async readText(name) {
       const e = entries.get(name);
       if (!e) return null;
       if (e.flags & 0x0001) return null; // encrypted
@@ -306,7 +310,9 @@ function openZip(bytes: Buffer): ZipReader | null {
       } else if (e.method === 8) {
         try {
           // Never trust the stream: refuse to produce more than the declared (already budgeted) size.
-          out = inflateRawSync(raw, { maxOutputLength: Math.max(1, e.uncompressedSize) });
+          out = (await inflateRawAsync(raw, {
+            maxOutputLength: Math.max(1, e.uncompressedSize),
+          })) as Buffer;
         } catch {
           return null;
         }
@@ -429,13 +435,13 @@ function resolvePartTarget(ownerPart: string, target: string): string {
   return parts.join("/");
 }
 
-function readRelationships(
+async function readRelationships(
   zip: ZipReader,
   ownerPart: string,
-): Array<{ id: string; type: string; target: string }> {
+): Promise<Array<{ id: string; type: string; target: string }>> {
   const slash = ownerPart.lastIndexOf("/");
   const relsPath = `${ownerPart.slice(0, slash + 1)}_rels/${ownerPart.slice(slash + 1)}.rels`;
-  const xml = zip.readText(relsPath);
+  const xml = await zip.readText(relsPath);
   if (!xml) return [];
   const out: Array<{ id: string; type: string; target: string }> = [];
   for (const m of xml.matchAll(/<Relationship\b([^>]*)\/?>/g)) {
@@ -451,42 +457,52 @@ function readRelationships(
 }
 
 /** Slide parts in presentation order (`p:sldIdLst`), falling back to numeric `slideN.xml` order. */
-function orderedSlideParts(zip: ZipReader): string[] {
+async function orderedSlideParts(zip: ZipReader): Promise<string[]> {
   const byNumber = zip.names
     .map((name) => ({ name, n: Number(/^ppt\/slides\/slide(\d+)\.xml$/.exec(name)?.[1] ?? NaN) }))
     .filter((s) => Number.isFinite(s.n))
     .sort((a, b) => a.n - b.n)
     .map((s) => s.name);
 
-  const presentation = zip.readText("ppt/presentation.xml");
+  const presentation = await zip.readText("ppt/presentation.xml");
   if (presentation) {
+    const byNumberSet = new Set(byNumber);
     const rels = new Map(
-      readRelationships(zip, "ppt/presentation.xml").map((r) => [r.id, r.target]),
+      (await readRelationships(zip, "ppt/presentation.xml")).map((r) => [r.id, r.target]),
     );
     const ordered: string[] = [];
+    const seen = new Set<string>();
     for (const m of presentation.matchAll(/<p:sldId\b[^>]*\br:id="([^"]+)"/g)) {
       const target = rels.get(m[1]!);
-      if (target && byNumber.includes(target) && !ordered.includes(target)) ordered.push(target);
+      if (target && byNumberSet.has(target) && !seen.has(target)) {
+        seen.add(target);
+        ordered.push(target);
+      }
     }
-    if (ordered.length > 0) return [...ordered, ...byNumber.filter((n) => !ordered.includes(n))];
+    if (ordered.length > 0) return [...ordered, ...byNumber.filter((n) => !seen.has(n))];
   }
   return byNumber;
 }
 
-function extractPptxPages(zip: ZipReader): ExtractedPageDraft[] {
+async function extractPptxPages(
+  zip: ZipReader,
+  signal?: AbortSignal,
+): Promise<ExtractedPageDraft[]> {
   const pages: ExtractedPageDraft[] = [];
-  for (const slidePart of orderedSlideParts(zip).slice(0, PPTX_MAX_SLIDES)) {
+  const slideParts = (await orderedSlideParts(zip)).slice(0, PPTX_MAX_SLIDES);
+  for (const slidePart of slideParts) {
+    if (signal?.aborted) break;
     const n = pages.length + 1;
-    const slideXml = zip.readText(slidePart);
+    const slideXml = await zip.readText(slidePart);
     const body = slideXml ? drawingMlText(slideXml) : "";
 
     // Notes are linked through the slide's relationships; numbering only matches when no .rels part exists.
-    const slideRels = readRelationships(zip, slidePart);
+    const slideRels = await readRelationships(zip, slidePart);
     const notesPart =
       slideRels.length > 0
         ? slideRels.find((r) => r.type.endsWith("/notesSlide"))?.target
         : slidePart.replace(/slides\/slide(\d+)\.xml$/, "notesSlides/notesSlide$1.xml");
-    const notesXml = notesPart ? zip.readText(notesPart) : null;
+    const notesXml = notesPart ? await zip.readText(notesPart) : null;
     const notes = notesXml ? notesSlideText(notesXml) : "";
 
     const textContent = notes ? (body ? `${body}\n\nNotes:\n${notes}` : `Notes:\n${notes}`) : body;
@@ -500,8 +516,8 @@ function extractPptxPages(zip: ZipReader): ExtractedPageDraft[] {
   return pages;
 }
 
-function extractDocxPages(zip: ZipReader): ExtractedPageDraft[] {
-  const xml = zip.readText("word/document.xml");
+async function extractDocxPages(zip: ZipReader): Promise<ExtractedPageDraft[]> {
+  const xml = await zip.readText("word/document.xml");
   if (!xml) return [];
   const text = wordMlText(xml);
   return text ? segmentTextDocument(text) : [];
@@ -541,7 +557,7 @@ export async function extractDocumentPages(
   const pptx = isPptx(lowerMime, lowerName);
   if (pptx || isDocx(lowerMime, lowerName)) {
     const zip = openZip(bytes);
-    const pages = zip ? (pptx ? extractPptxPages(zip) : extractDocxPages(zip)) : [];
+    const pages = zip ? await (pptx ? extractPptxPages(zip, signal) : extractDocxPages(zip)) : [];
     if (pages.length > 0) return { pageCount: pages.length, pages };
     return { pageCount: 1, pages: [{ pageNumber: 1, heading: fileName, textContent: "" }] };
   }
@@ -572,16 +588,21 @@ export function serveBlobHttpRange(
   blobPath: string,
   mimeType: string,
   originHeader?: string,
+  precomputedSize?: number,
 ): void {
   let total: number;
-  try {
-    total = statSync(blobPath).size;
-  } catch {
-    if (!res.headersSent) {
-      res.writeHead(404);
-      res.end();
+  if (precomputedSize !== undefined) {
+    total = precomputedSize;
+  } else {
+    try {
+      total = statSync(blobPath).size;
+    } catch {
+      if (!res.headersSent) {
+        res.writeHead(404);
+        res.end();
+      }
+      return;
     }
-    return;
   }
 
   const { contentType, inline } = normalizeContentTypeForServing(

@@ -157,6 +157,7 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
   };
 
   let deferredRevision: number | null = null;
+  let cachedOrigin: SemesterOrigin | null = null;
   const notifyAnnotation = (op: AnnotationOp) => {
     for (const l of annotationListeners) {
       try {
@@ -166,13 +167,15 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
   };
   const notify = async (revision: number, knownOrigin?: SemesterOrigin) => {
     if (deferredRevision !== null && revision >= deferredRevision) deferredRevision = null;
+    if (knownOrigin) cachedOrigin = knownOrigin;
     if (closed || listeners.size === 0) return;
     let origin: SemesterOrigin;
-    if (knownOrigin) {
-      origin = knownOrigin;
+    if (cachedOrigin) {
+      origin = cachedOrigin;
     } else {
       try {
         origin = await call<SemesterOrigin>("getOrigin");
+        cachedOrigin = origin;
       } catch {
         return;
       }
@@ -187,8 +190,17 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
   };
 
   return {
-    getOrigin: () => call("getOrigin"),
-    getSemester: () => call("getSemester"),
+    async getOrigin() {
+      if (cachedOrigin) return cachedOrigin;
+      const origin = await call<SemesterOrigin>("getOrigin");
+      cachedOrigin = origin;
+      return origin;
+    },
+    async getSemester() {
+      const sem = await call<Awaited<ReturnType<SemesterStore["getSemester"]>>>("getSemester");
+      cachedOrigin = sem.origin;
+      return sem;
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => {
@@ -306,7 +318,7 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
         "applyBrightspaceSync",
         payload,
       );
-      void notify(res.revision);
+      void notify(res.revision, "real");
       return { coursesSynced: res.coursesSynced, changesProposed: res.changesProposed };
     },
     async applySisSync(payload) {
@@ -316,7 +328,7 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
         transcriptCoursesSynced: number;
         revision: number;
       }>("applySisSync", payload);
-      void notify(res.revision);
+      void notify(res.revision, "real");
       return {
         meetingsSynced: res.meetingsSynced,
         examsSynced: res.examsSynced,
@@ -325,17 +337,17 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
     },
     async applyAuditSync(payload) {
       const res = await call<{ revision: number }>("applyAuditSync", payload);
-      void notify(res.revision);
+      void notify(res.revision, "real");
     },
 
     async loadDemo() {
       const semester = await call<Awaited<ReturnType<SemesterStore["loadDemo"]>>>("loadDemo");
-      void notify(semester.revision);
+      void notify(semester.revision, semester.origin);
       return semester;
     },
     async clearDemo() {
       const semester = await call<Awaited<ReturnType<SemesterStore["clearDemo"]>>>("clearDemo");
-      void notify(semester.revision);
+      void notify(semester.revision, semester.origin);
       return semester;
     },
 
@@ -343,7 +355,7 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
     updateSettings: (patch) => call("updateSettings", patch),
     async wipeAll() {
       await call("wipeAll");
-      void notify(1);
+      void notify(1, "real");
     },
 
     getProviderMeta: (id) => call("getProviderMeta", id),

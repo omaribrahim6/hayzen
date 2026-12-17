@@ -194,7 +194,7 @@ async function runImportLocalMaterial(
   // Extract before writing blob so extraction failure doesn't orphan files on disk.
   const { pageCount, pages } = await extractDocumentPages(bytes, mimeType, safeFileName, signal);
   if (signal.aborted) throw new HayzenRpcError("Unavailable", "Import cancelled.");
-  const { byteSize } = await writeBlob(dataDir, bytes);
+  const { byteSize } = await writeBlob(dataDir, bytes, sha256);
   if (signal.aborted) throw new HayzenRpcError("Unavailable", "Import cancelled.");
   const cleanTitle = (input.title?.trim() || safeFileName.replace(/\.[^.]+$/, "")).slice(0, 300);
 

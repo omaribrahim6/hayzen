@@ -1,56 +1,59 @@
-import { recordStudyAnswer } from "@hayzen/core";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import {
-  type CategoryId,
-  AppSettingsSchema,
   AssessmentSchema,
   CourseSyllabusSchema,
   DueAtSchema,
   ExamEventSchema,
-  type MaterialId,
-  HayzenRpcError,
-  type AiProviderId,
-  type Announcement,
-  type AppSettings,
-  type AppSettingsPatch,
-  type Assessment,
-  type AssessmentId,
-  type AssessmentKind,
-  type AssessmentState,
-  type Change,
-  type ChangeId,
-  type ChatMessage,
-  type ChatThread,
-  type ChatThreadDetail,
-  type ClassMeeting,
-  type Connection,
-  type Course,
-  type CourseColor,
-  type CourseGradingRules,
-  type CourseId,
-  type CourseMaterial,
-  type DegreeAuditSummary,
-  type DueAt,
-  type ExamEvent,
-  type MessageId,
-  type Receipt,
-  type ReceiptId,
-  type SemesterOrigin,
-  type SemesterView,
-  type Source,
-  type SourceId,
-  type StudentHold,
-  type StudentProfile,
-  type Task,
-  type TaskId,
-  type ThreadId,
-  type TranscriptCourse,
-  type UniversityId,
+} from "@hayzen/contracts/domain";
+import { HayzenRpcError } from "@hayzen/contracts/protocol";
+import { AppSettingsSchema } from "@hayzen/contracts/settings";
+import type {
+  AiProviderId,
+  Announcement,
+  AppSettings,
+  AppSettingsPatch,
+  Assessment,
+  AssessmentId,
+  AssessmentKind,
+  AssessmentState,
+  CategoryId,
+  Change,
+  ChangeId,
+  ChatMessage,
+  ChatThread,
+  ChatThreadDetail,
+  ClassMeeting,
+  Connection,
+  Course,
+  CourseColor,
+  CourseGradingRules,
+  CourseId,
+  CourseMaterial,
+  DegreeAuditSummary,
+  DueAt,
+  ExamEvent,
+  MaterialId,
+  MessageId,
+  Receipt,
+  ReceiptId,
+  SemesterOrigin,
+  SemesterView,
+  Source,
+  SourceId,
+  StudentHold,
+  StudentProfile,
+  Task,
+  TaskId,
+  ThreadId,
+  TranscriptCourse,
+  UniversityId,
 } from "@hayzen/contracts";
-import { createDemoSemester, mergeSyncedAssessment } from "@hayzen/core";
+import { createDemoSemester } from "@hayzen/core/demo";
+import { mergeSyncedAssessment } from "@hayzen/core/lms-activity";
+import { recordStudyAnswer } from "@hayzen/core/study";
 import type { ProposeChangeInput } from "../interfaces.js";
 import { configureSqliteDatabase, migrateSqliteDatabase } from "./schema.js";
 import * as matOps from "./materials-ops.js";
@@ -90,6 +93,7 @@ export class SqliteEngine {
   private readonly stmtCache = new WeakMap<DatabaseSync, Map<string, StatementSync>>();
   private cachedSettings: AppSettings | null = null;
   private cachedSemester: SemesterView | null = null;
+  private cachedRevision: number | null = null;
 
   constructor(dataDir: string) {
     this.dataDir = dataDir;
@@ -143,6 +147,7 @@ export class SqliteEngine {
   private switchOrigin(next: SemesterOrigin, persistMeta = true): void {
     if (this.origin === next) return;
     this.cachedSemester = null;
+    this.cachedRevision = null;
     this.stmtCache.delete(this.activeDb);
     this.activeDb.close();
     this.origin = next;
@@ -150,6 +155,24 @@ export class SqliteEngine {
       this.setMeta(this.configDb, "active_origin", next);
     }
     this.activeDb = this.openOriginDb(next);
+  }
+
+  private runTx<T>(fn: () => T): T {
+    this.activeDb.exec("BEGIN IMMEDIATE;");
+    try {
+      const result = fn();
+      this.activeDb.exec("COMMIT;");
+      return result;
+    } catch (err) {
+      this.cachedSemester = null;
+      this.cachedRevision = null;
+      try {
+        this.activeDb.exec("ROLLBACK;");
+      } catch {
+        // Already rolled back
+      }
+      throw err;
+    }
   }
 
   /**
@@ -171,6 +194,7 @@ export class SqliteEngine {
       return result;
     } catch (err) {
       this.cachedSemester = null;
+      this.cachedRevision = null;
       try {
         this.activeDb.exec("ROLLBACK;");
       } catch {
@@ -206,14 +230,20 @@ export class SqliteEngine {
 
   private bumpRevision(): number {
     this.cachedSemester = null;
-    const current = Number(this.getMeta(this.activeDb, "revision") ?? "0");
+    const current =
+      this.cachedRevision ?? Number(this.getMeta(this.activeDb, "revision") ?? "0");
     const next = current + 1;
     this.setMeta(this.activeDb, "revision", String(next));
+    this.cachedRevision = next;
     return next;
   }
 
   private getRevision(): number {
-    return Number(this.getMeta(this.activeDb, "revision") ?? "1");
+    if (this.cachedRevision !== null) return this.cachedRevision;
+    const raw = this.getMeta(this.activeDb, "revision");
+    const rev = raw !== null ? Number(raw) : 1;
+    this.cachedRevision = rev;
+    return rev;
   }
 
   private readAllJson<T>(table: string, orderBy = "rowid ASC"): T[] {
@@ -228,6 +258,7 @@ export class SqliteEngine {
 
   private seedSemester(db: DatabaseSync, semester: SemesterView): void {
     this.cachedSemester = null;
+    this.cachedRevision = null;
     db.exec("BEGIN IMMEDIATE;");
     try {
       for (const tbl of [
@@ -391,22 +422,25 @@ export class SqliteEngine {
     instructor?: string | undefined;
     grading?: CourseGradingRules | undefined;
   }): { course: Course; revision: number } {
-    const row = this.activeDb.prepare("SELECT json FROM courses WHERE id = ?").get(input.id) as
-      | { json: string }
-      | undefined;
-    if (!row) throw new HayzenRpcError("NotFound", `Course ${input.id} not found.`);
-    const existing = JSON.parse(row.json) as Course;
-    const updated: Course = {
-      ...existing,
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.color !== undefined ? { color: input.color } : {}),
-      ...(input.instructor !== undefined ? { instructor: input.instructor } : {}),
-      ...(input.grading !== undefined ? { grading: input.grading } : {}),
-    };
-    this.activeDb
-      .prepare("UPDATE courses SET json = ? WHERE id = ?")
-      .run(JSON.stringify(updated), updated.id);
-    return { course: updated, revision: this.bumpRevision() };
+    return this.runTx(() => {
+      const row = this.stmt(this.activeDb, "SELECT json FROM courses WHERE id = ?").get(
+        input.id,
+      ) as { json: string } | undefined;
+      if (!row) throw new HayzenRpcError("NotFound", `Course ${input.id} not found.`);
+      const existing = JSON.parse(row.json) as Course;
+      const updated: Course = {
+        ...existing,
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.color !== undefined ? { color: input.color } : {}),
+        ...(input.instructor !== undefined ? { instructor: input.instructor } : {}),
+        ...(input.grading !== undefined ? { grading: input.grading } : {}),
+      };
+      this.stmt(this.activeDb, "UPDATE courses SET json = ? WHERE id = ?").run(
+        JSON.stringify(updated),
+        updated.id,
+      );
+      return { course: updated, revision: this.bumpRevision() };
+    });
   }
 
   createAssessment(input: {
@@ -418,30 +452,33 @@ export class SqliteEngine {
     notes?: string | undefined;
     categoryId?: CategoryId | undefined;
   }): { assessment: Assessment; revision: number } {
-    const courseRow = this.activeDb
-      .prepare("SELECT json FROM courses WHERE id = ?")
-      .get(input.courseId) as { json: string } | undefined;
-    if (!courseRow) throw new HayzenRpcError("NotFound", `Course ${input.courseId} not found.`);
-    if (input.categoryId !== undefined)
-      this.assertCategory(JSON.parse(courseRow.json) as Course, input.categoryId);
+    return this.runTx(() => {
+      const courseRow = this.stmt(this.activeDb, "SELECT json FROM courses WHERE id = ?").get(
+        input.courseId,
+      ) as { json: string } | undefined;
+      if (!courseRow) throw new HayzenRpcError("NotFound", `Course ${input.courseId} not found.`);
+      if (input.categoryId !== undefined)
+        this.assertCategory(JSON.parse(courseRow.json) as Course, input.categoryId);
 
-    const assessment: Assessment = {
-      id: `asmt_${randomUUID().slice(0, 12)}` as AssessmentId,
-      courseId: input.courseId,
-      title: input.title,
-      kind: input.kind,
-      ...(input.due !== undefined ? { due: input.due } : {}),
-      weight: input.weight,
-      score: null,
-      state: "upcoming",
-      ...(input.notes !== undefined ? { notes: input.notes } : {}),
-      ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
-      sourceIds: [],
-    };
-    this.activeDb
-      .prepare("INSERT INTO assessments (id, course_id, json) VALUES (?, ?, ?)")
-      .run(assessment.id, assessment.courseId, JSON.stringify(assessment));
-    return { assessment, revision: this.bumpRevision() };
+      const assessment: Assessment = {
+        id: `asmt_${randomUUID().slice(0, 12)}` as AssessmentId,
+        courseId: input.courseId,
+        title: input.title,
+        kind: input.kind,
+        ...(input.due !== undefined ? { due: input.due } : {}),
+        weight: input.weight,
+        score: null,
+        state: "upcoming",
+        ...(input.notes !== undefined ? { notes: input.notes } : {}),
+        ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
+        sourceIds: [],
+      };
+      this.stmt(
+        this.activeDb,
+        "INSERT INTO assessments (id, course_id, json) VALUES (?, ?, ?)",
+      ).run(assessment.id, assessment.courseId, JSON.stringify(assessment));
+      return { assessment, revision: this.bumpRevision() };
+    });
   }
 
   updateAssessment(input: {
@@ -455,41 +492,44 @@ export class SqliteEngine {
     notes?: string | undefined;
     categoryId?: CategoryId | undefined;
   }): { assessment: Assessment; revision: number } {
-    const row = this.activeDb.prepare("SELECT json FROM assessments WHERE id = ?").get(input.id) as
-      | { json: string }
-      | undefined;
-    if (!row) throw new HayzenRpcError("NotFound", `Assessment ${input.id} not found.`);
-    const existing = JSON.parse(row.json) as Assessment;
-    if (input.categoryId !== undefined) {
-      const courseRow = this.activeDb
-        .prepare("SELECT json FROM courses WHERE id = ?")
-        .get(existing.courseId) as { json: string } | undefined;
-      if (courseRow) this.assertCategory(JSON.parse(courseRow.json) as Course, input.categoryId);
-    }
-    const next: Assessment = {
-      ...existing,
-      ...(input.title !== undefined ? { title: input.title } : {}),
-      ...(input.kind !== undefined ? { kind: input.kind } : {}),
-      ...(input.weight !== undefined ? { weight: input.weight } : {}),
-      ...(input.score !== undefined ? { score: input.score } : {}),
-      ...(input.state !== undefined ? { state: input.state } : {}),
-      ...(input.notes !== undefined ? { notes: input.notes } : {}),
-      ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
-    };
-    if (input.due === null) {
-      delete (next as { due?: DueAt }).due;
-    } else if (input.due !== undefined) {
-      next.due = input.due;
-    }
-    if (input.score !== undefined && input.score !== null && input.state === undefined) {
-      next.state = "graded";
-    } else if (input.score === null && input.state === undefined && existing.state === "graded") {
-      next.state = "upcoming";
-    }
-    this.activeDb
-      .prepare("UPDATE assessments SET json = ? WHERE id = ?")
-      .run(JSON.stringify(next), next.id);
-    return { assessment: next, revision: this.bumpRevision() };
+    return this.runTx(() => {
+      const row = this.stmt(this.activeDb, "SELECT json FROM assessments WHERE id = ?").get(
+        input.id,
+      ) as { json: string } | undefined;
+      if (!row) throw new HayzenRpcError("NotFound", `Assessment ${input.id} not found.`);
+      const existing = JSON.parse(row.json) as Assessment;
+      if (input.categoryId !== undefined) {
+        const courseRow = this.stmt(this.activeDb, "SELECT json FROM courses WHERE id = ?").get(
+          existing.courseId,
+        ) as { json: string } | undefined;
+        if (courseRow) this.assertCategory(JSON.parse(courseRow.json) as Course, input.categoryId);
+      }
+      const next: Assessment = {
+        ...existing,
+        ...(input.title !== undefined ? { title: input.title } : {}),
+        ...(input.kind !== undefined ? { kind: input.kind } : {}),
+        ...(input.weight !== undefined ? { weight: input.weight } : {}),
+        ...(input.score !== undefined ? { score: input.score } : {}),
+        ...(input.state !== undefined ? { state: input.state } : {}),
+        ...(input.notes !== undefined ? { notes: input.notes } : {}),
+        ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
+      };
+      if (input.due === null) {
+        delete (next as { due?: DueAt }).due;
+      } else if (input.due !== undefined) {
+        next.due = input.due;
+      }
+      if (input.score !== undefined && input.score !== null && input.state === undefined) {
+        next.state = "graded";
+      } else if (input.score === null && input.state === undefined && existing.state === "graded") {
+        next.state = "upcoming";
+      }
+      this.stmt(this.activeDb, "UPDATE assessments SET json = ? WHERE id = ?").run(
+        JSON.stringify(next),
+        next.id,
+      );
+      return { assessment: next, revision: this.bumpRevision() };
+    });
   }
 
   private assertCategory(course: Course, categoryId: CategoryId): void {
@@ -500,19 +540,21 @@ export class SqliteEngine {
 
   /** Removes an assessment the student added by hand. Synced ones would just come back. */
   deleteAssessment(id: AssessmentId): { deleted: boolean; revision: number } {
-    const row = this.activeDb.prepare("SELECT json FROM assessments WHERE id = ?").get(id) as
-      | { json: string }
-      | undefined;
-    if (!row) return { deleted: false, revision: this.getRevision() };
-    const existing = JSON.parse(row.json) as Assessment;
-    if (existing.brightspaceKey || existing.sourceIds.length > 0) {
-      throw new HayzenRpcError(
-        "Invalid",
-        "This assessment comes from your university and would return on the next sync. Mark it excused instead.",
-      );
-    }
-    this.activeDb.prepare("DELETE FROM assessments WHERE id = ?").run(id);
-    return { deleted: true, revision: this.bumpRevision() };
+    return this.runTx(() => {
+      const row = this.stmt(this.activeDb, "SELECT json FROM assessments WHERE id = ?").get(id) as
+        | { json: string }
+        | undefined;
+      if (!row) return { deleted: false, revision: this.getRevision() };
+      const existing = JSON.parse(row.json) as Assessment;
+      if (existing.brightspaceKey || existing.sourceIds.length > 0) {
+        throw new HayzenRpcError(
+          "Invalid",
+          "This assessment comes from your university and would return on the next sync. Mark it excused instead.",
+        );
+      }
+      this.stmt(this.activeDb, "DELETE FROM assessments WHERE id = ?").run(id);
+      return { deleted: true, revision: this.bumpRevision() };
+    });
   }
 
   createTask(input: {
@@ -521,40 +563,48 @@ export class SqliteEngine {
     assessmentId?: AssessmentId | undefined;
     due?: DueAt | undefined;
   }): { task: Task; revision: number } {
-    const task: Task = {
-      id: `task_${randomUUID().slice(0, 12)}` as TaskId,
-      title: input.title,
-      ...(input.courseId !== undefined ? { courseId: input.courseId } : {}),
-      ...(input.assessmentId !== undefined ? { assessmentId: input.assessmentId } : {}),
-      ...(input.due !== undefined ? { due: input.due } : {}),
-      done: false,
-      createdAt: new Date().toISOString(),
-    };
-    this.activeDb
-      .prepare("INSERT INTO tasks (id, done, json) VALUES (?, ?, ?)")
-      .run(task.id, 0, JSON.stringify(task));
-    return { task, revision: this.bumpRevision() };
+    return this.runTx(() => {
+      const task: Task = {
+        id: `task_${randomUUID().slice(0, 12)}` as TaskId,
+        title: input.title,
+        ...(input.courseId !== undefined ? { courseId: input.courseId } : {}),
+        ...(input.assessmentId !== undefined ? { assessmentId: input.assessmentId } : {}),
+        ...(input.due !== undefined ? { due: input.due } : {}),
+        done: false,
+        createdAt: new Date().toISOString(),
+      };
+      this.stmt(this.activeDb, "INSERT INTO tasks (id, done, json) VALUES (?, ?, ?)").run(
+        task.id,
+        0,
+        JSON.stringify(task),
+      );
+      return { task, revision: this.bumpRevision() };
+    });
   }
 
   toggleTask(id: TaskId, done?: boolean): { task: Task; revision: number } {
-    const row = this.activeDb.prepare("SELECT json FROM tasks WHERE id = ?").get(id) as
-      | { json: string }
-      | undefined;
-    if (!row) throw new HayzenRpcError("NotFound", `Task ${id} not found.`);
-    const existing = JSON.parse(row.json) as Task;
-    const nextDone = done ?? !existing.done;
-    const updated: Task = {
-      ...existing,
-      done: nextDone,
-      ...(nextDone ? { completedAt: new Date().toISOString() } : {}),
-    };
-    if (!nextDone) {
-      delete (updated as { completedAt?: string }).completedAt;
-    }
-    this.activeDb
-      .prepare("UPDATE tasks SET done = ?, json = ? WHERE id = ?")
-      .run(nextDone ? 1 : 0, JSON.stringify(updated), updated.id);
-    return { task: updated, revision: this.bumpRevision() };
+    return this.runTx(() => {
+      const row = this.stmt(this.activeDb, "SELECT json FROM tasks WHERE id = ?").get(id) as
+        | { json: string }
+        | undefined;
+      if (!row) throw new HayzenRpcError("NotFound", `Task ${id} not found.`);
+      const existing = JSON.parse(row.json) as Task;
+      const nextDone = done ?? !existing.done;
+      const updated: Task = {
+        ...existing,
+        done: nextDone,
+        ...(nextDone ? { completedAt: new Date().toISOString() } : {}),
+      };
+      if (!nextDone) {
+        delete (updated as { completedAt?: string }).completedAt;
+      }
+      this.stmt(this.activeDb, "UPDATE tasks SET done = ?, json = ? WHERE id = ?").run(
+        nextDone ? 1 : 0,
+        JSON.stringify(updated),
+        updated.id,
+      );
+      return { task: updated, revision: this.bumpRevision() };
+    });
   }
 
   updateTask(input: {
@@ -563,37 +613,42 @@ export class SqliteEngine {
     courseId?: CourseId | null | undefined;
     due?: DueAt | null | undefined;
   }): { task: Task; revision: number } {
-    const row = this.activeDb.prepare("SELECT json FROM tasks WHERE id = ?").get(input.id) as
-      | { json: string }
-      | undefined;
-    if (!row) throw new HayzenRpcError("NotFound", `Task ${input.id} not found.`);
-    const next: Task = { ...(JSON.parse(row.json) as Task) };
-    if (input.title !== undefined) next.title = input.title;
-    if (input.courseId === null) delete (next as { courseId?: CourseId }).courseId;
-    else if (input.courseId !== undefined) {
-      const courseExists = this.activeDb
-        .prepare("SELECT 1 FROM courses WHERE id = ?")
-        .get(input.courseId);
-      if (!courseExists)
-        throw new HayzenRpcError("NotFound", `Course ${input.courseId} not found.`);
-      next.courseId = input.courseId;
-    }
-    if (input.due === null) delete (next as { due?: DueAt }).due;
-    else if (input.due !== undefined) next.due = input.due;
-    this.activeDb
-      .prepare("UPDATE tasks SET json = ? WHERE id = ?")
-      .run(JSON.stringify(next), next.id);
-    return { task: next, revision: this.bumpRevision() };
+    return this.runTx(() => {
+      const row = this.stmt(this.activeDb, "SELECT json FROM tasks WHERE id = ?").get(input.id) as
+        | { json: string }
+        | undefined;
+      if (!row) throw new HayzenRpcError("NotFound", `Task ${input.id} not found.`);
+      const next: Task = { ...(JSON.parse(row.json) as Task) };
+      if (input.title !== undefined) next.title = input.title;
+      if (input.courseId === null) delete (next as { courseId?: CourseId }).courseId;
+      else if (input.courseId !== undefined) {
+        const courseExists = this.stmt(this.activeDb, "SELECT 1 FROM courses WHERE id = ?").get(
+          input.courseId,
+        );
+        if (!courseExists)
+          throw new HayzenRpcError("NotFound", `Course ${input.courseId} not found.`);
+        next.courseId = input.courseId;
+      }
+      if (input.due === null) delete (next as { due?: DueAt }).due;
+      else if (input.due !== undefined) next.due = input.due;
+      this.stmt(this.activeDb, "UPDATE tasks SET json = ? WHERE id = ?").run(
+        JSON.stringify(next),
+        next.id,
+      );
+      return { task: next, revision: this.bumpRevision() };
+    });
   }
 
   deleteTask(id: TaskId): { deleted: boolean; revision: number } {
-    const res = this.activeDb.prepare("DELETE FROM tasks WHERE id = ?").run(id);
-    const deleted = Number(res.changes) > 0;
-    return { deleted, revision: deleted ? this.bumpRevision() : this.getRevision() };
+    return this.runTx(() => {
+      const res = this.stmt(this.activeDb, "DELETE FROM tasks WHERE id = ?").run(id);
+      const deleted = Number(res.changes) > 0;
+      return { deleted, revision: deleted ? this.bumpRevision() : this.getRevision() };
+    });
   }
 
   getSource(id: SourceId): Source | null {
-    const row = this.activeDb.prepare("SELECT json FROM sources WHERE id = ?").get(id) as
+    const row = this.stmt(this.activeDb, "SELECT json FROM sources WHERE id = ?").get(id) as
       | { json: string }
       | undefined;
     return row ? (JSON.parse(row.json) as Source) : null;
@@ -1040,12 +1095,13 @@ export class SqliteEngine {
   }
 
   saveConnection(connection: Connection): { connection: Connection; revision: number } {
-    this.activeDb
-      .prepare(
+    return this.runTx(() => {
+      this.stmt(
+        this.activeDb,
         "INSERT INTO connections (provider, json) VALUES (?, ?) ON CONFLICT(provider) DO UPDATE SET json = excluded.json",
-      )
-      .run(connection.provider, JSON.stringify(connection));
-    return { connection, revision: this.bumpRevision() };
+      ).run(connection.provider, JSON.stringify(connection));
+      return { connection, revision: this.bumpRevision() };
+    });
   }
 
   applyBrightspaceSync(payload: {
@@ -1072,8 +1128,9 @@ export class SqliteEngine {
         const delCourseAsmts = this.activeDb.prepare(
           "DELETE FROM assessments WHERE course_id = ? AND id LIKE 'asmt_bs_%'",
         );
-        const delCourseMatsFts = this.activeDb.prepare(
-          "DELETE FROM material_chunks_fts WHERE course_id = ?",
+        const delCourseMatsFts = this.stmt(
+          this.activeDb,
+          "DELETE FROM material_chunks_fts WHERE rowid IN (SELECT mp.rowid FROM material_pages mp JOIN materials m ON m.id = mp.material_id WHERE m.course_id = ? AND m.id LIKE 'mat_bs_%')",
         );
         const delCourseMats = this.activeDb.prepare(
           "DELETE FROM materials WHERE course_id = ? AND id LIKE 'mat_bs_%'",
@@ -1215,8 +1272,17 @@ export class SqliteEngine {
       }
 
       if (payload.materials && payload.materials.length > 0) {
-        const getMat = this.activeDb.prepare("SELECT json FROM materials WHERE id = ?");
-        const insMat = this.activeDb.prepare(
+        const getMat = this.stmt(this.activeDb, "SELECT json FROM materials WHERE id = ?");
+        const delMatFts = this.stmt(
+          this.activeDb,
+          "DELETE FROM material_chunks_fts WHERE rowid IN (SELECT rowid FROM material_pages WHERE material_id = ?)",
+        );
+        const delMatPages = this.stmt(
+          this.activeDb,
+          "DELETE FROM material_pages WHERE material_id = ?",
+        );
+        const insMat = this.stmt(
+          this.activeDb,
           `INSERT INTO materials (id, course_id, sha256, updated_at, json)
            VALUES (?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
@@ -1232,10 +1298,18 @@ export class SqliteEngine {
             mat.remoteModifiedAt && mat.remoteModifiedAt !== existing?.remoteModifiedAt;
           const rawHtml = existing?.mimeType === "text/html" && !existing.htmlIndexed;
           if (existing?.downloadState === "indexed" && !changed && !rawHtml) {
+            const nextCourseId = mat.courseId ?? existing.courseId;
+            if (
+              nextCourseId === existing.courseId &&
+              mat.modulePath === existing.modulePath &&
+              mat.title === existing.title
+            ) {
+              continue;
+            }
             // Preserve already-downloaded/indexed local copy while updating metadata
             const updated: CourseMaterial = {
               ...existing,
-              courseId: mat.courseId ?? existing.courseId,
+              courseId: nextCourseId,
               modulePath: mat.modulePath,
               title: mat.title,
             };
@@ -1248,10 +1322,8 @@ export class SqliteEngine {
             );
           } else {
             if (existing?.downloadState === "indexed") {
-              this.activeDb.prepare("DELETE FROM material_pages WHERE material_id = ?").run(mat.id);
-              this.activeDb
-                .prepare("DELETE FROM material_chunks_fts WHERE material_id = ?")
-                .run(mat.id);
+              delMatFts.run(mat.id);
+              delMatPages.run(mat.id);
             }
             insMat.run(
               mat.id,
@@ -1544,6 +1616,7 @@ export class SqliteEngine {
   wipeAll(): void {
     this.cachedSettings = null;
     this.cachedSemester = null;
+    this.cachedRevision = null;
     this.stmtCache.delete(this.activeDb);
     this.activeDb.close();
     for (const base of ["demo.db", "hayzen.db"]) {
@@ -1832,16 +1905,10 @@ export class SqliteEngine {
     return matOps.listAnnotationsDb(this.activeDb, filter);
   }
   upsertAnnotation(input: Parameters<typeof matOps.upsertAnnotationDb>[2]) {
-    return matOps.upsertAnnotationDb(this.activeDb, () => this.bumpRevision(), input);
+    return matOps.upsertAnnotationDb(this.activeDb, () => this.getRevision(), input);
   }
-  deleteAnnotation(id: Parameters<typeof matOps.deleteAnnotationDb>[3], deviceId?: string) {
-    return matOps.deleteAnnotationDb(
-      this.activeDb,
-      () => this.bumpRevision(),
-      () => this.getRevision(),
-      id,
-      deviceId,
-    );
+  deleteAnnotation(id: Parameters<typeof matOps.deleteAnnotationDb>[2], deviceId?: string) {
+    return matOps.deleteAnnotationDb(this.activeDb, () => this.getRevision(), id, deviceId);
   }
   listAnnotationOps(
     sinceSeq?: number,

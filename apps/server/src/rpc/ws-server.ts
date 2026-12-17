@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import {
@@ -238,12 +238,21 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     readonly url: string;
   }
 
+  let cachedLanAddrs: { at: number; list: ReturnType<typeof listRankedLanAddresses> } | null = null;
+  const getLanAddresses = () => {
+    const now = Date.now();
+    if (cachedLanAddrs && now - cachedLanAddrs.at < 5_000) return cachedLanAddrs.list;
+    const list = listRankedLanAddresses();
+    cachedLanAddrs = { at: now, list };
+    return list;
+  };
+
   const rankedLanTargets = (): LanTarget[] => {
     if (!lanActive()) return [];
     const port = activeLanPort();
     if (!port) return [];
     if (lanServer || listenHost === "0.0.0.0" || listenHost === "::") {
-      return listRankedLanAddresses().map((entry) => ({
+      return getLanAddresses().map((entry) => ({
         ...entry,
         url: `http://${entry.address}:${port}`,
       }));
@@ -251,6 +260,15 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     const hostFmt = listenHost.includes(":") ? `[${listenHost}]` : listenHost;
     return [{ address: listenHost, label: "LAN", kind: "other", url: `http://${hostFmt}:${port}` }];
   };
+
+  type CachedBlobMeta = { readonly blobPath: string; readonly mimeType: string; readonly size: number };
+  const blobMetaCache = new Map<string, CachedBlobMeta>();
+  const wireSemesterCache: { key: string; value: unknown } = { key: "", value: null };
+  const unsubCache = deps.store.subscribe(() => {
+    blobMetaCache.clear();
+    wireSemesterCache.key = "";
+    wireSemesterCache.value = null;
+  });
 
   const lanUrls = (): string[] => rankedLanTargets().map((t) => t.url);
 
@@ -575,7 +593,8 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     }
     if (url.pathname.startsWith("/files/") && (req.method === "GET" || req.method === "HEAD")) {
       const origin = req.headers.origin;
-      if (origin && !isTrustedBrowserOrigin(origin, req)) {
+      const trustedOrigin = origin ? isTrustedBrowserOrigin(origin, req) : false;
+      if (origin && !trustedOrigin) {
         res.writeHead(403, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: "Forbidden origin" }));
         return;
@@ -586,13 +605,18 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
         return;
       }
       const sha256 = url.pathname.slice("/files/".length).trim();
+      const corsOrigin = trustedOrigin ? origin : undefined;
+      const cached = blobMetaCache.get(sha256);
+      if (cached) {
+        serveBlobHttpRange(req, res, cached.blobPath, cached.mimeType, corsOrigin, cached.size);
+        return;
+      }
       const blobPath = deps.dataDir ? resolveBlobPath(deps.dataDir, sha256) : null;
       if (!blobPath) {
         res.writeHead(404);
         res.end();
         return;
       }
-      const corsOrigin = origin && isTrustedBrowserOrigin(origin, req) ? origin : undefined;
       void deps.store
         .getMaterialBySha256(sha256)
         .then((mat) => {
@@ -601,7 +625,15 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
             res.end();
             return;
           }
-          serveBlobHttpRange(req, res, blobPath, mat.mimeType, corsOrigin);
+          let size: number | undefined;
+          try {
+            size = statSync(blobPath).size;
+            if (blobMetaCache.size >= 128) blobMetaCache.clear();
+            blobMetaCache.set(sha256, { blobPath, mimeType: mat.mimeType, size });
+          } catch {
+            // Serve path will return 404 if file disappeared
+          }
+          serveBlobHttpRange(req, res, blobPath, mat.mimeType, corsOrigin, size);
         })
         .catch(() => {
           if (!res.headersSent) {
@@ -1022,6 +1054,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           dropSocket,
           cancelPrefetch,
           schedulePrefetch,
+          wireSemesterCache,
         });
         if (
           deps.analytics?.enabled &&
@@ -1076,6 +1109,8 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     getLanPort: () => activeLanPort() || null,
     isLanEnabled: lanActive,
     async close() {
+      unsubCache();
+      blobMetaCache.clear();
       await cancelPrefetch();
       await lanTransition;
       // Upgraded sockets keep http.Server.close() waiting, so end them before closing either listener.
@@ -1100,6 +1135,7 @@ async function dispatchUnary(
     readonly dropSocket: (ws: WebSocket, code: number, reason: string) => void;
     readonly cancelPrefetch: () => Promise<void>;
     readonly schedulePrefetch: (requested: UniversityId | undefined) => void;
+    readonly wireSemesterCache: { key: string; value: unknown };
   },
 ): Promise<unknown> {
   const { store, secrets, brightspace, bridge, ai, version } = ctx.deps;
@@ -1120,7 +1156,20 @@ async function dispatchUnary(
     case "semester.get": {
       const semester = await store.getSemester();
       ctx.deps.analytics?.campuses(semester.origin, semester.connections);
-      return semester;
+      const key = `${semester.origin}:${semester.revision}`;
+      if (ctx.wireSemesterCache.key === key && ctx.wireSemesterCache.value) {
+        return ctx.wireSemesterCache.value;
+      }
+      // Strip multi-KB `fullText` from sources over the wire; `EvidencePanel` lazy-loads it via `source.get`.
+      const slimSources = semester.sources.map((s) => {
+        if (s.fullText === undefined) return s;
+        const { fullText: _ft, ...rest } = s;
+        return rest;
+      });
+      const wireSemester = { ...semester, sources: slimSources };
+      ctx.wireSemesterCache.key = key;
+      ctx.wireSemesterCache.value = wireSemester;
+      return wireSemester;
     }
 
     case "course.update":

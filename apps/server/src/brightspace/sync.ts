@@ -93,6 +93,8 @@ export function createBrightspaceService(deps: {
 }): BrightspaceService {
   const lock = new KeyedLock();
   const progressListeners = new Set<(event: SyncProgressEvent) => void>();
+  const versionsCache = new Map<UniversityId, { lp: string; le: string; at: number }>();
+  const VERSIONS_TTL_MS = 60 * 60 * 1000;
   let activeOperations = 0;
 
   const emit = (event: SyncProgressEvent) => {
@@ -413,6 +415,8 @@ export function createBrightspaceService(deps: {
 
         let requestCount = 0;
         let requestLimit = REQUEST_LIMIT;
+        const MIN_D2L_SPACING_MS = 50;
+        let nextSlotAt = 0;
         const getD2l = async (path: string, optional = false): Promise<unknown> => {
           if (signal?.aborted) throw new HayzenRpcError("Unavailable", "Sync cancelled.");
           if (!ALLOWED_D2L_PATH.test(path)) {
@@ -421,8 +425,13 @@ export function createBrightspaceService(deps: {
           if (++requestCount > requestLimit) {
             throw new HayzenRpcError("Unavailable", "Reached per-sync Brightspace request cap.");
           }
-          // Polite pacing so campus Brightspace never rate-limits the student
-          await new Promise((r) => setTimeout(r, 250));
+          // Polite minimum spacing so campus Brightspace never rate-limits without adding fixed sleep on top of slow RTTs.
+          const nowMs = Date.now();
+          const waitMs = Math.max(0, nextSlotAt - nowMs);
+          nextSlotAt = Math.max(nowMs, nextSlotAt) + MIN_D2L_SPACING_MS;
+          if (waitMs > 0) {
+            await new Promise((r) => setTimeout(r, waitMs));
+          }
           const res = await deps.bridge!.fetchJson(universityId, path, signal);
           if (res.redirectedToSso || res.status === 401 || (res.status === 200 && !res.isJson)) {
             throw new SsoReauthRequiredError();
@@ -441,17 +450,28 @@ export function createBrightspaceService(deps: {
 
         try {
           await deps.bridge.beginSync?.(universityId);
-          const versionsRaw = await getD2l("/d2l/api/versions/");
-          const versions = z
-            .array(
-              z.object({
-                ProductCode: z.string(),
-                LatestVersion: z.string().regex(/^\d+\.\d+$/),
-              }),
-            )
-            .parse(versionsRaw);
-          const lp = versions.find((v) => v.ProductCode === "lp")?.LatestVersion;
-          const le = versions.find((v) => v.ProductCode === "le")?.LatestVersion;
+          const cachedVer = versionsCache.get(universityId);
+          let lp: string | undefined;
+          let le: string | undefined;
+          if (cachedVer && Date.now() - cachedVer.at < VERSIONS_TTL_MS) {
+            lp = cachedVer.lp;
+            le = cachedVer.le;
+          } else {
+            const versionsRaw = await getD2l("/d2l/api/versions/");
+            const versions = z
+              .array(
+                z.object({
+                  ProductCode: z.string(),
+                  LatestVersion: z.string().regex(/^\d+\.\d+$/),
+                }),
+              )
+              .parse(versionsRaw);
+            lp = versions.find((v) => v.ProductCode === "lp")?.LatestVersion;
+            le = versions.find((v) => v.ProductCode === "le")?.LatestVersion;
+            if (lp && le) {
+              versionsCache.set(universityId, { lp, le, at: Date.now() });
+            }
+          }
           if (!lp || !le) {
             throw new HayzenRpcError("Unavailable", "Brightspace API versions unavailable.");
           }
@@ -551,8 +571,13 @@ export function createBrightspaceService(deps: {
             if (err instanceof SsoReauthRequiredError || signal?.aborted) throw err;
           }
 
-          const fetchShellPayload = async (targetCourse: Course, shellOrgId: string) => {
-            const coursePaths = [
+          const instructorRoleIds = (uni.lms?.instructorRoleIds ?? []).slice(0, 3);
+          const fetchShellPayload = async (
+            targetCourse: Course,
+            shellOrgId: string,
+            includeInstructors = false,
+          ) => {
+            const basePaths = [
               `/d2l/api/le/${le}/${shellOrgId}/news/`,
               `/d2l/api/le/${le}/${shellOrgId}/dropbox/folders/`,
               `/d2l/api/le/${le}/${shellOrgId}/quizzes/`,
@@ -561,7 +586,20 @@ export function createBrightspaceService(deps: {
               `/d2l/api/le/${le}/${shellOrgId}/grades/categories/`,
               `/d2l/api/le/${le}/${shellOrgId}/content/toc`,
               `/d2l/api/le/${le}/${shellOrgId}/updates/myUpdates`,
-            ] as const;
+            ];
+            const rolePaths = includeInstructors
+              ? instructorRoleIds.map(
+                  (roleId) => `/d2l/api/le/${le}/${shellOrgId}/classlist/paged/?roleId=${roleId}`,
+                )
+              : [];
+            const responses = await mapWithConcurrency([...basePaths, ...rolePaths], 2, (path) =>
+              getD2l(path, true).catch((err) => {
+                if (err instanceof SsoReauthRequiredError || signal?.aborted) throw err;
+                // Instructor classlist lookups are best-effort; rethrow only on non-classlist errors
+                if (path.includes("/classlist/")) return null;
+                throw err;
+              }),
+            );
             const [
               announcementsRaw,
               assignmentsRaw,
@@ -571,7 +609,16 @@ export function createBrightspaceService(deps: {
               gradeCats,
               contentTocRaw,
               updatesRaw,
-            ] = await mapWithConcurrency(coursePaths, 2, (path) => getD2l(path, true));
+            ] = responses;
+            let staff: { instructor?: string; email?: string } = {};
+            if (includeInstructors && instructorRoleIds.length > 0) {
+              const rows: unknown[] = [];
+              for (const raw of responses.slice(basePaths.length)) {
+                const list = (raw as { Objects?: unknown } | null)?.Objects;
+                if (Array.isArray(list)) rows.push(...list);
+              }
+              staff = parseBrightspaceInstructors(rows, instructorRoleIds);
+            }
             if (contentTocRaw) {
               const tocMaterials = parseBrightspaceContentToc(
                 contentTocRaw,
@@ -599,28 +646,7 @@ export function createBrightspaceService(deps: {
               gradebook,
               ...(completions ? { completions } : {}),
             });
-            return { ...parsedShell, updates };
-          };
-
-          /** Instructor name/email, asking Brightspace only for instructor roles (never the full classlist). */
-          const fetchInstructor = async (orgId: string) => {
-            const roleIds = uni.lms?.instructorRoleIds ?? [];
-            if (roleIds.length === 0) return {};
-            try {
-              const rows: unknown[] = [];
-              for (const roleId of roleIds.slice(0, 3)) {
-                const raw = await getD2l(
-                  `/d2l/api/le/${le}/${orgId}/classlist/paged/?roleId=${roleId}`,
-                  true,
-                );
-                const list = (raw as { Objects?: unknown } | null)?.Objects;
-                if (Array.isArray(list)) rows.push(...list);
-              }
-              return parseBrightspaceInstructors(rows, roleIds);
-            } catch (err) {
-              if (err instanceof SsoReauthRequiredError || signal?.aborted) throw err;
-              return {};
-            }
+            return { ...parsedShell, updates, staff };
           };
 
           for (let i = 0; i < courses.length; i++) {
@@ -638,8 +664,8 @@ export function createBrightspaceService(deps: {
               total: courses.length,
             });
 
-            const parsed = await fetchShellPayload(course, orgId);
-            const staff = await fetchInstructor(orgId);
+            const parsed = await fetchShellPayload(course, orgId, true);
+            const staff = parsed.staff;
             let unreadFeedback = parsed.updates?.unreadFeedback ?? 0;
             let unreadDiscussions = parsed.updates?.unreadDiscussions ?? 0;
             let unattemptedQuizzes = parsed.updates?.unattemptedQuizzes ?? 0;
