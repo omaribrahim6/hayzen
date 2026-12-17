@@ -90,7 +90,7 @@ import { modelFullName } from "~/components/chat/modelName";
 import { isReady, useProviderList } from "~/components/chat/providers";
 import { providerList } from "~/components/chat/providerList";
 import { useThemeGallery } from "~/lib/useThemeGallery";
-import { themePreference, useHayzen, useNow, useStudy, useSyncProgress, useUi, type ThemePreference } from "~/state/store";
+import { themePreference, useHayzen, useNow, useSyncProgress, useUi, type ThemePreference } from "~/state/store";
 
 const SECTIONS = [
   ["appearance", "Appearance"],
@@ -520,7 +520,7 @@ function Notifications({ onError }: { readonly onError: (m: string | null) => vo
               control={
                 <>
                   {prefs.classes && (
-                    <div className="w-28">
+                    <div className="min-w-28 flex-none">
                       <Select
                         value={String(prefs.classLeadMin)}
                         disabled={!settings}
@@ -584,7 +584,7 @@ function Notifications({ onError }: { readonly onError: (m: string | null) => vo
               control={
                 <>
                   {prefs.summary && (
-                    <div className="w-28">
+                    <div className="min-w-28 flex-none">
                       <Select
                         value={prefs.summaryTime}
                         disabled={!settings}
@@ -624,7 +624,7 @@ function Notifications({ onError }: { readonly onError: (m: string | null) => vo
                 <>
                   {prefs.quietHours && (
                     <div className="flex items-center gap-1.5">
-                      <div className="w-28">
+                      <div className="min-w-28 flex-none">
                         <Select
                           value={prefs.quietStart}
                           disabled={!settings}
@@ -645,7 +645,7 @@ function Notifications({ onError }: { readonly onError: (m: string | null) => vo
                         </Select>
                       </div>
                       <span className="text-xs text-muted-foreground">to</span>
-                      <div className="w-28">
+                      <div className="min-w-28 flex-none">
                         <Select
                           value={prefs.quietEnd}
                           disabled={!settings}
@@ -1783,8 +1783,7 @@ function McpGroup() {
 
 // ── Data ─────────────────────────────────────────────────────────────────────
 function DataGroup() {
-  const { transport, mutate, refresh, mode, semester, reloadThreads } = useHayzen();
-  const { clearContextItems, reloadMaterials } = useStudy();
+  const { transport, mutate, mode, semester } = useHayzen();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [wipeOpen, setWipeOpen] = useState(false);
@@ -1893,12 +1892,9 @@ function DataGroup() {
                 void run("wipe", async () => {
                   await transport.call("data.wipeAll", { confirm: "DELETE_MY_DATA" });
                   providerList(transport).clear();
-                  setWipeOpen(false);
-                  setConfirmText("");
-                  clearContextItems();
-                  await refresh();
-                  reloadThreads();
-                  reloadMaterials();
+                  // Settings, theme, setup state and every cache start over, so start the window over too.
+                  window.location.hash = "#/";
+                  window.location.reload();
                 })
               }
             >
