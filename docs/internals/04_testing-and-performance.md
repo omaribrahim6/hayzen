@@ -10,6 +10,9 @@ Hayzen tests run fastest and catch the most regressions when pinned at the lowes
 | `@hayzen/server` | `pnpm --filter @hayzen/server test` | Isolated temp-dir SQLite persistence (`demo.db` vs `hayzen.db`), transactional `Change`/`Receipt` approve & undo, WS RPC token & `Origin` rejection, MCP disabled-by-default & auth checks, AI citation verification, secret redaction, and tool execution. |
 | Full workspace | `pnpm typecheck && pnpm test && pnpm build` | Run before pushing or opening a PR. |
 
+### Student UX sweeps
+Unit tests miss flows that break across screens, reloads and restarts. `scripts/ux-explore/` runs agent testers against isolated local lanes (real server, throwaway data, headless browser) and collects findings; see its README. It is dev-only and outside the pnpm workspace.
+
 ### Rules for test fixtures
 - Always create an isolated temp directory with `mkdtempSync(join(tmpdir(), "hayzen-test-"))` and remove it in `afterEach`.
 - Never open or mutate a real user's `hayzen-data` folder in tests.
