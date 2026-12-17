@@ -65,6 +65,6 @@ jobs:
           if [ -z "$PACKAGE" ]; then
             pnpm test
           else
-            # FILES is split on spaces on purpose: one argument per test file.
-            pnpm --filter "$PACKAGE" exec vitest run $FILES
+            read -ra files <<< "$FILES"
+            pnpm --filter "$PACKAGE" exec vitest run "${files[@]}"
           fi
