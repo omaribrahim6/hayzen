@@ -1,3 +1,4 @@
+import { OfflineNotebookDesk } from "./OfflineNotebookDesk";
 import type {
   ChatContextItem,
   Course,
@@ -12,6 +13,7 @@ import type {
 } from "@hayzen/contracts";
 import { buildDayTimeline, getLocalParts, selectToday } from "@hayzen/core";
 import {
+  BookOpen,
   CalendarDays,
   Columns2,
   LassoSelect,
@@ -99,12 +101,23 @@ function useStatus(transport: LiveRpcClient): TransportStatus {
 
 const SIDES: ReadonlyArray<Side> = ["left", "right"];
 
-export function Workspace({ transport }: { readonly transport: LiveRpcClient }) {
+export function Workspace({
+  transport,
+  onForgetDevice,
+}: {
+  readonly transport: LiveRpcClient;
+  readonly onForgetDevice: () => Promise<void>;
+}) {
   const status = useStatus(transport);
   const statusRef = useRef(status);
   statusRef.current = status;
   const sync = useMemo(() => new AnnotationSync(transport), [transport]);
+  useEffect(() => {
+    sync.start();
+    return () => sync.close();
+  }, [sync]);
   const pending = usePendingCount(sync);
+  const [offlineOpen, setOfflineOpen] = useState(false);
 
   // ── Semester + files ──
   const [semester, setSemester] = useState<SemesterView | null>(null);
@@ -424,7 +437,13 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
   // The ink's undo is mirrored into iPadOS's, so the system gestures and the Pencil palette work.
   const systemUndo = useRef<{ record: () => void } | null>(null);
   const ink = useInkActions(sync, () => systemUndo.current?.record());
-  systemUndo.current = useSystemUndo(ink.undo, ink.redo);
+  const liveOnlyUndo = () => {
+    if (statusRef.current.kind === "open") ink.undo();
+  };
+  const liveOnlyRedo = () => {
+    if (statusRef.current.kind === "open") ink.redo();
+  };
+  systemUndo.current = useSystemUndo(liveOnlyUndo, liveOnlyRedo);
 
   // ── Lasso → Ask Hayzen ──
   const [askOpen, setAskOpen] = useState(false);
@@ -475,9 +494,16 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
       annotations: annotations[side],
       tool,
       fingerDraws,
-      onStroke: (n, s) =>
-        s.tool.kind === "lasso" ? void lasso(side, m, n, s.points) : ink.stroke(m, n, s),
-      onErase: ink.erase,
+      onStroke: (n, s) => {
+        if (statusRef.current.kind !== "open") {
+          setActionError("Open Offline notebook to draft ink without a connection.");
+          return;
+        }
+        return s.tool.kind === "lasso" ? void lasso(side, m, n, s.points) : ink.stroke(m, n, s);
+      },
+      onErase: (...args) => {
+        if (statusRef.current.kind === "open") ink.erase(...args);
+      },
       ...track[side],
       // Read once on mount, so a pane that remounts (split toggled) comes back where you were.
       initialPage: positions.current[side].page,
@@ -659,10 +685,10 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
                   setFingerDraws(on);
                   writePref(FINGER_KEY, on ? "1" : "0");
                 }}
-                canUndo={ink.canUndo}
-                canRedo={ink.canRedo}
-                onUndo={ink.undo}
-                onRedo={ink.redo}
+                canUndo={status.kind === "open" && ink.canUndo}
+                canRedo={status.kind === "open" && ink.canRedo}
+                onUndo={liveOnlyUndo}
+                onRedo={liveOnlyRedo}
                 extraTools={
                   <ToolButton
                     icon={LassoSelect}
@@ -703,6 +729,12 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
             active={askOpen}
             onClick={() => setAskOpen(!askOpen)}
           />
+          <ToolButton
+            icon={BookOpen}
+            label="Offline notebook"
+            active={offlineOpen}
+            onClick={() => setOfflineOpen(true)}
+          />
           <ConnectionDot status={status} pending={pending} />
         </div>
         {actionError && (
@@ -716,6 +748,15 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
       </header>
 
       {body}
+      {offlineOpen && (
+        <OfflineNotebookDesk
+          transport={transport}
+          online={status.kind === "open"}
+          currentNotebook={docs[activeSide]?.notebook ? docs[activeSide]!.id : null}
+          onClose={() => setOfflineOpen(false)}
+          onForgetDevice={onForgetDevice}
+        />
+      )}
 
       {libraryOpen && (
         <div className="absolute inset-0 z-40 flex">

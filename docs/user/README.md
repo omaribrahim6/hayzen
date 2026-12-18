@@ -69,6 +69,14 @@ For security, Hayzen stays loopback-only (`127.0.0.1`) until you turn on iPad pa
 
 Paired devices only receive scoped study access (materials, notebooks, annotations, flashcards, and asking Hayzen about what you circled — never AI keys, university cookies, MCP, other chat threads, or grade edits). Questions asked from the iPad use the AI provider set up on your computer. You can toggle local Wi-Fi access off or revoke any paired device anytime in **Settings → iPad & Tablets**.
 
+### Keep a notebook offline on the iPad
+
+While connected, open a handwritten notebook, choose **Offline notebook**, read what will be stored, then choose **Pin current notebook**. This saves one notebook’s title, paper, handwriting and highlight shapes to this browser profile. It does not copy PDFs, grades, courses, chats, comments, or pairing secrets. Treat the local notebook like any other notes stored on a shared device.
+
+In **Offline notebook**, add pen strokes to a draft. Existing ink and page order are read-only. When you reconnect, choose **Apply drafted strokes**. If the notebook changed or disappeared, the draft stays on the device instead of being moved to another page. Use **Save draft copy** to keep a local recovery file; it is not automatically re-imported.
+
+On ordinary LAN HTTP, keep the companion tab open; browsers do not permit service workers there. Where the browser permits a same-origin service worker, the opt-in feature can keep a public companion shell for reopening offline. To clear the pinned notebook and draft, use **Forget offline copy**. **Forget this device** also clears the pairing on this browser. A desktop reset or remote unpair is recognized when this device next connects.
+
 ## 4. Choose Any AI Provider (Zero API Key Needed)
 
 Open **Settings → AI providers** and pick whichever option you prefer—you can also switch models right inside the chat composer:
