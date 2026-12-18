@@ -39,6 +39,7 @@ import {
   type TransportStatus,
   type UnaryMethodName,
 } from "~/rpc/client";
+import { askStreams } from "./askStreams";
 import { setClockFormat } from "~/lib/format";
 import { contextItemKey, MAX_CONTEXT_ITEMS, readFilePayload } from "~/lib/studyContext";
 import {
@@ -979,6 +980,9 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
           again.current = false;
           try {
             const next = await transport.call("semester.get");
+            // Demo and real semesters use separate local chat databases.
+            if (semesterRef.current && semesterRef.current.origin !== next.origin)
+              askStreams(transport).reset();
             lastFetchedRevision.current = { revision: next.revision, origin: next.origin };
             setSemester((prev) =>
               prev &&
@@ -1116,13 +1120,14 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
   }, [transport, sortThreads]);
   useEffect(() => {
     if (ready) reloadThreads();
-  }, [ready, reloadThreads]);
+  }, [ready, reloadThreads, semester?.origin]);
   const deleteThread = useCallback(
     async (threadId: ThreadId) => {
       const prev = threads;
       setThreads((t) => t.filter((x) => x.id !== threadId));
       try {
         await transport.call("chat.thread.delete", { threadId });
+        askStreams(transport).forget(threadId);
       } catch (err) {
         setThreads(prev);
         throw err;
@@ -1262,6 +1267,7 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
 
   const mutate = useCallback(
     async <M extends UnaryMethodName>(method: M, input?: RpcInput<M>): Promise<RpcOutput<M>> => {
+      if (method === "demo.load" || method === "demo.clear") askStreams(transport).reset();
       const out = await transport.call(method, input);
       void refresh();
       return out;

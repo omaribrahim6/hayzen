@@ -19,6 +19,7 @@ import {
   selectCurrentTermCourseGroups,
   finalizeInterruptedConnection,
   getUniversity,
+  lmsName,
   getLocalParts,
   auditEntryUrl,
   isBannerSessionExpired,
@@ -37,6 +38,7 @@ import {
   type LmsCompletion,
 } from "@hayzen/core";
 import type { BrightspaceBridge, ProposeChangeInput, SemesterStore } from "../interfaces.js";
+import { syncCanvasLms } from "../connectors/canvas-sync.js";
 import { incomingCourseTerm, singleAcademicTerm } from "../db/term-archive.js";
 import { parseBrightspaceContentToc } from "../materials/service.js";
 import {
@@ -63,12 +65,6 @@ class SsoReauthRequiredError extends Error {
   }
 }
 
-class BackgroundSyncInvalidatedError extends HayzenRpcError {
-  constructor() {
-    super("Unavailable", "Background sync is no longer authorized.");
-  }
-}
-
 const ALLOWED_D2L_PATH = /^\/d2l\/api\/(?:versions\/|(?:lp|le)\/\d+\.\d+\/)/;
 /** Request floor per sync; raised once the shells are known (see `requestLimit` in syncNow). */
 const REQUEST_LIMIT = 160;
@@ -86,7 +82,6 @@ export interface BrightspaceService {
   readonly syncNow: (
     universityId?: UniversityId,
     signal?: AbortSignal,
-    mode?: "manual" | "background",
   ) => Promise<{ connection: Connection; coursesSynced: number; changesProposed: number }>;
   readonly disconnect: () => Promise<Connection>;
   readonly subscribeProgress: (listener: (event: SyncProgressEvent) => void) => () => void;
@@ -183,7 +178,7 @@ export function createBrightspaceService(deps: {
         if (!deps.bridge) {
           throw new HayzenRpcError(
             "Unavailable",
-            "Embedded Brightspace browser is available in the Hayzen Desktop app.",
+            "The embedded university browser is available in the Hayzen Desktop app.",
           );
         }
         const universityId = await resolveUniversity(requestedUniversity);
@@ -192,7 +187,11 @@ export function createBrightspaceService(deps: {
         const targetPlatform: ConnectionProvider = requestedPlatform ?? "brightspace";
 
         const prevSemester = await deps.store.getSemester();
-        const prevByProvider = new Map(prevSemester.connections.map((c) => [c.provider, c]));
+        const prevByProvider = new Map(
+          prevSemester.connections
+            .filter((c) => c.universityId === universityId)
+            .map((c) => [c.provider, c]),
+        );
         const prevTarget = prevByProvider.get(targetPlatform);
 
         const waiting: Connection = {
@@ -233,7 +232,7 @@ export function createBrightspaceService(deps: {
             bsConn = transitionConnection(prevBs, "brightspace", universityId, {
               kind: "needs_reauth",
               attemptAt: now,
-              error: "Brightspace session still needs sign-in.",
+              error: `${lmsName(uni)} session still needs sign-in.`,
             })!;
           }
           bsConn = await deps.store.saveConnection(bsConn);
@@ -396,43 +395,19 @@ export function createBrightspaceService(deps: {
       });
     },
 
-    async syncNow(requestedUniversity, signal, mode = "manual") {
+    async syncNow(requestedUniversity, signal) {
       return lock.run("brightspace-sync", async () => {
         if (!deps.bridge) {
           throw new HayzenRpcError(
             "Unavailable",
-            "Embedded Brightspace browser is available in the Hayzen Desktop app.",
+            "The embedded university browser is available in the Hayzen Desktop app.",
           );
         }
-        const background = mode === "background";
         const universityId = await resolveUniversity(requestedUniversity);
         const settings = await deps.store.getSettings();
-        const isBackgroundWorkspaceCurrent = async () =>
-          (await deps.store.getSettings()).universityId === universityId &&
-          (await deps.store.getOrigin()) === "real";
-        const assertBackgroundCurrent = async () => {
-          if (!background) return;
-          signal?.throwIfAborted();
-          const current = await deps.store.getSettings();
-          if (
-            !current.backgroundSync ||
-            current.universityId !== universityId ||
-            getUniversity(universityId).lms?.driver !== "brightspace_d2l" ||
-            (await deps.store.getOrigin()) !== "real"
-          ) {
-            throw new BackgroundSyncInvalidatedError();
-          }
-          signal?.throwIfAborted();
-        };
-        await assertBackgroundCurrent();
-        const fetchJson = background ? deps.bridge.fetchBackgroundJson : deps.bridge.fetchJson;
-        if (!fetchJson) {
-          throw new HayzenRpcError(
-            "Unavailable",
-            "This app cannot refresh Brightspace in the background.",
-          );
-        }
-        const prevConn = await deps.store.getConnection();
+        const uni = getUniversity(universityId);
+        const previous = await deps.store.getConnection();
+        const prevConn = previous.universityId === universityId ? previous : undefined;
         const attemptAt = new Date().toISOString();
 
         await deps.store.saveConnection(
@@ -442,7 +417,7 @@ export function createBrightspaceService(deps: {
         emit({
           platform: "brightspace",
           phase: "connecting",
-          message: "Checking Brightspace session…",
+          message: `Checking ${lmsName(uni)} session…`,
           done: 0,
           total: 1,
         });
@@ -466,8 +441,7 @@ export function createBrightspaceService(deps: {
           if (waitMs > 0) {
             await new Promise((r) => setTimeout(r, waitMs));
           }
-          if (background) await assertBackgroundCurrent();
-          const res = await fetchJson(universityId, path, signal);
+          const res = await deps.bridge!.fetchJson(universityId, path, signal);
           if (res.redirectedToSso || res.status === 401 || (res.status === 200 && !res.isJson)) {
             throw new SsoReauthRequiredError();
           }
@@ -484,7 +458,26 @@ export function createBrightspaceService(deps: {
         };
 
         try {
-          if (!background) await deps.bridge.beginSync?.(universityId);
+          await deps.bridge.beginSync?.(universityId);
+          if (uni.lms?.driver === "canvas_lms") {
+            const saved = await syncCanvasLms({
+              config: uni.lms,
+              universityId,
+              bridge: deps.bridge,
+              store: deps.store,
+              signal,
+              emit,
+            });
+            const connection = await deps.store.getConnection();
+            emit({
+              platform: "brightspace",
+              phase: "done",
+              message: `Synced ${saved.coursesSynced} Canvas courses (${saved.changesProposed} new changes).`,
+              done: saved.coursesSynced,
+              total: saved.coursesSynced,
+            });
+            return { connection, ...saved };
+          }
           const cachedVer = versionsCache.get(universityId);
           let lp: string | undefined;
           let le: string | undefined;
@@ -573,7 +566,6 @@ export function createBrightspaceService(deps: {
 
           // One "Work To Do" read covers every shell: it says which dropboxes and quizzes the
           // student already completed, so Hayzen never asks them to mark work submitted by hand.
-          const uni = getUniversity(universityId);
           const shellOrgIds = courseGroups.flatMap((g) => [
             g.primary.orgId,
             ...g.companions.map((c) => c.orgId),
@@ -604,7 +596,9 @@ export function createBrightspaceService(deps: {
                 if (!raw) break;
                 const parsed = parseBrightspaceMyItems(raw);
                 found.push(...parsed.items);
-                path = parsed.next ? sameOriginNextPath(parsed.next, uni.brightspaceOrigin) : null;
+                path = parsed.next
+                  ? sameOriginNextPath(parsed.next, uni.brightspaceOrigin ?? "")
+                  : null;
               }
             }
             completions = createCompletionLookup(found);
@@ -634,16 +628,13 @@ export function createBrightspaceService(deps: {
                   (roleId) => `/d2l/api/le/${le}/${shellOrgId}/classlist/paged/?roleId=${roleId}`,
                 )
               : [];
-            const responses = await mapWithConcurrency(
-              [...basePaths, ...rolePaths],
-              background ? 1 : 2,
-              (path) =>
-                getD2l(path, true).catch((err) => {
-                  if (err instanceof SsoReauthRequiredError || signal?.aborted) throw err;
-                  // Instructor classlist lookups are best-effort; rethrow only on non-classlist errors
-                  if (path.includes("/classlist/")) return null;
-                  throw err;
-                }),
+            const responses = await mapWithConcurrency([...basePaths, ...rolePaths], 2, (path) =>
+              getD2l(path, true).catch((err) => {
+                if (err instanceof SsoReauthRequiredError || signal?.aborted) throw err;
+                // Instructor classlist lookups are best-effort; rethrow only on non-classlist errors
+                if (path.includes("/classlist/")) return null;
+                throw err;
+              }),
             );
             const [
               announcementsRaw,
@@ -670,7 +661,7 @@ export function createBrightspaceService(deps: {
                 targetCourse.id,
                 shellOrgId,
                 observedAt,
-                uni.brightspaceOrigin,
+                uni.brightspaceOrigin ?? "",
               );
               allMaterials.push(...tocMaterials);
             }
@@ -832,7 +823,6 @@ export function createBrightspaceService(deps: {
             total: courses.length,
           });
 
-          if (background) await assertBackgroundCurrent();
           const saved = await deps.store.applyBrightspaceSync({
             universityId,
             courses,
@@ -859,11 +849,10 @@ export function createBrightspaceService(deps: {
             changesProposed: saved.changesProposed,
           };
         } catch (err) {
-          if (background && (signal?.aborted || err instanceof BackgroundSyncInvalidatedError)) {
-            if (await isBackgroundWorkspaceCurrent()) await deps.store.saveConnection(prevConn);
-            throw new HayzenRpcError("Unavailable", "Background sync cancelled.");
-          }
-          if (err instanceof SsoReauthRequiredError) {
+          if (
+            err instanceof SsoReauthRequiredError ||
+            (err instanceof HayzenRpcError && err.code === "Unauthorized")
+          ) {
             const reauthConn = transitionConnection(prevConn, "brightspace", universityId, {
               kind: "needs_reauth",
               attemptAt,
@@ -879,7 +868,7 @@ export function createBrightspaceService(deps: {
             });
             throw new HayzenRpcError("Unauthorized", err.message);
           }
-          const msg = err instanceof Error ? err.message : "Brightspace sync failed.";
+          const msg = err instanceof Error ? err.message : `${lmsName(uni)} sync failed.`;
           await deps.store.saveConnection(
             transitionConnection(prevConn, "brightspace", universityId, {
               kind: "error",
@@ -891,22 +880,17 @@ export function createBrightspaceService(deps: {
           throw err;
         } finally {
           activeOperations = Math.max(0, activeOperations - 1);
-          if (!background) await deps.bridge.endSync?.().catch(() => undefined);
+          await deps.bridge.endSync?.().catch(() => undefined);
           const current = await deps.store.getConnection().catch(() => null);
-          if (
-            current &&
-            current.state === "syncing" &&
-            (!background ||
-              (current.universityId === universityId && (await isBackgroundWorkspaceCurrent())))
-          ) {
+          if (current && current.state === "syncing") {
             await deps.store
               .saveConnection(
                 finalizeInterruptedConnection(
                   current,
                   new Date().toISOString(),
                   signal?.aborted
-                    ? "Brightspace sync cancelled."
-                    : "Brightspace sync did not complete.",
+                    ? `${lmsName(uni)} sync cancelled.`
+                    : `${lmsName(uni)} sync did not complete.`,
                 ),
               )
               .catch(() => undefined);

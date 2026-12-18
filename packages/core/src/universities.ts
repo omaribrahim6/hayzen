@@ -1,3 +1,4 @@
+import { isSupportedTimezone } from "./time.js";
 import type {
   PlatformDriverKind,
   UniversityId,
@@ -14,6 +15,13 @@ export interface BrightspaceDriverConfig {
    * Sync asks only for these roles, so classmates are never read; leave unset to skip the lookup.
    */
   readonly instructorRoleIds?: ReadonlyArray<number>;
+}
+
+export interface CanvasDriverConfig {
+  readonly driver: "canvas_lms";
+  readonly origin: string;
+  /** Default IANA zone when Canvas omits the course's time zone. */
+  readonly timeZone: string;
 }
 
 export interface BannerSsbDriverConfig {
@@ -80,7 +88,7 @@ export interface UniversityProfile {
   readonly name: string;
   readonly shortName: string;
   readonly domain: string;
-  readonly brightspaceOrigin: string;
+  readonly brightspaceOrigin?: string;
   readonly portalName: string;
   readonly portalUrl: string;
   readonly gpaMaximum: number;
@@ -94,7 +102,7 @@ export interface UniversityProfile {
   readonly zeroPointGrades?: ReadonlyArray<string>;
   /** Shared SSO identity provider hostname (when one sign-in unlocks LMS + SIS + Audit). */
   readonly ssoIdpHost?: string;
-  readonly lms?: BrightspaceDriverConfig;
+  readonly lms?: BrightspaceDriverConfig | CanvasDriverConfig;
   readonly sis?: SisDriverConfig;
   readonly audit?: AuditDriverConfig;
 }
@@ -284,9 +292,16 @@ export function registerUniversity(profile: UniversityProfile): void {
   if (!profile.id || RESERVED_PROTOTYPE_KEYS.has(profile.id) || !/^[a-z0-9-]+$/.test(profile.id)) {
     throw new Error(`Invalid university id: ${String(profile.id)}`);
   }
-  assertHttpsUrl(profile.brightspaceOrigin, "brightspaceOrigin");
+  if (profile.brightspaceOrigin) assertHttpsUrl(profile.brightspaceOrigin, "brightspaceOrigin");
   assertHttpsUrl(profile.portalUrl, "portalUrl");
   if (profile.lms) assertHttpsUrl(profile.lms.origin, "lms.origin");
+  if (profile.lms?.driver === "canvas_lms") {
+    assertBareOrigin(profile.lms.origin, "lms.origin");
+    if (!isSupportedTimezone(profile.lms.timeZone))
+      throw new Error("Canvas lms.timeZone must be an IANA timezone.");
+  } else if (!profile.brightspaceOrigin) {
+    throw new Error("brightspaceOrigin is required for a Brightspace manifest.");
+  }
   if (profile.sis) {
     assertHttpsUrl(profile.sis.origin, "sis.origin");
     if (profile.sis.driver === "ellucian_banner_ssb")
@@ -366,6 +381,28 @@ export function universityLetterGrade(
   const value = finalRounding && uni.id === "uottawa" ? Math.round(percent) : percent;
   const match = uni.letterGrades.find(([, min]) => value >= min);
   return match ? match[0] : "F";
+}
+
+export function lmsOrigin(uni: UniversityProfile): string {
+  return uni.lms?.driver === "canvas_lms" ? uni.lms.origin : (uni.brightspaceOrigin ?? "");
+}
+
+export function lmsName(uni: UniversityProfile): "Canvas" | "Brightspace" {
+  return uni.lms?.driver === "canvas_lms" ? "Canvas" : "Brightspace";
+}
+
+export function isCanvasHomeUrl(url: string, uni: UniversityProfile): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      uni.lms?.driver === "canvas_lms" &&
+      parsed.protocol === "https:" &&
+      parsed.origin === uni.lms.origin &&
+      /^\/(?:courses(?:\/\d+)?\/?|dashboard\/?)?$/.test(parsed.pathname)
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function isBrightspaceHomeUrl(url: string, universityId: UniversityId): boolean {
