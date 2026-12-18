@@ -12,8 +12,8 @@ import type { BrightspaceBridge, SemesterStore } from "../interfaces.js";
 import { isPdfDocument, PDF_TEXT_VERSION } from "./pdf-pages.js";
 import { extractDocumentPages, writeBlob } from "./blob-store.js";
 
+import { isNamedSyllabus } from "@hayzen/core/syllabus-draft";
 import { proposeSyllabusFromMaterial } from "./syllabus-ingestion.js";
-import { isNamedSyllabus } from "./syllabus-draft.js";
 
 const MAX_IMPORT_BYTES = 20 * 1024 * 1024; // 20 MiB per dropped or downloaded file
 const MAX_BASE64_CHARS = Math.ceil((MAX_IMPORT_BYTES * 4) / 3) + 1024;
@@ -583,10 +583,24 @@ export async function prefetchBrightspacePdfs(
           (b.remoteModifiedAt ?? b.updatedAt).localeCompare(a.remoteModifiedAt ?? a.updatedAt) ||
           a.id.localeCompare(b.id),
       );
-    // Review already cached outlines too (e.g. materials indexed before this app version).
-    for (const m of outlines.filter((m) => m.downloadState === "indexed").slice(0, 30)) {
-      if (signal?.aborted) return 0;
-      await proposeSyllabusFromMaterial(store, m, undefined, signal);
+    const cachedOutlines = outlines.filter((m) => m.downloadState === "indexed").slice(0, 30);
+    if (cachedOutlines.length > 0) {
+      const scanController = new AbortController();
+      const onCallerAbort = () => scanController.abort();
+      signal?.addEventListener("abort", onCallerAbort, { once: true });
+      try {
+        await startMaterialWrite(store, scanController, async (scanSignal) => {
+          for (const m of cachedOutlines) {
+            if (scanSignal.aborted) return;
+            await proposeSyllabusFromMaterial(store, m, undefined, scanSignal);
+          }
+        });
+      } catch (err) {
+        if (err instanceof HayzenRpcError && err.code === "Unavailable") return 0;
+        throw err;
+      } finally {
+        signal?.removeEventListener("abort", onCallerAbort);
+      }
     }
     // Prioritize clearly named documents on the existing authenticated sync path. Other PDFs/HTML retain normal prefetch.
     const supportedOutline = (m: CourseMaterial) =>

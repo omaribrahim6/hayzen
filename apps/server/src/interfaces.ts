@@ -154,6 +154,15 @@ export interface ProposeChangeInput {
 export interface SemesterStore {
   readonly getOrigin: () => Promise<SemesterOrigin>;
   readonly getSemester: () => Promise<SemesterView>;
+  readonly listArchivedTerms: () => Promise<RpcOutput<"terms.list">>;
+  readonly getArchivedSemester: (id: string) => Promise<SemesterView>;
+  readonly getArchivedStudy: (id: string) => Promise<RpcOutput<"terms.study">>;
+  readonly getArchivedPage: (input: {
+    termId: string;
+    materialId: MaterialId;
+    pageNumber: number;
+  }) => Promise<RpcOutput<"terms.page">>;
+  readonly archivedBlobReference: (hash: string) => Promise<CourseMaterial | null>;
   readonly subscribe: (
     listener: (event: { revision: number; origin: SemesterOrigin }) => void,
   ) => () => void;

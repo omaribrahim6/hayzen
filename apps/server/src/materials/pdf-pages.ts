@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import type { ExtractedPageDraft } from "@hayzen/core";
 
-export { PDF_TEXT_VERSION, isPdfDocument } from "./pdf-index-identity.js";
+export { isPdfDocument, PDF_TEXT_VERSION } from "@hayzen/core/materials";
 export const MAX_PDF_BYTES = 20 * 1024 * 1024;
 const MAX_IN_FLIGHT = 6;
 const WORKER_TIMEOUT_MS = 20_000;

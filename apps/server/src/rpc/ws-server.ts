@@ -605,14 +605,16 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
         res.end(JSON.stringify({ error: "Forbidden origin" }));
         return;
       }
-      if (!authenticateFor(surface, presentedTokenOf(req, url))) {
+      const filePrincipal = authenticateFor(surface, presentedTokenOf(req, url));
+      if (!filePrincipal) {
         res.writeHead(401, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: "Unauthorized" }));
         return;
       }
       const sha256 = url.pathname.slice("/files/".length).trim();
       const corsOrigin = trustedOrigin ? origin : undefined;
-      const cached = blobMetaCache.get(sha256);
+      const cacheKey = filePrincipal.kind + ":" + sha256;
+      const cached = blobMetaCache.get(cacheKey);
       if (cached) {
         serveBlobHttpRange(req, res, cached.blobPath, cached.mimeType, corsOrigin, cached.size);
         return;
@@ -626,6 +628,11 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       const reqEpoch = cacheEpoch;
       void deps.store
         .getMaterialBySha256(sha256)
+        .then(
+          (mat) =>
+            mat ??
+            (filePrincipal.kind === "desktop" ? deps.store.archivedBlobReference(sha256) : null),
+        )
         .then((mat) => {
           if (!mat) {
             res.writeHead(404);
@@ -637,7 +644,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
             size = statSync(blobPath).size;
             if (reqEpoch === cacheEpoch) {
               if (blobMetaCache.size >= 128) blobMetaCache.clear();
-              blobMetaCache.set(sha256, { blobPath, mimeType: mat.mimeType, size });
+              blobMetaCache.set(cacheKey, { blobPath, mimeType: mat.mimeType, size });
             }
           } catch {
             // Serve path will return 404 if file disappeared
@@ -1162,6 +1169,16 @@ async function dispatchUnary(
         },
       };
 
+    case "terms.list":
+      return store.listArchivedTerms();
+    case "terms.study":
+      return store.getArchivedStudy(input.termId as string);
+    case "terms.page":
+      return store.getArchivedPage(input as never);
+    case "terms.read": {
+      const sem = await store.getArchivedSemester(input.termId as string);
+      return { ...sem, sources: sem.sources.map(({ fullText: _unused, ...rest }) => rest) };
+    }
     case "semester.get": {
       const semester = await store.getSemester();
       ctx.deps.analytics?.campuses(semester.origin, semester.connections);
@@ -1431,7 +1448,7 @@ async function dispatchUnary(
       const deleted = await store.deleteMaterial(input.id as never);
       if (deleted && existing?.sha256 && ctx.deps.dataDir) {
         const stillReferenced = await store.getMaterialBySha256(existing.sha256);
-        if (!stillReferenced) {
+        if (!stillReferenced && !(await store.archivedBlobReference(existing.sha256))) {
           const blobPath = resolveBlobPath(ctx.deps.dataDir, existing.sha256);
           if (blobPath) {
             try {

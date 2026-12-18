@@ -1,12 +1,15 @@
 import type { Assessment, CourseMaterial, CourseSyllabus, GradePlan } from "@hayzen/contracts";
-import { GradePlanSchema } from "@hayzen/contracts/domain";
-import { PDF_TEXT_VERSION, isPdfDocument } from "./pdf-index-identity.js";
+import { isPdfDocument, PDF_TEXT_VERSION, type ExtractedPageDraft } from "./materials.js";
 
 export const SYLLABUS_PAGE_LIMIT = 30;
 const MAX_LINE = 1_000;
+const MAX_CHARS = 120_000;
+const MAX_FACTS = 60;
+
 const OUTLINE_PATTERN =
   /\b(syllabus|syllabi|course[ _-]+outline|course[ _-]+information(?:[ _-]+sheet)?)\b/i;
 const PREVIEW_PATTERN = /\b(quiz|template|example|sample|assignment|worksheet)\b/i;
+const OUTLINE_HEADING = /^(?:syllabus|course outline|course information sheet)$/i;
 const GRADE_HEADING =
   /^(?:(?:course\s+)?(?:grading|grade|evaluation|assessment)(?:\s+(?:scheme|breakdown|weights|distribution|components|criteria|summary))?|grade\s+calculation)$/i;
 const GRADE_TABLE_HEADER =
@@ -14,11 +17,6 @@ const GRADE_TABLE_HEADER =
 const UNSUPPORTED_GRADE_TEXT =
   /\b(keep\s+best|best\s+\d+\s+of|drop(?:ped|ping)?\s+(?:the\s+)?(?:lowest|\d+)|bonus|extra credit|must (?:pass|obtain|earn|achieve|score)|hurdle|reweight(?:ed|ing)?|alternative grading|whichever (?:is )?(?:higher|greater)|if .{0,60}(?:final|midterm).{0,60}(?:higher|greater)|(?:grading )?(?:scheme|option) [ab12]|lowest .{0,40} dropped|optional\s+(?:exam|assignment|quiz))\b/i;
 
-export interface SyllabusPage {
-  pageNumber: number;
-  heading?: string | undefined;
-  textContent: string;
-}
 type Fact = CourseSyllabus["facts"][number];
 type GradedRow = { title: string; weight: number };
 
@@ -28,7 +26,14 @@ const normalize = (s: string) =>
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
-const sameAssessmentTitle = (a: string, b: string) => normalize(a) === normalize(b);
+
+function headingText(text: string): string {
+  return text
+    .replace(/^#{1,6}\s*/, "")
+    .replace(/^\|\s*|\s*\|$/g, "")
+    .replace(/[:\s]+$/, "")
+    .trim();
+}
 
 export function isNamedSyllabus(material: Pick<CourseMaterial, "fileName" | "title">): boolean {
   const name = `${material.title} ${material.fileName}`.replace(/[_-]/g, " ");
@@ -46,58 +51,48 @@ export function canScanSyllabus(material: CourseMaterial): boolean {
   );
 }
 
-function headingText(text: string): string {
-  return text
-    .replace(/^#{1,6}\s*/, "")
-    .replace(/^\|\s*|\s*\|$/g, "")
-    .replace(/[:\s]+$/, "")
-    .trim();
-}
-
 export function isOutlineCandidate(
   material: Pick<CourseMaterial, "fileName" | "title">,
-  pages: readonly SyllabusPage[],
+  pages: readonly ExtractedPageDraft[],
 ): boolean {
   if (PREVIEW_PATTERN.test(`${material.title} ${material.fileName}`.replace(/[_-]/g, " ")))
     return false;
   if (isNamedSyllabus(material)) return true;
   const first = pages[0];
-  // Header recognition rather than a mention in a paragraph or a module name.
   return Boolean(
     first &&
     [first.heading ?? "", ...first.textContent.slice(0, 900).split(/\r?\n/).slice(0, 8)]
       .map(headingText)
-      .some((s) => /^(?:syllabus|course outline|course information sheet)$/i.test(s)),
+      .some((s) => OUTLINE_HEADING.test(s)),
   );
 }
 
+const FACT_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
+  [
+    "Contact",
+    /^(?:instructor|lecturer|course coordinator|teaching assistants?|office hours|contact|email|e-mail)\s*[:—-]\s*\S/i,
+  ],
+  ["Reading", /^(?:required textbook|textbook|course materials|readings?)\s*[:—-]\s*\S/i],
+  [
+    "Schedule",
+    /^(?:class|lecture|lab|tutorial|schedule|exam (?:time|date)|due date)(?:\s+(?:schedule|time|dates?))?\s*[:—-]\s*\S/i,
+  ],
+  [
+    "Policy",
+    /^(?:(?:late|extension|attendance|participation|academic integrity|missed assessment|exam|deferred exam)(?:\s+\w+){0,3}\s*[:—-]\s*\S)/i,
+  ],
+  ["Grading rule (review manually)", UNSUPPORTED_GRADE_TEXT],
+];
+
 function category(line: string): string | undefined {
-  if (
-    /^(?:instructor|lecturer|course coordinator|teaching assistants?|office hours|contact|email|e-mail)\s*[:—-]\s*\S/i.test(
-      line,
-    )
-  )
-    return "Contact";
-  if (/^(?:required textbook|textbook|course materials|readings?)\s*[:—-]\s*\S/i.test(line))
-    return "Reading";
-  if (
-    /^(?:class|lecture|lab|tutorial|schedule|exam (?:time|date)|due date)(?:\s+(?:schedule|time|dates?))?\s*[:—-]\s*\S/i.test(
-      line,
-    )
-  )
-    return "Schedule";
-  if (
-    /^(?:(?:late|extension|attendance|participation|academic integrity|missed assessment|exam|deferred exam)(?:\s+\w+){0,3}\s*[:—-]\s*\S)/i.test(
-      line,
-    )
-  )
-    return "Policy";
-  if (UNSUPPORTED_GRADE_TEXT.test(line)) return "Grading rule (review manually)";
+  for (const [topic, pattern] of FACT_PATTERNS) {
+    if (pattern.test(line)) return topic;
+  }
   return undefined;
 }
 
-function gradingRow(line: string): { title: string; weight: number } | undefined {
-  const m = /^(.{1,110}?)(?:\s*[|:\t–—]\s*|\s+)(\d{1,3}(?:\.\d{1,2})?)\s*%$/.exec(line);
+function gradingRow(line: string): GradedRow | undefined {
+  const m = /^(.{1,110}?)(?:\s*[|:\t–—]\s*|\s+-\s+|\s+)(\d{1,3}(?:\.\d{1,2})?)\s*%$/.exec(line);
   if (!m) return;
   const title = m[1]!.trim();
   const weight = Number(m[2]);
@@ -124,44 +119,59 @@ function assemblePlan(
   )
     return;
   const components: GradePlan["components"] = [];
-  const used = new Set<Assessment["id"]>();
+  const usedIds = new Set<Assessment["id"]>();
+  const usedNames = new Set<string>();
+  const usedTitles = new Set<string>();
   for (const row of rows) {
-    const matches = assessments.filter((a) => sameAssessmentTitle(a.title, row.title));
+    const name = row.title.trim();
+    const target = normalize(name);
+    const matches = assessments.filter((a) => normalize(a.title) === target);
     const match = matches[0];
-    // Never guess which row a grouped category, absent assessment or duplicate name refers to.
-    if (!match || matches.length !== 1 || used.has(match.id)) return;
-    used.add(match.id);
+    const itemTitle = match?.title.trim() ?? "";
+    if (
+      !name ||
+      name.length > 100 ||
+      !match ||
+      matches.length !== 1 ||
+      !itemTitle ||
+      itemTitle.length > 240 ||
+      usedIds.has(match.id) ||
+      usedNames.has(name) ||
+      usedTitles.has(itemTitle.toLowerCase())
+    )
+      return;
+    usedIds.add(match.id);
+    usedNames.add(name);
+    usedTitles.add(itemTitle.toLowerCase());
     components.push({
-      name: row.title,
+      name,
       weight: row.weight,
-      items: [{ title: match.title, assessmentId: match.id }],
+      items: [{ title: itemTitle, assessmentId: match.id }],
     });
   }
-  const parsed = GradePlanSchema.safeParse({ components, minimums: [] });
-  return parsed.success ? parsed.data : undefined;
+  return { components, minimums: [] };
 }
 
 /** Exact quotes and page numbers are retained; section detection never changes the quoted text. */
 export function extractSyllabusDraft(
-  pages: readonly SyllabusPage[],
+  pages: readonly ExtractedPageDraft[],
   assessments: readonly Assessment[],
 ) {
   let inGrades = false;
   let ambiguous = false;
-  let remaining = 120_000;
+  let remaining = MAX_CHARS;
   const gradeRows: GradedRow[] = [];
   const facts: Fact[] = [];
   const seen = new Set<string>();
   const record = (fact: Fact) => {
     const key = `${fact.page}:${fact.detail}`;
-    if (seen.has(key) || facts.length >= 60) return false;
+    if (seen.has(key) || facts.length >= MAX_FACTS) return false;
     seen.add(key);
     facts.push(fact);
     return true;
   };
   for (const page of pages.slice(0, SYLLABUS_PAGE_LIMIT)) {
     if (page.heading) inGrades = GRADE_HEADING.test(headingText(page.heading));
-    // A partial scan can still quote facts but cannot assert this is the complete grade scheme.
     if (page.textContent.length > remaining) ambiguous = true;
     const text = page.textContent.slice(0, remaining);
     remaining -= text.length;
@@ -181,8 +191,8 @@ export function extractSyllabusDraft(
       if (inGrades) {
         const grade = gradingRow(line);
         if (grade) {
-          const fact = { topic: "Grade weight", detail, page: page.pageNumber };
-          if (record(fact)) gradeRows.push(grade);
+          if (record({ topic: "Grade weight", detail, page: page.pageNumber }))
+            gradeRows.push(grade);
           else ambiguous = true;
           continue;
         }
@@ -190,7 +200,6 @@ export function extractSyllabusDraft(
         if (/\d\s*%/.test(line)) ambiguous = true;
         inGrades = false;
       }
-      // A percentage outside explicit grading rows might be a hurdle or a second scheme.
       if (/\d\s*%/.test(line)) ambiguous = true;
       const topic = category(line);
       if (topic) record({ topic, detail, page: page.pageNumber });

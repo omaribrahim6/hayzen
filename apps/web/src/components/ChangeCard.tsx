@@ -168,11 +168,7 @@ function SyllabusReview({ syllabus }: { syllabus: CourseSyllabus }) {
           <button
             type="button"
             className="underline"
-            aria-label={
-              syllabus.sourceTerm
-                ? `Open citation [M:${syllabus.materialId}:p${f.page}]`
-                : `Open outline page ${f.page}`
-            }
+            aria-label={`Open citation [M:${syllabus.materialId}:p${f.page}]`}
             onClick={() => openMaterialTab(syllabus.materialId as MaterialId, f.page)}
           >
             p. {f.page}

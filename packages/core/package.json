@@ -11,6 +11,7 @@
     "./lms-activity": "./src/lms-activity.ts",
     "./materials": "./src/materials.ts",
     "./study": "./src/study.ts",
+    "./syllabus-draft": "./src/syllabus-draft.ts",
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"

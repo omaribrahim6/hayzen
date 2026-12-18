@@ -55,14 +55,23 @@ import type {
 import { createDemoSemester } from "@hayzen/core/demo";
 import { mergeSyncedAssessment } from "@hayzen/core/lms-activity";
 import { recordStudyAnswer } from "@hayzen/core/study";
-import type { ProposeChangeInput } from "../interfaces.js";
-import { configureSqliteDatabase, migrateSqliteDatabase } from "./schema.js";
 import {
   canScanSyllabus,
   extractSyllabusDraft,
   isOutlineCandidate,
   SYLLABUS_PAGE_LIMIT,
-} from "../materials/syllabus-draft.js";
+} from "@hayzen/core/syllabus-draft";
+import type { ProposeChangeInput } from "../interfaces.js";
+import { configureSqliteDatabase, migrateSqliteDatabase } from "./schema.js";
+import {
+  archiveBeforeBrightspaceSync,
+  archiveBeforeSisSync,
+  archiveList,
+  archivedMaterialByHash,
+  readArchive,
+  readArchivePage,
+  readArchiveStudy,
+} from "./term-archive.js";
 import * as matOps from "./materials-ops.js";
 
 interface ProviderMetaRow {
@@ -421,6 +430,22 @@ export class SqliteEngine {
     return base;
   }
 
+  listArchivedTerms() {
+    return archiveList(this.activeDb);
+  }
+  getArchivedSemester(id: string) {
+    return readArchive(this.activeDb, id);
+  }
+  getArchivedStudy(id: string) {
+    return readArchiveStudy(this.activeDb, id);
+  }
+  getArchivedPage(input: { termId: string; materialId: MaterialId; pageNumber: number }) {
+    return readArchivePage(this.activeDb, input);
+  }
+  archivedBlobReference(hash: string) {
+    return archivedMaterialByHash(this.activeDb, hash);
+  }
+
   updateCourse(input: {
     id: CourseId;
     name?: string | undefined;
@@ -681,7 +706,11 @@ export class SqliteEngine {
   }
 
   /** Automatic drafts must be reproducible from today's active course, assessments and exact source pages. */
-  private assertAutoSyllabusEvidence(course: Course | undefined, next: CourseSyllabus): void {
+  private assertAutoSyllabusEvidence(
+    course: Course | undefined,
+    next: CourseSyllabus,
+    mode: "propose" | "approve",
+  ): void {
     const material = this.getMaterial(next.materialId as MaterialId);
     if (
       this.origin !== "real" ||
@@ -694,7 +723,7 @@ export class SqliteEngine {
     )
       throw new HayzenRpcError(
         "Conflict",
-        "Course or outline changed. Review the current term’s outline.",
+        "Course or outline changed. Review the current term's outline.",
       );
     const pages = this.readMaterialPages(material.id, 1, SYLLABUS_PAGE_LIMIT + 1);
     const rows = this.stmt(this.activeDb, "SELECT json FROM assessments WHERE course_id = ?").all(
@@ -702,12 +731,15 @@ export class SqliteEngine {
     ) as Array<{ json: string }>;
     const assessments = rows.map((r) => JSON.parse(r.json) as Assessment);
     const { facts, plan } = extractSyllabusDraft(pages, assessments);
+    const planMismatch =
+      (mode === "propose" || next.plan !== undefined) &&
+      JSON.stringify(plan ?? null) !== JSON.stringify(next.plan ?? null);
     if (
       !isOutlineCandidate(material, pages) ||
       !facts.length ||
       JSON.stringify(facts) !== JSON.stringify(next.facts) ||
-      JSON.stringify(plan ?? null) !== JSON.stringify(next.plan ?? null) ||
-      (course.syllabus?.plan && !plan)
+      planMismatch ||
+      (course.syllabus?.plan && !next.plan)
     )
       throw new HayzenRpcError(
         "Conflict",
@@ -737,7 +769,7 @@ export class SqliteEngine {
           input.entityId,
         ) as { json: string } | undefined;
         const course = row ? (JSON.parse(row.json) as Course) : undefined;
-        this.assertAutoSyllabusEvidence(course, next);
+        this.assertAutoSyllabusEvidence(course, next, "propose");
         if (JSON.stringify(course?.syllabus ?? null) !== JSON.stringify(input.oldValue))
           throw new HayzenRpcError(
             "Conflict",
@@ -841,7 +873,8 @@ export class SqliteEngine {
             "Conflict",
             "Course or outline changed. Review the latest outline.",
           );
-        if (next.sourceTerm !== undefined) this.assertAutoSyllabusEvidence(current, next);
+        if (next.sourceTerm !== undefined)
+          this.assertAutoSyllabusEvidence(current, next, "approve");
         previousSnapshot = current;
         this.stmt(this.activeDb, "UPDATE courses SET json = ? WHERE id = ?").run(
           JSON.stringify({ ...current, syllabus: next }),
@@ -1187,11 +1220,18 @@ export class SqliteEngine {
     syncedAt: string;
   }): { coursesSynced: number; changesProposed: number; revision: number } {
     return this.runRealDbTransaction(() => {
+      const detectedTerm = archiveBeforeBrightspaceSync(
+        this.activeDb,
+        payload.courses,
+        payload.universityId,
+        payload.syncedAt,
+        this.getRevision(),
+      );
       const existingCourses = new Map(this.readAllJson<Course>("courses").map((c) => [c.id, c]));
 
       // Prune stale Brightspace-synced courses (old terms, clubs, previous retake attempts)
       // when a non-empty current-term course set arrives from Brightspace.
-      if (payload.courses.length > 0) {
+      if (payload.courses.length > 0 && detectedTerm) {
         const keepIds = new Set<string>(payload.courses.map((c) => c.id));
         const delCourse = this.activeDb.prepare("DELETE FROM courses WHERE id = ?");
         const delCourseAsmts = this.activeDb.prepare(
@@ -1454,10 +1494,7 @@ export class SqliteEngine {
       }
 
       this.setMeta(this.activeDb, "last_synced_at", payload.syncedAt);
-      const detectedTerm = payload.courses
-        .map((c) => c.term)
-        .find((t) => t && t !== "Current Semester");
-      this.setMeta(this.activeDb, "term_label", detectedTerm ?? "Current Semester");
+      if (detectedTerm) this.setMeta(this.activeDb, "term_label", detectedTerm);
 
       const conn: Connection = {
         provider: "brightspace",
@@ -1500,6 +1537,14 @@ export class SqliteEngine {
     revision: number;
   } {
     return this.runRealDbTransaction(() => {
+      const sisTerm = archiveBeforeSisSync(this.activeDb, {
+        termLabel: payload.termLabel,
+        meetingsCount: payload.meetings.length,
+        examsCount: payload.exams.length,
+        universityId: payload.universityId,
+        syncedAt: payload.syncedAt,
+        revision: this.getRevision(),
+      });
       if (payload.meetings.length > 0) {
         this.activeDb.exec("DELETE FROM meetings;");
         const insMtg = this.activeDb.prepare(
@@ -1581,8 +1626,8 @@ export class SqliteEngine {
       if (payload.profile) {
         this.setMeta(this.activeDb, "student_profile_json", JSON.stringify(payload.profile));
       }
-      if (payload.termLabel) {
-        this.setMeta(this.activeDb, "term_label", payload.termLabel);
+      if (sisTerm) {
+        this.setMeta(this.activeDb, "term_label", sisTerm);
       }
 
       const insSrc = this.activeDb.prepare(

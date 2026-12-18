@@ -1,30 +1,26 @@
 import type { CourseMaterial, CourseSyllabus } from "@hayzen/contracts";
-import type { SemesterStore } from "../interfaces.js";
+import type { ExtractedPageDraft } from "@hayzen/core/materials";
 import {
   canScanSyllabus,
   extractSyllabusDraft,
   isNamedSyllabus,
   isOutlineCandidate,
   SYLLABUS_PAGE_LIMIT,
-  type SyllabusPage,
-} from "./syllabus-draft.js";
+} from "@hayzen/core/syllabus-draft";
+import type { SemesterStore } from "../interfaces.js";
 
 /** Existing material paths call this after saving pages. No models, network, or direct course writes. */
 export async function proposeSyllabusFromMaterial(
   store: SemesterStore,
   material: CourseMaterial,
-  extracted?: readonly SyllabusPage[],
+  extracted?: readonly ExtractedPageDraft[],
   signal?: AbortSignal,
 ) {
   if (signal?.aborted || !canScanSyllabus(material)) return;
-  if (!extracted && !isNamedSyllabus(material)) return;
+  if (extracted ? !isOutlineCandidate(material, extracted) : !isNamedSyllabus(material)) return;
   try {
-    const pages =
-      extracted?.slice(0, SYLLABUS_PAGE_LIMIT + 1) ??
-      (await store.readMaterialPages(material.id, 1, SYLLABUS_PAGE_LIMIT + 1));
-    if (signal?.aborted || !isOutlineCandidate(material, pages)) return;
     const semester = await store.getSemester();
-    if (semester.origin !== "real") return;
+    if (signal?.aborted || semester.origin !== "real") return;
     const course = semester.courses.find((x) => x.id === material.courseId);
     if (!course || course.syllabus?.contentHash === material.sha256) return;
     if (
@@ -38,9 +34,12 @@ export async function proposeSyllabusFromMaterial(
       })
     )
       return;
+    const pages =
+      extracted?.slice(0, SYLLABUS_PAGE_LIMIT + 1) ??
+      (await store.readMaterialPages(material.id, 1, SYLLABUS_PAGE_LIMIT + 1));
+    if (signal?.aborted || !isOutlineCandidate(material, pages)) return;
     const assessments = semester.assessments.filter((x) => x.courseId === course.id);
     const { facts, plan, gradeWeightsNeedReview } = extractSyllabusDraft(pages, assessments);
-    // Keep an approved grading plan if the revised outline cannot safely replace it.
     if (!facts.length || (course.syllabus?.plan && !plan) || signal?.aborted) return;
     const summary =
       plan?.components.map((c) => `${c.name} ${c.weight}%`).join(", ") ??
@@ -74,6 +73,5 @@ export async function proposeSyllabusFromMaterial(
     });
   } catch {
     // Import/download remains usable if an outline is stale, ambiguous or changed during extraction.
-    // Do not log source quotations, student data, or filenames.
   }
 }
