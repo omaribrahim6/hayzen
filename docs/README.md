@@ -20,6 +20,7 @@
 
 - [00 · Development Runbook](operations/00_development.md) — Prerequisites, local dev commands, Windows `ELECTRON_RUN_AS_NODE` gotcha, and data directory locations.
 - [01 · Release & Maintenance](operations/01_release.md) — Cutting Stable and Nightly releases, installers and auto-updates, signing secrets, pre-release checklist, security triage.
+- [02 · Verified HTTPS for iPad pairing](operations/02_companion-tls.md) — Advanced private-network certificate, DNS name, and interface setup.
 
 ## Governance
 
