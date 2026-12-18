@@ -1,5 +1,10 @@
 export const PROTOCOL_VERSION = 1;
 
+export const MAX_OFFLINE_NOTEBOOK_PAGES = 128;
+export const MAX_OFFLINE_SAVED_INK = 256;
+export const MAX_OFFLINE_PENDING_INK = 200;
+export const OFFLINE_NOTEBOOK_BYTE_LIMIT = 1_048_576;
+
 export type RpcErrorCode =
   | "NotFound"
   | "Invalid"
@@ -46,8 +51,3 @@ export const MAX_NOTEBOOK_PAGES = 500;
 
 // Theme-pack whitelists and colour checks: zero Zod, so apps/web and @hayzen/core can use them at runtime.
 export * from "./theme-pack.js";
-
-export const MAX_OFFLINE_NOTEBOOK_PAGES = 128;
-export const MAX_OFFLINE_SAVED_INK = 256;
-export const MAX_OFFLINE_PENDING_INK = 200;
-export const OFFLINE_NOTEBOOK_BYTE_LIMIT = 1_048_576;
