@@ -3,6 +3,8 @@ import {
   AssessmentIdSchema,
   CourseIdSchema,
   CourseSyllabusSchema,
+  DegreeRuleGraphSchema,
+  GraduationPlanSchema,
   GradePlanSchema,
   LateWorkScenarioSchema,
   MaterialIdSchema,
@@ -12,6 +14,10 @@ import {
   type SourceId,
 } from "@hayzen/contracts";
 import {
+  auditCreditGaps,
+  checkGraduationPlan,
+  degreeFacts,
+  evaluateDegreeRules,
   computeCgpaSummary,
   describeAvailabilityWindow,
   evaluateCourseGrades,
@@ -957,6 +963,60 @@ const BASE_TOOLS = [
     },
   }),
 
+  defineTool({
+    name: "prereq_chain_check",
+    description:
+      "Check prerequisite chains across drafted future terms against the local transcript. Supply only rules from the student or the official calendar; never infer them from a flat course list. Omit a course's rule when unknown; `rule: null` means the calendar lists none. A draft, not an enrollment check.",
+    readOnly: true,
+    inputSchema: z.object({ plan: GraduationPlanSchema }),
+    async execute({ plan }, store) {
+      const semester = await store.getSemester();
+      const { issues, terms } = checkGraduationPlan(
+        plan,
+        degreeFacts(semester.transcript, semester.degreeAudit),
+        semester.termLabel,
+      );
+      return {
+        data: { mode: "what_if", issues, terms },
+        sourceIds: [],
+        summary: issues.length
+          ? "Prerequisite draft needs review"
+          : "Checked drafted course sequence against recorded credits and supplied rules",
+      };
+    },
+  }),
+  defineTool({
+    name: "elective_gap_analyze",
+    description:
+      "Show numeric credit gaps published by the local degree audit. Optionally evaluate a student- or catalog-supplied requirement tree and draft plan. Never infer rules, credit values, course eligibility, or GPA scope from an audit title or guess graduation clearance.",
+    readOnly: true,
+    inputSchema: z.object({
+      rule: DegreeRuleGraphSchema.optional(),
+      plan: GraduationPlanSchema.optional(),
+    }),
+    async execute({ rule, plan }, store) {
+      const semester = await store.getSemester();
+      const recorded = degreeFacts(semester.transcript, semester.degreeAudit);
+      const draft = plan ? checkGraduationPlan(plan, recorded, semester.termLabel) : undefined;
+      return {
+        data: {
+          audit: semester.degreeAudit ? "synced" : "unavailable",
+          gaps: auditCreditGaps(semester.degreeAudit),
+          ...(rule
+            ? {
+                scenario: evaluateDegreeRules(rule, draft?.facts ?? recorded),
+                note: "Scenario counts only explicitly eligible credits. It is not a university audit or a graduation decision.",
+              }
+            : {}),
+          ...(draft ? { issues: draft.issues } : {}),
+        },
+        sourceIds: semester.degreeAudit?.sourceId ? [semester.degreeAudit.sourceId] : [],
+        summary: semester.degreeAudit
+          ? "Read published degree-audit credit gaps"
+          : "No degree audit is synced",
+      };
+    },
+  }),
   defineTool({
     name: "get_degree_audit",
     description:
