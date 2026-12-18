@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { PageHeader } from "~/components/bits";
+import { CampusExportPreview } from "~/components/CampusExportPreview";
 import { CapabilityChips, useUniversities } from "~/components/ConnectSheet";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
@@ -86,7 +87,7 @@ import { THEME_PRESETS, type ThemeSwatch } from "~/lib/themes";
 import { ThemeGallery } from "~/components/ThemeGallery";
 import { QrCode } from "~/components/QrCode";
 import { ProviderLogo } from "~/components/ProviderLogo";
-import { modelFullName } from "~/components/chat/modelName";
+import { catalogModelName, modelFullName } from "~/components/chat/modelName";
 import { isReady, useProviderList } from "~/components/chat/providers";
 import { providerList } from "~/components/chat/providerList";
 import { useThemeGallery } from "~/lib/useThemeGallery";
@@ -769,102 +770,6 @@ function Notifications({ onError }: { readonly onError: (m: string | null) => vo
 }
 
 // ── University ───────────────────────────────────────────────────────────────
-function MoodleAccess({ universityId }: { readonly universityId: UniversityId }) {
-  const { transport, refresh, syncing } = useHayzen();
-  const field = useRef<HTMLInputElement>(null);
-  const [status, setStatus] = useState<{ canStore: boolean; hasToken: boolean } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    transport.call("moodle.credentials.status", { universityId }).then(
-      (next) => {
-        if (live) setStatus(next);
-      },
-      (reason) => {
-        if (live) setError(errorMessage(reason));
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [transport, universityId]);
-
-  const save = async (token: string | null) => {
-    if (field.current) field.current.value = "";
-    setBusy(true);
-    setError(null);
-    try {
-      const result = await transport.call("moodle.credentials.set", { universityId, token });
-      setStatus(result);
-      if (result.hasToken) await transport.call("brightspace.syncNow", { universityId });
-      await refresh();
-    } catch (reason) {
-      setError(errorMessage(reason));
-      await refresh().catch(() => undefined);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="space-y-2 border-t border-border px-4 py-3">
-      <label htmlFor="moodle-service-token" className="text-sm font-medium">
-        Moodle service token
-      </label>
-      <p className="max-w-prose text-xs leading-relaxed text-muted-foreground">
-        Ask your school’s Moodle administrator for a read-only service token. Hayzen encrypts it
-        locally using this computer’s OS keychain. Don’t enter your Moodle password.
-      </p>
-      {status?.canStore === false && (
-        <p className="text-xs text-muted-foreground">
-          Unlock an OS keychain to save Moodle access.
-        </p>
-      )}
-      <form
-        className="flex flex-wrap items-center gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const token = field.current?.value.trim();
-          if (token) void save(token);
-        }}
-      >
-        <Input
-          ref={field}
-          id="moodle-service-token"
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-          maxLength={512}
-          required
-          placeholder={status?.hasToken ? "Replace saved token" : "Paste approved token"}
-          disabled={!status?.canStore || busy || syncing}
-          className="max-w-sm"
-        />
-        <Button type="submit" size="sm" disabled={!status?.canStore || busy || syncing}>
-          <KeyRound /> {busy ? "Checking…" : "Save & sync"}
-        </Button>
-        {status?.hasToken && (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={busy || syncing}
-            onClick={() => void save(null)}
-          >
-            Remove token
-          </Button>
-        )}
-      </form>
-      {error && (
-        <p role="alert" className="text-xs text-destructive-foreground">
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
-
 function University({ onError }: { readonly onError: (m: string | null) => void }) {
   const { settings, updateSettings, semester, transport, syncAll, syncing, refresh, mode } =
     useHayzen();
@@ -875,24 +780,20 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
   const universities = useUniversities();
   const current = settings?.universityId ?? semester?.universityId ?? "carleton";
   const summary = universities.find((u) => u.id === current);
-  const isMoodle = summary?.drivers.includes("moodle_lms") ?? false;
-  const currentConnections = semester?.connections.filter(
-    (connection) => connection.universityId === current,
-  );
   const [signingInPlatform, setSigningInPlatform] = useState<ConnectionProvider | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
 
   const visiblePlatforms = PROVIDER_ORDER.filter((p) => {
     if (p === "brightspace") return true;
     if (p === "banner_sis")
-      return summary?.capabilities.timetable ?? Boolean(connectionOf(currentConnections, p));
+      return summary?.capabilities.timetable ?? Boolean(connectionOf(semester?.connections, p));
     if (p === "uachieve_audit")
-      return summary?.capabilities.degreeAudit ?? Boolean(connectionOf(currentConnections, p));
+      return summary?.capabilities.degreeAudit ?? Boolean(connectionOf(semester?.connections, p));
     return false;
   });
 
   const anyConnected = visiblePlatforms.some(
-    (p) => connectionOf(currentConnections, p)?.state === "connected",
+    (p) => connectionOf(semester?.connections, p)?.state === "connected",
   );
 
   const signInPlatform = async (platform: ConnectionProvider) => {
@@ -962,8 +863,22 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
           />
         )}
 
+        <SettingsRow
+          title="Workspace tour"
+          description="Find your grades, study materials and assistant in the app."
+          control={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void navigate({ to: "/", search: { tour: true } })}
+            >
+              Take the tour
+            </Button>
+          }
+        />
+
         {visiblePlatforms.map((p) => {
-          const c = connectionOf(currentConnections, p);
+          const c = connectionOf(semester?.connections, p);
           const isThisSyncing = syncing && syncProgress?.platform === p;
           const isThisSigningIn = signingInPlatform === p;
           const effectiveState = isThisSigningIn
@@ -1002,9 +917,7 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
                       ? "Waiting for sign-in…"
                       : isThisSyncing
                         ? "Syncing…"
-                        : isMoodle && p === "brightspace" && effectiveState === "needs_reauth"
-                          ? "Needs access token"
-                          : CONNECTION_WORD[effectiveState]}
+                        : CONNECTION_WORD[effectiveState]}
                   </span>
                   {c?.lastSuccessAt && !isThisSyncing && !isThisSigningIn && (
                     <span className="text-[0.7rem] tabular-nums text-muted-foreground">
@@ -1016,7 +929,7 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
                   <p className="mt-0.5 text-xs text-destructive-foreground">{c.error}</p>
                 )}
               </div>
-              {needsAction && mode === "live" && !(isMoodle && p === "brightspace") && (
+              {needsAction && mode === "live" && (
                 <Button
                   size="xs"
                   variant={effectiveState === "needs_reauth" ? "default" : "outline"}
@@ -1031,8 +944,6 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
             </div>
           );
         })}
-
-        {mode === "live" && isMoodle && <MoodleAccess key={current} universityId={current} />}
 
         <div className="flex flex-wrap items-center justify-end gap-2 bg-muted/20 px-4 py-2.5">
           {anyConnected && mode === "live" && (
@@ -1191,9 +1102,17 @@ function ChatGptCard({
           </div>
           <p className="text-xs leading-normal text-muted-foreground">
             {signedIn
-              ? `Signed in${email ? ` as ${email}` : ""}. Hayzen uses your existing subscription.`
-              : "Sign in once with your ChatGPT account — no API key, nothing extra to pay for."}
+              ? `Signed in${email ? ` as ${email}` : ""}. AI requests use your ChatGPT plan allowance and any credits you’ve allowed.`
+              : "No API key needed. AI requests use your ChatGPT plan allowance, which can be shared with Codex."}
           </p>
+          <a
+            className="inline-block text-xs text-foreground underline underline-offset-2"
+            href="https://chatgpt.com/settings/usage"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Manage ChatGPT app limits
+          </a>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {signedIn ? (
@@ -1230,12 +1149,14 @@ function ChatGptCard({
 
 const PROVIDER_BLURB: Partial<Record<AiProviderId, string>> = {
   claude_cli: "Your local Claude Code subscription — no API key.",
-  agy_cli: "Your Antigravity / Google subscription via agy — no API key.",
-  codex_cli: "Your local ChatGPT / Codex CLI login — no API key.",
+  agy_cli:
+    "Uses your configured Antigravity CLI account and its applicable limits. Not Gemini web chat or NotebookLM.",
+  codex_cli: "Uses the allowance tied to your local Codex CLI login. No API key.",
   ollama: "Free and fully local. Runs models on this computer.",
   openai_compat: "OpenAI, OpenRouter, Groq, LM Studio or any OpenAI-compatible endpoint.",
   anthropic: "Claude models with your Anthropic API key.",
-  gemini: "Google Gemini with your AI Studio API key.",
+  gemini:
+    "Use a Google AI Studio key. Eligible Gemini API models have a free tier with separate limits.",
 };
 
 function ProviderCard({
@@ -1251,6 +1172,8 @@ function ProviderCard({
   const [model, setModel] = useState(p.model);
   const [baseUrl, setBaseUrl] = useState(p.baseUrl ?? "");
   const [models, setModels] = useState<string[] | null>(null);
+  const [modelNames, setModelNames] = useState<Record<string, string>>({});
+  const [customModel, setCustomModel] = useState(false);
   const [busy, setBusy] = useState<"save" | "test" | "remove" | null>(null);
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1261,7 +1184,12 @@ function ProviderCard({
   useEffect(() => {
     setModel(p.model);
     setBaseUrl(p.baseUrl ?? "");
-  }, [p.model, p.baseUrl]);
+    setModels(null);
+    setModelNames({});
+  }, [p.id, p.baseUrl]);
+  useEffect(() => {
+    setModel(p.model);
+  }, [p.model]);
 
   const dirty =
     (!p.enabled && !p.requiresKey) ||
@@ -1302,7 +1230,10 @@ function ProviderCard({
     try {
       const r = await transport.call("ai.provider.test", { id: p.id });
       setResult({ ok: r.ok, message: r.message });
-      if (r.models?.length && (!cli || r.models.length > 1)) setModels(r.models);
+      if (r.ok && r.models) {
+        setModels(r.models);
+        setModelNames(r.modelNames ?? {});
+      }
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -1324,7 +1255,16 @@ function ProviderCard({
     }
   };
 
-  const modelOptions = models ? Array.from(new Set([p.model, ...models])).filter(Boolean) : null;
+  const modelOptions =
+    models?.length && !customModel ? [...new Set([model, ...models].filter(Boolean))] : null;
+  const modelHint =
+    p.id === "agy_cli"
+      ? "Use the provider default or paste an exact ID from agy models."
+      : p.id === "codex_cli"
+        ? "Use the Codex default or enter an exact ID supported by your CLI and account."
+        : p.id === "claude_cli"
+          ? "Use an exact ID or a Claude Code alias such as opus or sonnet."
+          : "Test the saved connection to load models from this provider.";
 
   return (
     <div className="overflow-hidden rounded-xl border border-border/60 bg-card/40 shadow-xs/5">
@@ -1384,32 +1324,43 @@ function ProviderCard({
               </FieldBlock>
             )}
 
-            <FieldBlock
-              label="Default model"
-              hint="You can also switch models per message from the composer."
-            >
+            <FieldBlock label="Default model" hint={modelHint}>
               {modelOptions ? (
                 <Select value={model} onValueChange={(v) => v && setModel(v)}>
                   <SelectTrigger size="sm" aria-label="Default model">
-                    <SelectValue>{modelFullName(model)}</SelectValue>
+                    <SelectValue>{catalogModelName(model, modelNames[model])}</SelectValue>
                   </SelectTrigger>
                   <SelectPopup>
                     {modelOptions.map((m) => (
                       <SelectItem key={m} value={m}>
-                        {modelFullName(m)}
+                        {catalogModelName(m, modelNames[m])}
+                        {!models?.includes(m) && " (not listed)"}
                       </SelectItem>
                     ))}
                   </SelectPopup>
                 </Select>
               ) : (
-                <Input
-                  size="sm"
-                  font="mono"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  spellCheck={false}
-                />
+                <>
+                  <p className="text-sm text-foreground">{modelFullName(model)}</p>
+                  <Input
+                    aria-label="Exact model ID"
+                    size="sm"
+                    font="mono"
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                    spellCheck={false}
+                  />
+                </>
               )}
+              {models?.length ? (
+                <button
+                  type="button"
+                  className="text-xs text-muted-foreground underline underline-offset-2"
+                  onClick={() => setCustomModel((v) => !v)}
+                >
+                  {customModel ? "Use the provider’s model list" : "Enter an exact model ID"}
+                </button>
+              ) : null}
             </FieldBlock>
 
             {showBaseUrl && (
@@ -1502,7 +1453,7 @@ const PROVIDER_GROUPS: ReadonlyArray<{
   },
   {
     title: "Local models",
-    note: "Private and free — nothing leaves this computer.",
+    note: "No cloud AI quota when you connect to Ollama on this computer.",
     ids: ["ollama"],
   },
   {
@@ -1530,6 +1481,42 @@ function AiProviders() {
 
   return (
     <div className="space-y-4">
+      <div className="rounded-xl border border-border px-4 py-3">
+        <h3 className="text-sm font-semibold text-foreground">
+          Keep your Codex allowance for coding
+        </h3>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+          Choose Gemini with an AI Studio API key, or run a model locally with Ollama. Gemini limits
+          and pricing are separate from your ChatGPT plan. Don’t send personal or confidential
+          material on the Gemini free tier. Select the provider in Ask before sending.
+        </p>
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-foreground">
+          <a
+            className="underline underline-offset-2"
+            href="https://aistudio.google.com/app/apikey"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Get a Gemini API key
+          </a>
+          <a
+            className="underline underline-offset-2"
+            href="https://ai.google.dev/gemini-api/docs/pricing"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Gemini pricing &amp; data usage
+          </a>
+          <a
+            className="underline underline-offset-2"
+            href="https://ollama.com/download"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Get Ollama
+          </a>
+        </div>
+      </div>
       <ChatGptCard provider={chatgpt} onChanged={load} />
       {(error || providers?.some((p) => p.unavailable)) && (
         <Alert variant="error">
@@ -2409,6 +2396,7 @@ export default function SettingsPage() {
 
       <SettingsSection id="data" title="Your data" note="Stored locally on this computer.">
         <DataGroup />
+        <CampusExportPreview />
       </SettingsSection>
 
       {HAS_UPDATER && (

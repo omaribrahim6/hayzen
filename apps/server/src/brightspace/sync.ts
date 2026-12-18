@@ -37,14 +37,9 @@ import {
   type CompletionLookup,
   type LmsCompletion,
 } from "@hayzen/core";
-import type {
-  BrightspaceBridge,
-  ProposeChangeInput,
-  SecretStore,
-  SemesterStore,
-} from "../interfaces.js";
+import type { BrightspaceBridge, ProposeChangeInput, SemesterStore } from "../interfaces.js";
 import { syncCanvasLms } from "../connectors/canvas-sync.js";
-import { moodleAccessStatus, setMoodleAccess, syncMoodleLms } from "../connectors/moodle-sync.js";
+import { incomingCourseTerm, singleAcademicTerm } from "../db/term-archive.js";
 import { parseBrightspaceContentToc } from "../materials/service.js";
 import {
   enrollmentToCourse,
@@ -89,26 +84,15 @@ export interface BrightspaceService {
     signal?: AbortSignal,
   ) => Promise<{ connection: Connection; coursesSynced: number; changesProposed: number }>;
   readonly disconnect: () => Promise<Connection>;
-  readonly moodleStatus?: (
-    universityId: UniversityId,
-  ) => Promise<{ canStore: boolean; hasToken: boolean }>;
-  readonly setMoodleCredentials?: (
-    universityId: UniversityId,
-    token: string | null,
-  ) => Promise<{ canStore: boolean; hasToken: boolean }>;
   readonly subscribeProgress: (listener: (event: SyncProgressEvent) => void) => () => void;
   readonly emitProgress: (event: SyncProgressEvent) => void;
   /** Serializes multi-platform sync/connect operations and suppresses cookie reconciliation while active. */
   readonly runExclusiveOperation?: <T>(fn: () => Promise<T>) => Promise<T>;
-  /** Prevent direct LMS syncs or credential changes from reintroducing data during a wipe. */
-  readonly runExclusiveWipe?: <T>(fn: () => Promise<T>) => Promise<T>;
 }
 
 export function createBrightspaceService(deps: {
   readonly store: SemesterStore;
   readonly bridge: BrightspaceBridge | null;
-  readonly secrets?: SecretStore | undefined;
-  readonly moodleFetch?: typeof fetch | undefined;
 }): BrightspaceService {
   const lock = new KeyedLock();
   const progressListeners = new Set<(event: SyncProgressEvent) => void>();
@@ -133,36 +117,29 @@ export function createBrightspaceService(deps: {
   };
 
   const reconcileSessionState = async (requestedUniversity?: UniversityId): Promise<void> => {
-    if (activeOperations > 0) return;
+    if (!deps.bridge?.hasSessionCookies || activeOperations > 0) return;
     const universityId = await resolveUniversity(requestedUniversity);
-    const uni = getUniversity(universityId);
-    const moodle = uni.lms?.driver === "moodle_lms";
-    if (!moodle && !deps.bridge?.hasSessionCookies) return;
     const sem = await deps.store.getSemester();
     const stale = sem.connections.filter(
       (conn) =>
         conn.universityId === universityId &&
-        (!moodle || conn.provider === "brightspace") &&
         (conn.state === "connected" ||
           conn.state === "syncing" ||
           conn.state === "waiting_for_signin"),
     );
     if (stale.length === 0) return;
 
-    const attached = moodle
-      ? (await moodleAccessStatus(deps.secrets, universityId)).hasToken
-      : await deps.bridge?.hasSessionCookies?.(universityId).catch(() => true);
-    if (attached) return;
+    const hasCookies = await deps.bridge.hasSessionCookies(universityId).catch(() => true);
+    if (hasCookies) return;
 
     const now = new Date().toISOString();
+    const uni = getUniversity(universityId);
     for (const conn of stale) {
       await deps.store.saveConnection(
         transitionConnection(conn, conn.provider, universityId, {
           kind: "needs_reauth",
           attemptAt: now,
-          error: moodle
-            ? "Update the approved Moodle token in University settings."
-            : `Sign in to ${uni.shortName} to sync.`,
+          error: `Sign in to ${uni.shortName} to sync.`,
         })!,
       );
     }
@@ -170,30 +147,6 @@ export function createBrightspaceService(deps: {
 
   return {
     reconcileSessionState,
-    moodleStatus: (universityId) => moodleAccessStatus(deps.secrets, universityId),
-
-    async setMoodleCredentials(universityId, token) {
-      return lock.run("university-sync", () =>
-        lock.run("brightspace-sync", async () => {
-          if (!deps.secrets)
-            throw new HayzenRpcError(
-              "Unavailable",
-              "Moodle credentials require the Hayzen desktop keychain.",
-            );
-          const result = await setMoodleAccess(deps.secrets, universityId, token, deps.moodleFetch);
-          const previous = await deps.store.getConnection();
-          if (previous.universityId === universityId) {
-            const { error: _error, ...preserved } = previous;
-            await deps.store.saveConnection({
-              ...preserved,
-              state: "disconnected",
-              lastAttemptAt: new Date().toISOString(),
-            });
-          }
-          return result;
-        }),
-      );
-    },
 
     async status() {
       await reconcileSessionState().catch(() => undefined);
@@ -209,10 +162,6 @@ export function createBrightspaceService(deps: {
 
     emitProgress: emit,
 
-    async runExclusiveWipe<T>(fn: () => Promise<T>): Promise<T> {
-      return lock.run("university-sync", () => lock.run("brightspace-sync", fn));
-    },
-
     async runExclusiveOperation<T>(fn: () => Promise<T>): Promise<T> {
       return lock.run("university-sync", async () => {
         activeOperations += 1;
@@ -226,23 +175,16 @@ export function createBrightspaceService(deps: {
 
     async connect(requestedUniversity, requestedPlatform) {
       return lock.run("university-sync", async () => {
-        const universityId = await resolveUniversity(requestedUniversity);
-        const uni = getUniversity(universityId);
-        const targetPlatform: ConnectionProvider = requestedPlatform ?? "brightspace";
-        const moodle = uni.lms?.driver === "moodle_lms";
-        if (moodle && targetPlatform === "brightspace") {
-          throw new HayzenRpcError(
-            "Unavailable",
-            "Set up Moodle using a school-approved service token in University settings.",
-          );
-        }
         if (!deps.bridge) {
           throw new HayzenRpcError(
             "Unavailable",
             "The embedded university browser is available in the Hayzen Desktop app.",
           );
         }
+        const universityId = await resolveUniversity(requestedUniversity);
         await deps.store.updateSettings({ universityId });
+        const uni = getUniversity(universityId);
+        const targetPlatform: ConnectionProvider = requestedPlatform ?? "brightspace";
 
         const prevSemester = await deps.store.getSemester();
         const prevByProvider = new Map(
@@ -269,16 +211,9 @@ export function createBrightspaceService(deps: {
 
           // 1. Verify Brightspace session in the shared cookie jar
           const prevBs = prevByProvider.get("brightspace");
-          const bsSignedIn = !moodle && (await deps.bridge.checkSession(universityId));
+          const bsSignedIn = await deps.bridge.checkSession(universityId);
           let bsConn: Connection;
-          if (moodle) {
-            bsConn = prevBs ?? {
-              provider: "brightspace",
-              universityId,
-              state: "disconnected",
-              courseCount: 0,
-            };
-          } else if (bsSignedIn) {
+          if (bsSignedIn) {
             bsConn = transitionConnection(prevBs, "brightspace", universityId, {
               kind: "connected",
               syncedAt: now,
@@ -300,7 +235,7 @@ export function createBrightspaceService(deps: {
               error: `${lmsName(uni)} session still needs sign-in.`,
             })!;
           }
-          if (!moodle) bsConn = await deps.store.saveConnection(bsConn);
+          bsConn = await deps.store.saveConnection(bsConn);
 
           let sisConn: Connection | undefined = prevByProvider.get("banner_sis");
           let auditConn: Connection | undefined = prevByProvider.get("uachieve_audit");
@@ -462,15 +397,15 @@ export function createBrightspaceService(deps: {
 
     async syncNow(requestedUniversity, signal) {
       return lock.run("brightspace-sync", async () => {
-        const universityId = await resolveUniversity(requestedUniversity);
-        const uni = getUniversity(universityId);
-        if (!deps.bridge && uni.lms?.driver !== "moodle_lms") {
+        if (!deps.bridge) {
           throw new HayzenRpcError(
             "Unavailable",
             "The embedded university browser is available in the Hayzen Desktop app.",
           );
         }
+        const universityId = await resolveUniversity(requestedUniversity);
         const settings = await deps.store.getSettings();
+        const uni = getUniversity(universityId);
         const previous = await deps.store.getConnection();
         const prevConn = previous.universityId === universityId ? previous : undefined;
         const attemptAt = new Date().toISOString();
@@ -523,27 +458,6 @@ export function createBrightspaceService(deps: {
         };
 
         try {
-          if (uni.lms?.driver === "moodle_lms") {
-            const saved = await syncMoodleLms({
-              universityId,
-              store: deps.store,
-              secrets: deps.secrets,
-              signal,
-              emit,
-              fetcher: deps.moodleFetch,
-            });
-            const connection = await deps.store.getConnection();
-            emit({
-              platform: "brightspace",
-              phase: "done",
-              message: `Synced ${saved.coursesSynced} Moodle courses (${saved.changesProposed} new changes).`,
-              done: saved.coursesSynced,
-              total: saved.coursesSynced,
-            });
-            return { connection, ...saved };
-          }
-          if (!deps.bridge)
-            throw new HayzenRpcError("Unavailable", "No embedded university browser.");
           await deps.bridge.beginSync?.(universityId);
           if (uni.lms?.driver === "canvas_lms") {
             const saved = await syncCanvasLms({
@@ -632,9 +546,16 @@ export function createBrightspaceService(deps: {
           const courses: Course[] = courseGroups.map((g, idx) =>
             enrollmentToCourse(g.primary, idx, universityId),
           );
-          const existingById = isRealDb
-            ? new Map(existingSemester.assessments.map((a) => [a.id, a]))
-            : new Map<string, Assessment>();
+          // Never carry a prior attempt's user-approved due date into a new term
+          // just because a provider happens to reuse its assessment ID.
+          const priorTerm =
+            singleAcademicTerm(existingSemester.termLabel)?.label ??
+            incomingCourseTerm(existingSemester.courses);
+          const nextTerm = incomingCourseTerm(courses);
+          const existingById =
+            isRealDb && (!priorTerm || !nextTerm || priorTerm === nextTerm)
+              ? new Map(existingSemester.assessments.map((a) => [a.id, a]))
+              : new Map<string, Assessment>();
           const allAssessments: Assessment[] = [];
           const allAnnouncements: Announcement[] = [];
           const allSources: Source[] = [];
@@ -959,8 +880,7 @@ export function createBrightspaceService(deps: {
           throw err;
         } finally {
           activeOperations = Math.max(0, activeOperations - 1);
-          if (uni.lms?.driver !== "moodle_lms")
-            await deps.bridge?.endSync?.().catch(() => undefined);
+          await deps.bridge.endSync?.().catch(() => undefined);
           const current = await deps.store.getConnection().catch(() => null);
           if (current && current.state === "syncing") {
             await deps.store
@@ -982,9 +902,6 @@ export function createBrightspaceService(deps: {
     async disconnect() {
       return lock.run("university-sync", async () => {
         const prev = await deps.store.getConnection();
-        if (deps.secrets && getUniversity(prev.universityId).lms?.driver === "moodle_lms") {
-          await setMoodleAccess(deps.secrets, prev.universityId, null);
-        }
         const sem = await deps.store.getSemester();
         if (deps.bridge) {
           await deps.bridge.clearSession(prev.universityId);

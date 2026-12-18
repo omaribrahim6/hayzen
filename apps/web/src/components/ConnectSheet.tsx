@@ -5,7 +5,6 @@ import type {
   UniversityManifestSummary,
 } from "@hayzen/contracts";
 import { getUniversity, listUniversitySummaries } from "@hayzen/core";
-import { useNavigate } from "@tanstack/react-router";
 import {
   AlertCircle,
   Check,
@@ -191,11 +190,7 @@ function PlatformRow(props: {
           onClick={() => onSignIn(provider)}
         >
           <LogIn />
-          {providerLabel === "Moodle"
-            ? "Set up Moodle"
-            : effectiveState === "needs_reauth"
-              ? "Sign in again"
-              : "Sign in"}
+          {effectiveState === "needs_reauth" ? "Sign in again" : "Sign in"}
         </Button>
       )}
       {isSigningIn && <Spinner size="xs" className="mt-1 text-muted-foreground" />}
@@ -205,7 +200,6 @@ function PlatformRow(props: {
 
 export function ConnectSheet() {
   const { connectOpen, setConnectOpen } = useUi();
-  const navigate = useNavigate();
   const { semester, settings, transport, refresh, mode, syncAll, syncing, updateSettings } =
     useHayzen();
   const { syncProgress, syncLog } = useSyncProgress();
@@ -244,7 +238,6 @@ export function ConnectSheet() {
   }, [connectOpen, transport]);
 
   const summary = universities.find((u) => u.id === university);
-  const isMoodle = summary?.drivers.includes("moodle_lms") ?? false;
   const profile = getUniversity(university);
   const connections = semester?.connections ?? [];
   const bsFromSemester = connectionOf(connections, "brightspace");
@@ -287,11 +280,6 @@ export function ConnectSheet() {
     try {
       if (settings && settings.universityId !== university) {
         await updateSettings({ universityId: university });
-      }
-      if (isMoodle && (!platform || platform === "brightspace")) {
-        setConnectOpen(false);
-        await navigate({ to: "/settings", hash: "university" });
-        return;
       }
       const res = await transport.call("brightspace.connect", {
         universityId: university,
@@ -384,11 +372,8 @@ export function ConnectSheet() {
         <DialogHeader>
           <DialogTitle>Connect your university</DialogTitle>
           <DialogDescription>
-            {isMoodle
-              ? "Moodle requires a read-only service token approved by your school. "
-              : "Sign in through your university’s official login page. "}
-            Hayzen syncs your courses, timetable, exams, and degree audit locally — your password
-            never touches Hayzen.
+            Sign in once through your university's official login page. Hayzen syncs your courses,
+            timetable, exams, and degree audit locally — your password never touches Hayzen.
           </DialogDescription>
         </DialogHeader>
 
@@ -583,12 +568,8 @@ export function ConnectSheet() {
                 {signingInPlatform !== null
                   ? "Waiting for sign-in…"
                   : anyNeedsReauth
-                    ? isMoodle
-                      ? "Set up Moodle"
-                      : "Sign in & sync"
-                    : isMoodle
-                      ? "Set up Moodle"
-                      : `Sign in with ${profile.shortName}`}
+                    ? "Sign in & sync"
+                    : `Sign in with ${profile.shortName}`}
               </Button>
             )}
             {anyConnected && (

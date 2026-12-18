@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { CourseId } from "@hayzen/contracts";
-import { getUniversity, registerUniversity } from "@hayzen/core";
+import { getUniversity, MAX_ANNOUNCEMENTS_PER_COURSE, registerUniversity } from "@hayzen/core";
 import {
   canvasAnnouncementsPath,
   canvasAssignmentsPath,
@@ -252,20 +252,39 @@ describe("Canvas via university.syncAll", () => {
     }
   });
 
-  it("retries a short rate limit once and skips forbidden optional announcements", async () => {
+  it("retries short 429 and negative-bucket 403 rate limits, skips forbidden notices, and caps announcements", async () => {
     let coursesAttempts = 0;
+    let asmtAttempts = 0;
+    const secondCourse = { ...canvasCourse, id: "9103", term: { name: "Winter 2027" } };
+    const manyAnnouncements = Array.from(
+      { length: MAX_ANNOUNCEMENTS_PER_COURSE + 5 },
+      (_, idx) => ({
+        ...announcement,
+        id: String(100 + idx),
+        title: `Notice ${idx + 1}`,
+        posted_at: new Date(Date.UTC(2026, 9, 1, idx)).toISOString(),
+      }),
+    );
     const { store, sync } = await setup(async (_uni, path) => {
       if (path === canvasCoursesPath)
         return ++coursesAttempts === 1
           ? response(null, { status: 429, retryAfter: "0" })
-          : response([canvasCourse]);
-      if (path === assignmentPath) return response([row]);
+          : response([canvasCourse, secondCourse]);
+      if (path === assignmentPath)
+        return ++asmtAttempts === 1
+          ? response(null, { status: 403, rateLimitRemaining: "-1.5", retryAfter: "0" })
+          : response([row]);
+      if (path === canvasAssignmentsPath("9103")) return response([]);
+      if (path === canvasAnnouncementsPath("9102")) return response(manyAnnouncements);
       return response(null, { status: 403 });
     });
     try {
-      expect(await sync()).toMatchObject({ coursesSynced: 1 });
+      expect(await sync()).toMatchObject({ coursesSynced: 2 });
       expect(coursesAttempts).toBe(2);
-      expect((await store.getSemester()).announcements).toEqual([]);
+      expect(asmtAttempts).toBe(2);
+      const { announcements } = await store.getSemester();
+      expect(announcements).toHaveLength(MAX_ANNOUNCEMENTS_PER_COURSE);
+      expect(announcements[0]?.title).toBe(`Notice ${MAX_ANNOUNCEMENTS_PER_COURSE + 5}`);
     } finally {
       await store.close();
     }

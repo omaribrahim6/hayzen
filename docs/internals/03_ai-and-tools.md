@@ -8,7 +8,7 @@ Hayzen is **model-agnostic**: students can switch freely between local CLI subsc
 | --------------- | ---------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------- |
 | `claude_cli`    | Spawns local `claude` CLI (`stream-json`)                        | No           | Uses student's existing Claude Code subscription; strips `CLAUDECODE` and `ELECTRON_RUN_AS_NODE`. |
 | `agy_cli`       | Spawns local `agy` CLI (`--output-format text --print <prompt>`) | No           | Uses student's existing Antigravity / Google subscription.                                        |
-| `codex_cli`     | Spawns local `codex exec --json -`                               | No           | Uses student's existing Codex / ChatGPT CLI login.                                                |
+| `codex_cli`     | Spawns local `codex exec --json`                                 | No           | Uses the existing Codex login. Compatible CLIs use per-turn native MCP and image attachments.     |
 | `chatgpt_oauth` | OpenAI dynamic-client OAuth (`PKCE S256` + loopback callback)    | No           | Access/refresh tokens encrypted in `SecretStore`.                                                 |
 | `ollama`        | Local OpenAI-compatible HTTP (`127.0.0.1:11434/v1`)              | No           | 100% offline local inference.                                                                     |
 | `openai_compat` | OpenAI / OpenRouter / Groq / LM Studio                           | Yes          | Stored encrypted in `SecretStore`.                                                                |
@@ -27,7 +27,11 @@ Key tools:
 - **Deterministic Calculators:** `simulate_grade`, `simulate_cgpa`
 - **Approval-Gated Edits:** `propose_change`
 
-Local CLI providers (`claude_cli`, `agy_cli`, `codex_cli`) receive a deterministic, pre-computed academic snapshot via `buildSemesterContext()` in [`apps/server/src/ai/local-cli.ts`](../../apps/server/src/ai/local-cli.ts) containing course standings, timetable, open study slots, official exams, transcript/CGPA, holds, degree audit, and archived `[S:<id>]` sources.
+Compatible Codex CLIs use one ephemeral `codex exec` process for the whole Ask turn rather than starting one per tool call. It connects to a private, authenticated loopback [MCP server](https://developers.openai.com/codex/mcp) with an explicit allowlist of academic reads and pending Inbox proposal tools. It does not expose the generic tool dispatcher, research browser, or study-state edits. The same service handles tool execution, pending changes, and citation verification. Hayzen replays retained text history for follow-up turns, so a new turn does not require opening or reusing a saved Codex session.
+
+Student-attached lasso images use Codex's documented [image input](https://developers.openai.com/codex/cli/reference), not a shell command. Hayzen uses at most two private temporary images per turn and removes them after completion or cancellation. The selected Codex model must accept image input. This does not add browser screenshot support.
+
+Older or shell-wrapped Codex installs, Claude Code, and Antigravity continue to use the existing text-based tool exchange. That path can supply the bounded academic context from `buildSemesterContext()`. Hayzen does not assume that flags or vision support in one CLI work in another.
 
 ## Citation Verification
 

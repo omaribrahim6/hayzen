@@ -472,12 +472,17 @@ export function createElectronBrightspaceBridge(
     origin: string,
     apiPath: string,
   ): Promise<BrightspaceFetchResult> => {
-    const empty = { status: 0, data: null, isJson: false, redirectedToSso: false };
+    const empty: BrightspaceFetchResult = {
+      status: 0,
+      data: null,
+      isJson: false,
+      redirectedToSso: false,
+    };
     if (win.isDestroyed()) return empty;
     const script = buildCanvasApiScript(origin, apiPath);
     if (!script) return empty;
     try {
-      // Use a separate world, so even same-origin page scripts cannot replace this fetch.
+      // Separate world so same-origin page scripts cannot tamper with this fetch.
       return (await win.webContents.executeJavaScriptInIsolatedWorld(1001, [
         { code: script },
       ])) as BrightspaceFetchResult;
@@ -639,18 +644,17 @@ export function createElectronBrightspaceBridge(
         resolve({ outcome, landedUrl: finalUrl });
       };
 
-      const isOutsideOrigin = (url: string): boolean => {
+      const shouldBlock = (url: string): boolean => {
+        if (isSsoLogoutUrl(url)) return true;
+        if (!opts.canvasSessionOnly) return false;
         try {
-          return new URL(url).origin !== opts.expectedOrigin;
+          const parsed = new URL(url);
+          return (
+            parsed.origin !== opts.expectedOrigin || /^\/logout(?:\/|$)/i.test(parsed.pathname)
+          );
         } catch {
           return true;
         }
-      };
-      const shouldBlock = (url: string) => {
-        if (isSsoLogoutUrl(url)) return true;
-        if (!opts.canvasSessionOnly) return false;
-        if (isOutsideOrigin(url)) return true;
-        return /^\/logout(?:\/|$)/i.test(new URL(url).pathname);
       };
 
       const onAbort = () => finish("cancelled", "");
@@ -1118,12 +1122,11 @@ export function createElectronBrightspaceBridge(
 
     try {
       if (uni.lms?.driver === "canvas_lms") {
-        // Presence only; the read-only API verifies auth, and Canvas cookies are not added to the vault.
         const cookies = await bsSession.cookies.get({
           url: uni.lms.origin,
           name: "canvas_session",
         });
-        return cookies.some(isLive);
+        return cookies.some((c) => isLive(c) && c.value.length > 0);
       }
       const bsCookies = await bsSession.cookies.get({ url: lmsOrigin(uni) });
       const hasBsSession = bsCookies.some(
@@ -1705,7 +1708,7 @@ export function createElectronBrightspaceBridge(
   const fetchBinary = async (universityId: UniversityId, apiPath: string, signal?: AbortSignal) => {
     const uni = getUniversity(universityId);
     const bsSession = await getReadySession(universityId);
-    if (uni.lms && uni.lms.driver !== "brightspace_d2l") {
+    if (uni.lms?.driver === "canvas_lms") {
       return {
         status: 404,
         bytes: Buffer.alloc(0),

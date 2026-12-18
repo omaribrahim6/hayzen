@@ -87,9 +87,7 @@ export function providerName(
   provider: ConnectionProvider,
   summary: UniversityManifestSummary | undefined,
 ): string {
-  if (provider === "brightspace") {
-    if (summary?.drivers.includes("moodle_lms")) return "Moodle";
-    if (summary?.drivers.includes("canvas_lms")) return "Canvas";
-  }
-  return PROVIDER_LABEL[provider].name;
+  return provider === "brightspace" && summary?.drivers.includes("canvas_lms")
+    ? "Canvas"
+    : PROVIDER_LABEL[provider].name;
 }

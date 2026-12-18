@@ -1,3 +1,5 @@
+import { pageIdentityAt, visibleNotebookAnnotations } from "@hayzen/core";
+import { NotebookPageControls } from "~/components/NotebookPageControls";
 import type {
   AnnotationTag,
   Course,
@@ -5,6 +7,7 @@ import type {
   InkStroke,
   MaterialAnnotation,
   MaterialPage,
+  NotebookPageId,
   NormalizedRect,
 } from "@hayzen/contracts";
 import {
@@ -41,6 +44,7 @@ import {
   ANNOTATION_TONE,
   annotationContextItem,
   materialPageContextItem,
+  MAX_CONTEXT_ITEMS,
   setDragContext,
   TAG_COLOR,
   TAG_LABEL,
@@ -48,6 +52,7 @@ import {
 import {
   isLassoSelection,
   lassoBounds,
+  MAX_SELECTION_CHARS,
   renderLassoImage,
   selectionContextItem,
   textInLasso,
@@ -492,7 +497,10 @@ export function MaterialViewer({
   const material = listed ?? (fetched?.id === materialId ? fetched : null);
   const course = semester?.courses.find((c) => c.id === material?.courseId);
 
-  const page = Math.max(1, tab.pageNumber ?? 1);
+  const page = Math.max(
+    1,
+    Math.min(tab.pageNumber ?? 1, material?.notebook ? material.pageCount : Infinity),
+  );
 
   const isPdf = material?.mimeType === "application/pdf";
   const isImage = material?.mimeType.startsWith("image/") ?? false;
@@ -586,8 +594,11 @@ export function MaterialViewer({
     }
   };
   const visible = useMemo(
-    () => annotations.filter((a) => showAi || a.layer !== "ai"),
-    [annotations, showAi],
+    () =>
+      (material?.notebook ? visibleNotebookAnnotations(material, annotations) : annotations).filter(
+        (a) => showAi || a.layer !== "ai",
+      ),
+    [annotations, showAi, material],
   );
   const onPage = useMemo(() => visible.filter((a) => a.pageNumber === page), [visible, page]);
   const aiCount = annotations.filter((a) => a.layer === "ai").length;
@@ -601,6 +612,7 @@ export function MaterialViewer({
     readonly text: string;
     readonly tag: AnnotationTag;
     readonly quote?: string;
+    readonly pageId?: NotebookPageId | undefined;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [card, setCard] = useState<CardDraft | null>(null);
@@ -716,6 +728,7 @@ export function MaterialViewer({
     readonly quote?: string;
     readonly comment?: string;
     readonly rects?: ReadonlyArray<NormalizedRect>;
+    readonly pageId?: NotebookPageId | undefined;
   }) => {
     if (!material) return;
     setBusy(true);
@@ -724,6 +737,7 @@ export function MaterialViewer({
       const res = await transport.call("annotations.upsert", {
         materialId: material.id,
         pageNumber: page,
+        pageId: input.pageId ?? pageIdentityAt(material, page),
         kind: input.kind,
         tag: input.tag,
         color: TAG_COLOR[input.tag],
@@ -837,11 +851,12 @@ export function MaterialViewer({
     }
   };
 
+  const fullMessage = `A message can carry up to ${MAX_CONTEXT_ITEMS} attachments. Remove one first.`;
   const attachPage = () => {
     if (!material) return;
     const ok = attach(materialPageContextItem(material, page, course, pageText || undefined));
     if (ok) setAttachedPage(true);
-    else setActionError("A message can carry up to 12 attachments. Remove one first.");
+    setActionError(ok ? null : fullMessage);
   };
 
   if (!materialId) return null;
@@ -864,6 +879,23 @@ export function MaterialViewer({
   const needsDownload =
     !material.sha256 &&
     (material.downloadState === "metadata" || material.downloadState === "error");
+  // Page chips ask for the page; a selection must keep the exact words even if that page is already attached.
+  const attachSelection = (text: string, image?: string) => {
+    if (!text && !image) {
+      setActionError("Couldn't capture that area. Try again or attach the page.");
+      return;
+    }
+    if (text.length > MAX_SELECTION_CHARS) {
+      setActionError(`Select up to ${MAX_SELECTION_CHARS} characters or attach the whole page.`);
+      return;
+    }
+    if (!attach(selectionContextItem({ material, course, pageNumber: page, text, image }))) {
+      setActionError(fullMessage);
+      return;
+    }
+    setActionError(null);
+    setSelection(null);
+  };
   // Handwriting shows on the page itself; a card per pen stroke would bury the real notes.
   const listItems = (scope === "page" ? onPage : visible).filter(
     (a) => !isBareInk(a) && (!tagFilter || a.tag === tagFilter),
@@ -927,11 +959,7 @@ export function MaterialViewer({
       </button>
       <button
         type="button"
-        onClick={() => {
-          if (!attach(materialPageContextItem(material, page, course, selection.text)))
-            setActionError("A message can carry up to 12 attachments.");
-          setSelection(null);
-        }}
+        onClick={() => attachSelection(selection.text)}
         className="flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
         title="Ask AI about this"
         aria-label="Ask AI about this selection"
@@ -963,7 +991,7 @@ export function MaterialViewer({
         // The picture still carries it.
       }
     }
-    attach(selectionContextItem({ material, course, pageNumber: page, text, image }));
+    attachSelection(text, image);
   };
 
   const pageCardHandlers = {
@@ -1295,8 +1323,25 @@ export function MaterialViewer({
         </div>
       </div>
 
+      {material?.notebook && (
+        <NotebookPageControls
+          key={material.id}
+          material={material}
+          page={page}
+          transport={transport}
+          onLayout={(next, p) => {
+            setFetched(next);
+            setTabPage(tab.id, Math.max(1, Math.min(next.pageCount, p)));
+            void reloadMaterials();
+          }}
+        />
+      )}
+
       {(actionError || annError) && (
-        <p className="flex flex-none items-center gap-1.5 border-b border-border/70 bg-error-surface px-3 py-1.5 text-xs text-destructive-foreground">
+        <p
+          role="alert"
+          className="flex flex-none items-center gap-1.5 border-b border-border/70 bg-error-surface px-3 py-1.5 text-xs text-destructive-foreground"
+        >
           <AlertCircle className="size-3.5 shrink-0" /> {actionError ?? annError}
           <button
             type="button"
@@ -1379,7 +1424,9 @@ export function MaterialViewer({
                 size="xs"
                 variant="ghost-muted"
                 className="ml-auto"
-                onClick={() => setNote({ text: "", tag: "note" })}
+                onClick={() =>
+                  setNote({ text: "", tag: "note", pageId: pageIdentityAt(material, page) })
+                }
                 disabled={needsDownload}
               >
                 <MessageSquarePlus /> Note
@@ -1395,6 +1442,7 @@ export function MaterialViewer({
                   void save({
                     kind: note.quote ? "highlight" : "note",
                     tag: note.tag,
+                    pageId: note.pageId,
                     ...(note.quote ? { quote: note.quote } : {}),
                     ...(note.text.trim() ? { comment: note.text.trim() } : {}),
                   });

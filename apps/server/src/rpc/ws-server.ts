@@ -26,12 +26,12 @@ import {
 } from "@hayzen/contracts";
 import type { AiService, BrightspaceBridge, SemesterStore, SecretStore } from "../interfaces.js";
 import { getUniversity, listUniversitySummaries, semesterCalendarFile } from "@hayzen/core";
-import { clearMoodleCredentials } from "../connectors/moodle-sync.js";
 import { syncUniversityAll } from "../connectors/university-sync.js";
 import type { BrightspaceService } from "../brightspace/sync.js";
 import { handleMcpHttpRequest } from "../mcp/mcp-http.js";
 import { getMcpToolDescriptors } from "../tools/registry.js";
 import { resolveBlobPath, serveBlobHttpRange } from "../materials/blob-store.js";
+import { searchMaterialsByMeaning } from "../materials/meaning-search.js";
 import {
   createNotebook,
   deleteFolder,
@@ -84,6 +84,8 @@ const PAIRED_DEVICE_RPC_METHODS: ReadonlySet<RpcMethodName> = new Set<RpcMethodN
   "materials.search",
   "notebooks.create",
   "notebooks.update",
+  "notebooks.pages.edit",
+  "notebooks.pages.snapshot",
   "notebooks.delete",
   "folders.list",
   "folders.save",
@@ -606,14 +608,16 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
         res.end(JSON.stringify({ error: "Forbidden origin" }));
         return;
       }
-      if (!authenticateFor(surface, presentedTokenOf(req, url))) {
+      const filePrincipal = authenticateFor(surface, presentedTokenOf(req, url));
+      if (!filePrincipal) {
         res.writeHead(401, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: "Unauthorized" }));
         return;
       }
       const sha256 = url.pathname.slice("/files/".length).trim();
       const corsOrigin = trustedOrigin ? origin : undefined;
-      const cached = blobMetaCache.get(sha256);
+      const cacheKey = filePrincipal.kind + ":" + sha256;
+      const cached = blobMetaCache.get(cacheKey);
       if (cached) {
         serveBlobHttpRange(req, res, cached.blobPath, cached.mimeType, corsOrigin, cached.size);
         return;
@@ -627,6 +631,11 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       const reqEpoch = cacheEpoch;
       void deps.store
         .getMaterialBySha256(sha256)
+        .then(
+          (mat) =>
+            mat ??
+            (filePrincipal.kind === "desktop" ? deps.store.archivedBlobReference(sha256) : null),
+        )
         .then((mat) => {
           if (!mat) {
             res.writeHead(404);
@@ -638,7 +647,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
             size = statSync(blobPath).size;
             if (reqEpoch === cacheEpoch) {
               if (blobMetaCache.size >= 128) blobMetaCache.clear();
-              blobMetaCache.set(sha256, { blobPath, mimeType: mat.mimeType, size });
+              blobMetaCache.set(cacheKey, { blobPath, mimeType: mat.mimeType, size });
             }
           } catch {
             // Serve path will return 404 if file disappeared
@@ -690,8 +699,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       try {
         const universityId = requested ?? (await store.getSettings()).universityId;
         if (controller.signal.aborted) return;
-        const driver = getUniversity(universityId).lms?.driver;
-        if (!driver || driver === "brightspace_d2l") {
+        if (getUniversity(universityId).lms?.driver !== "canvas_lms") {
           await prefetchBrightspacePdfs(dataDir, store, bridge, universityId, controller.signal);
         }
       } catch {
@@ -832,9 +840,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           error: {
             code: "Invalid",
             message: `Invalid params for ${methodName}`,
-            ...(methodName === "moodle.credentials.set"
-              ? {}
-              : { details: parsedInput.error.issues }),
+            details: parsedInput.error.issues,
           },
         });
         return;
@@ -1168,6 +1174,16 @@ async function dispatchUnary(
         },
       };
 
+    case "terms.list":
+      return store.listArchivedTerms();
+    case "terms.study":
+      return store.getArchivedStudy(input.termId as string);
+    case "terms.page":
+      return store.getArchivedPage(input as never);
+    case "terms.read": {
+      const sem = await store.getArchivedSemester(input.termId as string);
+      return { ...sem, sources: sem.sources.map(({ fullText: _unused, ...rest }) => rest) };
+    }
     case "semester.get": {
       const semester = await store.getSemester();
       ctx.deps.analytics?.campuses(semester.origin, semester.connections);
@@ -1232,18 +1248,6 @@ async function dispatchUnary(
       ctx.schedulePrefetch(input.universityId as UniversityId | undefined);
       return result;
     }
-
-    case "moodle.credentials.status":
-      if (!brightspace.moodleStatus)
-        throw new HayzenRpcError("Unavailable", "Moodle access requires Hayzen Desktop.");
-      return brightspace.moodleStatus(input.universityId as UniversityId);
-    case "moodle.credentials.set":
-      if (!brightspace.setMoodleCredentials)
-        throw new HayzenRpcError("Unavailable", "Moodle access requires Hayzen Desktop.");
-      return brightspace.setMoodleCredentials(
-        input.universityId as UniversityId,
-        input.token as string | null,
-      );
 
     case "brightspace.status":
       return brightspace.status();
@@ -1330,46 +1334,40 @@ async function dispatchUnary(
         settings: await store.getSettings(),
       };
     case "data.wipeAll": {
-      const performWipe = async () => {
-        await ctx.cancelPrefetch();
-        await clearMoodleCredentials(secrets);
-        // Sign out of every connected/configured university too: wiping data must not leave a saved session behind.
-        const [{ universityId }, semester] = await Promise.all([
-          store.getSettings(),
-          store.getSemester(),
-        ]);
-        const universityIds = new Set<UniversityId>([
-          universityId,
-          ...semester.connections.map((c) => c.universityId),
-        ]);
-        for (const uid of universityIds) {
-          await bridge?.clearSession(uid).catch(() => undefined);
+      await ctx.cancelPrefetch();
+      // Sign out of every connected/configured university too: wiping data must not leave a saved session behind.
+      const [{ universityId }, semester] = await Promise.all([
+        store.getSettings(),
+        store.getSemester(),
+      ]);
+      const universityIds = new Set<UniversityId>([
+        universityId,
+        ...semester.connections.map((c) => c.universityId),
+      ]);
+      for (const uid of universityIds) {
+        await bridge?.clearSession(uid).catch(() => undefined);
+      }
+      ctx.deps.analytics?.configure(false);
+      await wipeWithMaterialWritesStopped(store, () => store.wipeAll());
+      ctx.deps.notifications?.reset();
+      // Revoke all paired devices and close their sockets.
+      for (const dev of ctx.pairing.listDevices()) {
+        ctx.pairing.revokeDevice(dev.deviceId);
+        for (const sock of ctx.deviceSockets.get(dev.deviceId) ?? []) {
+          ctx.dropSocket(sock, 4401, "Data wiped");
         }
-        ctx.deps.analytics?.configure(false);
-        await wipeWithMaterialWritesStopped(store, () => store.wipeAll());
-        ctx.deps.notifications?.reset();
-        // Revoke all paired devices and close their sockets.
-        for (const dev of ctx.pairing.listDevices()) {
-          ctx.pairing.revokeDevice(dev.deviceId);
-          for (const sock of ctx.deviceSockets.get(dev.deviceId) ?? []) {
-            ctx.dropSocket(sock, 4401, "Data wiped");
-          }
-          ctx.deviceSockets.delete(dev.deviceId);
-        }
-        // Clear stored secrets (API keys, ChatGPT OAuth, MCP token) without eagerly loading the AI SDK chunk.
-        await Promise.all([
-          secrets.delete(MCP_TOKEN_KEY).catch(() => undefined),
-          secrets.delete("ai:chatgpt_oauth").catch(() => undefined),
-          secrets.delete("ai:chatgpt_registration").catch(() => undefined),
-          ...AiProviderIdSchema.options.map((pid) =>
-            secrets.delete(`ai:key:${pid}`).catch(() => undefined),
-          ),
-        ]);
-        return { wiped: true };
-      };
-      return brightspace.runExclusiveWipe
-        ? brightspace.runExclusiveWipe(performWipe)
-        : performWipe();
+        ctx.deviceSockets.delete(dev.deviceId);
+      }
+      // Clear stored secrets (API keys, ChatGPT OAuth, MCP token) without eagerly loading the AI SDK chunk.
+      await Promise.all([
+        secrets.delete(MCP_TOKEN_KEY).catch(() => undefined),
+        secrets.delete("ai:chatgpt_oauth").catch(() => undefined),
+        secrets.delete("ai:chatgpt_registration").catch(() => undefined),
+        ...AiProviderIdSchema.options.map((pid) =>
+          secrets.delete(`ai:key:${pid}`).catch(() => undefined),
+        ),
+      ]);
+      return { wiped: true };
     }
 
     case "calendar.exportIcs": {
@@ -1450,12 +1448,14 @@ async function dispatchUnary(
       );
     case "materials.search":
       return store.searchMaterials(input as never);
+    case "materials.searchByMeaning":
+      return searchMaterialsByMeaning(store, input as never);
     case "materials.delete": {
       const existing = await store.getMaterial(input.id as never);
       const deleted = await store.deleteMaterial(input.id as never);
       if (deleted && existing?.sha256 && ctx.deps.dataDir) {
         const stillReferenced = await store.getMaterialBySha256(existing.sha256);
-        if (!stillReferenced) {
+        if (!stillReferenced && !(await store.archivedBlobReference(existing.sha256))) {
           const blobPath = resolveBlobPath(ctx.deps.dataDir, existing.sha256);
           if (blobPath) {
             try {
@@ -1473,6 +1473,10 @@ async function dispatchUnary(
       return createNotebook(store, input as never);
     case "notebooks.update":
       return updateNotebook(store, input as never);
+    case "notebooks.pages.snapshot":
+      return store.snapshotNotebook(input as never);
+    case "notebooks.pages.edit":
+      return store.editNotebookPage(input as never);
     case "notebooks.delete":
       return { deleted: await deleteNotebook(store, input.id as never) };
     case "folders.list":

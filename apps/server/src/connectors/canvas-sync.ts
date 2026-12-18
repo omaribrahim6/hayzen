@@ -7,7 +7,7 @@ import {
   type SyncProgressEvent,
   type UniversityId,
 } from "@hayzen/contracts";
-import { getLocalParts, type CanvasDriverConfig } from "@hayzen/core";
+import { getLocalParts, MAX_ANNOUNCEMENTS_PER_COURSE, type CanvasDriverConfig } from "@hayzen/core";
 import {
   canvasAnnouncementsPath,
   canvasAssignmentsPath,
@@ -29,8 +29,15 @@ const DEFAULT_RETRY_MS = 1000;
 function retryDelay(retryAfter: string | undefined): number {
   if (!retryAfter) return DEFAULT_RETRY_MS;
   if (/^\d+$/.test(retryAfter)) return Number(retryAfter) * 1000;
-  const timestamp = Date.parse(retryAfter);
-  return Number.isFinite(timestamp) ? Math.max(0, timestamp - Date.now()) : DEFAULT_RETRY_MS;
+  const ts = Date.parse(retryAfter);
+  return Number.isFinite(ts) ? Math.max(0, ts - Date.now()) : DEFAULT_RETRY_MS;
+}
+
+function isRateLimited(status: number, remaining: string | undefined): boolean {
+  if (status === 429) return true;
+  if (status !== 403 || !remaining?.trim()) return false;
+  const parsed = Number(remaining);
+  return Number.isFinite(parsed) && parsed <= 0;
 }
 
 const dueKey = (due: Assessment["due"]): string => due?.instant ?? due?.date ?? "";
@@ -40,14 +47,6 @@ function dueDisplay(due: Assessment["due"]): string {
   const local = getLocalParts(new Date(due.instant), due.tz);
   return `${local.date} ${local.time}`;
 }
-
-const progress = (
-  emit: (event: SyncProgressEvent) => void,
-  phase: "fetching" | "reconciling",
-  message: string,
-  done: number,
-  total: number,
-) => emit({ platform: "brightspace", phase, message, done, total });
 
 /** Collect the complete bounded snapshot before entering SQLite. A failed required page is never saved. */
 export async function syncCanvasLms(params: {
@@ -62,36 +61,37 @@ export async function syncCanvasLms(params: {
   const observedAt = new Date().toISOString();
   const context = { ...config, universityId };
   let requests = 0;
-  const cancelled = () => {
+  const checkCancelled = () => {
     if (signal?.aborted) throw new HayzenRpcError("Unavailable", "Canvas sync cancelled.");
   };
+  const progress = (
+    phase: "fetching" | "reconciling",
+    message: string,
+    done: number,
+    total: number,
+  ) => emit({ platform: "brightspace", phase, message, done, total });
 
   const request = async (path: string, optional: boolean) => {
     for (let attempt = 0; attempt < 2; attempt++) {
-      cancelled();
+      checkCancelled();
       if (++requests > MAX_REQUESTS) {
         throw new HayzenRpcError(
           "Unavailable",
           "Canvas sync hit its request limit. Previous data was kept.",
         );
       }
-      const response = await bridge.fetchJson(universityId, path, signal);
-      cancelled();
-      if (response.redirectedToSso || response.status === 401) {
+      const res = await bridge.fetchJson(universityId, path, signal);
+      checkCancelled();
+      if (res.redirectedToSso || res.status === 401) {
         throw new HayzenRpcError(
           "Unauthorized",
           "Your Canvas session expired. Please sign in again.",
         );
       }
-      if (
-        response.status === 429 ||
-        (response.status === 403 &&
-          response.rateLimitRemaining?.trim() &&
-          Number(response.rateLimitRemaining) === 0)
-      ) {
-        const delay = retryDelay(response.retryAfter);
+      if (isRateLimited(res.status, res.rateLimitRemaining)) {
+        const delay = retryDelay(res.retryAfter);
         if (attempt === 0 && delay <= MAX_INLINE_RETRY_MS) {
-          await setTimeout(delay, undefined, { signal }).catch(cancelled);
+          await setTimeout(delay, undefined, { signal }).catch(checkCancelled);
           continue;
         }
         throw new HayzenRpcError(
@@ -99,14 +99,14 @@ export async function syncCanvasLms(params: {
           "Canvas is rate-limiting sync. Try again later; previous data was kept.",
         );
       }
-      if (optional && (response.status === 403 || response.status === 404)) return null;
-      if (response.status !== 200 || !response.isJson) {
+      if (optional && (res.status === 403 || res.status === 404)) return null;
+      if (res.status !== 200 || !res.isJson) {
         throw new HayzenRpcError(
           "Unavailable",
-          `Canvas did not return the expected data (HTTP ${response.status}). Previous data was kept.`,
+          `Canvas did not return the expected data (HTTP ${res.status}). Previous data was kept.`,
         );
       }
-      return response;
+      return res;
     }
     throw new HayzenRpcError("Unavailable", "Canvas did not finish the request.");
   };
@@ -129,7 +129,7 @@ export async function syncCanvasLms(params: {
         rows.push(...parse(page.data));
         path = canvasNextPath(page.link ?? null, path, config.origin);
       } catch {
-        // Zod values and URL diagnostics may contain private academic text. Never forward them.
+        // Parser and URL diagnostics may contain private academic text. Never forward them.
         throw new HayzenRpcError(
           "Unavailable",
           "Canvas returned malformed or out-of-scope data. Previous data was kept.",
@@ -139,7 +139,7 @@ export async function syncCanvasLms(params: {
     return rows;
   };
 
-  progress(emit, "fetching", "Reading your active Canvas courses…", 0, 1);
+  progress("fetching", "Reading your active Canvas courses…", 0, 1);
   const courseList = await collect(canvasCoursesPath, (data) => parseCanvasCourses(data, context));
   const courses = new Map<string, CanvasCourse>(courseList.map((item) => [item.canvasId, item]));
   if (courses.size > MAX_COURSES) {
@@ -149,22 +149,18 @@ export async function syncCanvasLms(params: {
     );
   }
   const prev = await store.getSemester();
-  const previousAssessments = new Map(
-    prev.assessments.map((assessment) => [assessment.id, assessment]),
-  );
+  const previousAssessments =
+    prev.origin === "real"
+      ? new Map(prev.assessments.map((assessment) => [assessment.id, assessment]))
+      : new Map<Assessment["id"], Assessment>();
   const assessments = new Map<Assessment["id"], Assessment>();
   const announcements = new Map<Announcement["id"], Announcement>();
   const sources = new Map<Source["id"], Source>();
   const proposedChanges: ProposeChangeInput[] = [];
   let done = 0;
+
   for (const canvasCourse of courses.values()) {
-    progress(
-      emit,
-      "fetching",
-      `Reading ${canvasCourse.course.code} from Canvas…`,
-      done++,
-      courses.size,
-    );
+    progress("fetching", `Reading ${canvasCourse.course.code} from Canvas…`, done++, courses.size);
     const assignmentRows = await collect(canvasAssignmentsPath(canvasCourse.canvasId), (data) =>
       parseCanvasAssignments(data, canvasCourse, context, observedAt),
     );
@@ -195,19 +191,30 @@ export async function syncCanvasLms(params: {
         assessments.set(assessment.id, assessment);
       }
     }
+
     const announcementRows = await collect(
       canvasAnnouncementsPath(canvasCourse.canvasId),
       (data) => parseCanvasAnnouncements(data, canvasCourse, context, observedAt),
       true,
     );
-    for (const { announcement, source } of announcementRows) {
-      if (announcements.has(announcement.id)) continue;
+    const courseAnns = new Map<
+      Announcement["id"],
+      { announcement: Announcement; source: Source }
+    >();
+    for (const item of announcementRows) {
+      if (!courseAnns.has(item.announcement.id)) courseAnns.set(item.announcement.id, item);
+    }
+    const recentAnns = [...courseAnns.values()]
+      .sort((a, b) => Date.parse(b.announcement.postedAt) - Date.parse(a.announcement.postedAt))
+      .slice(0, MAX_ANNOUNCEMENTS_PER_COURSE);
+    for (const { announcement, source } of recentAnns) {
       announcements.set(announcement.id, announcement);
       sources.set(source.id, source);
     }
   }
-  cancelled();
-  progress(emit, "reconciling", "Saving your Canvas courses on this device…", done, done);
+
+  checkCancelled();
+  progress("reconciling", "Saving your Canvas courses on this device…", done, done);
   return store.applyBrightspaceSync({
     universityId,
     lmsDriver: "canvas_lms",

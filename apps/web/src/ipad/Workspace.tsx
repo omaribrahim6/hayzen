@@ -10,7 +10,12 @@ import type {
   NotebookPaper,
   SemesterView,
 } from "@hayzen/contracts";
-import { buildDayTimeline, getLocalParts, selectToday } from "@hayzen/core";
+import {
+  buildDayTimeline,
+  getLocalParts,
+  selectToday,
+  visibleNotebookAnnotations,
+} from "@hayzen/core";
 import {
   CalendarDays,
   Columns2,
@@ -31,7 +36,13 @@ import {
 } from "~/lib/lasso";
 import { acquirePdf, pageTextRuns } from "~/pdf/pdfjs";
 import { errorMessage, type LiveRpcClient, type TransportStatus } from "~/rpc/client";
-import { AnnotationSync, useAnnotations, usePendingCount } from "./annotations";
+import {
+  AnnotationSync,
+  useAnnotations,
+  useInkRecoveryCount,
+  usePendingCount,
+} from "./annotations";
+import { NotebookPageControls, saveLocalNotebookFile } from "~/components/NotebookPageControls";
 import { HayzenMark } from "~/components/HayzenMark";
 import { AskPanel } from "./AskPanel";
 import { CalendarSheet } from "./CalendarSheet";
@@ -105,6 +116,7 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
   statusRef.current = status;
   const sync = useMemo(() => new AnnotationSync(transport), [transport]);
   const pending = usePendingCount(sync);
+  const inkRecovery = useInkRecoveryCount(sync);
 
   // ── Semester + files ──
   const [semester, setSemester] = useState<SemesterView | null>(null);
@@ -156,9 +168,11 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
     left: materials.find((m) => m.id === ids.left) ?? null,
     right: split ? (materials.find((m) => m.id === ids.right) ?? null) : null,
   };
+  const leftInk = useAnnotations(sync, docs.left?.id ?? null);
+  const rightInk = useAnnotations(sync, docs.right?.id ?? null);
   const annotations: Readonly<Record<Side, ReadonlyArray<MaterialAnnotation>>> = {
-    left: useAnnotations(sync, docs.left?.id ?? null),
-    right: useAnnotations(sync, docs.right?.id ?? null),
+    left: docs.left?.notebook ? visibleNotebookAnnotations(docs.left, leftInk) : leftInk,
+    right: docs.right?.notebook ? visibleNotebookAnnotations(docs.right, rightInk) : rightInk,
   };
   const activeSide: Side = split ? focus : "left";
   const courseOf = (m: CourseMaterial | null) => courses.find((c) => c.id === m?.courseId);
@@ -343,12 +357,17 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
   };
   const addPage = async (side: Side, notebook: CourseMaterial, paper: NotebookPaper) => {
     setActionError(null);
-    const notebookPages = [...(notebook.notebook?.pages ?? []), { paper }];
+    if (!notebook.notebook) return;
+    const position = notebook.notebook.pages.length + 1;
     try {
       replaceMaterial(
-        await transport.call("notebooks.update", { id: notebook.id, pages: notebookPages }),
+        await transport.call("notebooks.pages.edit", {
+          id: notebook.id,
+          expectedRevision: notebook.notebook.pageRevision ?? 0,
+          edit: { kind: "insert", position, paper },
+        }),
       );
-      requestAnimationFrame(() => stacks.current[side]?.scrollToPage(notebookPages.length));
+      requestAnimationFrame(() => stacks.current[side]?.scrollToPage(position));
     } catch (err) {
       setActionError(`Couldn't add a page: ${errorMessage(err)}`);
     }
@@ -504,6 +523,7 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
     return <MaterialDocument key={m.id} material={m} fileUrl={fileUrl} {...writing} />;
   };
 
+  const currentBook = docs[activeSide];
   let body: ReactNode;
   if (split) {
     const rightCourse = courseOf(docs.left);
@@ -715,6 +735,43 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
         )}
       </header>
 
+      {inkRecovery > 0 && (
+        <p className="border-b border-border bg-error-surface px-4 py-2 text-xs" role="status">
+          {inkRecovery} ink {inkRecovery === 1 ? "change needs" : "changes need"} review. Saved on
+          this device instead of sending to the wrong page.
+          <button
+            className="ml-2 cursor-pointer underline"
+            type="button"
+            onClick={() =>
+              saveLocalNotebookFile(
+                new Blob([sync.recoveryJson()], { type: "application/json" }),
+                "hayzen-ink-recovery.json",
+              )
+            }
+          >
+            Save recovery copy
+          </button>
+          <button
+            className="ml-2 cursor-pointer text-muted-foreground underline"
+            type="button"
+            onClick={() => sync.clearRecovery()}
+          >
+            Dismiss
+          </button>
+        </p>
+      )}
+      {currentBook?.notebook && (
+        <NotebookPageControls
+          key={currentBook.id}
+          material={currentBook}
+          page={pages[activeSide]}
+          transport={transport}
+          onLayout={(layout, page) => {
+            replaceMaterial(layout);
+            requestAnimationFrame(() => stacks.current[activeSide]?.scrollToPage(page));
+          }}
+        />
+      )}
       {body}
 
       {libraryOpen && (

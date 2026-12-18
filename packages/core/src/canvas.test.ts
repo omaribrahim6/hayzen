@@ -128,17 +128,55 @@ describe("Canvas data mapping", () => {
           points_possible: 0,
           submission: { score: 1, posted_at: observedAt },
         },
+        {
+          id: 7,
+          name: "Essay quiz",
+          submission_types: ["online_quiz"],
+          submission: { workflow_state: "pending_review" },
+        },
+        {
+          id: 8,
+          name: "In-class exam",
+          submission_types: ["on_paper"],
+          submission: { workflow_state: "unsubmitted" },
+        },
       ],
       course,
       context,
       observedAt,
     ).map((row) => row.assessment);
-    expect(rows.map(({ title, score, state }) => ({ title, score, state }))).toEqual([
-      { title: "Not posted", score: null, state: "submitted" },
-      { title: "Excused", score: null, state: "excused" },
-      { title: "Actual zero", score: 0, state: "graded" },
-      { title: "Practice", score: null, state: "graded" },
+    expect(
+      rows.map(({ title, score, state, submissionTracked }) => ({
+        title,
+        score,
+        state,
+        submissionTracked,
+      })),
+    ).toEqual([
+      { title: "Not posted", score: null, state: "submitted", submissionTracked: true },
+      { title: "Excused", score: null, state: "excused", submissionTracked: true },
+      { title: "Actual zero", score: 0, state: "graded", submissionTracked: true },
+      { title: "Practice", score: null, state: "graded", submissionTracked: true },
+      { title: "Essay quiz", score: null, state: "submitted", submissionTracked: true },
+      { title: "In-class exam", score: null, state: "upcoming", submissionTracked: undefined },
     ]);
+    expect(() => parseCanvasCourses("not-an-array", context)).toThrow();
+    expect(() =>
+      parseCanvasAssignments(
+        [{ id: 9, name: "Bad date", due_at: "2026-02-30T00:00:00Z" }],
+        course,
+        context,
+        observedAt,
+      ),
+    ).toThrow();
+    expect(() =>
+      parseCanvasAssignments(
+        [{ id: 10, name: "Negative", points_possible: -5 }],
+        course,
+        context,
+        observedAt,
+      ),
+    ).toThrow();
   });
 
   it("strips announcement HTML, authors and payload links; ignores future and unpublished notices", () => {
@@ -254,6 +292,7 @@ describe("Canvas API request boundary", () => {
       ),
     ).toThrow(/out-of-scope/);
     expect(isCanvasApiPath(canvasCoursesPath, context.origin)).toBe(true);
+    expect(isCanvasApiPath(`${canvasCoursesPath}\x00`, context.origin)).toBe(false);
     expect(isCanvasApiPath("/api/v1/users/self/profile", context.origin)).toBe(false);
     expect(isCanvasApiPath("/api/v1/courses/1/users", context.origin)).toBe(false);
     expect(isCanvasApiPath("//other.example.invalid" + canvasCoursesPath, context.origin)).toBe(

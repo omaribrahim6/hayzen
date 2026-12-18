@@ -31,27 +31,20 @@ export interface LocalDateTimeParts {
 
 export function isSupportedTimezone(tz: string): boolean {
   if (!tz || tz.length > 100) return false;
+  const cached = safeTzCache.get(tz);
+  if (cached !== undefined) return cached === tz;
   try {
-    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    new Intl.DateTimeFormat("en-CA", { timeZone: tz });
+    if (safeTzCache.size < MAX_CACHED_FORMATTERS) safeTzCache.set(tz, tz);
     return true;
   } catch {
+    if (safeTzCache.size < MAX_CACHED_FORMATTERS) safeTzCache.set(tz, DEFAULT_TIMEZONE);
     return false;
   }
 }
 
 function safeTimezone(tz: string | undefined): string {
-  const candidate = tz || DEFAULT_TIMEZONE;
-  const cached = safeTzCache.get(candidate);
-  if (cached !== undefined) return cached;
-  let resolved = DEFAULT_TIMEZONE;
-  try {
-    new Intl.DateTimeFormat("en-CA", { timeZone: candidate });
-    resolved = candidate;
-  } catch {
-    resolved = DEFAULT_TIMEZONE;
-  }
-  if (safeTzCache.size < MAX_CACHED_FORMATTERS) safeTzCache.set(candidate, resolved);
-  return resolved;
+  return tz && isSupportedTimezone(tz) ? tz : DEFAULT_TIMEZONE;
 }
 
 function localPartsFormatter(safeTz: string): Intl.DateTimeFormat {

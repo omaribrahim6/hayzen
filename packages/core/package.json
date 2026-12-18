@@ -6,13 +6,14 @@
   "sideEffects": false,
   "exports": {
     "./canvas": "./src/canvas.ts",
-    "./moodle": "./src/moodle.ts",
     "./practice": "./src/practice.ts",
+    "./campus-exports": "./src/campus-exports.ts",
     "./demo": "./src/demo.ts",
     "./fsrs": "./src/fsrs.ts",
     "./lms-activity": "./src/lms-activity.ts",
     "./materials": "./src/materials.ts",
     "./study": "./src/study.ts",
+    "./notebook-pdf": "./src/notebook-pdf.ts",
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"

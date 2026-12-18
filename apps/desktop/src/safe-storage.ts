@@ -103,42 +103,6 @@ export function createElectronSafeStorage(dataDir: string): SecretStore {
     return next;
   };
 
-  const protectedEncryptionAvailable = () => {
-    if (!encryptionAvailable()) return false;
-    try {
-      return (
-        process.platform !== "linux" ||
-        ["gnome_libsecret", "kwallet", "kwallet5", "kwallet6"].includes(
-          safeStorage.getSelectedStorageBackend(),
-        )
-      );
-    } catch {
-      return false;
-    }
-  };
-
-  const writeSecret = async (key: string, value: string, protectedOnly: boolean) => {
-    await enqueueWrite(() => {
-      const canEncrypt = protectedOnly ? protectedEncryptionAvailable() : encryptionAvailable();
-      if (protectedOnly && !canEncrypt) throw new Error("An OS keychain is required.");
-      const store = readStore();
-      const encoded = canEncrypt
-        ? `${ENC_PREFIX}${safeStorage.encryptString(value).toString("base64")}`
-        : `${PLAIN_PREFIX}${Buffer.from(value, "utf8").toString("base64")}`;
-      const nextEntries: Record<string, string> = Object.assign(
-        Object.create(null) as Record<string, string>,
-        store.entries,
-        { [key]: encoded },
-      );
-      writeStore({
-        // Preserve store.encrypted for any remaining legacy unprefixed entries.
-        encrypted: store.encrypted,
-        entries: nextEntries,
-      });
-      decryptedCache.set(key, value);
-    });
-  };
-
   return {
     get isEncrypted() {
       return encryptionAvailable();
@@ -179,31 +143,25 @@ export function createElectronSafeStorage(dataDir: string): SecretStore {
       return plain;
     },
 
-    set: (key, value) => writeSecret(key, value, false),
-
-    protectedWrites: {
-      get available() {
-        return protectedEncryptionAvailable();
-      },
-      set: (key, value) => writeSecret(key, value, true),
-      async deletePrefix(prefix) {
-        if (!prefix) throw new Error("A protected secret namespace is required.");
-        await enqueueWrite(() => {
-          const store = readStore();
-          const keys = Object.keys(store.entries).filter((key) => key.startsWith(prefix));
-          if (keys.length > 0) {
-            const entries = Object.assign(
-              Object.create(null) as Record<string, string>,
-              store.entries,
-            );
-            for (const key of keys) delete entries[key];
-            writeStore({ encrypted: store.encrypted, entries });
-          }
-          for (const key of decryptedCache.keys()) {
-            if (key.startsWith(prefix)) decryptedCache.delete(key);
-          }
+    async set(key, value) {
+      await enqueueWrite(() => {
+        const canEncrypt = encryptionAvailable();
+        const store = readStore();
+        const encoded = canEncrypt
+          ? `${ENC_PREFIX}${safeStorage.encryptString(value).toString("base64")}`
+          : `${PLAIN_PREFIX}${Buffer.from(value, "utf8").toString("base64")}`;
+        const nextEntries: Record<string, string> = Object.assign(
+          Object.create(null) as Record<string, string>,
+          store.entries,
+          { [key]: encoded },
+        );
+        writeStore({
+          // Preserve store.encrypted for any remaining legacy unprefixed entries.
+          encrypted: store.encrypted,
+          entries: nextEntries,
         });
-      },
+        decryptedCache.set(key, value);
+      });
     },
 
     async delete(key) {

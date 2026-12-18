@@ -1,3 +1,4 @@
+import { watchPdfIndexes } from "./materials/pdf-reindex.js";
 import { Analytics } from "./analytics.js";
 import type { AiService, BrightspaceBridge, SecretStore, SemesterStore } from "./interfaces.js";
 import { createBrightspaceService } from "./brightspace/sync.js";
@@ -45,7 +46,7 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
   });
   const secrets = options.secrets ?? createDevFileSecretStore(options.dataDir);
   const bridge = options.bridge ?? null;
-  const brightspace = createBrightspaceService({ store, bridge, secrets });
+  const brightspace = createBrightspaceService({ store, bridge });
   // Fast (<2ms, 0 BrowserWindows) cookie check so stale "connected" rows from a prior app launch
   // immediately reflect `needs_reauth` instead of showing misleading green dots until the user clicks Sync.
   await brightspace.reconcileSessionState().catch(() => undefined);
@@ -123,6 +124,7 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
     notifications,
   });
 
+  const stopPdfReindex = watchPdfIndexes(options.dataDir, store);
   return {
     ...rpc,
     store,
@@ -130,6 +132,7 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
       analytics.close();
       ai.close?.();
       notifications?.close();
+      await stopPdfReindex();
       await rpc.close();
       await store.close();
     },

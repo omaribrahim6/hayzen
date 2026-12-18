@@ -13,6 +13,7 @@ import {
   SaveProviderInputSchema,
 } from "./ai.js";
 import {
+  ArchivedTermSchema,
   AssessmentIdSchema,
   AssessmentKindSchema,
   AssessmentSchema,
@@ -56,6 +57,8 @@ import {
   FolderIdSchema,
   NoteFolderSchema,
   NotebookPageSchema,
+  NotebookPageIdSchema,
+  NotebookPageEditInputSchema,
   NotebookPaperSchema,
   FsrsRatingSchema,
   InkStrokeSchema,
@@ -63,6 +66,9 @@ import {
   MaterialIdSchema,
   MaterialPageSchema,
   MaterialSearchHitSchema,
+  MaterialsMeaningSearchSchema,
+  MaterialsSearchInputSchema,
+  MAX_NOTEBOOK_PAGES,
   NormalizedRectSchema,
 } from "./materials.js";
 import { AppSettingsPatchSchema, AppSettingsSchema, McpStatusSchema } from "./settings.js";
@@ -138,6 +144,38 @@ export const RPC_METHODS = {
     kind: "unary",
     input: EmptyInput,
     output: SemesterViewSchema,
+  }),
+  "terms.list": defineMethod({
+    name: "terms.list",
+    kind: "unary",
+    input: EmptyInput,
+    output: z.array(ArchivedTermSchema),
+  }),
+  "terms.read": defineMethod({
+    name: "terms.read",
+    kind: "unary",
+    input: z.object({ termId: z.string().uuid() }),
+    output: SemesterViewSchema,
+  }),
+  "terms.study": defineMethod({
+    name: "terms.study",
+    kind: "unary",
+    input: z.object({ termId: z.string().uuid() }),
+    output: z.object({
+      materials: z.array(CourseMaterialSchema),
+      flashcards: z.array(FlashcardSchema),
+      folders: z.array(NoteFolderSchema),
+    }),
+  }),
+  "terms.page": defineMethod({
+    name: "terms.page",
+    kind: "unary",
+    input: z.object({
+      termId: z.string().uuid(),
+      materialId: MaterialIdSchema,
+      pageNumber: z.number().int().min(1),
+    }),
+    output: z.object({ text: z.string(), annotations: z.array(MaterialAnnotationSchema) }),
   }),
   "semester.subscribe": defineMethod({
     name: "semester.subscribe",
@@ -291,28 +329,6 @@ export const RPC_METHODS = {
       transcriptCoursesSynced: z.number().int().min(0),
       changesProposed: z.number().int().min(0),
     }),
-  }),
-
-  "moodle.credentials.status": defineMethod({
-    name: "moodle.credentials.status",
-    kind: "unary",
-    input: z.object({ universityId: UniversityIdSchema }),
-    output: z.object({ canStore: z.boolean(), hasToken: z.boolean() }),
-  }),
-  "moodle.credentials.set": defineMethod({
-    name: "moodle.credentials.set",
-    kind: "unary",
-    input: z.object({
-      universityId: UniversityIdSchema,
-      token: z
-        .string()
-        .trim()
-        .min(16)
-        .max(512)
-        .regex(/^[A-Za-z0-9_-]+$/)
-        .nullable(),
-    }),
-    output: z.object({ canStore: z.boolean(), hasToken: z.boolean() }),
   }),
 
   // Brightspace (Embedded Browser + Session Fetch)
@@ -622,13 +638,14 @@ export const RPC_METHODS = {
   "materials.search": defineMethod({
     name: "materials.search",
     kind: "unary",
-    input: z.object({
-      query: z.string().min(1).max(300),
-      courseId: CourseIdSchema.optional(),
-      materialId: MaterialIdSchema.optional(),
-      limit: z.number().int().min(1).max(30).default(10),
-    }),
+    input: MaterialsSearchInputSchema,
     output: z.array(MaterialSearchHitSchema),
+  }),
+  "materials.searchByMeaning": defineMethod({
+    name: "materials.searchByMeaning",
+    kind: "unary",
+    input: MaterialsSearchInputSchema,
+    output: MaterialsMeaningSearchSchema,
   }),
   "materials.delete": defineMethod({
     name: "materials.delete",
@@ -659,9 +676,24 @@ export const RPC_METHODS = {
       courseId: CourseIdSchema.nullable().optional(),
       folderId: FolderIdSchema.nullable().optional(),
       /** Pages can be added or restyled, never removed, so ink stays on its page. */
-      pages: z.array(NotebookPageSchema).min(1).max(500).optional(),
+      pages: z.array(NotebookPageSchema).min(1).max(MAX_NOTEBOOK_PAGES).optional(),
     }),
     output: CourseMaterialSchema,
+  }),
+  "notebooks.pages.edit": defineMethod({
+    name: "notebooks.pages.edit",
+    kind: "unary",
+    input: NotebookPageEditInputSchema,
+    output: CourseMaterialSchema,
+  }),
+  "notebooks.pages.snapshot": defineMethod({
+    name: "notebooks.pages.snapshot",
+    kind: "unary",
+    input: z.object({ id: MaterialIdSchema, expectedRevision: z.number().int().nonnegative() }),
+    output: z.object({
+      material: CourseMaterialSchema,
+      annotations: z.array(MaterialAnnotationSchema),
+    }),
   }),
   "notebooks.delete": defineMethod({
     name: "notebooks.delete",
@@ -726,6 +758,7 @@ export const RPC_METHODS = {
       id: AnnotationIdSchema.optional(),
       materialId: MaterialIdSchema,
       courseId: CourseIdSchema.optional(),
+      pageId: NotebookPageIdSchema.optional(),
       pageNumber: z.number().int().min(1).max(100_000),
       kind: AnnotationKindSchema,
       layer: AnnotationLayerSchema.optional(),

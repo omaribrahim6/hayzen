@@ -199,6 +199,12 @@ export class OfflinePreviewTransport implements RpcTransport {
           origin: this.semester.origin,
           capabilities: { embeddedBrowser: false, safeStorage: false, mcp: false },
         };
+      case "terms.list":
+        return [];
+      case "terms.read":
+      case "terms.study":
+      case "terms.page":
+        throw new Error("No archived terms in this local demo.");
       case "semester.get":
         return this.semester;
       case "analytics.preview":
@@ -395,10 +401,6 @@ export class OfflinePreviewTransport implements RpcTransport {
       case "chat.thread.delete":
         // The preview never stores threads, so there is nothing to delete.
         return { deleted: false };
-      case "moodle.credentials.status":
-        return { canStore: false, hasToken: false };
-      case "moodle.credentials.set":
-        return this.unavailable("Configuring Moodle access");
       case "brightspace.status":
         return (
           this.semester.connections[0] ?? {
@@ -417,7 +419,7 @@ export class OfflinePreviewTransport implements RpcTransport {
       case "brightspace.connect":
       case "brightspace.syncNow":
       case "brightspace.disconnect":
-        return this.unavailable("Connecting Brightspace");
+        return this.unavailable("Connecting your LMS");
       case "ai.providers.list":
       case "ai.provider.save":
       case "ai.provider.test":

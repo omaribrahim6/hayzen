@@ -24,14 +24,6 @@ export interface CanvasDriverConfig {
   readonly timeZone: string;
 }
 
-export interface MoodleDriverConfig {
-  readonly driver: "moodle_lms";
-  readonly origin: string;
-  /** Optional installation prefix (e.g. "/moodle"), never a custom script path. */
-  readonly basePath?: string;
-  readonly timeZone: string;
-}
-
 export interface BannerSsbDriverConfig {
   readonly driver: "ellucian_banner_ssb";
   readonly origin: string;
@@ -110,7 +102,7 @@ export interface UniversityProfile {
   readonly zeroPointGrades?: ReadonlyArray<string>;
   /** Shared SSO identity provider hostname (when one sign-in unlocks LMS + SIS + Audit). */
   readonly ssoIdpHost?: string;
-  readonly lms?: BrightspaceDriverConfig | CanvasDriverConfig | MoodleDriverConfig;
+  readonly lms?: BrightspaceDriverConfig | CanvasDriverConfig;
   readonly sis?: SisDriverConfig;
   readonly audit?: AuditDriverConfig;
 }
@@ -307,15 +299,6 @@ export function registerUniversity(profile: UniversityProfile): void {
     assertBareOrigin(profile.lms.origin, "lms.origin");
     if (!isSupportedTimezone(profile.lms.timeZone))
       throw new Error("Canvas lms.timeZone must be an IANA timezone.");
-  } else if (profile.lms?.driver === "moodle_lms") {
-    assertBareOrigin(profile.lms.origin, "lms.origin");
-    if (!isSupportedTimezone(profile.lms.timeZone)) {
-      throw new Error("Moodle lms.timeZone must be an IANA timezone.");
-    }
-    const path = profile.lms.basePath;
-    if (path !== undefined && !/^(?:\/[A-Za-z0-9_-]+)+$/.test(path)) {
-      throw new Error("Moodle lms.basePath must be a safe path with no trailing slash.");
-    }
   } else if (!profile.brightspaceOrigin) {
     throw new Error("brightspaceOrigin is required for a Brightspace manifest.");
   }
@@ -382,7 +365,7 @@ export function listUniversitySummaries(): UniversityManifestSummary[] {
         ),
         officialGrades: Boolean(u.sis),
         degreeAudit: Boolean(u.audit),
-        singleSso: Boolean(u.ssoIdpHost && u.lms && u.lms.driver !== "moodle_lms" && u.sis),
+        singleSso: Boolean(u.ssoIdpHost && u.lms && u.sis),
       },
     };
   });
@@ -401,13 +384,10 @@ export function universityLetterGrade(
 }
 
 export function lmsOrigin(uni: UniversityProfile): string {
-  return uni.lms && uni.lms.driver !== "brightspace_d2l"
-    ? uni.lms.origin
-    : (uni.brightspaceOrigin ?? "");
+  return uni.lms?.driver === "canvas_lms" ? uni.lms.origin : (uni.brightspaceOrigin ?? "");
 }
 
-export function lmsName(uni: UniversityProfile): "Canvas" | "Moodle" | "Brightspace" {
-  if (uni.lms?.driver === "moodle_lms") return "Moodle";
+export function lmsName(uni: UniversityProfile): "Canvas" | "Brightspace" {
   return uni.lms?.driver === "canvas_lms" ? "Canvas" : "Brightspace";
 }
 
@@ -416,6 +396,7 @@ export function isCanvasHomeUrl(url: string, uni: UniversityProfile): boolean {
     const parsed = new URL(url);
     return (
       uni.lms?.driver === "canvas_lms" &&
+      parsed.protocol === "https:" &&
       parsed.origin === uni.lms.origin &&
       /^\/(?:courses(?:\/\d+)?\/?|dashboard\/?)?$/.test(parsed.pathname)
     );

@@ -1,64 +1,103 @@
-import {
-  CanvasAnnouncementPageSchema,
-  CanvasAssignmentPageSchema,
-  CanvasCoursePageSchema,
-} from "@hayzen/contracts/canvas";
-import {
-  type Announcement,
-  type AnnouncementId,
-  type Assessment,
-  type AssessmentId,
-  type Course,
-  type CourseId,
-  type Source,
-  type SourceId,
-  type UniversityId,
+import type {
+  Announcement,
+  AnnouncementId,
+  Assessment,
+  AssessmentId,
+  Course,
+  CourseId,
+  Source,
+  SourceId,
+  UniversityId,
 } from "@hayzen/contracts";
-import { stripHtml } from "./html-text.js";
+import { stripHtml, validateIsoDate } from "./html-text.js";
 import { isSupportedTimezone, parseDueAt } from "./time.js";
 
-const idPattern = /^[1-9]\d{0,19}$/;
+const ID_RE = /^[1-9]\d{0,19}$/;
+const ISO_INSTANT_RE =
+  /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+const PAGINATION_PARAMS = new Set(["page", "per_page", "bookmark", "cursor"]);
+const OFFLINE_TYPES = new Set(["none", "not_graded", "on_paper"]);
+const COLORS: ReadonlyArray<Course["color"]> = ["moss", "plum", "denim", "ochre", "rose"];
+
+type JsonObj = Record<string, unknown>;
+function bad(msg: string): never {
+  throw new Error(msg);
+}
+const isObj = (v: unknown): v is JsonObj =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const asPage = (data: unknown): JsonObj[] =>
+  Array.isArray(data) && data.length <= 200 && data.every(isObj)
+    ? data
+    : bad("Invalid Canvas page.");
+const reqId = (v: unknown): string => {
+  const s = typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? String(v) : v;
+  return typeof s === "string" && ID_RE.test(s) ? s : bad("Invalid Canvas ID.");
+};
+const optId = (v: unknown) => (v == null ? undefined : reqId(v));
+const optBool = (v: unknown) =>
+  v == null ? undefined : typeof v === "boolean" ? v : bad("Invalid Canvas boolean.");
+const optNum = (v: unknown, nonNeg = false) =>
+  v == null
+    ? undefined
+    : typeof v === "number" && Number.isFinite(v) && (!nonNeg || v >= 0)
+      ? v
+      : bad("Invalid Canvas number.");
+const optStr = (v: unknown, max: number) => {
+  if (v == null) return undefined;
+  if (typeof v !== "string") bad("Invalid Canvas string.");
+  const s = v.trim();
+  return s.length <= max ? s : bad("Oversized Canvas string.");
+};
+const reqStr = (v: unknown, max: number) => optStr(v, max) || bad("Missing Canvas string.");
+const optInstant = (v: unknown) => {
+  if (v == null) return undefined;
+  const m = typeof v === "string" ? ISO_INSTANT_RE.exec(v) : null;
+  if (!m || !validateIsoDate(m[1]!, m[2]!, m[3]!)) bad("Invalid Canvas timestamp.");
+  const ms = Date.parse(v as string);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : bad("Invalid Canvas timestamp.");
+};
+const optObj = (v: unknown) =>
+  v == null ? undefined : isObj(v) ? v : bad("Invalid Canvas object.");
+const optArr = (v: unknown, max: number) =>
+  v == null ? undefined : Array.isArray(v) && v.length <= max ? v : bad("Invalid Canvas array.");
 
 export const canvasCoursesPath =
   "/api/v1/courses?enrollment_type=student&enrollment_state=active&state%5B%5D=available&include%5B%5D=term&include%5B%5D=concluded&per_page=50";
 
 export function canvasAssignmentsPath(courseId: string): string {
-  if (!idPattern.test(courseId)) throw new Error("Invalid Canvas course identifier.");
+  if (!ID_RE.test(courseId)) bad("Invalid Canvas course identifier.");
   return `/api/v1/courses/${courseId}/assignments?include%5B%5D=submission&override_assignment_dates=true&per_page=50`;
 }
 
 export function canvasAnnouncementsPath(courseId: string): string {
-  if (!idPattern.test(courseId)) throw new Error("Invalid Canvas course identifier.");
+  if (!ID_RE.test(courseId)) bad("Invalid Canvas course identifier.");
   return `/api/v1/announcements?context_codes%5B%5D=course_${courseId}&active_only=true&per_page=50`;
 }
 
-const paginationParams = new Set(["page", "per_page", "bookmark", "cursor"]);
 function canonicalCanvasPath(path: string): string | null {
   const bare = path.replace(/\.json$/, "");
   if (bare === "/api/v1/courses" || bare === "/api/v1/announcements") return bare;
   return /^\/api\/v1\/courses\/[1-9]\d{0,19}\/assignments$/.test(bare) ? bare : null;
 }
 
-function expectedCanvasParams(url: URL): URLSearchParams | null {
+const compareParam = (a: [string, string], b: [string, string]) =>
+  `${a[0]}=${a[1]}` < `${b[0]}=${b[1]}` ? -1 : `${a[0]}=${a[1]}` > `${b[0]}=${b[1]}` ? 1 : 0;
+
+function hasExpectedCanvasParams(url: URL): boolean {
   const path = canonicalCanvasPath(url.pathname);
-  if (!path) return null;
+  if (!path) return false;
   let firstPath: string;
   if (path === "/api/v1/courses") firstPath = canvasCoursesPath;
   else if (path === "/api/v1/announcements") {
     const context = url.searchParams.get("context_codes[]")?.match(/^course_([1-9]\d{0,19})$/);
-    if (!context?.[1]) return null;
+    if (!context?.[1]) return false;
     firstPath = canvasAnnouncementsPath(context[1]);
   } else firstPath = canvasAssignmentsPath(path.split("/")[4]!);
+
   const expected = new URL(firstPath, url.origin).searchParams;
   expected.delete("per_page");
-  return expected;
-}
-
-function hasExpectedCanvasParams(url: URL): boolean {
-  const expected = expectedCanvasParams(url);
-  if (!expected) return false;
   const actual = new URLSearchParams(url.searchParams);
-  for (const key of paginationParams) {
+  for (const key of PAGINATION_PARAMS) {
     const values = actual.getAll(key);
     if (values.length > 1 || values.some((v) => v.length > 512)) return false;
     if (key === "per_page" && values.some((v) => !/^(?:[1-9]|[1-4]\d|50)$/.test(v))) return false;
@@ -71,13 +110,10 @@ function hasExpectedCanvasParams(url: URL): boolean {
   );
 }
 
-function compareParam(a: [string, string], b: [string, string]): number {
-  return (a[0] + "=" + a[1]).localeCompare(b[0] + "=" + b[1]);
-}
-
 /** Transport-side allowlist even if the caller forgets to validate a Canvas pagination link. */
 export function isCanvasApiPath(path: string, origin: string): boolean {
-  if (!path.startsWith("/api/v1/") || path.length > 2000 || /[\\\s#]/.test(path)) return false;
+  if (!path.startsWith("/api/v1/") || path.length > 2000 || /[\\\s#\p{Cc}]/u.test(path))
+    return false;
   try {
     const url = new URL(path, origin);
     return url.protocol === "https:" && url.origin === origin && hasExpectedCanvasParams(url);
@@ -93,15 +129,15 @@ export function canvasNextPath(
   origin: string,
 ): string | null {
   if (!header) return null;
-  if (header.length > 12_000) throw new Error("Canvas sent an oversized pagination header.");
+  if (header.length > 12_000) bad("Canvas sent an oversized pagination header.");
   const matches = Array.from(
-    header.matchAll(/<([^>]*)>\s*;\s*rel\s*=\s*(?:"([^"]+)"|([^\s,;]+))/gi),
+    header.matchAll(/<([^<>]*)>\s*;\s*rel\s*=\s*(?:"([^"]+)"|([^\s,;]+))/gi),
   ).filter((m) => /(?:^|\s)next(?:\s|$)/i.test(m[2] ?? m[3] ?? ""));
   if (matches.length === 0) return null;
-  if (matches.length !== 1) throw new Error("Canvas returned conflicting pagination links.");
+  if (matches.length !== 1) bad("Canvas returned conflicting pagination links.");
   const raw = matches[0]![1]!;
   try {
-    if (/[\\\s]/.test(raw)) throw new Error();
+    if (/[\\\s\p{Cc}]/u.test(raw)) bad("Unsafe pagination link.");
     const here = new URL(previous, origin);
     const next = new URL(raw, here);
     const path = next.pathname + next.search;
@@ -134,41 +170,43 @@ interface CanvasContext {
   readonly timeZone: string;
 }
 
-const colors: ReadonlyArray<Course["color"]> = ["moss", "plum", "denim", "ochre", "rose"];
-const asInstant = (value: string) => new Date(value).toISOString();
-const gradePercent = (score: number | null | undefined, outOf: number | null | undefined) => {
+function gradePercent(score: number | undefined, outOf: number | undefined): number | null {
   if (score == null || outOf == null || outOf <= 0) return null;
-  const percentage = Math.round((score / outOf) * 10_000) / 100;
-  // The app's score contract is bounded. Keep the actual posted points in evidence.
-  return percentage >= 0 && percentage <= 150 ? percentage : null;
-};
+  const pct = Math.round((score / outOf) * 10_000) / 100;
+  return pct >= 0 && pct <= 150 ? pct : null;
+}
 
 export function parseCanvasCourses(data: unknown, context: CanvasContext): CanvasCourse[] {
-  return CanvasCoursePageSchema.parse(data).flatMap((row): CanvasCourse[] => {
-    const roles = row.enrollments?.flatMap(({ type }) => (type ? [type.toLowerCase()] : []));
+  return asPage(data).flatMap((row): CanvasCourse[] => {
+    const id = reqId(row.id);
+    const name = optStr(row.name, 2000);
+    const courseCode = optStr(row.course_code, 500);
+    const timeZone = optStr(row.time_zone, 100);
+    const termName = optStr(optObj(row.term)?.name, 500);
+    const roles = optArr(row.enrollments, 100)?.flatMap((item) => {
+      const role = optStr((optObj(item) ?? bad("Invalid Canvas enrollment.")).type, 100);
+      return role ? [role.toLowerCase()] : [];
+    });
     if (
-      row.concluded ||
-      row.access_restricted_by_date ||
-      !row.name ||
-      (roles?.length && roles.some((role) => role !== "student" && role !== "studentenrollment"))
-    )
+      optBool(row.concluded) ||
+      optBool(row.access_restricted_by_date) ||
+      !name ||
+      (roles?.length && roles.some((r) => r !== "student" && r !== "studentenrollment"))
+    ) {
       return [];
-    const code = row.course_code?.slice(0, 40) || `Canvas ${row.id}`;
-    const colorIndex = Number(row.id.slice(-4)) % colors.length;
-    const tz =
-      row.time_zone && isSupportedTimezone(row.time_zone) ? row.time_zone : context.timeZone;
+    }
     return [
       {
-        canvasId: row.id,
-        tz,
+        canvasId: id,
+        tz: timeZone && isSupportedTimezone(timeZone) ? timeZone : context.timeZone,
         course: {
-          id: `course_canvas_${context.universityId}_${row.id}` as CourseId,
+          id: `course_canvas_${context.universityId}_${id}` as CourseId,
           universityId: context.universityId,
-          code,
-          name: row.name.slice(0, 180),
-          color: colors[colorIndex]!,
-          term: row.term?.name?.slice(0, 60) || "Current Semester",
-          lmsUrl: `${context.origin}/courses/${row.id}`,
+          code: courseCode?.slice(0, 40) || `Canvas ${id}`,
+          name: name.slice(0, 180),
+          color: COLORS[Number(id.slice(-4)) % COLORS.length]!,
+          term: termName?.slice(0, 60) || "Current Semester",
+          lmsUrl: `${context.origin}/courses/${id}`,
         },
       },
     ];
@@ -181,77 +219,90 @@ export function parseCanvasAssignments(
   context: CanvasContext,
   observedAt: string,
 ): Array<{ assessment: Assessment; source: Source }> {
-  return CanvasAssignmentPageSchema.parse(data).flatMap((row) => {
-    if (row.course_id && row.course_id !== courseId) {
-      throw new Error("Canvas returned an assignment outside the requested course.");
+  const observedMs = Date.parse(observedAt);
+  return asPage(data).flatMap((row) => {
+    const id = reqId(row.id);
+    const rowCourseId = optId(row.course_id);
+    if (rowCourseId && rowCourseId !== courseId) {
+      bad("Canvas returned an assignment outside the requested course.");
     }
-    const sub = row.submission;
-    if (sub?.assignment_visible === false || row.published === false) return [];
-    const suffix = `${context.universityId}_${courseId}_${row.id}`;
-    const sourceId = `src_canvas_assignment_${suffix}` as SourceId;
-    const due = parseDueAt(row.due_at, tz);
-    const availableFrom = parseDueAt(row.unlock_at, tz);
-    const closesAt = parseDueAt(row.lock_at, tz);
+    const title = reqStr(row.name, 2000).slice(0, 240);
+    const sub = optObj(row.submission);
+    if (optBool(sub?.assignment_visible) === false || optBool(row.published) === false) return [];
+
+    const due = parseDueAt(optInstant(row.due_at), tz);
+    const availableFrom = parseDueAt(optInstant(row.unlock_at), tz);
+    const closesAt = parseDueAt(optInstant(row.lock_at), tz);
+    const pointsPossible = optNum(row.points_possible, true);
+    const locked = optBool(row.locked_for_user);
+    const subTypes = optArr(row.submission_types, 50)?.map((t) => reqStr(t, 100));
     const isQuiz = Boolean(
-      row.quiz_id || row.is_quiz_assignment || row.submission_types?.includes("online_quiz"),
+      optId(row.quiz_id) || optBool(row.is_quiz_assignment) || subTypes?.includes("online_quiz"),
     );
-    // Canvas's assignment endpoint already includes the requesting user's effective due date and
-    // their own submission. Never request everyone else's submissions or assignment overrides.
-    const posted = Boolean(
-      sub?.posted_at && Date.parse(sub.posted_at) <= Date.parse(observedAt) && !sub.excused,
-    );
-    const score = posted ? gradePercent(sub?.score, row.points_possible) : null;
-    const grade = posted ? sub?.grade?.trim() || undefined : undefined;
-    const graded = posted && (sub?.score != null || grade !== undefined);
-    const state: Assessment["state"] = sub?.excused
+
+    const excused = optBool(sub?.excused);
+    const missing = optBool(sub?.missing);
+    const subScore = optNum(sub?.score);
+    const subGrade = optStr(sub?.grade, 120);
+    const postedAt = optInstant(sub?.posted_at);
+    const submittedAt = optInstant(sub?.submitted_at);
+    const workflow = optStr(sub?.workflow_state, 60);
+
+    const posted = Boolean(postedAt && Date.parse(postedAt) <= observedMs && !excused);
+    const score = posted ? gradePercent(subScore, pointsPossible) : null;
+    const grade = posted ? subGrade || undefined : undefined;
+    const state: Assessment["state"] = excused
       ? "excused"
-      : graded
+      : posted && (subScore != null || grade !== undefined)
         ? "graded"
-        : sub?.missing
+        : missing
           ? "missing"
-          : sub?.submitted_at || sub?.workflow_state === "submitted"
+          : submittedAt || workflow === "submitted" || workflow === "pending_review"
             ? "submitted"
             : "upcoming";
-    const title = row.name.slice(0, 240);
-    const url = `${context.origin}/courses/${courseId}/assignments/${row.id}`;
+    const submissionTracked =
+      sub != null && (!subTypes?.length || subTypes.some((t) => !OFFLINE_TYPES.has(t)));
+    const suffix = `${context.universityId}_${courseId}_${id}`;
+    const sourceId = `src_canvas_assignment_${suffix}` as SourceId;
+    const url = `${context.origin}/courses/${courseId}/assignments/${id}`;
     const facts = [
       due?.instant ? `Due: ${due.instant}` : null,
-      posted && sub?.score != null
-        ? `Posted score: ${sub.score}${row.points_possible == null ? " points" : ` / ${row.points_possible} points`}`
+      posted && subScore != null
+        ? `Posted score: ${subScore}${pointsPossible == null ? " points" : ` / ${pointsPossible} points`}`
         : null,
       grade === undefined ? null : `Posted grade: ${grade}`,
     ].filter(Boolean);
-    const assessment: Assessment = {
-      id: `asmt_canvas_${suffix}` as AssessmentId,
-      courseId: course.id,
-      title,
-      kind: isQuiz ? "Quiz" : "Assignment",
-      ...(due ? { due } : {}),
-      ...(availableFrom ? { availableFrom } : {}),
-      ...(closesAt ? { closesAt } : {}),
-      ...(sub != null ? { submissionTracked: true } : {}),
-      ...(sub?.submitted_at ? { submittedAt: asInstant(sub.submitted_at) } : {}),
-      ...(row.locked_for_user ? { submittable: false } : {}),
-      ...(grade ? { displayedGrade: grade } : {}),
-      url,
-      weight: null,
-      score,
-      state,
-      sourceIds: [sourceId],
-    };
+
     return [
       {
-        assessment,
+        assessment: {
+          id: `asmt_canvas_${suffix}` as AssessmentId,
+          courseId: course.id,
+          title,
+          kind: isQuiz ? "Quiz" : "Assignment",
+          ...(due ? { due } : {}),
+          ...(availableFrom ? { availableFrom } : {}),
+          ...(closesAt ? { closesAt } : {}),
+          ...(submissionTracked ? { submissionTracked: true } : {}),
+          ...(submittedAt ? { submittedAt } : {}),
+          ...(locked ? { submittable: false } : {}),
+          ...(grade ? { displayedGrade: grade } : {}),
+          url,
+          weight: null,
+          score,
+          state,
+          sourceIds: [sourceId],
+        },
         source: {
           id: sourceId,
           courseId: course.id,
-          kind: "canvas_assignment" as const,
+          kind: "canvas_assignment",
           title,
           quote: facts.join(" · "),
           url,
           location: `Canvas · ${course.code}`,
           observedAt,
-          authority: "official" as const,
+          authority: "official",
         },
       },
     ];
@@ -264,22 +315,25 @@ export function parseCanvasAnnouncements(
   context: CanvasContext,
   observedAt: string,
 ): Array<{ announcement: Announcement; source: Source }> {
-  return CanvasAnnouncementPageSchema.parse(data).flatMap((row) => {
-    if (row.context_code !== `course_${courseId}`) {
-      throw new Error("Canvas returned an announcement outside the requested course.");
+  const observedMs = Date.parse(observedAt);
+  return asPage(data).flatMap((row) => {
+    const id = reqId(row.id);
+    if (reqStr(row.context_code, 100) !== `course_${courseId}`) {
+      bad("Canvas returned an announcement outside the requested course.");
     }
-    if (
-      row.published === false ||
-      !row.posted_at ||
-      Date.parse(row.posted_at) > Date.parse(observedAt)
-    ) {
+    const title = reqStr(row.title, 2000).slice(0, 240);
+    const postedAt = optInstant(row.posted_at);
+    if (row.message != null && typeof row.message !== "string") bad("Invalid Canvas message.");
+    if (optBool(row.published) === false || !postedAt || Date.parse(postedAt) > observedMs) {
       return [];
     }
-    const suffix = `${context.universityId}_${courseId}_${row.id}`;
+
+    const suffix = `${context.universityId}_${courseId}_${id}`;
     const sourceId = `src_canvas_announcement_${suffix}` as SourceId;
-    const title = row.title.slice(0, 240);
-    const body = stripHtml(row.message?.slice(0, 32_000) ?? "").slice(0, 1600);
-    const url = `${context.origin}/courses/${courseId}/discussion_topics/${row.id}`;
+    const body = stripHtml(
+      ((row.message as string | null | undefined) ?? "").slice(0, 32_000),
+    ).slice(0, 1600);
+    const url = `${context.origin}/courses/${courseId}/discussion_topics/${id}`;
     return [
       {
         announcement: {
@@ -288,20 +342,20 @@ export function parseCanvasAnnouncements(
           courseId: course.id,
           title,
           body,
-          postedAt: asInstant(row.posted_at),
+          postedAt,
           url,
           sourceId,
         },
         source: {
           id: sourceId,
           courseId: course.id,
-          kind: "canvas_announcement" as const,
+          kind: "canvas_announcement",
           title,
           quote: body,
           location: `Canvas · ${course.code} · Announcements`,
           url,
           observedAt,
-          authority: "official" as const,
+          authority: "official",
         },
       },
     ];
