@@ -4,6 +4,7 @@ import { afterEach, expect, it } from "vitest";
 import type { CourseMaterial, MaterialId, NotebookPageId } from "@hayzen/contracts";
 import { NOTEBOOK_MIME_TYPE } from "@hayzen/contracts";
 import { notebookPdf } from "@hayzen/core/notebook-pdf";
+import { createDemoSemester } from "@hayzen/core/demo";
 import { cleanupTempDirs, connectRpc, makeTempDir, startTestServer } from "../test-support.js";
 import { SqliteEngine } from "./sqlite-engine.js";
 import { extractPdfPages } from "../materials/pdf-pages.js";
@@ -277,5 +278,82 @@ it("round-trips stable page operations through the real loopback RPC and does no
   } finally {
     client.close();
     await server.close();
+  }
+});
+
+it("keeps notebook recovery data when rolling terms, without exposing a hidden page's ink or cards in the archive", () => {
+  const dir = makeTempDir();
+  const engine = new SqliteEngine(dir);
+  const demo = createDemoSemester();
+  const course = demo.courses[0]!;
+  const payload = {
+    universityId: demo.universityId,
+    assessments: [],
+    sources: [],
+    proposedChanges: [],
+    syncedAt: ts,
+  };
+  try {
+    engine.applyBrightspaceSync({ ...payload, courses: [{ ...course, term: "Fall 2026" }] });
+    const { material } = engine.upsertMaterial({ ...fixture, courseId: course.id });
+    const [first, second] = material.notebook!.pages;
+    engine.upsertAnnotation({
+      materialId: id,
+      pageNumber: 1,
+      pageId: first!.id,
+      kind: "note",
+      comment: "Hidden synthetic note",
+    });
+    engine.upsertAnnotation({
+      materialId: id,
+      pageNumber: 2,
+      pageId: second!.id,
+      kind: "note",
+      comment: "Visible synthetic note",
+    });
+    engine.createFlashcards([
+      {
+        materialId: id,
+        pageNumber: 1,
+        front: "Hidden synthetic card",
+        back: "Stored for recovery",
+      },
+      { materialId: id, pageNumber: 2, front: "Visible synthetic card", back: "Still on the page" },
+    ]);
+    engine.editNotebookPage({
+      id,
+      expectedRevision: 0,
+      edit: { kind: "remove", pageId: first!.id! },
+    });
+    engine.applyBrightspaceSync({
+      ...payload,
+      courses: [{ ...course, term: "Winter 2027" }],
+      syncedAt: "2027-01-09T12:00:00.000Z",
+    });
+    const [term] = engine.listArchivedTerms();
+    expect(term?.label).toBe("Fall 2026");
+    const termId = term!.id;
+    const archive = engine.getArchivedStudy(termId);
+    expect(archive.materials[0]?.notebook?.pages[0]?.id).toBe(second!.id);
+    expect(archive.materials[0]?.notebook?.removedPages?.[0]?.page.id).toBe(first!.id);
+    expect(archive.flashcards.map((c) => c.front)).toEqual(["Visible synthetic card"]);
+    expect(
+      engine
+        .getArchivedPage({ termId, materialId: id, pageNumber: 1 })
+        .annotations.map((a) => a.comment),
+    ).toEqual(["Visible synthetic note"]);
+    const db = new DatabaseSync(join(dir, "hayzen.db"), { readOnly: true });
+    try {
+      const hidden = db
+        .prepare(
+          "SELECT kind FROM term_archive_rows WHERE term_id=? AND json_extract(json,'$.pageHidden')=1 ORDER BY kind",
+        )
+        .all(termId);
+      expect(hidden.map((row) => row.kind)).toEqual(["annotations", "flashcards"]);
+    } finally {
+      db.close();
+    }
+  } finally {
+    engine.close();
   }
 });
