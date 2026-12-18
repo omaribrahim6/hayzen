@@ -16,7 +16,7 @@ const ID_RE = /^[1-9]\d{0,19}$/;
 const ISO_INSTANT_RE =
   /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 const PAGINATION_PARAMS = new Set(["page", "per_page", "bookmark", "cursor"]);
-const OFFLINE_SUBMISSION_TYPES = new Set(["none", "not_graded", "on_paper"]);
+const OFFLINE_TYPES = new Set(["none", "not_graded", "on_paper"]);
 const COLORS: ReadonlyArray<Course["color"]> = ["moss", "plum", "denim", "ochre", "rose"];
 
 type JsonObj = Record<string, unknown>;
@@ -25,43 +25,40 @@ function bad(msg: string): never {
 }
 const isObj = (v: unknown): v is JsonObj =>
   typeof v === "object" && v !== null && !Array.isArray(v);
-const asPage = (data: unknown): JsonObj[] => {
-  if (!Array.isArray(data) || data.length > 200 || !data.every(isObj)) {
-    bad("Invalid Canvas page.");
-  }
-  return data as JsonObj[];
-};
+const asPage = (data: unknown): JsonObj[] =>
+  Array.isArray(data) && data.length <= 200 && data.every(isObj)
+    ? data
+    : bad("Invalid Canvas page.");
 const reqId = (v: unknown): string => {
   const s = typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? String(v) : v;
   return typeof s === "string" && ID_RE.test(s) ? s : bad("Invalid Canvas ID.");
 };
-const optId = (v: unknown): string | undefined => (v == null ? undefined : reqId(v));
-const optBool = (v: unknown): boolean | undefined =>
+const optId = (v: unknown) => (v == null ? undefined : reqId(v));
+const optBool = (v: unknown) =>
   v == null ? undefined : typeof v === "boolean" ? v : bad("Invalid Canvas boolean.");
-const optNum = (v: unknown, nonNeg = false): number | undefined => {
-  if (v == null) return undefined;
-  if (typeof v !== "number" || !Number.isFinite(v) || (nonNeg && v < 0))
-    bad("Invalid Canvas number.");
-  return v as number;
-};
-const optStr = (v: unknown, max: number): string | undefined => {
+const optNum = (v: unknown, nonNeg = false) =>
+  v == null
+    ? undefined
+    : typeof v === "number" && Number.isFinite(v) && (!nonNeg || v >= 0)
+      ? v
+      : bad("Invalid Canvas number.");
+const optStr = (v: unknown, max: number) => {
   if (v == null) return undefined;
   if (typeof v !== "string") bad("Invalid Canvas string.");
-  const s = (v as string).trim();
+  const s = v.trim();
   return s.length <= max ? s : bad("Oversized Canvas string.");
 };
-const reqStr = (v: unknown, max: number): string => optStr(v, max) || bad("Missing Canvas string.");
-const optInstant = (v: unknown): string | undefined => {
+const reqStr = (v: unknown, max: number) => optStr(v, max) || bad("Missing Canvas string.");
+const optInstant = (v: unknown) => {
   if (v == null) return undefined;
-  if (typeof v !== "string") bad("Invalid Canvas timestamp.");
-  const m = ISO_INSTANT_RE.exec(v as string);
+  const m = typeof v === "string" ? ISO_INSTANT_RE.exec(v) : null;
   if (!m || !validateIsoDate(m[1]!, m[2]!, m[3]!)) bad("Invalid Canvas timestamp.");
   const ms = Date.parse(v as string);
   return Number.isFinite(ms) ? new Date(ms).toISOString() : bad("Invalid Canvas timestamp.");
 };
-const optObj = (v: unknown): JsonObj | undefined =>
+const optObj = (v: unknown) =>
   v == null ? undefined : isObj(v) ? v : bad("Invalid Canvas object.");
-const optArr = (v: unknown, max: number): unknown[] | undefined =>
+const optArr = (v: unknown, max: number) =>
   v == null ? undefined : Array.isArray(v) && v.length <= max ? v : bad("Invalid Canvas array.");
 
 export const canvasCoursesPath =
@@ -83,11 +80,8 @@ function canonicalCanvasPath(path: string): string | null {
   return /^\/api\/v1\/courses\/[1-9]\d{0,19}\/assignments$/.test(bare) ? bare : null;
 }
 
-function compareParam(a: [string, string], b: [string, string]): number {
-  const ka = `${a[0]}=${a[1]}`;
-  const kb = `${b[0]}=${b[1]}`;
-  return ka < kb ? -1 : ka > kb ? 1 : 0;
-}
+const compareParam = (a: [string, string], b: [string, string]) =>
+  `${a[0]}=${a[1]}` < `${b[0]}=${b[1]}` ? -1 : `${a[0]}=${a[1]}` > `${b[0]}=${b[1]}` ? 1 : 0;
 
 function hasExpectedCanvasParams(url: URL): boolean {
   const path = canonicalCanvasPath(url.pathname);
@@ -118,9 +112,8 @@ function hasExpectedCanvasParams(url: URL): boolean {
 
 /** Transport-side allowlist even if the caller forgets to validate a Canvas pagination link. */
 export function isCanvasApiPath(path: string, origin: string): boolean {
-  if (!path.startsWith("/api/v1/") || path.length > 2000 || /[\\\s#\p{Cc}]/u.test(path)) {
+  if (!path.startsWith("/api/v1/") || path.length > 2000 || /[\\\s#\p{Cc}]/u.test(path))
     return false;
-  }
   try {
     const url = new URL(path, origin);
     return url.protocol === "https:" && url.origin === origin && hasExpectedCanvasParams(url);
@@ -190,28 +183,22 @@ export function parseCanvasCourses(data: unknown, context: CanvasContext): Canva
     const courseCode = optStr(row.course_code, 500);
     const timeZone = optStr(row.time_zone, 100);
     const termName = optStr(optObj(row.term)?.name, 500);
-    const concluded = optBool(row.concluded);
-    const restricted = optBool(row.access_restricted_by_date);
-    const enrollments = optArr(row.enrollments, 100);
-    const roles = enrollments?.flatMap((item) => {
-      const obj = optObj(item);
-      if (!obj) bad("Invalid Canvas enrollment.");
-      const role = optStr(obj!.type, 100)?.toLowerCase();
-      return role ? [role] : [];
+    const roles = optArr(row.enrollments, 100)?.flatMap((item) => {
+      const role = optStr((optObj(item) ?? bad("Invalid Canvas enrollment.")).type, 100);
+      return role ? [role.toLowerCase()] : [];
     });
     if (
-      concluded ||
-      restricted ||
+      optBool(row.concluded) ||
+      optBool(row.access_restricted_by_date) ||
       !name ||
-      (roles?.length && roles.some((role) => role !== "student" && role !== "studentenrollment"))
+      (roles?.length && roles.some((r) => r !== "student" && r !== "studentenrollment"))
     ) {
       return [];
     }
-    const tz = timeZone && isSupportedTimezone(timeZone) ? timeZone : context.timeZone;
     return [
       {
         canvasId: id,
-        tz,
+        tz: timeZone && isSupportedTimezone(timeZone) ? timeZone : context.timeZone,
         course: {
           id: `course_canvas_${context.universityId}_${id}` as CourseId,
           universityId: context.universityId,
@@ -239,20 +226,19 @@ export function parseCanvasAssignments(
     if (rowCourseId && rowCourseId !== courseId) {
       bad("Canvas returned an assignment outside the requested course.");
     }
-    const name = reqStr(row.name, 2000);
-    const published = optBool(row.published);
-    const locked = optBool(row.locked_for_user);
-    const dueAt = optInstant(row.due_at);
-    const unlockAt = optInstant(row.unlock_at);
-    const lockAt = optInstant(row.lock_at);
-    const pointsPossible = optNum(row.points_possible, true);
-    const quizId = optId(row.quiz_id);
-    const isQuizFlag = optBool(row.is_quiz_assignment);
-    const rawSubTypes = optArr(row.submission_types, 50);
-    const subTypes = rawSubTypes?.map((t) => reqStr(t, 100));
+    const title = reqStr(row.name, 2000).slice(0, 240);
     const sub = optObj(row.submission);
-    const visible = optBool(sub?.assignment_visible);
-    if (visible === false || published === false) return [];
+    if (optBool(sub?.assignment_visible) === false || optBool(row.published) === false) return [];
+
+    const due = parseDueAt(optInstant(row.due_at), tz);
+    const availableFrom = parseDueAt(optInstant(row.unlock_at), tz);
+    const closesAt = parseDueAt(optInstant(row.lock_at), tz);
+    const pointsPossible = optNum(row.points_possible, true);
+    const locked = optBool(row.locked_for_user);
+    const subTypes = optArr(row.submission_types, 50)?.map((t) => reqStr(t, 100));
+    const isQuiz = Boolean(
+      optId(row.quiz_id) || optBool(row.is_quiz_assignment) || subTypes?.includes("online_quiz"),
+    );
 
     const excused = optBool(sub?.excused);
     const missing = optBool(sub?.missing);
@@ -260,30 +246,24 @@ export function parseCanvasAssignments(
     const subGrade = optStr(sub?.grade, 120);
     const postedAt = optInstant(sub?.posted_at);
     const submittedAt = optInstant(sub?.submitted_at);
-    const workflowState = optStr(sub?.workflow_state, 60);
+    const workflow = optStr(sub?.workflow_state, 60);
 
-    const suffix = `${context.universityId}_${courseId}_${id}`;
-    const sourceId = `src_canvas_assignment_${suffix}` as SourceId;
-    const due = parseDueAt(dueAt, tz);
-    const availableFrom = parseDueAt(unlockAt, tz);
-    const closesAt = parseDueAt(lockAt, tz);
-    const isQuiz = Boolean(quizId || isQuizFlag || subTypes?.includes("online_quiz"));
     const posted = Boolean(postedAt && Date.parse(postedAt) <= observedMs && !excused);
     const score = posted ? gradePercent(subScore, pointsPossible) : null;
     const grade = posted ? subGrade || undefined : undefined;
-    const graded = posted && (subScore != null || grade !== undefined);
     const state: Assessment["state"] = excused
       ? "excused"
-      : graded
+      : posted && (subScore != null || grade !== undefined)
         ? "graded"
         : missing
           ? "missing"
-          : submittedAt || workflowState === "submitted" || workflowState === "pending_review"
+          : submittedAt || workflow === "submitted" || workflow === "pending_review"
             ? "submitted"
             : "upcoming";
     const submissionTracked =
-      sub != null && (!subTypes?.length || subTypes.some((t) => !OFFLINE_SUBMISSION_TYPES.has(t)));
-    const title = name.slice(0, 240);
+      sub != null && (!subTypes?.length || subTypes.some((t) => !OFFLINE_TYPES.has(t)));
+    const suffix = `${context.universityId}_${courseId}_${id}`;
+    const sourceId = `src_canvas_assignment_${suffix}` as SourceId;
     const url = `${context.origin}/courses/${courseId}/assignments/${id}`;
     const facts = [
       due?.instant ? `Due: ${due.instant}` : null,
@@ -338,15 +318,15 @@ export function parseCanvasAnnouncements(
   const observedMs = Date.parse(observedAt);
   return asPage(data).flatMap((row) => {
     const id = reqId(row.id);
-    const contextCode = reqStr(row.context_code, 100);
-    if (contextCode !== `course_${courseId}`) {
+    if (reqStr(row.context_code, 100) !== `course_${courseId}`) {
       bad("Canvas returned an announcement outside the requested course.");
     }
     const title = reqStr(row.title, 2000).slice(0, 240);
-    const published = optBool(row.published);
     const postedAt = optInstant(row.posted_at);
     if (row.message != null && typeof row.message !== "string") bad("Invalid Canvas message.");
-    if (published === false || !postedAt || Date.parse(postedAt) > observedMs) return [];
+    if (optBool(row.published) === false || !postedAt || Date.parse(postedAt) > observedMs) {
+      return [];
+    }
 
     const suffix = `${context.universityId}_${courseId}_${id}`;
     const sourceId = `src_canvas_announcement_${suffix}` as SourceId;

@@ -420,20 +420,15 @@ export function createElectronBrightspaceBridge(
     return win;
   };
 
-  const EMPTY_FETCH_RESULT: BrightspaceFetchResult = {
-    status: 0,
-    data: null,
-    isJson: false,
-    redirectedToSso: false,
-  };
-
   const executeSameOriginFetch = async (
     win: BrowserWindow,
     apiPath: string,
   ): Promise<BrightspaceFetchResult> => {
-    if (win.isDestroyed()) return EMPTY_FETCH_RESULT;
+    if (win.isDestroyed()) {
+      return { status: 0, data: null, isJson: false, redirectedToSso: false };
+    }
     if (!apiPath.startsWith("/") || apiPath.startsWith("//") || apiPath.startsWith("/\\")) {
-      return EMPTY_FETCH_RESULT;
+      return { status: 0, data: null, isJson: false, redirectedToSso: false };
     }
     const script = `(async () => {
       try {
@@ -468,7 +463,7 @@ export function createElectronBrightspaceBridge(
     try {
       return (await win.webContents.executeJavaScript(script, true)) as BrightspaceFetchResult;
     } catch {
-      return EMPTY_FETCH_RESULT;
+      return { status: 0, data: null, isJson: false, redirectedToSso: false };
     }
   };
 
@@ -477,16 +472,22 @@ export function createElectronBrightspaceBridge(
     origin: string,
     apiPath: string,
   ): Promise<BrightspaceFetchResult> => {
-    if (win.isDestroyed()) return EMPTY_FETCH_RESULT;
+    const empty: BrightspaceFetchResult = {
+      status: 0,
+      data: null,
+      isJson: false,
+      redirectedToSso: false,
+    };
+    if (win.isDestroyed()) return empty;
     const script = buildCanvasApiScript(origin, apiPath);
-    if (!script) return EMPTY_FETCH_RESULT;
+    if (!script) return empty;
     try {
       // Separate world so same-origin page scripts cannot tamper with this fetch.
       return (await win.webContents.executeJavaScriptInIsolatedWorld(1001, [
         { code: script },
       ])) as BrightspaceFetchResult;
     } catch {
-      return EMPTY_FETCH_RESULT;
+      return empty;
     }
   };
 
@@ -1065,7 +1066,9 @@ export function createElectronBrightspaceBridge(
       forceRecreate: boolean,
       failedWin?: BrowserWindow,
     ): Promise<{ res: BrightspaceFetchResult; win: BrowserWindow | null }> => {
-      if (signal?.aborted) return { res: EMPTY_FETCH_RESULT, win: null };
+      if (signal?.aborted) {
+        return { res: { status: 0, data: null, isJson: false, redirectedToSso: false }, win: null };
+      }
       const { win, redirectedToSso } = await acquireLmsWindow(
         universityId,
         forceRecreate,
@@ -1074,11 +1077,13 @@ export function createElectronBrightspaceBridge(
       );
       if (redirectedToSso) {
         return {
-          res: { ...EMPTY_FETCH_RESULT, status: 401, redirectedToSso: true },
+          res: { status: 401, data: null, isJson: false, redirectedToSso: true },
           win: null,
         };
       }
-      if (!win || win.isDestroyed()) return { res: EMPTY_FETCH_RESULT, win: null };
+      if (!win || win.isDestroyed()) {
+        return { res: { status: 0, data: null, isJson: false, redirectedToSso: false }, win: null };
+      }
 
       const uni = getUniversity(universityId);
       const origin = lmsOrigin(uni);
