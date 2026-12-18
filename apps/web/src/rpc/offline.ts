@@ -87,6 +87,7 @@ export class OfflinePreviewTransport implements RpcTransport {
     textSize: "default",
     clock: "12h",
     reminders: false,
+    backgroundSync: false,
     notifications: { ...DEFAULT_NOTIFICATION_PREFS },
     timezone: "America/Toronto",
     universityId: "carleton",
@@ -419,7 +420,7 @@ export class OfflinePreviewTransport implements RpcTransport {
       case "brightspace.connect":
       case "brightspace.syncNow":
       case "brightspace.disconnect":
-        return this.unavailable("Connecting Brightspace");
+        return this.unavailable("Connecting your LMS");
       case "ai.providers.list":
       case "ai.provider.save":
       case "ai.provider.test":

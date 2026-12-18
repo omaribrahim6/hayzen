@@ -14,7 +14,9 @@ Hayzen checks for updates in the background. When one is out, an **Update availa
 
 ## 1. Connect Your University (1-Click Sign in & Sync)
 
-The first time you open Hayzen, a one-page setup asks for two things: your university, and (optionally) an AI. It finds Claude Code, Codex and Antigravity already installed on your computer, so using one is a single click. You can skip setup with **Explore sample data first** and come back any time from **Settings → University → Open setup**. Quitting halfway is fine: setup picks up where you left off.
+On first launch, choose your university and sign in on its own page, or select **Skip setup** to go straight to Today. A new installation opens with a separate demo semester. **Connect an AI provider** is optional and separate from your university login.
+
+Select **Take the tour** for five short pointers inside the workspace. Move with **Next** and **Back**, or leave at any point with **Skip tour** or **Esc**. Under **Settings → University**, use **Open setup** to review your connections or **Take the tour** to replay the guide. Neither action signs you in or changes your semester on its own.
 
 To connect later, or to sign in again:
 
@@ -32,9 +34,17 @@ To connect later, or to sign in again:
 **How Hayzen keeps your course list honest and clean:**
 
 - **Honest session checks:** Hayzen checks whether a live session cookie exists in its isolated browser partition without spawning hidden windows or exposing cookies. If your university SSO expires, Hayzen marks the connection as needing sign-in rather than faking a successful sync.
+- **Background refresh (optional).** In **Settings → University**, turn on **Refresh Brightspace courses in the background** after your first sync. While the desktop app is open, Hayzen re-syncs your courses about every 30 minutes with your current sign-in, outside your notification quiet hours. It never asks you to sign in: when your session expires, the connection shows **Sign in again** and refresh waits until you do. SIS and degree audit still sync manually. Deadline changes still go to your Inbox for approval.
 - **Automatic Lab / Tutorial merging:** Companion Brightspace shells (such as separate Lab or Tutorial sections) are automatically merged into their parent course so deadlines, files, and grades stay in one place.
 
 Don't see your university yet? Anyone can add a school in under 40 lines — see [CONTRIBUTING-UNIVERSITIES.md](../../CONTRIBUTING-UNIVERSITIES.md) or file a [University integration request](../../.github/ISSUE_TEMPLATE/university_request.yml).
+
+### Preview a Banner 9 or Degree Works export
+
+Open **Settings → Data → Preview campus exports**. The preview reads only what you choose, never saves, syncs or uploads it, and forgets it when you close the panel.
+
+- **Banner 9:** If your school offers the email export under **View Registration Information**, choose its `.ics` attachment. Recurring classes are listed once, not expanded.
+- **Degree Works:** In **Student View**, choose **Print** and paste the **Credits required** and **Credits applied** lines from one block, plus **Catalog year** if shown. Applied credits can include classes in progress; this is not a graduation check.
 
 ### Browse an earlier semester
 
@@ -51,13 +61,19 @@ Hayzen pairs your AI workspace with a resizable **Side View** (`Ctrl+J` / `⌘+J
 - **Semantic highlights & FSRS flashcards:** Highlight key passages while reading in the Side View, turn concepts into **FSRS spaced-repetition flashcards**, and review due cards directly in the Side View without leaving your workspace.
 - **Page-linked citations:** Click `[S:...]` or `[M:...:pN]` pills in any AI reply to jump straight to the exact source or document page in the Side View.
 
+### Reorder notebook pages or save a copy
+
+Open a handwritten notebook and expand **Notebook pages** on the desktop or iPad. You can insert a page before the current one, move it up or down, or remove it. **Recently removed** restores a page and its ink without affecting the other pages. Page-linked flashcards are hidden while a page is removed and return when you restore it.
+
+Use **Save notebook PDF** for the visible pages, with vector handwriting and PDF notes. It stays on your device. This feature does not modify or export annotations onto imported PDFs. If ink from an older offline session cannot safely be matched to a page after a reorder, the iPad keeps it off the page and offers **Save recovery copy** rather than placing it on the wrong page.
+
 ## 3. Pair an iPad over Local Wi-Fi (Zero App Store Needed)
 
 Use your iPad as a fullscreen **Apple Pencil** companion synced live over your local Wi-Fi—no App Store, Mac, or Apple Developer account required.
 
 For security, Hayzen stays loopback-only (`127.0.0.1`) until you turn on iPad pairing. To connect your iPad:
 
-1. Make sure your computer and iPad are on the same local Wi-Fi (or Tailscale) network. Hayzen does not encrypt the link between them, so pair on a network you trust, such as your home Wi-Fi, or over Tailscale (which encrypts it), and not on public Wi-Fi.
+1. Make sure your computer and iPad are on the same local Wi-Fi (or Tailscale) network. The default Hayzen link is unencrypted HTTP, so use a trusted private network or an encrypted overlay, not public Wi-Fi. Advanced setups can [configure verified HTTPS](../operations/02_companion-tls.md).
 2. On your computer, open **Settings → iPad & Tablets** and click **Show QR code** (this automatically enables local Wi-Fi access for paired tablets; if your OS firewall prompts, allow Hayzen on private networks).
 3. Point your iPad's **Camera** app at the QR code and tap the **Safari** banner — it pairs automatically with a 5-minute single-use code.
 4. Safari then asks you to tap **Share → Add to Home Screen**. Open Hayzen from your Home Screen: it runs full screen and is already paired (the Home Screen app takes over the pairing from Safari).
@@ -69,14 +85,16 @@ For security, Hayzen stays loopback-only (`127.0.0.1`) until you turn on iPad pa
 
 Paired devices only receive scoped study access (materials, notebooks, annotations, flashcards, and asking Hayzen about what you circled — never AI keys, university cookies, MCP, other chat threads, or grade edits). Questions asked from the iPad use the AI provider set up on your computer. You can toggle local Wi-Fi access off or revoke any paired device anytime in **Settings → iPad & Tablets**.
 
-## 4. Choose Any AI Provider (Zero API Key Needed)
+## 4. Choose an AI Provider
 
 Open **Settings → AI providers** and pick whichever option you prefer—you can also switch models right inside the chat composer:
 
 - **Local subscriptions (no API key):** Use your existing **Claude Code (`claude`)**, **Antigravity / Gemini (`agy`)**, or **Codex (`codex`)** CLI login on your laptop.
-- **Sign in with ChatGPT:** Connect your ChatGPT plan via browser sign-in.
+- **Sign in with ChatGPT:** Connect your plan without an API key. Requests use the plan’s eligible allowance, which can be shared with Codex, and may use credits if you allow them. Set an app limit in [ChatGPT → Settings → Usage](https://chatgpt.com/settings/usage).
 - **Ollama (100% offline & free):** Run local models on your own machine (`http://127.0.0.1:11434`).
 - **API keys:** Bring your own Anthropic, Google Gemini, OpenAI, OpenRouter, or Groq key (stored encrypted in your OS keychain/DPAPI).
+
+**Want to preserve Codex usage?** Choose Google Gemini with an [AI Studio API key](https://aistudio.google.com/app/apikey), then select Gemini in Ask. An eligible [Gemini API free tier](https://ai.google.dev/gemini-api/docs/pricing) has separate limits and data-use terms. Don’t send personal, confidential or sensitive information on the unpaid tier. It is not the same as a Gemini or NotebookLM consumer subscription. For sensitive material, consider Ollama on your own computer; local model quality and speed depend on your hardware.
 
 ## 5. What You Can Ask Hayzen
 
@@ -108,6 +126,10 @@ Every grade and CGPA number is calculated deterministically by code, every citat
 - Everything is stored locally on your computer (`hayzen-data/`).
 - Demo mode runs in a separate `demo.db` file and never touches your real semester.
 - Open **Settings → Your data** at any time to **Export JSON** or **Wipe all data**.
+
+### Keep an encrypted copy of academic records
+
+The [academic snapshot CLI](academic-backups.md) encrypts a Hayzen JSON export and can check what is inside without modifying a workspace. This is not a full backup or a restore command.
 
 ## Something not working?
 
