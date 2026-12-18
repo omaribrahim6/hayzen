@@ -12,7 +12,7 @@ import type {
   UniversityId,
 } from "@hayzen/contracts";
 import { HayzenRpcError } from "@hayzen/contracts/protocol";
-import { parseAcademicTerm } from "@hayzen/core";
+import { identifyNotebookMaterial, parseAcademicTerm } from "@hayzen/core";
 
 const SEASON_ORDER = ["winter", "spring", "summer", "fall"] as const;
 const ACADEMIC_MATERIALS = "SELECT id FROM materials WHERE course_id IS NOT NULL";
@@ -242,8 +242,8 @@ export function readArchiveStudy(db: DatabaseSync, id: string): RpcOutput<"terms
     throw new HayzenRpcError("NotFound", "Archived term not found.");
   }
   return {
-    materials: readRows<CourseMaterial>(db, id, "materials"),
-    flashcards: readRows<Flashcard>(db, id, "flashcards"),
+    materials: readRows<CourseMaterial>(db, id, "materials").map(identifyNotebookMaterial),
+    flashcards: readRows<Flashcard>(db, id, "flashcards").filter((card) => !card.pageHidden),
     folders: readRows<NoteFolder>(db, id, "note_folders"),
   };
 }
@@ -264,6 +264,7 @@ export function readArchivePage(
        WHERE term_id = ? AND kind = 'annotations'
          AND json_extract(json, '$.materialId') = ?
          AND json_extract(json, '$.pageNumber') = ?
+         AND COALESCE(json_extract(json, '$.pageHidden'), 0) = 0
        ORDER BY rowid`,
     )
     .all(input.termId, input.materialId, input.pageNumber)
