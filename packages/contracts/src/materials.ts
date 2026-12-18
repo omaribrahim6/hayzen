@@ -1,5 +1,8 @@
 import { z } from "zod";
 import { AssessmentIdSchema, CourseIdSchema, ExamIdSchema, HttpUrlSchema } from "./domain.js";
+import { MAX_NOTEBOOK_PAGES, NOTEBOOK_MIME_TYPE } from "./protocol.js";
+
+export { MAX_NOTEBOOK_PAGES, NOTEBOOK_MIME_TYPE };
 
 // ── Branded IDs ──────────────────────────────────────────────────────────────
 
@@ -51,8 +54,6 @@ export const NotebookPageSchema = z.object({
 });
 export type NotebookPage = z.infer<typeof NotebookPageSchema>;
 
-export const MAX_NOTEBOOK_PAGES = 500;
-
 /** Pages of a handwritten notebook. The ink itself lives in annotations, like ink on a PDF. */
 export const NotebookSchema = z.object({
   pages: z.array(NotebookPageSchema).min(1).max(MAX_NOTEBOOK_PAGES),
@@ -84,9 +85,6 @@ export const NotebookPageEditInputSchema = z.object({
   edit: NotebookPageEditSchema,
 });
 export type NotebookPageEditInput = z.infer<typeof NotebookPageEditInputSchema>;
-
-import { NOTEBOOK_MIME_TYPE } from "./protocol.js";
-export { NOTEBOOK_MIME_TYPE };
 
 export const CourseMaterialSchema = z.object({
   id: MaterialIdSchema,

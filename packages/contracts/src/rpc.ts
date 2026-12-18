@@ -68,6 +68,7 @@ import {
   MaterialSearchHitSchema,
   MaterialsMeaningSearchSchema,
   MaterialsSearchInputSchema,
+  MAX_NOTEBOOK_PAGES,
   NormalizedRectSchema,
 } from "./materials.js";
 import { AppSettingsPatchSchema, AppSettingsSchema, McpStatusSchema } from "./settings.js";
@@ -675,7 +676,7 @@ export const RPC_METHODS = {
       courseId: CourseIdSchema.nullable().optional(),
       folderId: FolderIdSchema.nullable().optional(),
       /** Pages can be added or restyled, never removed, so ink stays on its page. */
-      pages: z.array(NotebookPageSchema).min(1).max(500).optional(),
+      pages: z.array(NotebookPageSchema).min(1).max(MAX_NOTEBOOK_PAGES).optional(),
     }),
     output: CourseMaterialSchema,
   }),

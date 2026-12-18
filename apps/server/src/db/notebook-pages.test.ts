@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it } from "vitest";
 import type { CourseMaterial, MaterialId, NotebookPageId } from "@hayzen/contracts";
 import { NOTEBOOK_MIME_TYPE } from "@hayzen/contracts";
+import { visibleNotebookAnnotations } from "@hayzen/core";
 import { notebookPdf } from "@hayzen/core/notebook-pdf";
 import { createDemoSemester } from "@hayzen/core/demo";
 import { cleanupTempDirs, connectRpc, makeTempDir, startTestServer } from "../test-support.js";
@@ -216,6 +217,14 @@ it("exports visible pages and original vector commands plus UTF-16 notes into a 
   try {
     e.upsertAnnotation({
       materialId: id,
+      pageNumber: 1,
+      pageId: a,
+      kind: "highlight",
+      color: "yellow",
+      rects: [{ x: 0.1, y: 0.2, w: 0.3, h: 0.1 }],
+    });
+    e.upsertAnnotation({
+      materialId: id,
       pageNumber: 2,
       kind: "ink",
       comment: "HIDDEN synthetic note",
@@ -227,6 +236,8 @@ it("exports visible pages and original vector commands plus UTF-16 notes into a 
     const bytes = notebookPdf(snap.material, snap.annotations);
     const text = new TextDecoder().decode(bytes);
     expect(text).toMatch(/\/Count 1\b/);
+    expect(text).toContain("64.26 0 m 64.26 792 l S");
+    expect(text).toContain("61.2 554.4 183.6 79.2 re f");
     expect(text).toContain("61.2 594 m\n244.8 316.8 l");
     expect(text).toContain("/CA 0.502");
     expect(text).toMatch(/\/Subtype \/Text.*\/Contents <FEFF[0-9a-fA-F]*03c0>/);
@@ -235,6 +246,19 @@ it("exports visible pages and original vector commands plus UTF-16 notes into a 
     const start = Number(text.match(/startxref\n(\d+)/)?.[1]);
     expect(text.slice(start, start + 4)).toBe("xref");
     await expect(extractPdfPages(Buffer.from(bytes))).resolves.toMatchObject({ pageCount: 1 });
+    // Bare-ordinal annotations remain visible on new pg_* notebooks before reorder, but not after.
+    const freshBook: CourseMaterial = {
+      ...fixture,
+      notebook: { pages: [{ id: "pg_one" as NotebookPageId, paper: "blank" }] },
+    };
+    const bareAnn = { ...snap.annotations[0]!, pageId: undefined, pageNumber: 1 };
+    expect(visibleNotebookAnnotations(freshBook, [bareAnn])).toHaveLength(1);
+    expect(
+      visibleNotebookAnnotations(
+        { ...freshBook, notebook: { ...freshBook.notebook!, positionsChanged: true } },
+        [bareAnn],
+      ),
+    ).toEqual([]);
   } finally {
     e.close();
   }
@@ -275,6 +299,24 @@ it("round-trips stable page operations through the real loopback RPC and does no
         },
       },
     });
+    // Paired tablets may edit/snapshot notebooks, never non-notebook course materials.
+    const grant = server.rpc.pairing.createPairingGrant();
+    const { deviceToken } = server.rpc.pairing.redeemPairingGrant(grant.code, "Test iPad", "ipad");
+    const tablet = await connectRpc(server.rpc.wsUrl, deviceToken);
+    try {
+      const tabletSnap = await tablet.call("notebooks.pages.snapshot", {
+        id: n.id,
+        expectedRevision: 1,
+      });
+      expect(tabletSnap.ok).toBe(true);
+      const nonBook = await tablet.call("notebooks.pages.snapshot", {
+        id: "mat_demo_bplustree" as MaterialId,
+        expectedRevision: 0,
+      });
+      expect(nonBook).toMatchObject({ ok: false, error: { code: "NotFound" } });
+    } finally {
+      tablet.close();
+    }
   } finally {
     client.close();
     await server.close();

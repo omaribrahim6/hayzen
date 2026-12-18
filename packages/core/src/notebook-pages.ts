@@ -1,13 +1,12 @@
-import {
-  MAX_NOTEBOOK_PAGES,
-  type CourseMaterial,
-  type MaterialAnnotation,
-  type Notebook,
-  type NotebookPage,
-  type NotebookPageEdit,
-  type NotebookPageId,
+import type {
+  CourseMaterial,
+  MaterialAnnotation,
+  Notebook,
+  NotebookPage,
+  NotebookPageEdit,
+  NotebookPageId,
 } from "@hayzen/contracts";
-import { HayzenRpcError } from "@hayzen/contracts/protocol";
+import { HayzenRpcError, MAX_NOTEBOOK_PAGES } from "@hayzen/contracts/protocol";
 
 /** IDs are scoped by material ID, so deriving legacy IDs is deterministic across devices and restarts. */
 export const legacyNotebookPageId = (ordinal: number) => `legacy_${ordinal}` as NotebookPageId;
@@ -20,10 +19,9 @@ export function identifiedNotebook(notebook: Notebook): IdentifiedNotebook {
     pages: notebook.pages.map((p, i) => ({ ...p, id: p.id ?? legacyNotebookPageId(i + 1) })),
   };
 }
+
 export function identifyNotebookMaterial(material: CourseMaterial): CourseMaterial {
-  return material.sourceKind === "notebook" &&
-    material.notebook &&
-    material.notebook.pages.some((p) => !p.id)
+  return material.sourceKind === "notebook" && material.notebook?.pages.some((p) => !p.id)
     ? { ...material, notebook: identifiedNotebook(material.notebook) }
     : material;
 }
@@ -41,15 +39,35 @@ export function visibleNotebookAnnotations(
   material: CourseMaterial,
   annotations: readonly MaterialAnnotation[],
 ): MaterialAnnotation[] {
-  if (!material.notebook) return [...annotations];
-  const positions = new Map(
-    identifiedNotebook(material.notebook).pages.map((p, i) => [p.id, i + 1]),
-  );
+  const book = material.notebook;
+  if (!book) return [...annotations];
+  const positions = new Map(identifiedNotebook(book).pages.map((p, i) => [p.id, i + 1]));
   return annotations.flatMap((a) => {
-    const id = a.pageId ?? legacyNotebookPageId(a.pageNumber);
-    const pageNumber = positions.get(id);
-    return !a.pageHidden && pageNumber !== undefined ? [{ ...a, pageId: id, pageNumber }] : [];
+    if (a.pageHidden) return [];
+    const id =
+      a.pageId ?? (book.positionsChanged ? undefined : pageIdentityAt(material, a.pageNumber));
+    const pageNumber = id ? positions.get(id) : undefined;
+    return id && pageNumber !== undefined ? [{ ...a, pageId: id, pageNumber }] : [];
   });
+}
+
+export function notebookPageRelocator(
+  before: Pick<CourseMaterial, "notebook">,
+  after: Notebook,
+): (
+  pageNumber: number,
+  pageId?: NotebookPageId,
+) => { pageId: NotebookPageId; pageNumber: number; pageHidden?: true } {
+  const positions = new Map(after.pages.map((p, i) => [p.id, i + 1]));
+  const hidden = new Set(after.removedPages?.map((r) => r.page.id));
+  return (pageNumber, pageId) => {
+    const id = pageId ?? pageIdentityAt(before, pageNumber) ?? legacyNotebookPageId(pageNumber);
+    return {
+      pageId: id,
+      pageNumber: positions.get(id) ?? pageNumber,
+      ...(hidden.has(id) || !positions.has(id) ? { pageHidden: true } : {}),
+    };
+  };
 }
 
 export function editNotebookPages(
@@ -76,7 +94,7 @@ export function editNotebookPages(
       if (pages.length + removedPages.length >= MAX_NOTEBOOK_PAGES)
         throw new HayzenRpcError(
           "Invalid",
-          "This notebook reached its 500-page safety limit, including removed pages.",
+          `This notebook reached its ${MAX_NOTEBOOK_PAGES}-page safety limit, including removed pages.`,
         );
       if (edit.position > pages.length + 1)
         throw new HayzenRpcError("Invalid", "Page insertion position is outside the notebook.");
@@ -110,6 +128,11 @@ export function editNotebookPages(
       break;
     }
     case "restore": {
+      if (pages.length >= MAX_NOTEBOOK_PAGES)
+        throw new HayzenRpcError(
+          "Invalid",
+          `This notebook reached its ${MAX_NOTEBOOK_PAGES}-page safety limit.`,
+        );
       const at = removedPages.findIndex((p) => p.page.id === edit.pageId);
       if (at < 0) throw new HayzenRpcError("NotFound", "Page is not in Recently removed.");
       const [removed] = removedPages.splice(at, 1);

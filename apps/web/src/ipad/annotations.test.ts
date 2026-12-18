@@ -89,6 +89,9 @@ describe("AnnotationSync", () => {
     );
     const reopened = new AnnotationSync(fake.transport);
     expect(reopened.recoveryCount).toBe(1);
+    reopened.clearRecovery();
+    expect(reopened.recoveryCount).toBe(0);
+    expect(new AnnotationSync(fake.transport).recoveryCount).toBe(0);
   });
   it("keeps ink written offline on the page and sends it, in order, when the desktop is back", async () => {
     const fake = fakeTransport();

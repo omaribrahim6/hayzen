@@ -39,6 +39,7 @@ import type {
   MessageId,
   Receipt,
   ReceiptId,
+  RpcParsedInput,
   SemesterOrigin,
   SemesterView,
   Source,
@@ -1932,9 +1933,10 @@ export class SqliteEngine {
       pages,
     ).revision;
   }
-  snapshotNotebook(input: import("@hayzen/contracts").RpcParsedInput<"notebooks.pages.snapshot">) {
+  snapshotNotebook(input: RpcParsedInput<"notebooks.pages.snapshot">) {
     const material = this.getMaterial(input.id);
-    if (!material?.notebook) throw new HayzenRpcError("NotFound", "Notebook not found.");
+    if (!material?.notebook || material.sourceKind !== "notebook")
+      throw new HayzenRpcError("NotFound", "Notebook not found.");
     if ((material.notebook.pageRevision ?? 0) !== input.expectedRevision)
       throw new HayzenRpcError(
         "Conflict",

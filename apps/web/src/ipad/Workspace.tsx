@@ -740,7 +740,7 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
           {inkRecovery} ink {inkRecovery === 1 ? "change needs" : "changes need"} review. Saved on
           this device instead of sending to the wrong page.
           <button
-            className="ml-2 underline"
+            className="ml-2 cursor-pointer underline"
             type="button"
             onClick={() =>
               saveLocalNotebookFile(
@@ -750,6 +750,13 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
             }
           >
             Save recovery copy
+          </button>
+          <button
+            className="ml-2 cursor-pointer text-muted-foreground underline"
+            type="button"
+            onClick={() => sync.clearRecovery()}
+          >
+            Dismiss
           </button>
         </p>
       )}

@@ -85,6 +85,13 @@ export class AnnotationSync {
     );
   }
 
+  clearRecovery(): void {
+    const next = this.queue.filter((q) => q.op !== "upsert" || !q.recovery);
+    if (next.length === this.queue.length) return;
+    this.queue = next;
+    this.persist();
+  }
+
   onQueue(listener: () => void): () => void {
     this.queueListeners.add(listener);
     return () => this.queueListeners.delete(listener);
@@ -224,17 +231,23 @@ export class AnnotationSync {
         this.inFlight = item;
         let retain = false;
         try {
-          if (item.op === "upsert") await this.transport.call("annotations.upsert", item.params);
-          else await this.transport.call("annotations.delete", { id: item.id as AnnotationId });
+          if (item.op === "upsert") {
+            const res = await this.transport.call("annotations.upsert", item.params);
+            const doc = this.docs.get(item.params.materialId);
+            if (doc && res?.annotation) {
+              if (res.annotation.pageHidden) doc.items.delete(res.annotation.id);
+              else doc.items.set(res.annotation.id, res.annotation);
+              this.emit(item.params.materialId);
+            }
+          } else {
+            await this.transport.call("annotations.delete", { id: item.id as AnnotationId });
+          }
         } catch (err) {
           if (isUnavailable(err)) break;
           if (
             item.op === "upsert" &&
             err instanceof HayzenRpcError &&
-            ((err.code === "Conflict" &&
-              (item.params.pageId ||
-                /stable page ID|Notebook page not found/i.test(err.message))) ||
-              (err.code === "NotFound" && item.params.pageId))
+            (err.code === "Conflict" || (err.code === "NotFound" && Boolean(item.params.pageId)))
           ) {
             retain = true;
             const doc = this.doc(item.params.materialId);

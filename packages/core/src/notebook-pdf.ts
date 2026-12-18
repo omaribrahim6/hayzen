@@ -3,43 +3,46 @@ import { visibleNotebookAnnotations } from "./notebook-pages.js";
 
 const W = 612;
 const H = 792;
+const STEP = W * 0.034; // Matches apps/web/src/lib/paper.ts so exported ruling aligns with ink.
 const POINT_BUDGET = 750_000;
 const OBJECT_BUDGET = 20_000;
-const tones = {
+const TONES: Record<string, string> = {
   yellow: "#facc15",
   green: "#4ade80",
   blue: "#60a5fa",
   red: "#f472b6",
   purple: "#7e22ce",
-  gray: "#6b7280",
 };
+const NAMED_RGB: Record<string, string> = {
+  black: "0 0 0",
+  white: "1 1 1",
+  red: "1 0 0",
+  blue: "0 0 1",
+  green: "0 .5 0",
+  yellow: "1 1 0",
+  purple: ".5 0 .5",
+  gray: ".5 .5 .5",
+  grey: ".5 .5 .5",
+};
+const clamp01 = (v: number) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
 const n = (v: number) => (Number.isFinite(v) ? (+v.toFixed(3)).toString() : "0");
-const pt = (x: number, y: number) =>
-  n(Math.max(0, Math.min(1, x)) * W) + " " + n(H - Math.max(0, Math.min(1, y)) * H);
-const safeNote = (s: string) =>
-  "<FEFF" +
-  Array.from({ length: s.length }, (_, i) => s.charCodeAt(i).toString(16).padStart(4, "0")).join(
-    "",
-  ) +
-  ">";
+const pt = (x: number, y: number) => `${n(clamp01(x) * W)} ${n(H - clamp01(y) * H)}`;
 
-function color(css: string) {
+function utf16Hex(s: string): string {
+  let out = "<FEFF";
+  for (let i = 0; i < s.length; i++) out += s.charCodeAt(i).toString(16).padStart(4, "0");
+  return out + ">";
+}
+
+function parseColor(css: string): { rgb: string; opacity: number } {
   const h = css.match(/^#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i)?.[1];
   if (h) {
-    const hex =
-      h.length <= 4
-        ? h
-            .split("")
-            .map((c) => c + c)
-            .join("")
-        : h;
-    const channels = [0, 2, 4]
-      .map((offset) => n(parseInt(hex.slice(offset, offset + 2), 16) / 255))
-      .join(" ");
-    return { rgb: channels, opacity: hex.length === 8 ? parseInt(hex.slice(6), 16) / 255 : 1 };
+    const hex = h.length <= 4 ? [...h].map((c) => c + c).join("") : h;
+    const rgb = [0, 2, 4].map((o) => n(parseInt(hex.slice(o, o + 2), 16) / 255)).join(" ");
+    return { rgb, opacity: hex.length === 8 ? parseInt(hex.slice(6), 16) / 255 : 1 };
   }
   const m = css.match(
-    /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*(0|1|0?\.\d+))?\s*\)$/,
+    /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*(\d+(?:\.\d+)?|\.\d+))?\s*\)$/i,
   );
   if (m)
     return {
@@ -47,32 +50,26 @@ function color(css: string) {
         .slice(1, 4)
         .map((v) => n(Math.min(255, Number(v)) / 255))
         .join(" "),
-      opacity: Number(m[4] ?? 1),
+      opacity: clamp01(m[4] === undefined ? 1 : Number(m[4])),
     };
-  const named: Record<string, string> = {
-    black: "0 0 0",
-    white: "1 1 1",
-    red: "1 0 0",
-    blue: "0 0 1",
-    green: "0 .5 0",
-    yellow: "1 1 0",
-    purple: ".5 0 .5",
-    gray: ".5 .5 .5",
-  };
-  return { rgb: named[css.toLowerCase()] ?? "0.12 0.14 0.16", opacity: 1 };
+  return { rgb: NAMED_RGB[css.toLowerCase()] ?? "0.12 0.14 0.16", opacity: 1 };
 }
 
-function paper(p: NotebookPaper) {
-  if (p === "blank") return "";
-  const cmds = ["q 0.83 0.86 0.90 RG 0.65 w"];
-  if (p === "dotted") {
-    cmds.push("0.77 0.80 0.86 rg");
-    for (let y = 24; y < H - 20; y += 18)
-      for (let x = 24; x < W - 20; x += 18) cmds.push(`${x} ${y} 0.8 0.8 re f`);
+function paperCommands(style: NotebookPaper): string {
+  if (style === "blank") return "";
+  const cmds = ["q 0.84 0.87 0.92 RG 0.65 w"];
+  if (style === "dotted") {
+    cmds.push("0.67 0.74 0.83 rg");
+    for (let y = H - STEP / 2; y > 0; y -= STEP)
+      for (let x = STEP / 2; x < W; x += STEP) cmds.push(`${n(x - 0.5)} ${n(y - 0.5)} 1 1 re f`);
   } else {
-    for (let y = 24; y < H - 20; y += 18) cmds.push(`24 ${y} m ${W - 24} ${y} l S`);
-    if (p === "grid")
-      for (let x = 24; x < W - 20; x += 18) cmds.push(`${x} 24 m ${x} ${H - 24} l S`);
+    for (let y = H - STEP; y > 0; y -= STEP) cmds.push(`0 ${n(y)} m ${W} ${n(y)} l S`);
+    if (style === "grid")
+      for (let x = STEP; x < W; x += STEP) cmds.push(`${n(x)} 0 m ${n(x)} ${H} l S`);
+    if (style === "lined") {
+      const margin = n(W * 0.105);
+      cmds.push(`0.94 0.74 0.74 RG 1.4 w ${margin} 0 m ${margin} ${H} l S`);
+    }
   }
   return cmds.join("\n") + "\nQ";
 }
@@ -82,7 +79,7 @@ export function notebookPdf(
   material: CourseMaterial,
   annotations: readonly MaterialAnnotation[],
 ): Uint8Array<ArrayBuffer> {
-  if (material.sourceKind !== "notebook" || !material.notebook)
+  if (material.sourceKind !== "notebook" || !material.notebook?.pages.length)
     throw new Error("Only handwritten notebooks can be exported here.");
   const live = visibleNotebookAnnotations(
     material,
@@ -103,8 +100,8 @@ export function notebookPdf(
     return objects.length;
   };
   const opacity = new Map<number, number>();
-  const alpha = (opacityValue: number) => {
-    const k = Math.round(Math.max(0, Math.min(1, opacityValue)) * 255);
+  const alpha = (value: number) => {
+    const k = Math.round(clamp01(value) * 255);
     if (!opacity.has(k))
       opacity.set(k, add(`<< /Type /ExtGState /CA ${n(k / 255)} /ca ${n(k / 255)} >>`));
     return `/a${k} gs`;
@@ -112,22 +109,26 @@ export function notebookPdf(
   const streams: { id: number; content: number; notes: number[] }[] = [];
   for (const [i, p] of material.notebook.pages.entries()) {
     const onPage = live.filter((a) => a.pageNumber === i + 1);
-    const commands = ["q", "0 0 " + W + " " + H + " re W n", paper(p.paper)];
+    const commands = ["q", `0 0 ${W} ${H} re W n`, paperCommands(p.paper)];
     const notes: number[] = [];
     for (const a of onPage) {
-      const shade = color(tones[a.color as keyof typeof tones] ?? tones.yellow).rgb;
+      const shade = parseColor(TONES[a.color] ?? TONES.yellow!).rgb;
       if (a.rects.length) {
         commands.push(`q ${alpha(0.35)} ${shade} rg`);
         for (const r of a.rects)
-          commands.push(`${pt(r.x, r.y + r.h)} ${n(r.w * W)} ${n(r.h * H)} re f`);
+          commands.push(`${pt(r.x, r.y + r.h)} ${n(clamp01(r.w) * W)} ${n(clamp01(r.h) * H)} re f`);
         commands.push("Q");
       }
       for (const stroke of a.strokes) {
         const [first, ...rest] = stroke.points;
         if (!first) continue;
-        const t = color(stroke.color);
+        const t = parseColor(stroke.color);
+        const width = Math.max(
+          0.0005,
+          Math.min(0.1, Number.isFinite(stroke.width) ? stroke.width : 0.003),
+        );
         commands.push(
-          `q ${alpha(t.opacity)} ${t.rgb} RG 1 J 1 j ${n(stroke.width * W)} w`,
+          `q ${alpha(t.opacity)} ${t.rgb} RG 1 J 1 j ${n(width * W)} w`,
           `${pt(...first)} m`,
         );
         for (const point of rest) commands.push(`${pt(...point)} l`);
@@ -136,31 +137,33 @@ export function notebookPdf(
       }
       if (a.comment || a.quote || a.ocrText) {
         const at = a.rects[0] ?? { x: 0.94, y: Math.min(0.9, 0.04 + notes.length * 0.027) };
-        const x = Math.min(W - 18, at.x * W),
-          y = Math.max(0, H - at.y * H - 16);
+        const x = Math.max(0, Math.min(W - 18, clamp01(at.x) * W));
+        const y = Math.max(0, Math.min(H - 18, H - clamp01(at.y) * H - 16));
         const text = [a.comment, a.quote, a.ocrText].filter(Boolean).join("\n");
         notes.push(
           add(
-            `<< /Type /Annot /Subtype /Text /Name /Note /Rect [${n(x)} ${n(y)} ${n(x + 16)} ${n(y + 16)}] /Contents ${safeNote(text)} >>`,
+            `<< /Type /Annot /Subtype /Text /Name /Note /Rect [${n(x)} ${n(y)} ${n(x + 16)} ${n(y + 16)}] /Contents ${utf16Hex(text)} >>`,
           ),
         );
       }
     }
     commands.push("Q");
-    const stream = commands.join("\n");
+    const stream = commands.filter(Boolean).join("\n");
     const content = add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
     streams.push({ id: add(""), content, notes });
   }
   const resource = add(
-    `<< /ExtGState << ${[...opacity].map(([k, id]) => `/a${k} ${id} 0 R`).join(" ")} >> >>`,
+    opacity.size
+      ? `<< /ExtGState << ${[...opacity].map(([k, id]) => `/a${k} ${id} 0 R`).join(" ")} >> >>`
+      : "<< >>",
   );
   for (const { id, content, notes } of streams) {
     objects[id - 1] =
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources ${resource} 0 R /Contents ${content} 0 R ${notes.length ? `/Annots [${notes.map((n) => `${n} 0 R`).join(" ")}]` : ""} >>`;
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources ${resource} 0 R /Contents ${content} 0 R${notes.length ? ` /Annots [${notes.map((id) => `${id} 0 R`).join(" ")}]` : ""} >>`;
   }
   objects[1] = `<< /Type /Pages /Count ${streams.length} /Kids [${streams.map((s) => `${s.id} 0 R`).join(" ")}] >>`;
-  const info = add(`<< /Title ${safeNote(material.title)} >>`);
-  // All object content is ASCII, including UTF-16BE hex note contents, so offsets equal character counts.
+  const info = add(`<< /Title ${utf16Hex(material.title)} >>`);
+  // All object content is ASCII, including UTF-16BE hex strings, so offsets equal string lengths.
   let file = "%PDF-1.4\n";
   const offsets: number[] = [];
   for (const [index, obj] of objects.entries()) {

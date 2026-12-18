@@ -7,6 +7,7 @@ import type {
   InkStroke,
   MaterialAnnotation,
   MaterialPage,
+  NotebookPageId,
   NormalizedRect,
 } from "@hayzen/contracts";
 import {
@@ -609,7 +610,7 @@ export function MaterialViewer({
     readonly text: string;
     readonly tag: AnnotationTag;
     readonly quote?: string;
-    readonly pageId?: import("@hayzen/contracts").NotebookPageId | undefined;
+    readonly pageId?: NotebookPageId | undefined;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [card, setCard] = useState<CardDraft | null>(null);
@@ -725,7 +726,7 @@ export function MaterialViewer({
     readonly quote?: string;
     readonly comment?: string;
     readonly rects?: ReadonlyArray<NormalizedRect>;
-    readonly pageId?: import("@hayzen/contracts").NotebookPageId | undefined;
+    readonly pageId?: NotebookPageId | undefined;
   }) => {
     if (!material) return;
     setBusy(true);
@@ -1306,7 +1307,7 @@ export function MaterialViewer({
         </div>
       </div>
 
-      {material?.notebook && mode === "live" && (
+      {material?.notebook && (
         <NotebookPageControls
           key={material.id}
           material={material}
@@ -1314,7 +1315,7 @@ export function MaterialViewer({
           transport={transport}
           onLayout={(next, p) => {
             setFetched(next);
-            setPage(p);
+            setTabPage(tab.id, Math.max(1, Math.min(next.pageCount, p)));
             void reloadMaterials();
           }}
         />

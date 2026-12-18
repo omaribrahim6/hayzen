@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { CourseMaterial, NotebookPageEdit } from "@hayzen/contracts";
+import { MAX_NOTEBOOK_PAGES } from "@hayzen/contracts/protocol";
 import { pageIdentityAt } from "@hayzen/core";
 import { ArrowDown, ArrowUp, Download, Plus, Trash2, Undo2 } from "lucide-react";
 import { Button } from "~/components/ui/button";
@@ -16,16 +17,22 @@ export function saveLocalNotebookFile(data: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+const sanitizeFilename = (title: string) =>
+  title
+    .replace(/[<>:"/\\|?*\p{Cc}]/gu, "_")
+    .trim()
+    .slice(0, 100) || "Hayzen notebook";
+
 export function NotebookPageControls({
   material,
   page,
   transport,
   onLayout,
 }: {
-  material: CourseMaterial;
-  page: number;
-  transport: RpcTransport;
-  onLayout: (next: CourseMaterial, nextPage: number) => void;
+  readonly material: CourseMaterial;
+  readonly page: number;
+  readonly transport: RpcTransport;
+  readonly onLayout: (next: CourseMaterial, nextPage: number) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -33,7 +40,7 @@ export function NotebookPageControls({
   if (!book) return null;
   const actualPage = Math.max(1, Math.min(page, book.pages.length));
   const id = pageIdentityAt(material, actualPage);
-  const full = book.pages.length + (book.removedPages?.length ?? 0) >= 500;
+  const full = book.pages.length + (book.removedPages?.length ?? 0) >= MAX_NOTEBOOK_PAGES;
   const canRemove = book.pages.length > 1;
   const edit = async (action: NotebookPageEdit) => {
     setBusy(true);
@@ -44,7 +51,8 @@ export function NotebookPageControls({
         expectedRevision: book.pageRevision ?? 0,
         edit: action,
       });
-      const at = next.notebook?.pages.findIndex((p) => p.id === id) ?? -1;
+      const followId = action.kind === "restore" ? action.pageId : id;
+      const at = followId ? (next.notebook?.pages.findIndex((p) => p.id === followId) ?? -1) : -1;
       const target =
         action.kind === "insert"
           ? action.position
@@ -67,16 +75,9 @@ export function NotebookPageControls({
         expectedRevision: book.pageRevision ?? 0,
       });
       const { notebookPdf } = await import("@hayzen/core/notebook-pdf");
-      const pdf = notebookPdf(layout, annotations);
       saveLocalNotebookFile(
-        new Blob([pdf], { type: "application/pdf" }),
-        (Array.from(layout.title, (char) =>
-          char.charCodeAt(0) < 32 || '<>:"/\\|?*'.includes(char) ? "_" : char,
-        )
-          .join("")
-
-          .trim()
-          .slice(0, 100) || "Hayzen notebook") + ".pdf",
+        new Blob([notebookPdf(layout, annotations)], { type: "application/pdf" }),
+        `${sanitizeFilename(layout.title)}.pdf`,
       );
     } catch (e) {
       setError(errorMessage(e));
