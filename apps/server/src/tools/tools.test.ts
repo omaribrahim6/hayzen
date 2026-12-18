@@ -5,13 +5,22 @@ import type { SemesterStore } from "../interfaces.js";
 import { importLocalMaterial } from "../materials/service.js";
 import { createSqliteSemesterStore } from "../store/sqlite-store.js";
 import { cleanupTempDirs, makeTempDir } from "../test-support.js";
-import { compactToolSchema, EAGER_TOOL_NAMES, MAX_SEARCH_RESULTS, MAX_SEARCH_SCHEMA_BYTES, searchToolCatalog } from "./exposure.js";
-import { EAGER_HAYZEN_TOOLS, getMcpToolDescriptors, HAYZEN_TOOLS, type ToolExecutionResult } from "./registry.js";
+import {
+  compactToolSchema,
+  EAGER_TOOL_NAMES,
+  MAX_SEARCH_RESULTS,
+  MAX_SEARCH_SCHEMA_BYTES,
+  searchToolCatalog,
+} from "./exposure.js";
+import {
+  EAGER_HAYZEN_TOOLS,
+  getMcpToolDescriptors,
+  HAYZEN_TOOLS,
+  type ToolExecutionResult,
+} from "./registry.js";
 import { compactJsonSchema } from "./schema-compact.js";
 
 afterEach(() => cleanupTempDirs());
-
-const CONCRETE_TOOLS = HAYZEN_TOOLS.filter((t) => t.name !== "tool_search" && t.name !== "tool_call");
 
 describe("compactJsonSchema", () => {
   it("strips Zod JSON Schema verbosity models don't need", () => {
@@ -20,7 +29,11 @@ describe("compactJsonSchema", () => {
       type: "object",
       additionalProperties: true,
       properties: {
-        count: { type: "integer", minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER },
+        count: {
+          type: "integer",
+          minimum: Number.MIN_SAFE_INTEGER,
+          maximum: Number.MAX_SAFE_INTEGER,
+        },
         bounded: { type: "integer", minimum: 1, maximum: 20 },
         level: { type: "number", enum: [1, 2, 3] },
         color: { type: "string", enum: ["red", "blue"] },
@@ -60,12 +73,20 @@ describe("compactJsonSchema", () => {
           anyOf: [
             {
               type: "object",
-              properties: { kind: { type: "string", enum: ["move"] }, to: { type: "string" }, note: { type: "string" } },
+              properties: {
+                kind: { type: "string", enum: ["move"] },
+                to: { type: "string" },
+                note: { type: "string" },
+              },
               required: ["kind", "to", "note"],
             },
             {
               type: "object",
-              properties: { kind: { type: "string", enum: ["delete"] }, force: { type: "boolean" }, note: { type: "string" } },
+              properties: {
+                kind: { type: "string", enum: ["delete"] },
+                force: { type: "boolean" },
+                note: { type: "string" },
+              },
               required: ["kind", "note"],
             },
           ],
@@ -113,10 +134,19 @@ describe("tool_search catalog", () => {
     expect(namesFor("pdf").slice(0, 4).sort()).toEqual(
       ["material_list", "material_outline", "material_read_pages", "material_search"].sort(),
     );
-    expect(namesFor("ipad")).toEqual(expect.arrayContaining(["annotations_list", "annotation_add_ai_note"]));
-    expect(namesFor("anki").slice(0, 3).sort()).toEqual(["flashcard_create_batch", "flashcard_due_list", "flashcard_review_record"]);
+    expect(namesFor("ipad")).toEqual(
+      expect.arrayContaining(["annotations_list", "annotation_add_ai_note"]),
+    );
+    expect(namesFor("anki").slice(0, 3).sort()).toEqual([
+      "flashcard_create_batch",
+      "flashcard_due_list",
+      "flashcard_review_record",
+    ]);
     expect(namesFor("crunch")[0]).toBe("workload_heatmap");
-    expect(namesFor("gpa").slice(0, 2).sort()).toEqual(["get_transcript_and_cgpa", "simulate_cgpa"]);
+    expect(namesFor("gpa").slice(0, 2).sort()).toEqual([
+      "get_transcript_and_cgpa",
+      "simulate_cgpa",
+    ]);
   });
 
   it("scores an exact tool name above everything else", () => {
@@ -127,7 +157,12 @@ describe("tool_search catalog", () => {
   });
 
   it("never returns meta tools and keeps advertised schemas within the 8 KB budget", () => {
-    for (const query of ["", "pdf", "study exam conflict gpa schedule", "material annotation flashcard course"]) {
+    for (const query of [
+      "",
+      "pdf",
+      "study exam conflict gpa schedule",
+      "material annotation flashcard course",
+    ]) {
       const results = searchToolCatalog(HAYZEN_TOOLS, query);
       expect(results.length).toBeLessThanOrEqual(MAX_SEARCH_RESULTS);
       expect(results.some((r) => r.name === "tool_search" || r.name === "tool_call")).toBe(false);
@@ -135,7 +170,9 @@ describe("tool_search catalog", () => {
         .filter((r) => r.inputSchema)
         .reduce((sum, r) => sum + Buffer.byteLength(JSON.stringify(r), "utf8"), 0);
       expect(schemaBytes).toBeLessThanOrEqual(MAX_SEARCH_SCHEMA_BYTES);
-      expect(Buffer.byteLength(JSON.stringify(results), "utf8")).toBeLessThan(MAX_SEARCH_SCHEMA_BYTES + 4_000);
+      expect(Buffer.byteLength(JSON.stringify(results), "utf8")).toBeLessThan(
+        MAX_SEARCH_SCHEMA_BYTES + 4_000,
+      );
       for (const r of results) {
         if (r.inputSchema) expect(JSON.stringify(r.inputSchema)).not.toContain("$schema");
       }
@@ -144,7 +181,10 @@ describe("tool_search catalog", () => {
 
   it("is reachable through the tool_search meta tool", async () => {
     const toolSearch = HAYZEN_TOOLS.find((t) => t.name === "tool_search")!;
-    const res = (await toolSearch.execute({ query: "flashcards anki" }, {} as SemesterStore)) as ToolExecutionResult & {
+    const res = (await toolSearch.execute(
+      { query: "flashcards anki" },
+      {} as SemesterStore,
+    )) as ToolExecutionResult & {
       data: { tools: Array<{ name: string }> };
     };
     expect(res.data.tools[0]!.name.startsWith("flashcard_")).toBe(true);
@@ -155,7 +195,9 @@ describe("tool_search catalog", () => {
 describe("eager vs deferred exposure", () => {
   it("keeps the eager set compact while the full catalog exposes every tool", () => {
     expect(EAGER_HAYZEN_TOOLS.length).toBeLessThanOrEqual(10);
-    expect(EAGER_HAYZEN_TOOLS.map((t) => t.name)).toEqual(expect.arrayContaining(["tool_search", "tool_call", "get_today"]));
+    expect(EAGER_HAYZEN_TOOLS.map((t) => t.name)).toEqual(
+      expect.arrayContaining(["tool_search", "tool_call", "get_today"]),
+    );
     expect(EAGER_HAYZEN_TOOLS.every((t) => EAGER_TOOL_NAMES.has(t.name))).toBe(true);
     expect(EAGER_TOOL_NAMES.size).toBe(EAGER_HAYZEN_TOOLS.length);
 
@@ -177,92 +219,147 @@ describe("tool_call executes deferred tools against a real SQLite store", () => 
     const dir = makeTempDir();
     const store = createSqliteSemesterStore({ dataDir: dir });
     const toolCall = HAYZEN_TOOLS.find((t) => t.name === "tool_call")!;
-    const call = async <T = Record<string, unknown>>(name: string, args: Record<string, unknown> = {}) =>
-      (await toolCall.execute({ name, arguments: args }, store)) as ToolExecutionResult & { data: T };
+    const call = async <T = Record<string, unknown>>(
+      name: string,
+      args: Record<string, unknown> = {},
+    ) =>
+      (await toolCall.execute({ name, arguments: args }, store)) as ToolExecutionResult & {
+        data: T;
+      };
 
     try {
       const semester = await store.getSemester();
       const comp = semester.courses[0]!;
       const courseId = comp.id as CourseId;
 
-      const list = await call<{ materials: Array<{ id: string; courseCode?: string }> }>("material_list");
-      expect(list.data.materials.map((m) => m.id)).toEqual(expect.arrayContaining(["mat_demo_bplustree", "mat_demo_fsm"]));
-      expect(list.data.materials.find((m) => m.id === "mat_demo_bplustree")!.courseCode).toBe(comp.code);
-
-      const outline = await call<{ outline: Array<{ pageNumber: number; annotationCount: number; tags: string[] }> }>(
-        "material_outline",
-        { materialId: "mat_demo_bplustree" },
+      const list = await call<{ materials: Array<{ id: string; courseCode?: string }> }>(
+        "material_list",
       );
+      expect(list.data.materials.map((m) => m.id)).toEqual(
+        expect.arrayContaining(["mat_demo_bplustree", "mat_demo_fsm"]),
+      );
+      expect(list.data.materials.find((m) => m.id === "mat_demo_bplustree")!.courseCode).toBe(
+        comp.code,
+      );
+
+      const outline = await call<{
+        outline: Array<{ pageNumber: number; annotationCount: number; tags: string[] }>;
+      }>("material_outline", { materialId: "mat_demo_bplustree" });
       expect(outline.data.outline[0]!.annotationCount).toBeGreaterThanOrEqual(1);
       expect(outline.data.outline[0]!.tags).toContain("confused");
 
-      const read = await call<{ pages: Array<{ textContent: string }>; annotations: Array<{ tag: string }> }>(
-        "material_read_pages",
-        { materialId: "mat_demo_bplustree", startPage: 1 },
-      );
+      const read = await call<{
+        pages: Array<{ textContent: string }>;
+        annotations: Array<{ tag: string }>;
+      }>("material_read_pages", { materialId: "mat_demo_bplustree", startPage: 1 });
       expect(read.data.pages[0]!.textContent).toContain("B+");
       expect(read.data.annotations.map((a) => a.tag)).toContain("confused");
 
-      const missing = await call<{ error: string }>("material_read_pages", { materialId: "mat_nope" });
+      const missing = await call<{ error: string }>("material_read_pages", {
+        materialId: "mat_nope",
+      });
       expect(missing.data.error).toBe("Material not found.");
 
-      const examNotes = await call<{ annotations: Array<{ materialId: string }> }>("annotations_list", { tag: "exam" });
+      const examNotes = await call<{ annotations: Array<{ materialId: string }> }>(
+        "annotations_list",
+        { tag: "exam" },
+      );
       expect(examNotes.data.annotations).toHaveLength(1);
       expect(examNotes.data.annotations[0]!.materialId).toBe("mat_demo_fsm");
 
-      const aiNote = await call<{ annotation: { id: string; layer: string; kind: string; color: string } }>(
-        "annotation_add_ai_note",
-        { materialId: "mat_demo_bplustree", pageNumber: 1, comment: "Mnemonic: leaves copy, internals push." },
-      );
-      expect(aiNote.data.annotation).toMatchObject({ layer: "ai", kind: "ai_note", color: "purple" });
+      const aiNote = await call<{
+        annotation: { id: string; layer: string; kind: string; color: string };
+      }>("annotation_add_ai_note", {
+        materialId: "mat_demo_bplustree",
+        pageNumber: 1,
+        comment: "Mnemonic: leaves copy, internals push.",
+      });
+      expect(aiNote.data.annotation).toMatchObject({
+        layer: "ai",
+        kind: "ai_note",
+        color: "purple",
+      });
       const ops = await store.listAnnotationOps(0, "mat_demo_bplustree" as never);
       expect(ops.at(-1)!.deviceId).toBe("hayzen-ai");
-      const aiLayer = await call<{ annotations: Array<{ id: string }> }>("annotations_list", { layer: "ai" });
+      const aiLayer = await call<{ annotations: Array<{ id: string }> }>("annotations_list", {
+        layer: "ai",
+      });
       expect(aiLayer.data.annotations.map((a) => a.id)).toContain(aiNote.data.annotation.id);
 
-      const created = await call<{ createdCount: number; cards: Array<{ id: string }> }>("flashcard_create_batch", {
-        cards: [
-          { courseId, materialId: "mat_demo_bplustree", pageNumber: 1, front: "Leaf split?", back: "Copy up" },
-          { courseId, front: "Internal split?", back: "Push up", tags: ["btree"] },
-        ],
-      });
+      const created = await call<{ createdCount: number; cards: Array<{ id: string }> }>(
+        "flashcard_create_batch",
+        {
+          cards: [
+            {
+              courseId,
+              materialId: "mat_demo_bplustree",
+              pageNumber: 1,
+              front: "Leaf split?",
+              back: "Copy up",
+            },
+            { courseId, front: "Internal split?", back: "Push up", tags: ["btree"] },
+          ],
+        },
+      );
       expect(created.data.createdCount).toBe(2);
 
-      const due = await call<{ count: number; cards: Array<{ id: string }> }>("flashcard_due_list", {});
+      const due = await call<{ count: number; cards: Array<{ id: string }> }>(
+        "flashcard_due_list",
+        {},
+      );
       expect(due.data.count).toBe(5);
-      const courseDue = await call<{ count: number }>("flashcard_due_list", { courseId, dueOnly: false });
+      const courseDue = await call<{ count: number }>("flashcard_due_list", {
+        courseId,
+        dueOnly: false,
+      });
       expect(courseDue.data.count).toBe(4);
 
-      const reviewed = await call<{ card: { id: string; reps: number; dueAt: string } }>("flashcard_review_record", {
-        id: created.data.cards[0]!.id,
-        rating: 4,
-      });
+      const reviewed = await call<{ card: { id: string; reps: number; dueAt: string } }>(
+        "flashcard_review_record",
+        {
+          id: created.data.cards[0]!.id,
+          rating: 4,
+        },
+      );
       expect(reviewed.data.card.reps).toBe(1);
       expect(Date.parse(reviewed.data.card.dueAt)).toBeGreaterThan(Date.now());
-      const badRating = await call<{ error: string }>("flashcard_review_record", { id: created.data.cards[0]!.id, rating: 7 });
+      const badRating = await call<{ error: string }>("flashcard_review_record", {
+        id: created.data.cards[0]!.id,
+        rating: 7,
+      });
       expect(badRating.data.error).toBe("Invalid arguments");
 
       const roi = await call<{ ranked: unknown[] }>("optimize_study_roi", { limit: 3 });
       expect(Array.isArray(roi.data.ranked)).toBe(true);
       expect(roi.data.ranked.length).toBeLessThanOrEqual(3);
 
-      const heatmap = await call<{ weeks: Array<{ level: string }> }>("workload_heatmap", { weeks: 3 });
+      const heatmap = await call<{ weeks: Array<{ level: string }> }>("workload_heatmap", {
+        weeks: 3,
+      });
       expect(heatmap.data.weeks).toHaveLength(3);
       expect(heatmap.summary).toMatch(/^3-week heatmap/);
 
-      const conflicts = await call<{ examCount: number; conflictCount: number; findings: unknown[] }>("exam_conflict_check");
+      const conflicts = await call<{
+        examCount: number;
+        conflictCount: number;
+        findings: unknown[];
+      }>("exam_conflict_check");
       expect(conflicts.data.examCount).toBe(semester.exams.length);
       expect(conflicts.data.conflictCount).toBe(conflicts.data.findings.length);
 
-      const sheet = await call<{ course: { code: string }; excerpts: Array<{ materialId: string }>; existingFlashcardCount: number }>(
-        "compile_study_sheet",
-        { courseId },
-      );
+      const sheet = await call<{
+        course: { code: string };
+        excerpts: Array<{ materialId: string }>;
+        existingFlashcardCount: number;
+      }>("compile_study_sheet", { courseId });
       expect(sheet.data.course.code).toBe(comp.code);
       expect(sheet.data.excerpts.some((e) => e.materialId === "mat_demo_bplustree")).toBe(true);
       expect(sheet.data.existingFlashcardCount).toBe(4);
 
-      const email = await call<{ topic: string; course: { code: string; instructor: string | null } }>("draft_professor_email", {
+      const email = await call<{
+        topic: string;
+        course: { code: string; instructor: string | null };
+      }>("draft_professor_email", {
         courseId,
         topic: "Midterm accommodation",
       });
@@ -349,7 +446,10 @@ describe("tool_call executes deferred tools against a real SQLite store", () => 
         syncedAt: new Date().toISOString(),
       });
 
-      const asmtRes = (await getAssessment.execute({ assessmentId }, store)) as ToolExecutionResult & {
+      const asmtRes = (await getAssessment.execute(
+        { assessmentId },
+        store,
+      )) as ToolExecutionResult & {
         data: { sources: Array<{ id: string; quote: string; fullText?: string }> };
       };
       expect(asmtRes.data.sources).toHaveLength(4);
@@ -359,7 +459,10 @@ describe("tool_call executes deferred tools against a real SQLite store", () => 
       }
       expect(JSON.stringify(asmtRes.data).length).toBeLessThan(12_000);
 
-      const courseRes = (await getCourse.execute({ courseId: course.id }, store)) as ToolExecutionResult & {
+      const courseRes = (await getCourse.execute(
+        { courseId: course.id },
+        store,
+      )) as ToolExecutionResult & {
         data: { sources: Array<{ quote: string; fullText?: string }> };
       };
       for (const s of courseRes.data.sources) {
@@ -367,7 +470,10 @@ describe("tool_call executes deferred tools against a real SQLite store", () => 
         expect(s.quote.length).toBeLessThanOrEqual(700);
       }
 
-      const srcRes = (await getSource.execute({ sourceId: bigSourceIds[0]! }, store)) as ToolExecutionResult & {
+      const srcRes = (await getSource.execute(
+        { sourceId: bigSourceIds[0]! },
+        store,
+      )) as ToolExecutionResult & {
         data: { fullText?: string; fullTextTruncated?: boolean; fullTextTotalChars?: number };
       };
       expect(srcRes.data.fullText!.length).toBeLessThanOrEqual(12_000);
@@ -393,7 +499,10 @@ describe("tool_call executes deferred tools against a real SQLite store", () => 
         },
         [{ pageNumber: 1, heading: "Dense page", textContent: "X".repeat(30_000) }],
       );
-      const bigStrokePoints: Array<[number, number]> = Array.from({ length: 1_500 }, (_, i) => [i / 1500, 0.5]);
+      const bigStrokePoints: Array<[number, number]> = Array.from({ length: 1_500 }, (_, i) => [
+        i / 1500,
+        0.5,
+      ]);
       await store.upsertAnnotation({
         materialId: denseMat.id,
         courseId: course.id,
@@ -407,7 +516,10 @@ describe("tool_call executes deferred tools against a real SQLite store", () => 
         deviceId: "ipad-test",
       });
 
-      const sheetRes = (await compileSheet.execute({ courseId: course.id }, store)) as ToolExecutionResult & {
+      const sheetRes = (await compileSheet.execute(
+        { courseId: course.id },
+        store,
+      )) as ToolExecutionResult & {
         data: { annotations: Array<Record<string, unknown>> };
       };
       for (const ann of sheetRes.data.annotations) {
@@ -438,9 +550,15 @@ describe("tool_call executes deferred tools against a real SQLite store", () => 
         });
       }
       const listAnns = HAYZEN_TOOLS.find((t) => t.name === "annotations_list")!;
-      const listed = (await listAnns.execute({ materialId: denseMat.id }, store)) as ToolExecutionResult;
+      const listed = (await listAnns.execute(
+        { materialId: denseMat.id },
+        store,
+      )) as ToolExecutionResult;
       expect(JSON.stringify(listed.data).length).toBeLessThan(20_000);
-      const reread = (await readPages.execute({ materialId: denseMat.id, startPage: 1, endPage: 1 }, store)) as ToolExecutionResult;
+      const reread = (await readPages.execute(
+        { materialId: denseMat.id, startPage: 1, endPage: 1 },
+        store,
+      )) as ToolExecutionResult;
       expect(JSON.stringify(reread.data).length).toBeLessThan(26_000);
     } finally {
       await store.close();
@@ -450,11 +568,26 @@ describe("tool_call executes deferred tools against a real SQLite store", () => 
 
 it("accepts referenced course evidence beyond the summary cap and excludes unrelated IDs", async () => {
   const sources = Array.from({ length: 43 }, (_, i) => ({ id: "src_" + i, courseId: "test" }));
-  const store = { getSemester: async () => ({
-    courses: [{ id: "test", code: "TEST", universityId: "carleton" }], sources, meetings: [],
-    assessments: [{ courseId: "test", id: "item", weight: null, score: null, sourceIds: ["src_31", "missing"] }],
-  }) } as unknown as SemesterStore;
-  const result = await HAYZEN_TOOLS.find((t) => t.name === "get_course")!.execute({ courseId: "test" }, store);
+  const store = {
+    getSemester: async () => ({
+      courses: [{ id: "test", code: "TEST", universityId: "carleton" }],
+      sources,
+      meetings: [],
+      assessments: [
+        {
+          courseId: "test",
+          id: "item",
+          weight: null,
+          score: null,
+          sourceIds: ["src_31", "missing"],
+        },
+      ],
+    }),
+  } as unknown as SemesterStore;
+  const result = await HAYZEN_TOOLS.find((t) => t.name === "get_course")!.execute(
+    { courseId: "test" },
+    store,
+  );
   expect(result.sourceIds).toContain("src_31");
   expect(result.sourceIds).not.toContain("missing");
   expect(result.sourceIds).not.toContain("src_42");
@@ -466,38 +599,67 @@ it("consolidates a course only once per outline and restores the previous rules 
   try {
     const courseId = (await store.getSemester()).courses[0]!.id;
     const m = await importLocalMaterial(dataDir, store, {
-      courseId, fileName: "syllabus.html", mimeType: "text/html", isBase64: false,
+      courseId,
+      fileName: "syllabus.html",
+      mimeType: "text/html",
+      isBase64: false,
       content: "<h1>Evaluation</h1><p>Project 30%, Exam 70%</p>",
     });
-    const propose = HAYZEN_TOOLS.find(t => t.name === "consolidate_course")!;
+    const propose = HAYZEN_TOOLS.find((t) => t.name === "consolidate_course")!;
     const input = propose.inputSchema.parse({
-      courseId, materialId: m.id, facts: [{topic:"Evaluation",detail:"Project and exam",page:1}],
-      plan: {components:[{name:"Project",weight:30,items:[{title:"Project A"}]},
-        {name:"Exam",weight:70,items:[{title:"Exam A"}]}]},
+      courseId,
+      materialId: m.id,
+      facts: [{ topic: "Evaluation", detail: "Project and exam", page: 1 }],
+      plan: {
+        components: [
+          { name: "Project", weight: 30, items: [{ title: "Project A" }] },
+          { name: "Exam", weight: 70, items: [{ title: "Exam A" }] },
+        ],
+      },
     });
-    const details = await HAYZEN_TOOLS.find(t=>t.name === "get_course")!.execute({courseId},store);
-    expect(details.data).toMatchObject({firstRead:{materialId:m.id,pages:[{page:1}]}});
+    const details = await HAYZEN_TOOLS.find((t) => t.name === "get_course")!.execute(
+      { courseId },
+      store,
+    );
+    expect(details.data).toMatchObject({ firstRead: { materialId: m.id, pages: [{ page: 1 }] } });
     const r = await propose.execute(input, store);
-    const read = async () => (await store.getSemester()).courses.find(c => c.id === courseId)!;
+    const read = async () => (await store.getSemester()).courses.find((c) => c.id === courseId)!;
     expect((await read()).syllabus).toBeUndefined();
-    expect((await propose.execute(input,store)).proposedChangeId).toBe(r.proposedChangeId);
-    const change = (await store.getSemester()).changes.find(c => c.id === r.proposedChangeId)!;
+    expect((await propose.execute(input, store)).proposedChangeId).toBe(r.proposedChangeId);
+    const change = (await store.getSemester()).changes.find((c) => c.id === r.proposedChangeId)!;
     await store.approveChange(change.id);
     expect((await read()).syllabus?.contentHash).toBe(m.sha256);
-    const confirmed = await HAYZEN_TOOLS.find(t=>t.name === "get_course")!.execute({courseId},store);
+    const confirmed = await HAYZEN_TOOLS.find((t) => t.name === "get_course")!.execute(
+      { courseId },
+      store,
+    );
     expect(confirmed.data).not.toHaveProperty("firstRead");
-    const range = await HAYZEN_TOOLS.find(t=>t.name === "simulate_grade")!.execute({
-      courseId, targetPercent: 50, solveFor: "Exam A",
-    }, store);
-    expect(range.data).toMatchObject({bounds:{otherAtZero:{needed:71.43},otherAtFull:{needed:28.58}}});
-    const sim = await HAYZEN_TOOLS.find(t=>t.name === "simulate_grade")!.execute({
-      courseId, targetPercent: 50, scenarioScores: {"Project A": 50},
-    },store);
-    expect(sim.data).toMatchObject({estimate:true, simulation:{requiredOnOpen:50}});
+    const range = await HAYZEN_TOOLS.find((t) => t.name === "simulate_grade")!.execute(
+      {
+        courseId,
+        targetPercent: 50,
+        solveFor: "Exam A",
+      },
+      store,
+    );
+    expect(range.data).toMatchObject({
+      bounds: { otherAtZero: { needed: 71.43 }, otherAtFull: { needed: 28.58 } },
+    });
+    const sim = await HAYZEN_TOOLS.find((t) => t.name === "simulate_grade")!.execute(
+      {
+        courseId,
+        targetPercent: 50,
+        scenarioScores: { "Project A": 50 },
+      },
+      store,
+    );
+    expect(sim.data).toMatchObject({ estimate: true, simulation: { requiredOnOpen: 50 } });
     await store.undoChange(change.id);
     expect((await read()).syllabus).toBeUndefined();
     expect((await propose.execute(input, store)).proposedChangeId).toBeUndefined();
-  } finally { await store.close(); }
+  } finally {
+    await store.close();
+  }
 });
 
 it("looks up a course and finds files without sending the gradebook or the entire catalog", async () => {
@@ -520,14 +682,19 @@ it("looks up a course and finds files without sending the gradebook or the entir
   expect(result.data).toEqual({ course });
   expect(result.sourceIds).toEqual([]);
   const match = await list.execute({ courseId: course.id, query: "sysc2310 final notes" }, store);
-  expect(match.data).toMatchObject({ total: 1, materials: [{ id: "mat_100", courseCode: course.code }] });
+  expect(match.data).toMatchObject({
+    total: 1,
+    materials: [{ id: "mat_100", courseCode: course.code }],
+  });
   expect(match.summary).toContain(course.code);
   expect(JSON.stringify(match.data).length).toBeLessThan(500);
   const ids: string[] = [];
   let offset: number | undefined = 0;
   while (offset !== undefined) {
     const page = (await list.execute({ offset }, store)).data as {
-      total: number; nextOffset?: number; materials: Array<{ id: string }>;
+      total: number;
+      nextOffset?: number;
+      materials: Array<{ id: string }>;
     };
     expect(page.total).toBe(113);
     expect(page.materials.length).toBeLessThanOrEqual(20);
@@ -536,4 +703,62 @@ it("looks up a course and finds files without sending the gradebook or the entir
     offset = page.nextOffset;
   }
   expect(ids).toEqual(files.map((m) => m.id));
+});
+
+it("solves an alternative syllabus through the grade tool without recording what-if scores", async () => {
+  const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+  try {
+    const { courses, assessments } = await store.getSemester();
+    const courseId = courses[0]!.id;
+    const tool = HAYZEN_TOOLS.find((t) => t.name === "simulate_grade")!;
+    const input = tool.inputSchema.parse({
+      courseId,
+      targetPercent: 85,
+      solveFor: "Final",
+      plan: {
+        components: [
+          { name: "Midterm", weight: 40, items: [{ title: "Midterm" }] },
+          { name: "Final", weight: 60, items: [{ title: "Final" }] },
+        ],
+        alternatives: [
+          {
+            name: "Final only",
+            weights: [
+              { component: "Midterm", weight: 0 },
+              { component: "Final", weight: 100 },
+            ],
+          },
+        ],
+        latePolicy: { components: ["Final"], graceDays: 1, penaltyPerDay: 10 },
+      },
+      scenarioScores: { Midterm: 90 },
+      lateWork: [{ title: "Final", daysLate: 2, graceDays: 1 }],
+    });
+    const result = await tool.execute(input, store);
+    expect(result.data).toMatchObject({
+      estimate: true,
+      openItems: ["Final"],
+      simulation: { projectedFinal: null, requiredOnOpen: 91.67 },
+      bounds: { otherAtZero: { needed: 91.67 } },
+    });
+    const replacement = await tool.execute({ ...input, scenarioScores: { Midterm: 20 } }, store);
+    expect(replacement.data).toMatchObject({
+      simulation: { requiredOnOpen: 95 },
+      winningSchemes: { atHigh: "Final only" },
+    });
+    const noPlan = await tool.execute({ courseId, targetPercent: 85, solveFor: "Final" }, store);
+    expect(noPlan.data).toMatchObject({ error: expect.stringMatching(/plan/) });
+    const invalid = await tool.execute(
+      { ...input, lateWork: [{ title: "Final", daysLate: 2, graceDays: 2 }] },
+      store,
+    );
+    expect(invalid.data).toEqual({
+      error: "The requested grace days exceed the shared syllabus budget.",
+    });
+    const after = await store.getSemester();
+    expect(after.assessments).toEqual(assessments);
+    expect(after.courses).toEqual(courses);
+  } finally {
+    await store.close();
+  }
 });

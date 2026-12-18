@@ -1,8 +1,21 @@
 import { SessionBar } from "~/components/chat/SessionBar";
-import type { ChatContextItem, ChatMessage, StudyRecord, MaterialId, ProviderConfig, SourceId, ThreadId } from "@hayzen/contracts";
+import type {
+  ChatContextItem,
+  ChatMessage,
+  StudyRecord,
+  MaterialId,
+  ProviderConfig,
+  SourceId,
+  ThreadId,
+} from "@hayzen/contracts";
 import { HayzenMark } from "~/components/HayzenMark";
 import { Mascot } from "~/components/Mascot";
-import { evaluateCourseGrades, getLocalParts, selectToday, universityLetterGrade } from "@hayzen/core";
+import {
+  evaluateCourseGrades,
+  getLocalParts,
+  selectToday,
+  universityLetterGrade,
+} from "@hayzen/core";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -14,14 +27,28 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { InlineError } from "~/components/bits";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { ChatMarkdown, type ChatMarkdownRenderers } from "~/components/chat/ChatMarkdown";
 import { SendButton, StopButton } from "~/components/chat/ComposerActions";
-import { ComposerContextChips, ComposerDropHint, MessageContextChips, useComposerDrop } from "~/components/chat/ComposerContextChips";
+import {
+  ComposerContextChips,
+  ComposerDropHint,
+  MessageContextChips,
+  useComposerDrop,
+} from "~/components/chat/ComposerContextChips";
 import { ComposerSlashMenu } from "~/components/chat/ComposerSlashMenu";
 import { DictateButton } from "~/components/chat/DictateButton";
 import { ToolActivityRow } from "~/components/chat/AskActivity";
@@ -31,9 +58,20 @@ import { MessageCopyButton } from "~/components/chat/MessageCopyButton";
 import { AttachMenu } from "~/components/chat/AttachMenu";
 import { ModelPicker } from "~/components/chat/ModelPicker";
 import { modelFullName } from "~/components/chat/modelName";
-import { canRecall, PROMPT_HISTORY_IDLE, promptHistory, stepPromptHistory, type PromptHistoryState } from "~/components/chat/promptHistory";
+import {
+  canRecall,
+  PROMPT_HISTORY_IDLE,
+  promptHistory,
+  stepPromptHistory,
+  type PromptHistoryState,
+} from "~/components/chat/promptHistory";
 import { EFFORTS, PROVIDER_SHORT, useProviders } from "~/components/chat/providers";
-import { expandSlashCommand, filterSlashCommands, parseSlashQuery, type SlashCommand } from "~/components/chat/slashCommands";
+import {
+  expandSlashCommand,
+  filterSlashCommands,
+  parseSlashQuery,
+  type SlashCommand,
+} from "~/components/chat/slashCommands";
 import { ScrollToEndButton, useTimelineFollow } from "~/components/chat/TimelineFollow";
 import { ChangeCard } from "~/components/ChangeCard";
 import { ProviderLogo } from "~/components/ProviderLogo";
@@ -48,11 +86,18 @@ import { useHayzen, useNow, useSemester, useStudy, useUi } from "~/state/store";
 // Rendering: small, safe markdown subset + [S:id] citation badges + [M:id:pN] material pills
 // ═════════════════════════════════════════════════════════════════════════════
 /** `[M:<materialId>:p<page>]` → a pill that opens that exact page in the Side View. */
-function MaterialCitation({ materialId, page }: { readonly materialId: string; readonly page: number }) {
+function MaterialCitation({
+  materialId,
+  page,
+}: {
+  readonly materialId: string;
+  readonly page: number;
+}) {
   const { materials, openMaterialTab, sideView } = useStudy();
   const material = materials.find((m) => m.id === materialId);
   const tab = sideView.open ? sideView.tabs.find((t) => t.id === sideView.activeTabId) : undefined;
-  const active = tab?.kind === "material" && tab.materialId === materialId && tab.pageNumber === page;
+  const active =
+    tab?.kind === "material" && tab.materialId === materialId && tab.pageNumber === page;
   const name = material?.fileName ?? "Course material";
   return (
     <button
@@ -62,7 +107,9 @@ function MaterialCitation({ materialId, page }: { readonly materialId: string; r
       aria-label={`Open ${name} at page ${page}`}
       className={cx(
         "mx-0.5 inline-flex h-[1.15rem] max-w-[15rem] cursor-pointer items-center gap-1 rounded-md border px-1.5 align-[0.08em] text-[0.7rem] font-medium leading-none transition-colors",
-        active ? "border-primary/50 bg-primary/12 text-primary" : "border-border/80 bg-muted/50 text-foreground/80 hover:border-primary/40 hover:text-primary",
+        active
+          ? "border-primary/50 bg-primary/12 text-primary"
+          : "border-border/80 bg-muted/50 text-foreground/80 hover:border-primary/40 hover:text-primary",
       )}
     >
       <FileText className="size-3 shrink-0" />
@@ -72,7 +119,15 @@ function MaterialCitation({ materialId, page }: { readonly materialId: string; r
   );
 }
 
-function Citation({ id, index, verified }: { readonly id: string; readonly index: number; readonly verified: boolean | null }) {
+function Citation({
+  id,
+  index,
+  verified,
+}: {
+  readonly id: string;
+  readonly index: number;
+  readonly verified: boolean | null;
+}) {
   const { openEvidence, evidenceId } = useUi();
   const semester = useSemester();
   const src = semester.sources.find((s) => s.id === id);
@@ -94,7 +149,9 @@ function Citation({ id, index, verified }: { readonly id: string; readonly index
       aria-label={`Source ${index}${src ? `: ${src.title}` : ""}`}
       className={cx(
         "nums mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded px-1 align-[0.12em] text-[0.62rem] font-semibold transition-colors",
-        evidenceId === id ? "bg-brand text-brand-fg" : "bg-brand-soft text-brand-ink hover:bg-brand hover:text-brand-fg",
+        evidenceId === id
+          ? "bg-brand text-brand-fg"
+          : "bg-brand-soft text-brand-ink hover:bg-brand hover:text-brand-fg",
       )}
     >
       {index}
@@ -102,12 +159,28 @@ function Citation({ id, index, verified }: { readonly id: string; readonly index
   );
 }
 
-function MessageBody({ content, verifiedIds, streaming, lesson }: { readonly lesson?:ChatMarkdownRenderers["lesson"]; readonly content: string; readonly verifiedIds: ReadonlyArray<string> | null; readonly streaming?: boolean }) {
+function MessageBody({
+  content,
+  verifiedIds,
+  streaming,
+  lesson,
+}: {
+  readonly lesson?: ChatMarkdownRenderers["lesson"];
+  readonly content: string;
+  readonly verifiedIds: ReadonlyArray<string> | null;
+  readonly streaming?: boolean;
+}) {
   const order = useMemo(() => citationOrder(content), [content]);
   const renderers = useMemo<ChatMarkdownRenderers>(
     () => ({
       lesson,
-      cite: (id) => <Citation id={id} index={order.indexOf(id) + 1} verified={verifiedIds === null ? null : verifiedIds.includes(id)} />,
+      cite: (id) => (
+        <Citation
+          id={id}
+          index={order.indexOf(id) + 1}
+          verified={verifiedIds === null ? null : verifiedIds.includes(id)}
+        />
+      ),
       material: (materialId, page) => <MaterialCitation materialId={materialId} page={page} />,
       copyCode: (code) => <MessageCopyButton text={code} label="Copy code" />,
     }),
@@ -119,7 +192,13 @@ function MessageBody({ content, verifiedIds, streaming, lesson }: { readonly les
 // ═════════════════════════════════════════════════════════════════════════════
 // Tool activity, sources, proposals
 // ═════════════════════════════════════════════════════════════════════════════
-function SourcesFooter({ content, verifiedIds }: { readonly content: string; readonly verifiedIds: ReadonlyArray<string> }) {
+function SourcesFooter({
+  content,
+  verifiedIds,
+}: {
+  readonly content: string;
+  readonly verifiedIds: ReadonlyArray<string>;
+}) {
   const semester = useSemester();
   const { openEvidence } = useUi();
   const ids = citationOrder(content).filter((id) => verifiedIds.includes(id));
@@ -147,7 +226,11 @@ function SourcesFooter({ content, verifiedIds }: { readonly content: string; rea
   );
 }
 
-function ProposalCards({ items }: { readonly items: ReadonlyArray<{ readonly changeId: string; readonly summary?: string }> }) {
+function ProposalCards({
+  items,
+}: {
+  readonly items: ReadonlyArray<{ readonly changeId: string; readonly summary?: string }>;
+}) {
   const semester = useSemester();
   if (items.length === 0) return null;
   return (
@@ -163,7 +246,9 @@ function ProposalCards({ items }: { readonly items: ReadonlyArray<{ readonly cha
               className="flex items-center gap-2 rounded-md border border-brand/30 bg-brand-soft px-3 py-2 text-[0.78rem] font-medium text-brand-ink"
             >
               <Inbox size={13} /> Proposed change waiting in Inbox
-              {p.summary && <span className="truncate font-normal text-fg-muted">· {p.summary}</span>}
+              {p.summary && (
+                <span className="truncate font-normal text-fg-muted">· {p.summary}</span>
+              )}
             </Link>
           );
         }
@@ -189,8 +274,14 @@ function AssistantMessage({
   /** Only the latest answer can be regenerated. */
   readonly onRegenerate?: (() => void) | undefined;
 }) {
-  const tools = m.toolCalls.map((t) => ({ id: t.id, name: t.name, summary: t.outputSummary ?? null }));
-  const providerLabel = m.providerId ? (PROVIDER_SHORT[m.providerId] ?? providers.find((p) => p.id === m.providerId)?.label) : null;
+  const tools = m.toolCalls.map((t) => ({
+    id: t.id,
+    name: t.name,
+    summary: t.outputSummary ?? null,
+  }));
+  const providerLabel = m.providerId
+    ? (PROVIDER_SHORT[m.providerId] ?? providers.find((p) => p.id === m.providerId)?.label)
+    : null;
   return (
     <div className="flex gap-3">
       <AssistantAvatar />
@@ -199,12 +290,21 @@ function AssistantMessage({
         <MessageBody lesson={lesson} content={m.content} verifiedIds={m.verifiedSourceIds} />
         <SourcesFooter content={m.content} verifiedIds={m.verifiedSourceIds} />
         {m.unverifiedClaims && (
-          <p className="mt-2 text-xs text-warn">Some references couldn't be verified. Check the original material before relying on this answer.</p>
+          <p className="mt-2 text-xs text-warn">
+            Some references couldn't be verified. Check the original material before relying on this
+            answer.
+          </p>
         )}
         <ProposalCards items={m.proposedChangeIds.map((changeId) => ({ changeId }))} />
         <div className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
           <MessageCopyButton text={m.content} label="Copy answer" />
-          {onRegenerate && <IconAction label="Regenerate answer" onClick={onRegenerate} icon={<RefreshCw className="size-3" />} />}
+          {onRegenerate && (
+            <IconAction
+              label="Regenerate answer"
+              onClick={onRegenerate}
+              icon={<RefreshCw className="size-3" />}
+            />
+          )}
           {(providerLabel || m.model) && (
             <span className="flex min-w-0 items-center gap-1.5 truncate">
               {m.providerId && <ProviderLogo id={m.providerId} className="size-3" />}
@@ -220,10 +320,30 @@ function AssistantMessage({
 }
 
 /** Small ghost icon button for message actions, matching the copy button. */
-function IconAction({ label, onClick, icon }: { readonly label: string; readonly onClick: () => void; readonly icon: ReactNode }) {
+function IconAction({
+  label,
+  onClick,
+  icon,
+}: {
+  readonly label: string;
+  readonly onClick: () => void;
+  readonly icon: ReactNode;
+}) {
   return (
     <Tooltip>
-      <TooltipTrigger render={<Button type="button" size="icon-xs" variant="ghost-muted" aria-label={label} onClick={onClick} />}>{icon}</TooltipTrigger>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label={label}
+            onClick={onClick}
+          />
+        }
+      >
+        {icon}
+      </TooltipTrigger>
       <TooltipPopup>{label}</TooltipPopup>
     </Tooltip>
   );
@@ -246,7 +366,9 @@ function UserMessage({
         {content}
       </div>
       <div className="flex items-center opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
-        {onEdit && <IconAction label="Edit message" onClick={onEdit} icon={<Pencil className="size-3" />} />}
+        {onEdit && (
+          <IconAction label="Edit message" onClick={onEdit} icon={<Pencil className="size-3" />} />
+        )}
         <MessageCopyButton text={content} />
       </div>
     </div>
@@ -282,36 +404,75 @@ function useStarters(): Starter[] {
     }
     const first = today.urgentAssessments[0] ?? today.upcomingAssessments[0];
     if (first?.course) {
-      out.push({ title: `Fit ${first.assessment.title} into my week`, prompt: `How should I plan my time for ${first.assessment.title} in ${first.course.code}?` });
+      out.push({
+        title: `Fit ${first.assessment.title} into my week`,
+        prompt: `How should I plan my time for ${first.assessment.title} in ${first.course.code}?`,
+      });
     }
     const change = today.pendingChanges[0];
-    if (change) out.push({ title: `Why did ${change.entityTitle} change?`, prompt: `Why did "${change.entityTitle}" change, and where does it say so?` });
+    if (change)
+      out.push({
+        title: `Why did ${change.entityTitle} change?`,
+        prompt: `Why did "${change.entityTitle}" change, and where does it say so?`,
+      });
     for (const course of semester.courses) {
       const items = semester.assessments.filter((a) => a.courseId === course.id);
       const res = evaluateCourseGrades(course, items);
-      if (res.summary.complete && res.summary.currentPercent !== null && items.some((a) => a.score === null)) {
-        const letter = universityLetterGrade(Math.min(90, res.summary.currentPercent + 5), course.universityId);
-        out.push({ title: `What do I need in ${course.code} for an ${letter}?`, prompt: `What do I need on the rest of ${course.code} to finish with an ${letter}?` });
+      if (
+        res.summary.complete &&
+        res.summary.currentPercent !== null &&
+        items.some((a) => a.score === null)
+      ) {
+        const letter = universityLetterGrade(
+          Math.min(90, res.summary.currentPercent + 5),
+          course.universityId,
+        );
+        out.push({
+          title: `What do I need in ${course.code} for an ${letter}?`,
+          prompt: `What do I need on the rest of ${course.code} to finish with an ${letter}?`,
+        });
         break;
       }
     }
     if (semester.degreeAudit && semester.degreeAudit.requirements.length > 0) {
-      out.push({ title: "What's left for my degree?", prompt: "Using my degree audit, which requirements are still incomplete and which courses should I take next term?" });
+      out.push({
+        title: "What's left for my degree?",
+        prompt:
+          "Using my degree audit, which requirements are still incomplete and which courses should I take next term?",
+      });
     }
-    if (semester.meetings.length > 0) out.push({ title: "Find study blocks this week", prompt: "Find my free study blocks this week around my class timetable." });
-    if (semester.courses.length > 0) out.push({ title: "What's due this week, heaviest first?", prompt: "What's due in the next seven days, heaviest first?" });
+    if (semester.meetings.length > 0)
+      out.push({
+        title: "Find study blocks this week",
+        prompt: "Find my free study blocks this week around my class timetable.",
+      });
+    if (semester.courses.length > 0)
+      out.push({
+        title: "What's due this week, heaviest first?",
+        prompt: "What's due in the next seven days, heaviest first?",
+      });
     return out.slice(0, 4);
   }, [semester, now, tz]);
 }
 
-function EmptyState({ onStarter, blocked }: { readonly onStarter: (prompt: string) => void; readonly blocked: ReactNode | null }) {
+function EmptyState({
+  onStarter,
+  blocked,
+}: {
+  readonly onStarter: (prompt: string) => void;
+  readonly blocked: ReactNode | null;
+}) {
   const starters = useStarters();
   const semester = useSemester();
   return (
     <div className="enter mx-auto flex w-full max-w-[var(--chat-width)] flex-col px-5 pb-6 pt-[min(16vh,128px)]">
       <HayzenMark className="mb-4 h-7 w-8 text-foreground" />
-      <h2 className="text-[1.4rem] font-semibold tracking-tight folder:font-display folder:font-bold folder:tracking-normal folder:text-[2.15rem] folder:leading-tight">What should Hayzen do?</h2>
-      <p className="mt-1 text-[0.8125rem] text-fg-muted">Answers cite your {semester.termLabel || "semester"} data. Edits wait in your Inbox.</p>
+      <h2 className="text-[1.4rem] font-semibold tracking-tight folder:font-display folder:font-bold folder:tracking-normal folder:text-[2.15rem] folder:leading-tight">
+        What should Hayzen do?
+      </h2>
+      <p className="mt-1 text-[0.8125rem] text-fg-muted">
+        Answers cite your {semester.termLabel || "semester"} data. Edits wait in your Inbox.
+      </p>
       {blocked}
       {starters.length > 0 && !blocked && (
         <ul className="mt-6 divide-y divide-line border-y border-line folder:divide-y-[1.5px] folder:border-y-[1.5px]">
@@ -324,7 +485,10 @@ function EmptyState({ onStarter, blocked }: { readonly onStarter: (prompt: strin
                 className="group flex w-full items-center gap-2 py-2.5 text-left text-[0.8125rem] text-fg-muted transition-colors hover:text-foreground folder:py-3 folder:text-sm"
               >
                 <span className="min-w-0 flex-1 truncate">{s.title}</span>
-                <ArrowRight size={14} className="flex-none opacity-0 transition-opacity group-hover:opacity-100 folder:opacity-40" />
+                <ArrowRight
+                  size={14}
+                  className="flex-none opacity-0 transition-opacity group-hover:opacity-100 folder:opacity-40"
+                />
               </button>
             </li>
           ))}
@@ -333,6 +497,91 @@ function EmptyState({ onStarter, blocked }: { readonly onStarter: (prompt: strin
     </div>
   );
 }
+
+const EMPTY_PROVIDERS: ReadonlyArray<ProviderConfig> = [];
+
+const CompletedMessages = memo(function CompletedMessages({
+  shown,
+  canMutate,
+  editingId,
+  lastUserIndex,
+  lastAssistantIndex,
+  materials,
+  fileUrl,
+  providers,
+  providerReady,
+  onStartEdit,
+  onRegenerate,
+  onSend,
+  onSaveProgress,
+}: {
+  readonly shown: ReadonlyArray<ChatMessage>;
+  readonly canMutate: boolean;
+  readonly editingId: string | null;
+  readonly lastUserIndex: number;
+  readonly lastAssistantIndex: number;
+  readonly materials: ReadonlyArray<import("@hayzen/contracts").CourseMaterial>;
+  readonly fileUrl: (sha256: string) => string | null;
+  readonly providers: ReadonlyArray<ProviderConfig>;
+  readonly providerReady: boolean | null;
+  readonly onStartEdit: (m: ChatMessage) => void;
+  readonly onRegenerate: (index: number) => void;
+  readonly onSend: (prompt: string) => void;
+  readonly onSaveProgress: (input: StudyRecord) => Promise<void>;
+}) {
+  const pdfUrlByMatId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const mat of materials) {
+      if (mat.sha256 && /\.pdf$/i.test(mat.fileName)) {
+        const url = fileUrl(mat.sha256);
+        if (url) map.set(mat.id, url);
+      }
+    }
+    return map;
+  }, [materials, fileUrl]);
+
+  const lookupUrl = useCallback((id: string) => pdfUrlByMatId.get(id) ?? null, [pdfUrlByMatId]);
+
+  return (
+    <>
+      {shown.map((m, i) => (
+        <li key={m.id}>
+          {m.role === "user" ? (
+            <UserMessage
+              content={m.content}
+              contextItems={m.contextItems}
+              onEdit={
+                canMutate && i === lastUserIndex && editingId !== m.id
+                  ? () => onStartEdit(m)
+                  : undefined
+              }
+            />
+          ) : (
+            <AssistantMessage
+              m={m}
+              lesson={
+                m.study
+                  ? {
+                      message: m,
+                      ask: onSend,
+                      url: lookupUrl,
+                      save: onSaveProgress,
+                    }
+                  : undefined
+              }
+              providers={providers}
+              onRegenerate={
+                canMutate && i === lastAssistantIndex && i === shown.length - 1 && providerReady
+                  ? () => onRegenerate(i)
+                  : undefined
+              }
+            />
+          )}
+        </li>
+      ))}
+    </>
+  );
+});
 
 function ThreadSkeleton({ visible }: { readonly visible: boolean }) {
   if (!visible) return <div className="h-full" aria-busy="true" />;
@@ -402,7 +651,14 @@ function saveDraft(text: string): void {
 export default function AssistantPage() {
   const { transport, mode, reloadThreads } = useHayzen();
   const { newChatNonce, requestNewChat } = useUi();
-  const { composerContext, clearContextItems, composerFocusNonce, materials, fileUrl, openMaterialTab } = useStudy();
+  const {
+    composerContext,
+    clearContextItems,
+    composerFocusNonce,
+    materials,
+    fileUrl,
+    openMaterialTab,
+  } = useStudy();
   const drop = useComposerDrop();
   const search = useSearch({ from: "/ask" });
   const navigate = useNavigate({ from: "/ask" });
@@ -417,10 +673,16 @@ export default function AssistantPage() {
     () => streams.open(routeId, blankNonce ?? 0, !!search.q),
     [streams, routeId, blankNonce, search.q],
   );
-  const { threadId, messages, turn, loadingThread, loadError } = useSyncExternalStore(conversation.subscribe, conversation.snapshot);
-  const saveProgress = async (input: StudyRecord) => {
-    conversation.updateMessage(await transport.call("study.record", input));
-  };
+  const { threadId, messages, turn, loadingThread, loadError } = useSyncExternalStore(
+    conversation.subscribe,
+    conversation.snapshot,
+  );
+  const saveProgress = useCallback(
+    async (input: StudyRecord) => {
+      conversation.updateMessage(await transport.call("study.record", input));
+    },
+    [conversation, transport],
+  );
   const [showSkeleton, setShowSkeleton] = useState(false);
   const [draft, setDraft] = useState(search.send ? "" : (search.q ?? readSavedDraft()));
   /** Set while the composer holds an edit of the latest question. */
@@ -437,8 +699,10 @@ export default function AssistantPage() {
   const uploadRef = useRef<(() => void) | null>(null);
   const autoSent = useRef(false);
 
-  const waitingForModels = providerState.selected?.id === "chatgpt_oauth" && !providerState.chatGpt.catalog;
-  const providerReady = providerState.providers === null || waitingForModels ? null : !!providerState.model;
+  const waitingForModels =
+    providerState.selected?.id === "chatgpt_oauth" && !providerState.chatGpt.catalog;
+  const providerReady =
+    providerState.providers === null || waitingForModels ? null : !!providerState.model;
   const running = turn?.running ?? false;
 
   const { showPill, scrollToEnd } = useTimelineFollow(
@@ -451,7 +715,12 @@ export default function AssistantPage() {
     const active = document.activeElement;
     if (active?.closest("[data-side-view]")) return;
     if (active?.matches("[data-sidebar-row] input, [data-sidebar-filter]")) return;
-    if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]:not(#composer-slash-menu)')) return;
+    if (
+      document.querySelector(
+        '[role="dialog"], [role="menu"], [role="listbox"]:not(#composer-slash-menu)',
+      )
+    )
+      return;
     inputRef.current?.focus();
   }, []);
 
@@ -470,15 +739,18 @@ export default function AssistantPage() {
   // Only the mounted view may navigate or open a figure. No background stream
   // is allowed to pull a student out of a different course or chat.
   useEffect(() => {
-    if (threadId && !routeId && !search.q) void navigate({ search: { thread: threadId }, replace: true });
+    if (threadId && !routeId && !search.q)
+      void navigate({ search: { thread: threadId }, replace: true });
   }, [navigate, routeId, threadId, search.q]);
 
   useEffect(() => {
-    conversation.onReply = message => {
-      const figure = message.study?.blocks.find(b => b.type === "figure");
+    conversation.onReply = (message) => {
+      const figure = message.study?.blocks.find((b) => b.type === "figure");
       if (figure?.type === "figure") openMaterialTab(figure.materialId, figure.page);
     };
-    return () => { conversation.onReply = undefined; };
+    return () => {
+      conversation.onReply = undefined;
+    };
   }, [conversation, openMaterialTab]);
 
   useEffect(() => {
@@ -515,22 +787,30 @@ export default function AssistantPage() {
     (prompt: string, opts: SendOptions = {}) => {
       const text = prompt.trim();
       if (text && providerReady === false) {
-        toast({ message: "Choose an AI provider first.", action: { label: "Set up AI", run: () => void navigate({ to: "/settings", hash: "ai" }) } });
+        toast({
+          message: "Choose an AI provider first.",
+          action: { label: "Set up AI", run: () => void navigate({ to: "/settings", hash: "ai" }) },
+        });
         return;
       }
       if (!text || !providerReady) return;
       const selected = providerState.selected;
       const overrideModel = providerState.model;
-      const effort = selected && EFFORTS[selected.id] ? providerState.prefs.efforts[selected.id] : undefined;
+      const effort =
+        selected && EFFORTS[selected.id] ? providerState.prefs.efforts[selected.id] : undefined;
       const contextItems = [...(opts.contextItems ?? composerContext)];
-      const sent = conversation.send({
-        prompt: text,
-        ...(selected ? { providerId: selected.id } : {}),
-        ...(overrideModel ? { model: overrideModel } : {}),
-        ...(effort ? { effort } : {}),
-        ...(contextItems.length > 0 ? { contextItems } : {}),
-        ...(opts.replace && threadId ? { replaceFromMessageId: opts.replace.id } : {}),
-      }, reloadThreads, recordAnswer);
+      const sent = conversation.send(
+        {
+          prompt: text,
+          ...(selected ? { providerId: selected.id } : {}),
+          ...(overrideModel ? { model: overrideModel } : {}),
+          ...(effort ? { effort } : {}),
+          ...(contextItems.length > 0 ? { contextItems } : {}),
+          ...(opts.replace && threadId ? { replaceFromMessageId: opts.replace.id } : {}),
+        },
+        reloadThreads,
+        recordAnswer,
+      );
       if (!sent) return;
       if (!opts.contextItems) clearContextItems();
       setDraft("");
@@ -538,7 +818,19 @@ export default function AssistantPage() {
       setHistory(PROMPT_HISTORY_IDLE);
       scrollToEnd();
     },
-    [conversation, providerReady, threadId, providerState.selected, providerState.model, providerState.prefs, navigate, reloadThreads, composerContext, clearContextItems, scrollToEnd],
+    [
+      conversation,
+      providerReady,
+      threadId,
+      providerState.selected,
+      providerState.model,
+      providerState.prefs,
+      navigate,
+      reloadThreads,
+      composerContext,
+      clearContextItems,
+      scrollToEnd,
+    ],
   );
 
   // "Attach page to AI" (Side View) and other attach actions ask the composer to take focus.
@@ -593,12 +885,15 @@ export default function AssistantPage() {
   const last = messages.at(-1);
   const unanswered = !running && last?.role === "user" ? last : null;
   // While a failed turn is on screen it already shows that question, so the timeline doesn't repeat it.
-  const turnShowsUnanswered = turn !== null && unanswered !== null && unanswered.content.trim() === turn.prompt;
+  const turnShowsUnanswered =
+    turn !== null && unanswered !== null && unanswered.content.trim() === turn.prompt;
   const shown = turnShowsUnanswered ? messages.slice(0, -1) : messages;
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
   const lastUserIndex = shown.findLastIndex((m) => m.role === "user");
   const lastAssistantIndex = shown.findLastIndex((m) => m.role === "assistant");
 
-  const startEdit = (m: ChatMessage) => {
+  const startEdit = useCallback((m: ChatMessage) => {
     setEditing(m);
     setDraft(m.content);
     setHistory(PROMPT_HISTORY_IDLE);
@@ -608,24 +903,33 @@ export default function AssistantPage() {
       el.focus();
       el.setSelectionRange(el.value.length, el.value.length);
     });
-  };
+  }, []);
   const cancelEdit = () => {
     setEditing(null);
     setDraft("");
     inputRef.current?.focus();
   };
-  const regenerate = (answerIndex: number) => {
-    const question = shown[answerIndex - 1];
-    if (question?.role !== "user") return;
-    send(question.content, { replace: question, contextItems: question.contextItems });
-  };
+  const regenerate = useCallback(
+    (answerIndex: number) => {
+      const question = shownRef.current[answerIndex - 1];
+      if (question?.role !== "user") return;
+      send(question.content, { replace: question, contextItems: question.contextItems });
+    },
+    [send],
+  );
   const retry = (prompt: string, contextItems: ReadonlyArray<ChatContextItem>) => {
     send(prompt, { replace: unanswered ?? undefined, contextItems });
   };
 
-  const recallable = useMemo(() => promptHistory(messages.filter((m) => m.role === "user").map((m) => m.content)), [messages]);
+  const recallable = useMemo(
+    () => promptHistory(messages.filter((m) => m.role === "user").map((m) => m.content)),
+    [messages],
+  );
   const slashQuery = !editing && !running ? parseSlashQuery(draft) : null;
-  const slashItems = useMemo(() => (slashQuery !== null && !slashDismissed ? filterSlashCommands(slashQuery) : []), [slashQuery, slashDismissed]);
+  const slashItems = useMemo(
+    () => (slashQuery !== null && !slashDismissed ? filterSlashCommands(slashQuery) : []),
+    [slashQuery, slashDismissed],
+  );
   const slashOpen = slashItems.length > 0;
   useEffect(() => {
     setSlashIndex(0);
@@ -660,24 +964,42 @@ export default function AssistantPage() {
 
   const blocked: ReactNode | null =
     providerReady === null ? (
-      <p className="mt-4 text-sm text-fg-muted">{waitingForModels ? "Loading ChatGPT models…" : "Loading AI connections…"}</p>
+      <p className="mt-4 text-sm text-fg-muted">
+        {waitingForModels ? "Loading ChatGPT models…" : "Loading AI connections…"}
+      </p>
     ) : !providerReady ? (
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-dashed border-line-strong px-4 py-3 text-[0.8125rem] text-fg-muted">
         {mode === "offline" ? (
-          <span>Chatting needs the Hayzen desktop app. This window is an offline preview — explore the views from the sidebar.</span>
+          <span>
+            Chatting needs the Hayzen desktop app. This window is an offline preview — explore the
+            views from the sidebar.
+          </span>
         ) : providerState.selected?.id === "chatgpt_oauth" ? (
           <>
-            <span>{providerState.chatGpt.catalog?.error ?? "No ChatGPT models available."} You can choose another provider.</span>
-            <Button size="xs" variant="outline" onClick={providerState.chatGpt.retry}>Retry</Button>
+            <span>
+              {providerState.chatGpt.catalog?.error ?? "No ChatGPT models available."} You can
+              choose another provider.
+            </span>
+            <Button size="xs" variant="outline" onClick={providerState.chatGpt.retry}>
+              Retry
+            </Button>
           </>
         ) : providerState.error || providerState.unavailable ? (
           <>
-            <span>{providerState.error ?? "Couldn't check your selected connection. You can choose another provider."}</span>
-            <Button size="xs" variant="outline" onClick={() => void providerState.refresh()}>Retry</Button>
+            <span>
+              {providerState.error ??
+                "Couldn't check your selected connection. You can choose another provider."}
+            </span>
+            <Button size="xs" variant="outline" onClick={() => void providerState.refresh()}>
+              Retry
+            </Button>
           </>
         ) : (
           <>
-            <span>Connect an AI provider to start — ChatGPT, Claude Code, Antigravity, Codex, Ollama or any API key.</span>
+            <span>
+              Connect an AI provider to start — ChatGPT, Claude Code, Antigravity, Codex, Ollama or
+              any API key.
+            </span>
             <Link to="/settings" hash="ai" className="btn btn-primary btn-sm">
               Set up AI
             </Link>
@@ -688,7 +1010,12 @@ export default function AssistantPage() {
 
   const retryActions = (prompt: string, contextItems: ReadonlyArray<ChatContextItem>) => (
     <div className="mt-2 flex gap-2">
-      <Button size="xs" variant="outline" disabled={!providerReady} onClick={() => retry(prompt, contextItems)}>
+      <Button
+        size="xs"
+        variant="outline"
+        disabled={!providerReady}
+        onClick={() => retry(prompt, contextItems)}
+      >
         <RotateCcw /> Try again
       </Button>
       {unanswered && (
@@ -702,7 +1029,14 @@ export default function AssistantPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="relative flex min-h-0 flex-1 flex-col">
-        {!loadingThread && <SessionBar save={saveProgress} messages={messages} send={send} disabled={!!turn?.running||!providerReady}/>}
+        {!loadingThread && (
+          <SessionBar
+            save={saveProgress}
+            messages={messages}
+            send={send}
+            disabled={!!turn?.running || !providerReady}
+          />
+        )}
         <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
           {loadingThread ? (
             <ThreadSkeleton visible={showSkeleton} />
@@ -717,27 +1051,21 @@ export default function AssistantPage() {
             <EmptyState onStarter={send} blocked={blocked} />
           ) : (
             <ol className="mx-auto w-full max-w-(--chat-content-max-width) space-y-6 px-(--workspace-gutter-start) pb-6 pt-6">
-              {shown.map((m, i) => (
-                <li key={m.id}>
-                  {m.role === "user" ? (
-                    <UserMessage
-                      content={m.content}
-                      contextItems={m.contextItems}
-                      onEdit={!running && !turn && i === lastUserIndex && editing?.id !== m.id ? () => startEdit(m) : undefined}
-                    />
-                  ) : (
-                    <AssistantMessage
-                      m={m}
-                      lesson={m.study ? {message:m,ask:send,url:id=>{
-                        const mat=materials.find(item=>item.id===id);
-                        return mat?.sha256 && /\.pdf$/i.test(mat.fileName) ? fileUrl(mat.sha256) : null;
-                      },save:saveProgress} : undefined}
-                      providers={providerState.providers ?? []}
-                      onRegenerate={!running && !turn && i === lastAssistantIndex && i === shown.length - 1 && providerReady ? () => regenerate(i) : undefined}
-                    />
-                  )}
-                </li>
-              ))}
+              <CompletedMessages
+                shown={shown}
+                canMutate={!running && !turn}
+                editingId={editing?.id ?? null}
+                lastUserIndex={lastUserIndex}
+                lastAssistantIndex={lastAssistantIndex}
+                materials={materials}
+                fileUrl={fileUrl}
+                providers={providerState.providers ?? EMPTY_PROVIDERS}
+                providerReady={providerReady}
+                onStartEdit={startEdit}
+                onRegenerate={regenerate}
+                onSend={send}
+                onSaveProgress={saveProgress}
+              />
               {!turn && unanswered && (
                 <li className="flex gap-3">
                   <AssistantAvatar />
@@ -769,11 +1097,17 @@ export default function AssistantPage() {
                       />
                       {turn.text && (
                         <div aria-live="polite" aria-busy={turn.running}>
-                          <MessageBody content={turn.text} verifiedIds={null} streaming={turn.running} />
+                          <MessageBody
+                            content={turn.text}
+                            verifiedIds={null}
+                            streaming={turn.running}
+                          />
                         </div>
                       )}
                       {turn.text && turn.running && !turn.stopping && (
-                        <p className="mt-2 text-[0.68rem] text-fg-subtle">Citations are verified when the answer finishes.</p>
+                        <p className="mt-2 text-[0.68rem] text-fg-subtle">
+                          Citations are verified when the answer finishes.
+                        </p>
                       )}
                       <ProposalCards items={turn.proposed} />
                       {turn.error === STOPPED ? (
@@ -794,7 +1128,9 @@ export default function AssistantPage() {
             </ol>
           )}
         </div>
-        {showPill && !empty && !loadingThread && <ScrollToEndButton onClick={() => scrollToEnd(true)} />}
+        {showPill && !empty && !loadingThread && (
+          <ScrollToEndButton onClick={() => scrollToEnd(true)} />
+        )}
       </div>
 
       <div className="flex-none px-(--workspace-gutter-start) pb-3 sm:pb-4">
@@ -825,17 +1161,37 @@ export default function AssistantPage() {
                   return;
                 }
               }
-              send(draft, editing ? { replace: editing, ...(composerContext.length > 0 ? {} : { contextItems: editing.contextItems }) } : {});
+              send(
+                draft,
+                editing
+                  ? {
+                      replace: editing,
+                      ...(composerContext.length > 0 ? {} : { contextItems: editing.contextItems }),
+                    }
+                  : {},
+              );
             }}
           >
             <ComposerSurface.Host>
-              <div data-chat-composer-main-surface="true" className={composerMainSurfaceClassName()}>
+              <div
+                data-chat-composer-main-surface="true"
+                className={composerMainSurfaceClassName()}
+              >
                 <div className="rounded-2xl">
                   {editing && (
                     <div className="flex items-center gap-2 px-3 pt-2.5 text-xs text-muted-foreground sm:px-4">
                       <Pencil className="size-3 flex-none" aria-hidden="true" />
-                      <span className="min-w-0 flex-1 truncate">Editing your last message — sending replaces its answer.</span>
-                      <Button type="button" size="icon-xs" variant="ghost-muted" aria-label="Cancel editing (Esc)" title="Cancel editing (Esc)" onClick={cancelEdit}>
+                      <span className="min-w-0 flex-1 truncate">
+                        Editing your last message — sending replaces its answer.
+                      </span>
+                      <Button
+                        type="button"
+                        size="icon-xs"
+                        variant="ghost-muted"
+                        aria-label="Cancel editing (Esc)"
+                        title="Cancel editing (Esc)"
+                        onClick={cancelEdit}
+                      >
                         <X className="size-3" />
                       </Button>
                     </div>
@@ -849,11 +1205,16 @@ export default function AssistantPage() {
                       maxLength={16000}
                       aria-expanded={slashOpen || undefined}
                       aria-controls={slashOpen ? "composer-slash-menu" : undefined}
-                      aria-activedescendant={slashOpen && slashItems[slashIndex] ? `composer-slash-${slashItems[slashIndex].command}` : undefined}
+                      aria-activedescendant={
+                        slashOpen && slashItems[slashIndex]
+                          ? `composer-slash-${slashItems[slashIndex].command}`
+                          : undefined
+                      }
                       onChange={(e) => {
                         setDraft(e.target.value);
                         setSlashDismissed(false);
-                        if (history.index !== null && recallable[history.index] !== e.target.value) setHistory(PROMPT_HISTORY_IDLE);
+                        if (history.index !== null && recallable[history.index] !== e.target.value)
+                          setHistory(PROMPT_HISTORY_IDLE);
                       }}
                       onKeyDown={(e) => {
                         if (e.nativeEvent.isComposing) return;
@@ -902,7 +1263,14 @@ export default function AssistantPage() {
                           return;
                         }
                         // ↑ / ↓ walk through this chat's earlier questions, like a terminal.
-                        if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !editing) {
+                        if (
+                          (e.key === "ArrowUp" || e.key === "ArrowDown") &&
+                          !e.shiftKey &&
+                          !e.altKey &&
+                          !e.metaKey &&
+                          !e.ctrlKey &&
+                          !editing
+                        ) {
                           const el = e.currentTarget;
                           const older = e.key === "ArrowUp";
                           // On the first line going up, or the last line going down, like a terminal.
@@ -910,7 +1278,12 @@ export default function AssistantPage() {
                             ? !el.value.slice(0, el.selectionStart).includes("\n")
                             : !el.value.slice(el.selectionEnd).includes("\n");
                           if (!atEdge || !canRecall(recallable, history, draft)) return;
-                          const step = stepPromptHistory(recallable, history, draft, older ? "older" : "newer");
+                          const step = stepPromptHistory(
+                            recallable,
+                            history,
+                            draft,
+                            older ? "older" : "newer",
+                          );
                           if (!step) return;
                           e.preventDefault();
                           setHistory(step.state);
@@ -932,7 +1305,10 @@ export default function AssistantPage() {
                       className="block max-h-52 min-h-[calc(2lh)] w-full resize-none bg-transparent text-(length:--font-size-prompt,var(--text-sm)) leading-relaxed text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground"
                     />
                   </div>
-                  <div data-chat-composer-footer="true" className="flex min-w-0 flex-nowrap items-center gap-2 px-2 pb-2">
+                  <div
+                    data-chat-composer-footer="true"
+                    className="flex min-w-0 flex-nowrap items-center gap-2 px-2 pb-2"
+                  >
                     <div className="flex min-w-0 flex-1 items-center">
                       <AttachMenu disabled={running} uploadRef={uploadRef} />
                     </div>
@@ -943,9 +1319,13 @@ export default function AssistantPage() {
                       />
                       <DictateButton
                         disabled={running || providerReady === false || providerState.offline}
-                        disabledReason={providerReady === false ? "Choose an AI provider first" : undefined}
+                        disabledReason={
+                          providerReady === false ? "Choose an AI provider first" : undefined
+                        }
                         onTranscript={(spoken) => {
-                          setDraft((prev) => (prev.trim() ? `${prev.trimEnd()} ${spoken}` : spoken));
+                          setDraft((prev) =>
+                            prev.trim() ? `${prev.trimEnd()} ${spoken}` : spoken,
+                          );
                           inputRef.current?.focus();
                         }}
                       />
@@ -954,7 +1334,13 @@ export default function AssistantPage() {
                       ) : (
                         <SendButton
                           disabled={!draft.trim() || !providerReady || loadingThread}
-                          label={providerReady === false ? "Choose an AI provider first" : editing ? "Send edited message" : "Send"}
+                          label={
+                            providerReady === false
+                              ? "Choose an AI provider first"
+                              : editing
+                                ? "Send edited message"
+                                : "Send"
+                          }
                         />
                       )}
                     </div>
@@ -965,7 +1351,8 @@ export default function AssistantPage() {
           </form>
         </ComposerSurface.Shell>
         <p className="mx-auto mt-2 hidden max-w-(--chat-content-max-width) items-center justify-center gap-1 text-center text-xs text-muted-foreground sm:flex">
-          <ShieldCheck className="size-3" aria-hidden="true" /> Hayzen reads your data with read-only tools. Any change waits for your approval.
+          <ShieldCheck className="size-3" aria-hidden="true" /> Hayzen reads your data with
+          read-only tools. Any change waits for your approval.
         </p>
       </div>
     </div>

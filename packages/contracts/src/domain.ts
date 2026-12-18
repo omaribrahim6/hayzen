@@ -190,40 +190,140 @@ export type CourseGradingRules = z.infer<typeof CourseGradingRulesSchema>;
 
 // ── Core Academic Entities ───────────────────────────────────────────────────
 
-export const GradePlanSchema = z.object({
-  components: z.array(z.object({
-    name: z.string().trim().min(1).max(100),
-    weight: z.number().positive().max(100).describe("Course percentage points before bonuses"),
-    keepBest: z.number().int().positive().optional(),
-    items: z.array(z.object({
-      title: z.string().trim().min(1).max(240).describe("Unique assessment name, even for work missing from the LMS"),
-      assessmentId: AssessmentIdSchema.optional(),
-      points: z.number().positive().max(100).optional().describe("Absolute course points for unequal items including bonuses"),
-    })).min(1).max(200),
-  })).min(1).max(50),
-  minimums: z.array(z.object({
-    components: z.array(z.string().min(1)).min(1).max(50),
-    points: z.number().min(0).max(100).describe("Minimum sum of weighted course points, e.g. 40 for exams worth 80"),
-  })).max(50).default([]),
-}).superRefine(({ components, minimums }, ctx) => {
-  const names = new Set(components.map(c => c.name));
-  const titles = components.flatMap(c => c.items.map(i => i.title.toLowerCase()));
-  const ids = components.flatMap(c => c.items.flatMap(i => i.assessmentId ? [i.assessmentId] : []));
-  const issue = (message: string) => ctx.addIssue({ code: "custom", message });
-  if (names.size !== components.length || new Set(titles).size !== titles.length || new Set(ids).size !== ids.length)
-    issue("Use distinct components, item titles and assessment IDs.");
-  if (Math.abs(components.reduce((s, c) => s + c.weight, 0) - 100) > 0.001) issue("Component weights must total 100.");
-  for (const c of components) {
-    if ((c.keepBest ?? 0) > c.items.length) issue("Cannot keep more items than listed.");
-    if (c.items.some(i => i.points !== undefined) && !c.items.every(i => i.points !== undefined))
-      issue("Specify points for every item in an unequal category.");
-  }
-  for (const rule of minimums) {
-    if (rule.components.some(n => !names.has(n)) || new Set(rule.components).size !== rule.components.length)
-      issue("Every minimum must reference distinct existing component names.");
-  }
-});
+const planPercent = z.number().min(0).max(100);
+const planName = z.string().trim().min(1).max(100);
+const planTitle = z.string().trim().min(1).max(240);
+const days = z.number().int().min(0).max(365);
+
+export const GradePlanSchema = z
+  .strictObject({
+    components: z
+      .array(
+        z.strictObject({
+          name: planName,
+          weight: z
+            .number()
+            .positive()
+            .max(100)
+            .describe("Course percentage points before bonuses"),
+          keepBest: z.number().int().positive().optional(),
+          capPoints: planPercent
+            .optional()
+            .describe("Base point cap including bonuses, before reweighting."),
+          passCount: z
+            .strictObject({
+              atLeast: z.number().int().positive().max(200),
+              score: planPercent,
+            })
+            .optional()
+            .describe("Count non-excused items meeting this percent before drops."),
+          items: z
+            .array(
+              z.strictObject({
+                title: planTitle.describe(
+                  "Unique assessment name, even for work missing from the LMS",
+                ),
+                assessmentId: AssessmentIdSchema.optional(),
+                points: z
+                  .number()
+                  .positive()
+                  .max(100)
+                  .optional()
+                  .describe("Absolute course points for unequal items including bonuses"),
+              }),
+            )
+            .min(1)
+            .max(200),
+        }),
+      )
+      .min(1)
+      .max(50),
+    alternatives: z
+      .array(
+        z.strictObject({
+          name: planName,
+          weights: z
+            .array(z.strictObject({ component: planName, weight: planPercent }))
+            .min(1)
+            .max(50),
+        }),
+      )
+      .max(8)
+      .optional()
+      .describe(
+        "Highest total wins. Weight every component once, totaling 100%. Ties favor base, then list order.",
+      ),
+    latePolicy: z
+      .strictObject({
+        components: z.array(planName).min(1).max(50),
+        graceDays: days,
+        penaltyPerDay: z.number().positive().max(100),
+      })
+      .optional()
+      .describe("Shared grace days and percentage points lost per uncovered day."),
+    minimums: z
+      .array(
+        z.strictObject({
+          components: z.array(z.string().min(1)).min(1).max(50),
+          points: planPercent.describe(
+            "Minimum sum of base course points, e.g. 40 for exams worth 80",
+          ),
+        }),
+      )
+      .max(50)
+      .default([]),
+  })
+  .superRefine(({ components, minimums, alternatives = [], latePolicy }, ctx) => {
+    const names = new Set(components.map((c) => c.name));
+    const titles = components.flatMap((c) => c.items.map((i) => i.title.toLowerCase()));
+    const ids = components.flatMap((c) =>
+      c.items.flatMap((i) => (i.assessmentId ? [i.assessmentId] : [])),
+    );
+    const issue = (message: string) => ctx.addIssue({ code: "custom", message });
+    if (
+      names.size !== components.length ||
+      new Set(titles).size !== titles.length ||
+      new Set(ids).size !== ids.length
+    )
+      issue("Use distinct components, item titles and assessment IDs.");
+    if (Math.abs(components.reduce((s, c) => s + c.weight, 0) - 100) > 0.001)
+      issue("Component weights must total 100.");
+    const validNames = (refs: string[]) =>
+      new Set(refs).size === refs.length && refs.every((n) => names.has(n));
+    const schemes = new Set(["base"]);
+    for (const { name, weights } of alternatives) {
+      const key = name.toLowerCase();
+      if (schemes.has(key)) issue("Use distinct alternative names other than Base.");
+      schemes.add(key);
+      if (
+        weights.length !== names.size ||
+        !validNames(weights.map((w) => w.component)) ||
+        Math.abs(weights.reduce((sum, w) => sum + w.weight, 0) - 100) > 1e-9
+      )
+        issue("Each alternative must weight every component exactly once and total 100.");
+    }
+    if (latePolicy && !validNames(latePolicy.components))
+      issue("Late policy must reference distinct existing components.");
+    for (const c of components) {
+      if (c.passCount && c.passCount.atLeast > c.items.length)
+        issue("Pass count exceeds listed items.");
+      if ((c.keepBest ?? 0) > c.items.length) issue("Cannot keep more items than listed.");
+      if (
+        c.items.some((i) => i.points !== undefined) &&
+        !c.items.every((i) => i.points !== undefined)
+      )
+        issue("Specify points for every item in an unequal category.");
+    }
+    for (const rule of minimums) {
+      if (!validNames(rule.components))
+        issue("Every minimum must reference distinct existing component names.");
+    }
+  });
 export type GradePlan = z.infer<typeof GradePlanSchema>;
+export const LateWorkScenarioSchema = z
+  .array(z.strictObject({ title: planTitle, daysLate: days, graceDays: days }))
+  .max(200);
+export type LateWorkScenario = z.infer<typeof LateWorkScenarioSchema>;
 
 export const CourseSyllabusSchema = z.object({
   materialId: z.string().min(1).max(200),
@@ -231,11 +331,15 @@ export const CourseSyllabusSchema = z.object({
   consolidatedAt: z.string().datetime(),
   schemaVersion: z.literal(1),
   plan: GradePlanSchema.optional(),
-  facts: z.array(z.object({
-    topic: z.string().min(1).max(100),
-    detail: z.string().min(1).max(1200),
-    page: z.number().int().positive(),
-  })).max(60),
+  facts: z
+    .array(
+      z.object({
+        topic: z.string().min(1).max(100),
+        detail: z.string().min(1).max(1200),
+        page: z.number().int().positive(),
+      }),
+    )
+    .max(60),
 });
 export type CourseSyllabus = z.infer<typeof CourseSyllabusSchema>;
 
@@ -340,7 +444,13 @@ export const ExamEventSchema = z.object({
   title: z.string().min(1).max(240),
   crn: z.string().max(24).optional(),
   termCode: z.string().max(24).optional(),
-  deferral: z.object({ originalDate: IsoDateSchema, status: z.enum(["submitted", "confirmed"]), timeTba: z.boolean() }).optional(),
+  deferral: z
+    .object({
+      originalDate: IsoDateSchema,
+      status: z.enum(["submitted", "confirmed"]),
+      timeTba: z.boolean(),
+    })
+    .optional(),
   examType: z.enum(["Final", "Midterm", "Deferred", "Other"]).default("Final"),
   date: IsoDateSchema,
   startTime: ClockTimeSchema,
@@ -394,9 +504,7 @@ export const StudentProfileSchema = z.object({
   cumulativeGpa: z.number().min(0).max(12).optional(),
   gpaScale: z.number().positive().optional(),
   totalEarnedCredits: z.number().min(0).optional(),
-  registrationWindows: z
-    .array(z.object({ from: z.string(), beginTime: z.string() }))
-    .default([]),
+  registrationWindows: z.array(z.object({ from: z.string(), beginTime: z.string() })).default([]),
 });
 export type StudentProfile = z.infer<typeof StudentProfileSchema>;
 
@@ -588,7 +696,15 @@ export type Connection = z.infer<typeof ConnectionSchema>;
 
 export const SyncProgressEventSchema = z.object({
   platform: ConnectionProviderSchema.optional(),
-  phase: z.enum(["connecting", "discovering", "fetching", "reconciling", "done", "error", "needs_reauth"]),
+  phase: z.enum([
+    "connecting",
+    "discovering",
+    "fetching",
+    "reconciling",
+    "done",
+    "error",
+    "needs_reauth",
+  ]),
   message: z.string(),
   done: z.number().int().min(0),
   total: z.number().int().min(0),
@@ -600,11 +716,21 @@ export type SyncProgressEvent = z.infer<typeof SyncProgressEventSchema>;
 export const SemesterOriginSchema = z.enum(["demo", "real"]);
 export type SemesterOrigin = z.infer<typeof SemesterOriginSchema>;
 
+export const ArchivedTermSchema = z.object({
+  id: z.string().uuid(),
+  label: z.string(),
+  universityId: UniversityIdSchema,
+  archivedAt: z.string().datetime({ offset: true }),
+});
+export type ArchivedTerm = z.infer<typeof ArchivedTermSchema>;
+
 export const SemesterViewSchema = z.object({
   revision: z.number().int().min(0),
   origin: SemesterOriginSchema,
   universityId: UniversityIdSchema,
   termLabel: z.string(),
+  /** Absent for the live desk; set on a read-only historical snapshot. */
+  archivedTermId: z.string().uuid().optional(),
   courses: z.array(CourseSchema),
   assessments: z.array(AssessmentSchema),
   meetings: z.array(ClassMeetingSchema),

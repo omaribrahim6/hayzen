@@ -175,7 +175,9 @@ export function DictateButton(props: {
           <Mic className="size-4" />
         </button>
       </TooltipTrigger>
-      <TooltipPopup>{notice ?? (disabled && disabledReason ? disabledReason : "Dictate")}</TooltipPopup>
+      <TooltipPopup>
+        {notice ?? (disabled && disabledReason ? disabledReason : "Dictate")}
+      </TooltipPopup>
     </Tooltip>
   );
 }

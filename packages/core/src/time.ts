@@ -102,12 +102,24 @@ export function getLocalParts(instant: Date, tz = DEFAULT_TIMEZONE): LocalDateTi
   let weekdayRaw = "";
   for (const p of parts) {
     switch (p.type) {
-      case "year": year = p.value; break;
-      case "month": month = p.value; break;
-      case "day": day = p.value; break;
-      case "hour": rawHour = p.value; break;
-      case "minute": minute = p.value; break;
-      case "weekday": weekdayRaw = p.value; break;
+      case "year":
+        year = p.value;
+        break;
+      case "month":
+        month = p.value;
+        break;
+      case "day":
+        day = p.value;
+        break;
+      case "hour":
+        rawHour = p.value;
+        break;
+      case "minute":
+        minute = p.value;
+        break;
+      case "weekday":
+        weekdayRaw = p.value;
+        break;
     }
   }
   const hour = rawHour === "24" ? "00" : rawHour;

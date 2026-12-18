@@ -51,7 +51,12 @@ class MockBrowserWindow extends EventEmitter {
       setWindowOpenHandler: vi.fn(),
       executeJavaScript: vi.fn(async (script: string) => {
         if (script.includes("/d2l/api/versions/")) {
-          return { status: 200, data: [{ ProductCode: "lp", LatestVersion: "1.45" }], isJson: true, redirectedToSso: false };
+          return {
+            status: 200,
+            data: [{ ProductCode: "lp", LatestVersion: "1.45" }],
+            isJson: true,
+            redirectedToSso: false,
+          };
         }
         if (script.includes("/users/whoami")) {
           return { status: 200, data: { Identifier: "1" }, isJson: true, redirectedToSso: false };
@@ -115,7 +120,10 @@ const mockSession = {
 };
 
 vi.mock("electron", () => ({
-  app: { userAgentFallback: "Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 (KHTML, like Gecko) Electron/36.0.0 Safari/537.36" },
+  app: {
+    userAgentFallback:
+      "Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 (KHTML, like Gecko) Electron/36.0.0 Safari/537.36",
+  },
   BrowserWindow: MockBrowserWindow,
   session: {
     defaultSession: { setUserAgent: vi.fn() },
@@ -169,7 +177,13 @@ describe("createElectronBrightspaceBridge hidden window lifecycle", () => {
     onLoadURLHook = (win) => {
       queueMicrotask(() => {
         const url = "https://cufed.carleton.ca/adfs/ls/?wa=wsignout1.0";
-        win.webContents.emit("will-redirect", { preventDefault: () => prevented.push(url) }, url, false, true);
+        win.webContents.emit(
+          "will-redirect",
+          { preventDefault: () => prevented.push(url) },
+          url,
+          false,
+          true,
+        );
       });
     };
     const res = await bridge.fetchJson("carleton", "/d2l/api/versions/");
@@ -181,7 +195,9 @@ describe("createElectronBrightspaceBridge hidden window lifecycle", () => {
     const bridge = createElectronBrightspaceBridge(() => null);
     onLoadURLHook = (win) => queueMicrotask(() => win.webContents.emit("did-finish-load"));
     await bridge.fetchJson("carleton", "/d2l/api/versions/");
-    const scripts = createdWindows.flatMap((w) => w.webContents.executeJavaScript.mock.calls.map(([script]) => script));
+    const scripts = createdWindows.flatMap((w) =>
+      w.webContents.executeJavaScript.mock.calls.map(([script]) => script),
+    );
     const fetches = scripts.filter((script) => script.includes("await fetch("));
     expect(fetches.length).toBeGreaterThan(0);
     for (const script of fetches) expect(script).toMatch(/signal: AbortSignal\.timeout\(\d+\)/);
@@ -258,7 +274,8 @@ describe("createElectronBrightspaceBridge hidden window lifecycle", () => {
 describe("openSignInWindow load errors", () => {
   it("retries a reset SSO hop from a fresh sign-in, not the stale SAMLRequest URL, and suggests pausing a VPN", async () => {
     const bridge = createElectronBrightspaceBridge(() => null);
-    const staleSsoUrl = "https://cufed.carleton.ca/adfs/ls/?SAMLRequest=stale123&RelayState=%2fd2l%2fhome";
+    const staleSsoUrl =
+      "https://cufed.carleton.ca/adfs/ls/?SAMLRequest=stale123&RelayState=%2fd2l%2fhome";
     onLoadURLHook = (win, url) => {
       if (url.startsWith("data:")) return;
       queueMicrotask(() => {
@@ -272,12 +289,18 @@ describe("openSignInWindow load errors", () => {
       expect(w?.webContents.url.startsWith("data:text/html")).toBe(true);
       return w!;
     });
-    const html = decodeURIComponent(win.webContents.url.slice(win.webContents.url.indexOf(",") + 1));
+    const html = decodeURIComponent(
+      win.webContents.url.slice(win.webContents.url.indexOf(",") + 1),
+    );
 
-    expect(html).toContain('<a class="btn" href="https://brightspace.carleton.ca/d2l/home">Try again</a>');
+    expect(html).toContain(
+      '<a class="btn" href="https://brightspace.carleton.ca/d2l/home">Try again</a>',
+    );
     expect(html).not.toMatch(/href="[^"]*SAMLRequest/);
     expect(html).toContain("ERR_CONNECTION_RESET (-101)");
-    expect(html).toContain("https://cufed.carleton.ca/adfs/ls/?SAMLRequest=stale123&amp;RelayState=%2fd2l%2fhome");
+    expect(html).toContain(
+      "https://cufed.carleton.ca/adfs/ls/?SAMLRequest=stale123&amp;RelayState=%2fd2l%2fhome",
+    );
     expect(html).toMatch(/pause it or exclude Hayzen/);
     expect(html).toMatch(/personal VPN/);
 
@@ -290,18 +313,29 @@ describe("sign-in window title", () => {
   const base = "Sign in to Carleton — Hayzen";
 
   it("names the site the page is on, in ASCII", () => {
-    expect(signInWindowTitle(base, "https://login.microsoftonline.com/common/oauth2/authorize?client_id=x")).toBe(
-      `login.microsoftonline.com · ${base}`,
+    expect(
+      signInWindowTitle(
+        base,
+        "https://login.microsoftonline.com/common/oauth2/authorize?client_id=x",
+      ),
+    ).toBe(`login.microsoftonline.com · ${base}`);
+    expect(signInWindowTitle(base, "https://brightspace.carleton.ca:443/d2l/home")).toBe(
+      `brightspace.carleton.ca · ${base}`,
     );
-    expect(signInWindowTitle(base, "https://brightspace.carleton.ca:443/d2l/home")).toBe(`brightspace.carleton.ca · ${base}`);
     // A Cyrillic look-alike of "carleton.ca" shows up as punycode, not as the real name.
-    expect(signInWindowTitle(base, "https://c\u0430rleton.ca/login")).toBe(`xn--crleton-2fg.ca · ${base}`);
+    expect(signInWindowTitle(base, "https://c\u0430rleton.ca/login")).toBe(
+      `xn--crleton-2fg.ca · ${base}`,
+    );
   });
 
   it("flags plain http and leaves non-web pages alone", () => {
-    expect(signInWindowTitle(base, "http://login.example.edu/")).toBe(`Not secure: login.example.edu · ${base}`);
+    expect(signInWindowTitle(base, "http://login.example.edu/")).toBe(
+      `Not secure: login.example.edu · ${base}`,
+    );
     expect(signInWindowTitle(base, "about:blank")).toBe(base);
-    expect(signInWindowTitle(base, "data:text/html;charset=utf-8,%3Ch1%3Ehi%3C%2Fh1%3E")).toBe(base);
+    expect(signInWindowTitle(base, "data:text/html;charset=utf-8,%3Ch1%3Ehi%3C%2Fh1%3E")).toBe(
+      base,
+    );
     expect(signInWindowTitle(base, "")).toBe(base);
   });
 
@@ -384,7 +418,10 @@ describe("session cookie vault", () => {
     mockSession.cookies.get.mockImplementation(async () => [{ ...saved, session: true }]);
     const bridge = createElectronBrightspaceBridge(() => null, vault);
     await bridge.hasSessionCookies!("carleton");
-    const onChanged = mockSession.cookies.on.mock.calls[0]![1] as (e: unknown, c: { expirationDate?: number }) => void;
+    const onChanged = mockSession.cookies.on.mock.calls[0]![1] as (
+      e: unknown,
+      c: { expirationDate?: number },
+    ) => void;
 
     onChanged({}, { expirationDate: 2_000_000_000 });
     await vi.advanceTimersByTimeAsync(1_500);
@@ -409,7 +446,10 @@ describe("session cookie vault", () => {
     mockSession.cookies.get.mockImplementation(async () => [{ ...saved, session: true }]);
     const bridge = createElectronBrightspaceBridge(() => null, vault);
     await bridge.hasSessionCookies!("carleton");
-    const onChanged = mockSession.cookies.on.mock.calls[0]![1] as (e: unknown, c: { expirationDate?: number }) => void;
+    const onChanged = mockSession.cookies.on.mock.calls[0]![1] as (
+      e: unknown,
+      c: { expirationDate?: number },
+    ) => void;
 
     // A session cookie changed just before sign-out, arming the 1s debounce timer.
     onChanged({}, {});
@@ -431,7 +471,10 @@ describe("session cookie vault", () => {
     let resolveCookiesGet!: (cookies: unknown[]) => void;
     const bridge = createElectronBrightspaceBridge(() => null, vault);
     await bridge.hasSessionCookies!("carleton");
-    const onChanged = mockSession.cookies.on.mock.calls[0]![1] as (e: unknown, c: { expirationDate?: number }) => void;
+    const onChanged = mockSession.cookies.on.mock.calls[0]![1] as (
+      e: unknown,
+      c: { expirationDate?: number },
+    ) => void;
 
     // Next cookies.get() (inside the debounced save) hangs until after clearSession completes.
     mockSession.cookies.get.mockImplementationOnce(
@@ -461,13 +504,26 @@ describe("session cookie vault", () => {
     const vault = { load: vi.fn(() => []), save: vi.fn(), clear: vi.fn() };
     const bridge = createElectronBrightspaceBridge(() => null, vault);
     await bridge.hasSessionCookies!("carleton");
-    const onChanged = mockSession.cookies.on.mock.calls[0]![1] as (e: unknown, c: { expirationDate?: number }) => void;
+    const onChanged = mockSession.cookies.on.mock.calls[0]![1] as (
+      e: unknown,
+      c: { expirationDate?: number },
+    ) => void;
 
     let resolveFirst!: (cookies: unknown[]) => void;
     let resolveSecond!: (cookies: unknown[]) => void;
     mockSession.cookies.get
-      .mockImplementationOnce(() => new Promise((r) => { resolveFirst = r; }))
-      .mockImplementationOnce(() => new Promise((r) => { resolveSecond = r; }));
+      .mockImplementationOnce(
+        () =>
+          new Promise((r) => {
+            resolveFirst = r;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((r) => {
+            resolveSecond = r;
+          }),
+      );
 
     onChanged({}, {});
     await vi.advanceTimersByTimeAsync(1_000);

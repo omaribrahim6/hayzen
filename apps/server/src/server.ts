@@ -1,3 +1,4 @@
+import { watchPdfIndexes } from "./materials/pdf-reindex.js";
 import { Analytics } from "./analytics.js";
 import type { AiService, BrightspaceBridge, SecretStore, SemesterStore } from "./interfaces.js";
 import { createBrightspaceService } from "./brightspace/sync.js";
@@ -123,6 +124,7 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
     notifications,
   });
 
+  const stopPdfReindex = watchPdfIndexes(options.dataDir, store);
   return {
     ...rpc,
     store,
@@ -130,6 +132,7 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
       analytics.close();
       ai.close?.();
       notifications?.close();
+      await stopPdfReindex();
       await rpc.close();
       await store.close();
     },

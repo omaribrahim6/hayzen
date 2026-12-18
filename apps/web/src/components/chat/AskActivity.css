@@ -15,19 +15,33 @@
 }
 
 @keyframes ask-sweep {
-  0% { background-position: 100% 0; }
-  82%, 100% { background-position: 0% 0; }
+  0% {
+    background-position: 100% 0;
+  }
+  82%,
+  100% {
+    background-position: 0% 0;
+  }
 }
 
 @keyframes ask-breathe {
-  50% { transform: scale(0.8); opacity: 0.65; }
+  50% {
+    transform: scale(0.8);
+    opacity: 0.65;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) and (prefers-contrast: no-preference) {
   html:not([data-calm="true"], [data-contrast="more"]) {
     @supports (background-clip: text) {
       & .ask-sweep {
-        background: linear-gradient(105deg, var(--fg-muted) 36%, var(--fg) 48%, var(--brand-ink) 52%, var(--fg-muted) 64%);
+        background: linear-gradient(
+          105deg,
+          var(--fg-muted) 36%,
+          var(--fg) 48%,
+          var(--brand-ink) 52%,
+          var(--fg-muted) 64%
+        );
         background-size: 270% 100%;
         background-clip: text;
         color: transparent;

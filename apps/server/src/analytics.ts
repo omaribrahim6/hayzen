@@ -97,7 +97,10 @@ export class Analytics {
       this.identity = ids();
       try {
         const saved = JSON.parse(readFileSync(this.file, "utf8"));
-        if (saved.month === month && ["active", "carleton", "uottawa"].every((k) => typeof saved[k] === "string"))
+        if (
+          saved.month === month &&
+          ["active", "carleton", "uottawa"].every((k) => typeof saved[k] === "string")
+        )
           this.identity = saved;
       } catch {}
       try {
@@ -140,7 +143,7 @@ export class Analytics {
     this.errors++;
     const current = this.batches.get("runtime");
     if (current?.kind === "runtime") current.errors = this.errors;
-    else this.batches.set("runtime", {kind:"runtime", id:randomUUID(), errors:this.errors});
+    else this.batches.set("runtime", { kind: "runtime", id: randomUUID(), errors: this.errors });
   }
   campuses(origin: string, links: readonly Link[]) {
     if (!this.identity || origin !== "real") return;
@@ -157,9 +160,21 @@ export class Analytics {
     const r =
       old?.kind === "sync"
         ? old
-        : { kind: "sync" as const, id: randomUUID(), school: id, ok: 0, reauth: 0, failed: 0, ms: 0 };
+        : {
+            kind: "sync" as const,
+            id: randomUUID(),
+            school: id,
+            ok: 0,
+            reauth: 0,
+            failed: 0,
+            ms: 0,
+          };
     if (links.some((c) => c.state === "needs_reauth")) r.reauth++;
-    else if (!links.length || links.some((c) => c.state === "error") || !links.some((c) => c.state === "connected"))
+    else if (
+      !links.length ||
+      links.some((c) => c.state === "error") ||
+      !links.some((c) => c.state === "connected")
+    )
       r.failed++;
     else r.ok++;
     r.ms += Math.round(ms);

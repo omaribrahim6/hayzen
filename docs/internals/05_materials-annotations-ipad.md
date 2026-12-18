@@ -3,6 +3,7 @@
 This document specifies the architecture for Hayzen's unified **course materials, real-time dual-screen annotation, T3 Code-style Side View, universal drag-and-drop, and high-efficiency AI tool system**.
 
 All design decisions obey Hayzen's core invariants ([01 · Architecture](01_architecture.md)):
+
 1. **100% free & local-first** — Desktop (`hayzen-data/`) is the canonical store; zero mandatory cloud subscription.
 2. **One capability = one service method** — Desktop Web, iPadOS, AI tools, and local MCP share one RPC & persistence layer.
 3. **Code computes, AI interprets** — FSRS scheduling, BM25/FTS5 search, coordinate anchoring, and grade/study ROI math run deterministically in `@hayzen/core` and `apps/server`.
@@ -20,6 +21,7 @@ The sections below are the original plan. What shipped differs in these ways:
 - **Desk link:** `desk.update` / `desk.subscribe` replace Follow-Me `/cursors` polling. Each screen announces one or two panes (material, page, reading-line offset); the desktop Side View follows the iPad live and shows its left, right or both sides; the iPad can open what the desktop has open.
 - **Lasso → Ask Hayzen:** a lasso becomes a `selection` chat context item with the printed words inside it and a cropped JPEG of page plus ink (`apps/web/src/lib/lasso.ts`). Vision models get the picture for that turn only; it is never stored. Paired devices may call `chat.send` / `chat.cancel` for threads they started.
 - **Palm rejection (2026-12-07):** the web app can't use UIKit's, so `apps/web/src/ipad/palm.ts` does it: while the Pencil is down, hovering or lifted under a second ago, touches neither write, scroll nor zoom; when the Pencil lands, anything a just-landed hand scrolled is put back and a finger stroke in progress is dropped; two contacts or a palm-sized contact never write. The first Pencil use turns finger writing off. Thresholds (`PEN_GRACE_MS`, `PALM_LEAD_MS`, `PALM_RADIUS`) are first guesses awaiting tuning on a real iPad.
+- **Search (2026-12-17):** FTS5 picks up to 60 candidate pages; BM25 over their heading/paragraph passages (720 chars, never crossing a page) picks the best section, one hit per physical page, and an FTS5 hit whose match lies past the 12,000-character passage budget still surfaces. The AI `material_search` tool and companions use this keyword path only. **Search by meaning** (desktop Courses search, one click per query) embeds the query plus a 48-passage sample from at most 36 pages through loopback Ollama `nomic-embed-text:v1.5` and fuses that with keyword results by reciprocal rank. Nothing is persisted, so coverage is a sample, not the library; full coverage needs index-time embeddings. One request at a time, a 12 s timeout and a 2 MiB response cap; any failure falls back to keyword hits (`apps/server/src/materials/meaning-search.ts`).
 - **Not built yet:** lecture audio sync, AI margin notes on the iPad, OCR of handwriting into `ocrText`, deleting or reordering notebook pages.
 
 ## 1. The Dual-Screen Desk Experience (iPad + Desktop Together)
@@ -43,6 +45,7 @@ When a student sits at their desk studying or working on an assignment, **each s
 ```
 
 ### What belongs on the iPad (distraction-free creation & reading)
+
 - **Full-bleed 120Hz Apple Pencil canvas:** Zero sidebar chrome while writing—just a floating collapsible Apple Pencil toolbar (pen, semantic highlighters, eraser, lasso, voice record).
 - **Semantic Highlighters:** Colors carry meaning (`yellow` = key idea, `red` = confused / ask AI, `blue` = exam-likely, `green` = formula/definition).
 - **"Send to Desktop AI" Lasso Action:** Circle an equation, diagram, or paragraph with Apple Pencil → tap **Ask Hayzen** → immediately drops a cropped high-DPI PNG + page anchor + OCR text right into your Desktop chat composer (or answers in a slim slide-over drawer if you're away from your desk).
@@ -50,6 +53,7 @@ When a student sits at their desk studying or working on an assignment, **each s
 - **Time-Synced Lecture Audio:** Tap record in class; every Apple Pencil stroke and highlight stamps `audioOffsetMs` so tapping a messy line replays the exact 10 seconds of audio.
 
 ### What belongs on the Desktop (synthesis, multi-doc reference, AI orchestration)
+
 - **T3 Code-Style Resizable Right Panel (Side View):** A multi-tabbed split pane right beside Ask Hayzen (modeled on `RightPanelTabs` + `PreviewPanelShell`):
   - Open **multiple PDFs, notes, rubrics, flashcards, grade simulator, or Evidence sources** as sortable tabs.
   - **`● Live on iPad` + Follow-Me toggle:** Watch your Apple Pencil strokes and highlights appear in real time on the open Side View PDF. Turning a page on iPad turns the page on Desktop when Follow-Me is active.
@@ -66,6 +70,7 @@ When a student sits at their desk studying or working on an assignment, **each s
 ## 2. Ingestion, Storage & Serving
 
 ### Brightspace Content Sync (Two-Stage Lazy Pipeline)
+
 1. **Stage A — TOC Metadata (every Brightspace sync):**
    - Fetch `/d2l/api/le/{le}/{orgUnitId}/content/toc` (already within `ALLOWED_D2L_PATH`).
    - Upsert `materials` rows with `modulePath`, `title`, `mimeType`, `remoteTopicId`, `remoteModifiedAt`, `downloadState = 'metadata'`.
@@ -76,6 +81,7 @@ When a student sits at their desk studying or working on an assignment, **each s
    - Re-uploading an identical file is a zero-byte no-op; updated files create a new revision while preserving and re-anchoring existing annotations by quote/page similarity.
 
 ### Storage Layout & HTTP Byte-Range Server
+
 ```
 hayzen-data/
 ├── hayzen.db                 # SQLite (WAL, worker_threads, 4 MiB cache cap)
@@ -83,9 +89,11 @@ hayzen-data/
 ├── ink/<materialId>/pN.bin   # Compact PencilKit binary drawing payloads
 └── previews/<sha256>/pN.webp # On-demand rendered thumbnails & ink-composited crops
 ```
+
 - Serve blobs over authenticated HTTP byte-range endpoints (`GET /files/:sha256`, `Accept-Ranges: bytes`) so both Desktop PDF.js and iPad `PDFKit` page-stream 100+ MB textbooks with minimal RAM.
 
 ### SQLite Schema v3 Additions
+
 - `materials`: `id`, `course_id`, `source_kind` (`brightspace_content | local_import | lecture_note | audio`), `module_path`, `title`, `mime_type`, `sha256`, `byte_size`, `page_count`, `download_state`, `remote_topic_id`, `remote_modified_at`, `created_at`, `updated_at`.
 - `material_pages`: `material_id`, `page_number`, `width_pt`, `height_pt`, `text_content`, `word_boxes_json`, `indexed_at`.
 - `material_chunks_fts` (SQLite `FTS5` virtual table): `material_id`, `course_id`, `page_number`, `heading`, `content` (ranked with BM25; optional local embedding blob column for hybrid search).
@@ -120,6 +128,7 @@ Modeled directly on T3 Code's mobile architecture (`apps/mobile` + `PairingGrant
 To give the AI **45+ student tools** while keeping per-turn schema overhead under ~1,000 tokens (vital for local Ollama, Flash, and fast turn latency), Hayzen adopts two proven T3 Code mechanisms:
 
 ### A. Eager Core + Deferred Tool Exposure (`tool_search` + `tool_call`)
+
 - **Eager core tools (7 tools always declared upfront):**
   `get_today`, `search_workspace`, `get_active_context`, `get_course_overview`, `propose_change`, `tool_search`, `tool_call`.
 - **Deferred catalog (~40+ specialized tools across 8 domains):**
@@ -134,21 +143,32 @@ To give the AI **45+ student tools** while keeping per-turn schema overhead unde
 - **`tool_search` budget cap:** Returns at most 10 ranked tools and caps serialized schema bytes at `8,000` bytes so responses never truncate across providers.
 
 ### B. Advertised JSON Schema Compaction
+
 Before exposing tool schemas to any LLM provider or MCP client:
+
 - Strip `additionalProperties: true`, `MAX_SAFE_INTEGER`/`MIN_SAFE_INTEGER` bounds, and redundant nullable `anyOf` wrappers on optional fields.
 - Flatten tagged unions into a single object with a string `enum` discriminator.
 - Enforce string-only enums (Gemini compatibility) and 1-sentence tool/parameter descriptions.
 
 ### C. Progressive Disclosure & Clickable Citations
+
 - Citations extend cleanly from `[S:sourceId]` to `[M:materialId:p14]` and `[A:annotationId]`, all server-verified against tool results from that turn. Clicking `[M:materialId:p14]` opens the exact material at page 14 directly inside the Desktop Side View (or iPad canvas).
 
 ---
 
 ## 5. Phased Implementation Plan
 
-| Phase | Scope | Key Deliverables |
-| :--- | :--- | :--- |
+| Phase       | Scope                                        | Key Deliverables                                                                                                                                                                                                                                                                                                                 |
+| :---------- | :------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Phase 1** | Desktop Materials, Side View & Drag-and-Drop | SQLite v3 (`materials`, `material_pages`, `material_chunks_fts`, `annotation_ops`), Brightspace Content TOC + lazy blob fetch, HTTP byte-range file server, T3 Code-style resizable multi-tab **Side View**, built-in PDF viewer + highlight/note/SVG-ink overlay, universal OS & internal drag-and-drop into AI Composer chips. |
-| **Phase 2** | Deferred Tool Engine & Student Study Suite | `tool_search` + `tool_call` + JSON schema compactor in `apps/server/src/tools/`, progressive material reading + ink-composited PNG region rendering, FSRS flashcard engine in `@hayzen/core`, study ROI optimizer, cheat sheet / quiz tools. |
-| **Phase 3** | Device Pairing & Live Sync Protocol | QR pairing grants, paired device auth, incremental `annotation_ops` WebSocket sync (`sinceSeq`), active viewing cursor ("Follow iPad"), LAN mDNS advertisement. |
-| **Phase 4** | Native iPad / iOS Companion (`apps/mobile`) | Expo Dev Client modeled on `t3code-study/apps/mobile`, `expo-sqlite` offline store, Swift `hayzen-pdf-canvas` (`PDFView` + `PKCanvasView`), on-device Apple Vision `hayzen-ink-ocr`, time-synced lecture audio, split-view Ask Hayzen drawer. |
+| **Phase 2** | Deferred Tool Engine & Student Study Suite   | `tool_search` + `tool_call` + JSON schema compactor in `apps/server/src/tools/`, progressive material reading + ink-composited PNG region rendering, FSRS flashcard engine in `@hayzen/core`, study ROI optimizer, cheat sheet / quiz tools.                                                                                     |
+| **Phase 3** | Device Pairing & Live Sync Protocol          | QR pairing grants, paired device auth, incremental `annotation_ops` WebSocket sync (`sinceSeq`), active viewing cursor ("Follow iPad"), LAN mDNS advertisement.                                                                                                                                                                  |
+| **Phase 4** | Native iPad / iOS Companion (`apps/mobile`)  | Expo Dev Client modeled on `t3code-study/apps/mobile`, `expo-sqlite` offline store, Swift `hayzen-pdf-canvas` (`PDFView` + `PKCanvasView`), on-device Apple Vision `hayzen-ink-ocr`, time-synced lecture audio, split-view Ask Hayzen drawer.                                                                                    |
+
+## Page-accurate PDF indexing
+
+PDF import, Brightspace download, and the legacy-index upgrade use the same pinned Mozilla PDF.js parser as the viewer. A short-lived Node worker walks the document's page tree, reads its text streams (including ToUnicode maps and Forms), and preserves blank pages. Pages are physical page numbers, not printed folios. Image-only pages have no searchable text; this is not OCR. Password-protected, unreadable, or over-budget files can still be cached but never get fabricated searchable pages.
+
+Only one parser runs at once, with at most six active/queued requests, a 20 MiB document cap, 20-second execution timeout, 128 MiB V8 old-generation limit, and caps on pages and extracted text. The V8 setting is not a bound on process RSS. The worker loads data and bundled CMaps/fonts locally, never a document URL. Packaged Electron ships the worker and PDF assets outside the ASAR. Parsing and assets are not loaded at startup.
+
+A delayed pass through the real workspace upgrades old successfully cached PDFs one at a time from their immutable, hash-verified blobs. An origin/id/hash/version compare-and-swap replaces pages and FTS together without changing the original blob or annotation IDs. If a blob cannot be read, its previous index is left untouched for retry on a subsequent launch. No remote data, grades, or historical citations are rewritten.

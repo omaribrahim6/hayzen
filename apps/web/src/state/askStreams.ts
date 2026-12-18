@@ -1,4 +1,10 @@
-import type { ChatContextItem, ChatEvent, ChatMessage, RpcInput, ThreadId } from "@hayzen/contracts";
+import type {
+  ChatContextItem,
+  ChatEvent,
+  ChatMessage,
+  RpcInput,
+  ThreadId,
+} from "@hayzen/contracts";
 import { errorMessage, type RpcTransport } from "../rpc/client";
 
 export const STOPPED = "Stopped.";
@@ -24,7 +30,9 @@ interface Snapshot {
   readonly loadError: string | null;
 }
 
-type SendInput = Omit<RpcInput<"chat.send">, "threadId" | "contextItems"> & { contextItems?: ChatContextItem[] };
+type SendInput = Omit<RpcInput<"chat.send">, "threadId" | "contextItems"> & {
+  contextItems?: ChatContextItem[];
+};
 
 /**
  * A conversation owns its stream, not the route rendering it. Changing routes only
@@ -38,14 +46,19 @@ export class AskConversation {
   private stopTimer?: ReturnType<typeof setTimeout>;
   onReply: ((message: ChatMessage) => void) | undefined;
 
-  constructor(private readonly sessions: AskStreams, id: ThreadId | null) {
+  constructor(
+    private readonly sessions: AskStreams,
+    id: ThreadId | null,
+  ) {
     this.state = { threadId: id, messages: [], turn: null, loadingThread: !!id, loadError: null };
   }
 
   snapshot = () => this.state;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
+    return () => {
+      this.listeners.delete(listener);
+    };
   };
 
   private update(patch: Partial<Snapshot>) {
@@ -61,29 +74,38 @@ export class AskConversation {
     if (!this.state.messages.length && !turn) this.update({ loadingThread: true, loadError: null });
     try {
       const { messages } = await this.sessions.transport.call("chat.thread.get", { threadId });
-      if (revision === this.revision) this.update({ messages, loadingThread: false, loadError: null });
+      if (revision === this.revision)
+        this.update({ messages, loadingThread: false, loadError: null });
     } catch (err) {
-      if (revision === this.revision) this.update({ loadingThread: false, loadError: errorMessage(err) });
+      if (revision === this.revision)
+        this.update({ loadingThread: false, loadError: errorMessage(err) });
     }
   };
 
   updateMessage(message: ChatMessage) {
     if (!this.state.turn?.running) ++this.revision;
-    this.update({ messages: this.state.messages.map(m => m.id === message.id ? message : m) });
+    this.update({ messages: this.state.messages.map((m) => (m.id === message.id ? message : m)) });
   }
 
   send(input: SendInput, reloadThreads: () => void, recordAnswer: () => void): boolean {
     const { threadId, messages, turn, loadingThread } = this.state;
     if (turn?.running || loadingThread || !input.prompt.trim()) return false;
     const revision = ++this.revision;
-    const at = messages.findIndex(m => m.id === input.replaceFromMessageId);
+    const at = messages.findIndex((m) => m.id === input.replaceFromMessageId);
     const startedAt = Date.now();
     this.update({
       messages: at < 0 ? messages : messages.slice(0, at),
       loadError: null,
       turn: {
-        prompt: input.prompt, contextItems: input.contextItems ?? [], startedAt, running: true,
-        stopping: false, text: "", tools: [], proposed: [], error: null,
+        prompt: input.prompt,
+        contextItems: input.contextItems ?? [],
+        startedAt,
+        running: true,
+        stopping: false,
+        text: "",
+        tools: [],
+        proposed: [],
+        error: null,
       },
     });
     this.sessions.track(this);
@@ -96,9 +118,15 @@ export class AskConversation {
       if (answer) {
         // The authoritative user ID arrives in the history read below.
         const question: ChatMessage = {
-          id: `local_${startedAt}` as ChatMessage["id"], threadId: answer.threadId,
-          role: "user", content: input.prompt, createdAt: new Date(startedAt).toISOString(),
-          verifiedSourceIds: [], unverifiedClaims: false, toolCalls: [], proposedChangeIds: [],
+          id: `local_${startedAt}` as ChatMessage["id"],
+          threadId: answer.threadId,
+          role: "user",
+          content: input.prompt,
+          createdAt: new Date(startedAt).toISOString(),
+          verifiedSourceIds: [],
+          unverifiedClaims: false,
+          toolCalls: [],
+          proposedChangeIds: [],
           contextItems: input.contextItems ?? [],
         };
         this.update({ turn: null, messages: [...this.state.messages, question, answer] });
@@ -114,7 +142,11 @@ export class AskConversation {
     const onEvent = (event: ChatEvent) => {
       const current = this.state.turn;
       if (revision !== this.revision || !current?.running) return;
-      if (!this.state.threadId && !event.threadId.startsWith("thr_unsaved_") && event.threadId !== "unknown") {
+      if (
+        !this.state.threadId &&
+        !event.threadId.startsWith("thr_unsaved_") &&
+        event.threadId !== "unknown"
+      ) {
         this.update({ threadId: event.threadId });
         reloadThreads();
       }
@@ -123,13 +155,30 @@ export class AskConversation {
           this.update({ turn: { ...current, text: current.text + event.delta } });
           break;
         case "tool-call":
-          this.update({ turn: { ...current, tools: [...current.tools, { id: event.toolCallId, name: event.name, summary: null }] } });
+          this.update({
+            turn: {
+              ...current,
+              tools: [...current.tools, { id: event.toolCallId, name: event.name, summary: null }],
+            },
+          });
           break;
         case "tool-result":
-          this.update({ turn: { ...current, tools: current.tools.map(t => t.id === event.toolCallId ? { ...t, summary: event.summary } : t) } });
+          this.update({
+            turn: {
+              ...current,
+              tools: current.tools.map((t) =>
+                t.id === event.toolCallId ? { ...t, summary: event.summary } : t,
+              ),
+            },
+          });
           break;
         case "change-proposed":
-          this.update({ turn: { ...current, proposed: [...current.proposed, { changeId: event.changeId, summary: event.summary }] } });
+          this.update({
+            turn: {
+              ...current,
+              proposed: [...current.proposed, { changeId: event.changeId, summary: event.summary }],
+            },
+          });
           break;
         case "error":
           finish(event.message);
@@ -140,11 +189,15 @@ export class AskConversation {
       }
     };
 
-    const cancel = this.sessions.transport.stream("chat.send", { ...input, ...(threadId ? { threadId } : {}) }, {
-      onEvent,
-      onEnd: () => finish("The response ended unexpectedly. Try again."),
-      onError: err => finish(errorMessage(err)),
-    });
+    const cancel = this.sessions.transport.stream(
+      "chat.send",
+      { ...input, ...(threadId ? { threadId } : {}) },
+      {
+        onEvent,
+        onEnd: () => finish("The response ended unexpectedly. Try again."),
+        onError: (err) => finish(errorMessage(err)),
+      },
+    );
     // Offline transports can report an error synchronously.
     if (revision === this.revision && this.state.turn?.running) this.cancel = cancel;
     return true;
@@ -157,16 +210,18 @@ export class AskConversation {
     const detach = () => {
       if (revision !== this.revision || !this.state.turn?.running) return;
       this.dispose();
-      this.update({ turn: { ...this.state.turn, running: false, stopping: false, error: STOPPED } });
+      this.update({
+        turn: { ...this.state.turn, running: false, stopping: false, error: STOPPED },
+      });
       void this.load();
     };
     if (!threadId) return detach();
     this.update({ turn: { ...turn, stopping: true } });
     this.stopTimer = setTimeout(detach, STOP_GRACE_MS);
     // Keep listening until the partial answer comes back saved.
-    void this.sessions.transport.call("chat.cancel", { threadId }).then(
-      result => { if (!result.cancelled) detach(); }, detach,
-    );
+    void this.sessions.transport.call("chat.cancel", { threadId }).then((result) => {
+      if (!result.cancelled) detach();
+    }, detach);
   }
 
   dispose() {

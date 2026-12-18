@@ -25,7 +25,15 @@ import {
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import { Kbd, KbdGroup } from "~/components/ui/kbd";
-import { CONNECTION_WORD, lastSyncAt, overallState, PROVIDER_LABEL, PROVIDER_ORDER, connectionOf, stateDot } from "~/lib/connections";
+import {
+  CONNECTION_WORD,
+  lastSyncAt,
+  overallState,
+  PROVIDER_LABEL,
+  PROVIDER_ORDER,
+  connectionOf,
+  stateDot,
+} from "~/lib/connections";
 import { COURSE_COLOR, cx, relativeTime } from "~/lib/format";
 import { modeOf } from "~/lib/modes";
 import { primaryUpdateAction, shouldShowUpdatePill } from "~/lib/updates";
@@ -35,12 +43,18 @@ import { useHayzen, useNow, useSyncProgress, useUi } from "~/state/store";
 import { MOD_KEY } from "./bits";
 import { HayzenMark } from "./HayzenMark";
 
-const StudyLibrary = lazy(() => import("./sideview/SideView").then((m) => ({ default: m.StudyLibrary })));
+const StudyLibrary = lazy(() =>
+  import("./sideview/SideView").then((m) => ({ default: m.StudyLibrary })),
+);
 
 type NavPath = "/" | "/calendar" | "/inbox";
 
 /** Plan's pages above the course list. Courses and the record have their own groups. */
-export const NAV: ReadonlyArray<{ readonly to: NavPath; readonly label: string; readonly icon: ReactNode }> = [
+export const NAV: ReadonlyArray<{
+  readonly to: NavPath;
+  readonly label: string;
+  readonly icon: ReactNode;
+}> = [
   { to: "/", label: "Today", icon: <Sun /> },
   { to: "/calendar", label: "Calendar", icon: <CalendarClock /> },
   { to: "/inbox", label: "Inbox", icon: <Inbox /> },
@@ -63,13 +77,17 @@ function InboxBadge() {
   const count = semester?.changes.filter((c) => c.status === "pending").length ?? 0;
   if (count === 0) return null;
   return (
-    <span className="ml-auto inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary px-1.5 text-2xs font-semibold tabular-nums text-primary-foreground" aria-label={`${count} pending`}>
+    <span
+      className="ml-auto inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary px-1.5 text-2xs font-semibold tabular-nums text-primary-foreground"
+      aria-label={`${count} pending`}
+    >
       {count}
     </span>
   );
 }
 
-const BUCKET_LABEL = "px-(--sidebar-row-content-inset) pb-0.5 text-2xs font-medium text-sidebar-muted-foreground/60";
+const BUCKET_LABEL =
+  "px-(--sidebar-row-content-inset) pb-0.5 text-2xs font-medium text-sidebar-muted-foreground/60";
 const FILTER_MIN_THREADS = 6;
 const DAY_MS = 86_400_000;
 
@@ -82,7 +100,10 @@ const BUCKET_ORDER: ReadonlyArray<{ readonly key: BucketKey; readonly label: str
 ];
 
 /** Recency buckets on the student's local calendar; empty buckets are dropped. */
-function bucketThreads<T extends { readonly updatedAt: string }>(threads: ReadonlyArray<T>, now: Date) {
+function bucketThreads<T extends { readonly updatedAt: string }>(
+  threads: ReadonlyArray<T>,
+  now: Date,
+) {
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const keyOf = (iso: string): BucketKey => {
     const t = Date.parse(iso);
@@ -116,7 +137,8 @@ function ThreadList() {
   const now = useNow();
   const navigate = useNavigate();
   const location = useRouterState({ select: (s) => s.location });
-  const activeThread = location.pathname === "/ask" ? (location.search as { thread?: string }).thread : undefined;
+  const activeThread =
+    location.pathname === "/ask" ? (location.search as { thread?: string }).thread : undefined;
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   // null = follow the default (collapse a long Older bucket when newer chats exist).
@@ -150,10 +172,16 @@ function ThreadList() {
   const showFilter = threads.length >= FILTER_MIN_THREADS;
   const q = showFilter ? query.trim().toLowerCase() : "";
   const filtering = q.length > 0;
-  const visible = filtering ? threads.filter((t) => (t.title || "Untitled thread").toLowerCase().includes(q)) : threads;
+  const visible = filtering
+    ? threads.filter((t) => (t.title || "Untitled thread").toLowerCase().includes(q))
+    : threads;
   const pinned = visible.filter((t) => Boolean(t.pinnedAt));
   const unpinned = visible.filter((t) => !t.pinnedAt);
-  const buckets: ReadonlyArray<{ readonly key: "pinned" | BucketKey; readonly label: string; readonly threads: ReadonlyArray<(typeof threads)[number]> }> = [
+  const buckets: ReadonlyArray<{
+    readonly key: "pinned" | BucketKey;
+    readonly label: string;
+    readonly threads: ReadonlyArray<(typeof threads)[number]>;
+  }> = [
     ...(pinned.length > 0 ? [{ key: "pinned" as const, label: "Pinned", threads: pinned }] : []),
     ...bucketThreads(unpinned, now),
   ];
@@ -194,7 +222,10 @@ function ThreadList() {
                 e.currentTarget.blur();
               }
             }}
-            className={cx(ROW, "w-full bg-sidebar-control-surface font-normal outline-none ring-1 ring-ring")}
+            className={cx(
+              ROW,
+              "w-full bg-sidebar-control-surface font-normal outline-none ring-1 ring-ring",
+            )}
           />
         </li>
       );
@@ -211,13 +242,22 @@ function ThreadList() {
             e.preventDefault();
             setEditing(t.id);
           }}
-          className={cx(ROW, "pr-14 font-normal group-hover/thread:pr-20 group-focus-within/thread:pr-20", active && ROW_ACTIVE)}
+          className={cx(
+            ROW,
+            "pr-14 font-normal group-hover/thread:pr-20 group-focus-within/thread:pr-20",
+            active && ROW_ACTIVE,
+          )}
           title={t.title}
         >
           <span className="min-w-0 flex-1">
             <span className="block truncate">{t.title || "Untitled thread"}</span>
           </span>
-          <span className={cx("flex-none text-2xs tabular-nums text-sidebar-muted-foreground/60 group-hover/thread:opacity-0 group-focus-within/thread:opacity-0", armed && "opacity-0")}>
+          <span
+            className={cx(
+              "flex-none text-2xs tabular-nums text-sidebar-muted-foreground/60 group-hover/thread:opacity-0 group-focus-within/thread:opacity-0",
+              armed && "opacity-0",
+            )}
+          >
             {relativeTime(t.updatedAt, now).replace(" ago", "")}
           </span>
         </Link>
@@ -252,12 +292,16 @@ function ThreadList() {
           )}
           <button
             type="button"
-            aria-label={armed ? `Confirm deleting thread "${t.title}"` : `Delete thread "${t.title}"`}
+            aria-label={
+              armed ? `Confirm deleting thread "${t.title}"` : `Delete thread "${t.title}"`
+            }
             title={armed ? "Click again to delete" : "Delete thread"}
             onClick={() => (armed ? void remove(t.id) : setArmedDelete(t.id))}
             className={cx(
               "flex h-6 cursor-pointer items-center justify-center gap-1 rounded-md hover:bg-accent",
-              armed ? "bg-bad-soft px-1.5 text-2xs font-medium text-bad" : "w-6 text-muted-foreground hover:text-destructive-foreground",
+              armed
+                ? "bg-bad-soft px-1.5 text-2xs font-medium text-bad"
+                : "w-6 text-muted-foreground hover:text-destructive-foreground",
             )}
           >
             <Trash2 className="size-3.5" />
@@ -272,11 +316,18 @@ function ThreadList() {
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center justify-between pb-1 pt-4 pr-(--sidebar-row-content-inset)">
         <span className={GROUP_LABEL}>Threads</span>
-        {threads.length > 0 && <span className="text-2xs tabular-nums text-sidebar-muted-foreground/70">{filtering ? `${visible.length}/${threads.length}` : threads.length}</span>}
+        {threads.length > 0 && (
+          <span className="text-2xs tabular-nums text-sidebar-muted-foreground/70">
+            {filtering ? `${visible.length}/${threads.length}` : threads.length}
+          </span>
+        )}
       </div>
       {showFilter && (
         <div className="relative mb-1 flex-none">
-          <Search aria-hidden className="pointer-events-none absolute left-2 top-1/2 size-3 -translate-y-1/2 text-sidebar-muted-foreground/60" />
+          <Search
+            aria-hidden
+            className="pointer-events-none absolute left-2 top-1/2 size-3 -translate-y-1/2 text-sidebar-muted-foreground/60"
+          />
           <input
             type="search"
             data-sidebar-filter="true"
@@ -308,9 +359,15 @@ function ThreadList() {
         </div>
       )}
       <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-2">
-        {threads.length === 0 && <p className="px-(--sidebar-row-content-inset) py-1.5 text-xs text-sidebar-muted-foreground/70">Conversations with Hayzen appear here.</p>}
+        {threads.length === 0 && (
+          <p className="px-(--sidebar-row-content-inset) py-1.5 text-xs text-sidebar-muted-foreground/70">
+            Conversations with Hayzen appear here.
+          </p>
+        )}
         {filtering && visible.length === 0 && (
-          <p className="px-(--sidebar-row-content-inset) py-1.5 text-xs text-sidebar-muted-foreground/70">No chats match “{query.trim()}”.</p>
+          <p className="px-(--sidebar-row-content-inset) py-1.5 text-xs text-sidebar-muted-foreground/70">
+            No chats match “{query.trim()}”.
+          </p>
         )}
         {buckets.map((b) => {
           const collapsible = b.key === "older" && hasNewer && !filtering;
@@ -322,9 +379,15 @@ function ThreadList() {
                   type="button"
                   aria-expanded={open}
                   onClick={() => setOlderOpenPref(!open)}
-                  className={cx(BUCKET_LABEL, "flex w-full cursor-pointer items-center gap-1 rounded-md hover:text-sidebar-foreground")}
+                  className={cx(
+                    BUCKET_LABEL,
+                    "flex w-full cursor-pointer items-center gap-1 rounded-md hover:text-sidebar-foreground",
+                  )}
                 >
-                  <ChevronRight aria-hidden className={cx("size-3 transition-transform", open && "rotate-90")} />
+                  <ChevronRight
+                    aria-hidden
+                    className={cx("size-3 transition-transform", open && "rotate-90")}
+                  />
                   {b.label}
                   <span className="ml-auto tabular-nums">{b.threads.length}</span>
                 </button>
@@ -336,7 +399,11 @@ function ThreadList() {
           );
         })}
       </div>
-      {error &&<p className="mx-2 mb-2 rounded-md bg-error-surface px-2 py-1 text-xs text-destructive-foreground">{error}</p>}
+      {error && (
+        <p className="mx-2 mb-2 rounded-md bg-error-surface px-2 py-1 text-xs text-destructive-foreground">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
@@ -357,7 +424,8 @@ function UpdatePill() {
 
   let label: string;
   if (downloading) label = `Downloading update… ${pct}%`;
-  else if (state.status === "downloaded") label = state.errorContext === "install" ? "Retry update" : "Restart to update";
+  else if (state.status === "downloaded")
+    label = state.errorContext === "install" ? "Retry update" : "Restart to update";
   else if (failed) label = "Download failed · Retry";
   else label = "Update available";
 
@@ -367,7 +435,11 @@ function UpdatePill() {
       disabled={downloading || blockedBySync || action === "none"}
       onClick={() => void run(action)}
       // The version lives in the tooltip: prerelease versions are long enough to truncate the action label.
-      title={blockedBySync ? "Finish syncing first" : (error ?? state.message ?? (version ? `Hayzen ${version}` : undefined))}
+      title={
+        blockedBySync
+          ? "Finish syncing first"
+          : (error ?? state.message ?? (version ? `Hayzen ${version}` : undefined))
+      }
       className={cx(
         "relative flex w-full cursor-pointer items-center gap-2 overflow-hidden rounded-lg px-2.5 py-1.5 text-left text-xs font-medium ring-1 transition-colors disabled:cursor-default [&>svg]:size-3.5 [&>svg]:shrink-0",
         failed
@@ -379,7 +451,10 @@ function UpdatePill() {
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {downloading && (
         <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 bg-primary/15">
-          <span className="block h-full bg-primary transition-[width] duration-300" style={{ width: `${pct}%` }} />
+          <span
+            className="block h-full bg-primary transition-[width] duration-300"
+            style={{ width: `${pct}%` }}
+          />
         </span>
       )}
     </button>
@@ -396,13 +471,22 @@ export function SyncStatus() {
   const connections = semester?.connections;
   const state = syncing ? "syncing" : overallState(connections);
   const last = lastSyncAt(connections);
-  const progress = state === "syncing" && syncProgress && syncProgress.total > 0 ? `${syncProgress.done}/${syncProgress.total}` : null;
+  const progress =
+    state === "syncing" && syncProgress && syncProgress.total > 0
+      ? `${syncProgress.done}/${syncProgress.total}`
+      : null;
   // Nothing can sync until the student signs in, so offer the sign-in rather than a Sync button that can only fail.
-  const needsSignIn = mode === "live" && !syncing && (state === "disconnected" || state === "needs_reauth" || state === "waiting_for_signin");
+  const needsSignIn =
+    mode === "live" &&
+    !syncing &&
+    (state === "disconnected" || state === "needs_reauth" || state === "waiting_for_signin");
 
   if (mode === "offline") {
     return (
-      <span className="flex flex-none items-center gap-1.5 text-xs text-muted-foreground" title="No Hayzen server running. Demo data only; nothing is saved.">
+      <span
+        className="flex flex-none items-center gap-1.5 text-xs text-muted-foreground"
+        title="No Hayzen server running. Demo data only; nothing is saved."
+      >
         <WifiOff className="size-3.5" /> Offline preview
       </span>
     );
@@ -413,7 +497,8 @@ export function SyncStatus() {
         size="xs"
         className="flex-none"
         onClick={() => {
-          if (state === "needs_reauth") void signInAndSync(uni.id).catch(() => setConnectOpen(true));
+          if (state === "needs_reauth")
+            void signInAndSync(uni.id).catch(() => setConnectOpen(true));
           else setConnectOpen(true);
         }}
       >
@@ -427,7 +512,8 @@ export function SyncStatus() {
   if (state === "syncing") line = progress ? `Syncing ${progress}` : "Syncing…";
   else if (state === "waiting_for_signin") line = "Waiting for sign-in…";
   else if (state === "error") line = "Sync problem";
-  else if (lastSync && !lastSync.ok && now.getTime() - lastSync.at < 120_000) line = "Sync incomplete";
+  else if (lastSync && !lastSync.ok && now.getTime() - lastSync.at < 120_000)
+    line = "Sync incomplete";
   else if (last) line = `Synced ${relativeTime(last, now)}`;
   else line = CONNECTION_WORD[state];
 
@@ -469,13 +555,22 @@ function SidebarFooter() {
     <div className="flex flex-col gap-2 px-(--sidebar-content-inset) pt-1 pb-(--sidebar-content-inset)">
       <UpdatePill />
       {mode === "live" && status.kind !== "open" && (
-        <div className="rounded-lg bg-warning-surface px-2.5 py-1.5 text-xs leading-snug text-warning-foreground" role="status">
+        <div
+          className="rounded-lg bg-warning-surface px-2.5 py-1.5 text-xs leading-snug text-warning-foreground"
+          role="status"
+        >
           <span className="flex items-center gap-1.5 font-medium">
             <span className="size-1.5 animate-pulse rounded-full bg-warning" />
-            {status.kind === "reconnecting" || status.kind === "connecting" ? "Reconnecting…" : "Can't reach Hayzen"}
+            {status.kind === "reconnecting" || status.kind === "connecting"
+              ? "Reconnecting…"
+              : "Can't reach Hayzen"}
           </span>
           Showing your last loaded copy.{" "}
-          <button type="button" className="cursor-pointer font-semibold underline underline-offset-2" onClick={retry}>
+          <button
+            type="button"
+            className="cursor-pointer font-semibold underline underline-offset-2"
+            onClick={retry}
+          >
             Retry
           </button>
         </div>
@@ -494,7 +589,10 @@ function SidebarFooter() {
 }
 
 /** The nearest deadline that should show on a course's tab, as a word. Nothing past tomorrow. */
-function useCourseDue(): ReadonlyMap<string, { readonly word: string; readonly tone: "brick" | "amber" }> {
+function useCourseDue(): ReadonlyMap<
+  string,
+  { readonly word: string; readonly tone: "brick" | "amber" }
+> {
   const { semester, settings } = useHayzen();
   const now = useNow();
   const tz = settings?.timezone ?? "America/Toronto";
@@ -506,7 +604,8 @@ function useCourseDue(): ReadonlyMap<string, { readonly word: string; readonly t
       if (!id || out.has(id)) continue;
       if (a.status === "overdue") out.set(id, { word: "overdue", tone: "brick" });
       else if (a.status === "due_today") out.set(id, { word: "today", tone: "brick" });
-      else if (a.status === "due_soon" && a.daysUntil === 1) out.set(id, { word: "tomorrow", tone: "amber" });
+      else if (a.status === "due_soon" && a.daysUntil === 1)
+        out.set(id, { word: "tomorrow", tone: "amber" });
     }
     return out;
   }, [semester, now, tz]);
@@ -543,15 +642,22 @@ function PlanNav() {
         to="/courses"
         activeOptions={{ exact: true }}
         onClick={() => closeOnNarrow(setSidebarOpen)}
-        className={cx(GROUP_LABEL, "mt-4 mb-1 flex items-center rounded-md py-0.5 hover:text-sidebar-foreground")}
+        className={cx(
+          GROUP_LABEL,
+          "mt-4 mb-1 flex items-center rounded-md py-0.5 hover:text-sidebar-foreground",
+        )}
         activeProps={{ className: "text-sidebar-foreground", "aria-current": "page" }}
         title="All courses and grades"
       >
         Courses
-        <span className="ml-auto text-2xs font-normal folder:normal-case folder:tracking-normal">All grades</span>
+        <span className="ml-auto text-2xs font-normal folder:normal-case folder:tracking-normal">
+          All grades
+        </span>
       </Link>
       {courses.length === 0 ? (
-        <p className="px-(--sidebar-row-content-inset) py-1 text-xs text-sidebar-muted-foreground/70">Courses appear here after your first sync.</p>
+        <p className="px-(--sidebar-row-content-inset) py-1 text-xs text-sidebar-muted-foreground/70">
+          Courses appear here after your first sync.
+        </p>
       ) : (
         <ul className="flex flex-col gap-0.5">
           {courses.map((c) => {
@@ -566,13 +672,26 @@ function PlanNav() {
                   activeProps={{ className: ROW_ACTIVE, "aria-current": "page" }}
                   title={c.name}
                 >
-                  <span aria-hidden className={cx("mt-0.5 h-7 w-[3px] flex-none rounded-full", COURSE_COLOR[c.color].bar)} />
+                  <span
+                    aria-hidden
+                    className={cx(
+                      "mt-0.5 h-7 w-[3px] flex-none rounded-full",
+                      COURSE_COLOR[c.color].bar,
+                    )}
+                  />
                   <span className="min-w-0 flex-1 leading-tight">
-                    <span className="block truncate font-mono text-[0.8125rem] font-medium text-sidebar-foreground">{c.code}</span>
+                    <span className="block truncate font-mono text-[0.8125rem] font-medium text-sidebar-foreground">
+                      {c.code}
+                    </span>
                     <span className="block truncate text-xs font-normal">{c.name}</span>
                   </span>
                   {d && (
-                    <span className={cx("mt-0.5 flex-none rounded px-1 text-2xs font-semibold folder:bg-transparent folder:px-0 folder:font-medium", d.tone === "brick" ? "bg-bad-soft text-bad" : "bg-warn-soft text-warn")}>
+                    <span
+                      className={cx(
+                        "mt-0.5 flex-none rounded px-1 text-2xs font-semibold folder:bg-transparent folder:px-0 folder:font-medium",
+                        d.tone === "brick" ? "bg-bad-soft text-bad" : "bg-warn-soft text-warn",
+                      )}
+                    >
                       {d.word}
                     </span>
                   )}
@@ -592,7 +711,9 @@ function PlanNav() {
       >
         <GraduationCap />
         Record
-        <span className="ml-auto text-2xs font-normal text-sidebar-muted-foreground/70">Degree, CGPA</span>
+        <span className="ml-auto text-2xs font-normal text-sidebar-muted-foreground/70">
+          Degree, CGPA
+        </span>
       </Link>
     </div>
   );
@@ -636,7 +757,11 @@ export function Sidebar() {
   return (
     <>
       {sidebarOpen && (
-        <div className="fixed inset-0 z-30 bg-black/40 md:hidden" aria-hidden onClick={() => setSidebarOpen(false)} />
+        <div
+          className="fixed inset-0 z-30 bg-black/40 md:hidden"
+          aria-hidden
+          onClick={() => setSidebarOpen(false)}
+        />
       )}
       <nav
         aria-label="Main"
@@ -649,8 +774,17 @@ export function Sidebar() {
       >
         <div className="drag-region flex h-(--titlebar-h) flex-none items-center gap-2 pl-(--titlebar-pad-left) pr-3">
           <HayzenMark className="h-[18px] w-5 text-sidebar-foreground folder:h-[22px] folder:w-[26px]" />
-          <span className="text-sm font-semibold tracking-tight folder:font-display folder:font-bold folder:tracking-normal folder:text-[1.25rem] folder:leading-none">Hayzen</span>
-          <Button size="icon-sm" variant="ghost" className="ml-auto" onClick={() => setSidebarOpen(false)} aria-label="Collapse sidebar" title={`Collapse sidebar (${MOD_KEY}+B)`}>
+          <span className="text-sm font-semibold tracking-tight folder:font-display folder:font-bold folder:tracking-normal folder:text-[1.25rem] folder:leading-none">
+            Hayzen
+          </span>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            className="ml-auto"
+            onClick={() => setSidebarOpen(false)}
+            aria-label="Collapse sidebar"
+            title={`Collapse sidebar (${MOD_KEY}+B)`}
+          >
             <PanelLeftClose />
           </Button>
         </div>

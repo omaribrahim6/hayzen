@@ -47,16 +47,26 @@ export function Privacy({ notice = false }: { readonly notice?: boolean }) {
           <label htmlFor="share-usage" className="mb-1 block text-sm font-medium text-foreground">
             Share usage statistics
           </label>
-          Help prioritize university support and improve performance. Sends your synced university, app version and
-          OS family, AI provider, known model, reasoning setting, token and image counts, timings and error
-          counts. Monthly random IDs count installations. No messages, files or grades.{" "}
-          <a className="underline" href="https://analytics.hayzen.ca/privacy" target="_blank" rel="noreferrer">
+          Help prioritize university support and improve performance. Sends your synced university,
+          app version and OS family, AI provider, known model, reasoning setting, token and image
+          counts, timings and error counts. Monthly random IDs count installations. No messages,
+          files or grades.{" "}
+          <a
+            className="underline"
+            href="https://analytics.hayzen.ca/privacy"
+            target="_blank"
+            rel="noreferrer"
+          >
             Privacy policy
           </a>
           {first && available && (
-            <p className="mt-1">Nothing is sent until you continue. Change this anytime in Settings → Privacy.</p>
+            <p className="mt-1">
+              Nothing is sent until you continue. Change this anytime in Settings → Privacy.
+            </p>
           )}
-          {available === false && <p className="mt-1">Reporting is disabled in this environment.</p>}
+          {available === false && (
+            <p className="mt-1">Reporting is disabled in this environment.</p>
+          )}
           {error && <p role="alert">Could not load or save usage sharing. Please try again.</p>}
         </div>
         <Switch
@@ -80,7 +90,9 @@ export function Privacy({ notice = false }: { readonly notice?: boolean }) {
               try {
                 const snapshot = await transport.call("analytics.preview", {});
                 setPending(
-                  snapshot.pending.length ? JSON.stringify(snapshot.pending, null, 2) : "No reports queued.",
+                  snapshot.pending.length
+                    ? JSON.stringify(snapshot.pending, null, 2)
+                    : "No reports queued.",
                 );
               } catch {
                 setError(true);
@@ -90,7 +102,9 @@ export function Privacy({ notice = false }: { readonly notice?: boolean }) {
             {pending ? "Refresh queued reports" : "View queued reports"}
           </Button>
           {pending && (
-            <pre className="mt-2 max-h-60 overflow-auto rounded border border-border p-3 text-xs">{pending}</pre>
+            <pre className="mt-2 max-h-60 overflow-auto rounded border border-border p-3 text-xs">
+              {pending}
+            </pre>
           )}
         </div>
       )}

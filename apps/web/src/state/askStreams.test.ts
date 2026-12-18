@@ -6,18 +6,34 @@ import { askStreams, STOPPED } from "./askStreams";
 const A = "thr_a" as ThreadId;
 const B = "thr_b" as ThreadId;
 
-function message(threadId: ThreadId, content: string, role: ChatMessage["role"] = "assistant"): ChatMessage {
+function message(
+  threadId: ThreadId,
+  content: string,
+  role: ChatMessage["role"] = "assistant",
+): ChatMessage {
   return {
-    id: `msg_${threadId}_${role}` as ChatMessage["id"], threadId, role, content,
-    contextItems: [], toolCalls: [], proposedChangeIds: [], verifiedSourceIds: [],
-    unverifiedClaims: false, createdAt: "2026-01-01T00:00:00Z",
+    id: `msg_${threadId}_${role}` as ChatMessage["id"],
+    threadId,
+    role,
+    content,
+    contextItems: [],
+    toolCalls: [],
+    proposedChangeIds: [],
+    verifiedSourceIds: [],
+    unverifiedClaims: false,
+    createdAt: "2026-01-01T00:00:00Z",
   };
 }
 
 function harness() {
-  const requests: { input: RpcInput<"chat.send">; events: StreamHandlers<"chat.send">; cancel: () => void }[] = [];
+  const requests: {
+    input: RpcInput<"chat.send">;
+    events: StreamHandlers<"chat.send">;
+    cancel: () => void;
+  }[] = [];
   const call = vi.fn(async (method: string, _input: unknown): Promise<unknown> =>
-    method === "chat.cancel" ? { cancelled: true } : { messages: [] });
+    method === "chat.cancel" ? { cancelled: true } : { messages: [] },
+  );
   const transport = {
     call,
     stream(_method: string, input: RpcInput<"chat.send">, events: StreamHandlers<"chat.send">) {
@@ -34,9 +50,13 @@ function harness() {
     store.select(view, nonce);
     return view;
   };
-  const delta = (index: number, threadId: ThreadId, text: string) => requests[index]!.events.onEvent({
-    type: "text-delta", threadId, messageId: message(threadId, text).id, delta: text,
-  });
+  const delta = (index: number, threadId: ThreadId, text: string) =>
+    requests[index]!.events.onEvent({
+      type: "text-delta",
+      threadId,
+      messageId: message(threadId, text).id,
+      delta: text,
+    });
   return { requests, call, transport, store, open, delta, reload, record };
 }
 
@@ -46,12 +66,28 @@ describe("Ask stream ownership", () => {
     const first = open(null);
     const listener = vi.fn();
     const leave = first.subscribe(listener);
-    first.send({ prompt: "Explain this", contextItems: [{ kind: "course", id: "c", label: "Course" }] }, reload, record);
+    first.send(
+      { prompt: "Explain this", contextItems: [{ kind: "course", id: "c", label: "Course" }] },
+      reload,
+      record,
+    );
     leave();
     expect(open(null)).toBe(first);
     const events = requests[0]!.events;
-    events.onEvent({ type: "tool-call", threadId: A, toolCallId: "t", name: "get_course", input: {} });
-    events.onEvent({ type: "tool-result", threadId: A, toolCallId: "t", name: "get_course", summary: "Found" });
+    events.onEvent({
+      type: "tool-call",
+      threadId: A,
+      toolCallId: "t",
+      name: "get_course",
+      input: {},
+    });
+    events.onEvent({
+      type: "tool-result",
+      threadId: A,
+      toolCallId: "t",
+      name: "get_course",
+      summary: "Found",
+    });
     delta(0, A, "Step ");
     expect(askStreams(transport)).toBe(store);
     const back = open(null);
@@ -59,8 +95,15 @@ describe("Ask stream ownership", () => {
     expect(call).not.toHaveBeenCalled();
     expect(listener).toHaveBeenCalledTimes(1);
     expect(back.snapshot()).toMatchObject({
-      threadId: A, messages: [], turn: { prompt: "Explain this", text: "Step ", running: true,
-        contextItems: [{ label: "Course" }], tools: [{ summary: "Found" }] },
+      threadId: A,
+      messages: [],
+      turn: {
+        prompt: "Explain this",
+        text: "Step ",
+        running: true,
+        contextItems: [{ label: "Course" }],
+        tools: [{ summary: "Found" }],
+      },
     });
     expect(open(A)).toBe(back);
     expect(back.send({ prompt: "Duplicate" }, reload, record)).toBe(false);
@@ -101,7 +144,11 @@ describe("Ask stream ownership", () => {
     requests[0]!.events.onEvent({ type: "done", threadId: A, message: answer });
     await Promise.resolve();
     expect(back.snapshot().messages.at(-1)?.stopped).toBe(true);
-    expect(open(B, 1).snapshot().turn).toMatchObject({ text: "beta", running: true, stopping: false });
+    expect(open(B, 1).snapshot().turn).toMatchObject({
+      text: "beta",
+      running: true,
+      stopping: false,
+    });
     expect(record).not.toHaveBeenCalled();
     expect(requests[1]!.cancel).not.toHaveBeenCalled();
   });
@@ -110,14 +157,25 @@ describe("Ask stream ownership", () => {
     const { open, delta, requests, reload, record } = harness();
     const session = open(null);
     session.send({ prompt: "Quiz me" }, reload, record);
-    requests[0]!.events.onEvent({ type: "error", code: "NoProvider", message: "Connect", threadId: "thr_unsaved_x" as ThreadId });
-    expect(session.snapshot()).toMatchObject({ threadId: null, turn: { running: false, error: "Connect" } });
+    requests[0]!.events.onEvent({
+      type: "error",
+      code: "NoProvider",
+      message: "Connect",
+      threadId: "thr_unsaved_x" as ThreadId,
+    });
+    expect(session.snapshot()).toMatchObject({
+      threadId: null,
+      turn: { running: false, error: "Connect" },
+    });
     expect(session.send({ prompt: "Quiz me" }, reload, record)).toBe(true);
     expect(requests[1]!.input).not.toHaveProperty("threadId");
     requests[0]!.events.onEnd?.();
     delta(0, A, "late");
     delta(1, B, "Which?");
-    expect(session.snapshot()).toMatchObject({ threadId: B, turn: { text: "Which?", running: true } });
+    expect(session.snapshot()).toMatchObject({
+      threadId: B,
+      turn: { text: "Which?", running: true },
+    });
   });
 
   it("never redirects a newer explicit prompt to an unresolved older stream", () => {
@@ -142,9 +200,13 @@ describe("Ask stream ownership", () => {
     delta(0, A, "alpha");
     open(null, 1).send({ prompt: "B" }, reload, record);
     store.reset();
-    expect(requests.every(r => vi.mocked(r.cancel).mock.calls.length === 1)).toBe(true);
+    expect(requests.every((r) => vi.mocked(r.cancel).mock.calls.length === 1)).toBe(true);
     delta(1, B, "late");
-    expect(askStreams(transport).open(null, 1).snapshot()).toMatchObject({ turn: null, threadId: null, messages: [] });
+    expect(askStreams(transport).open(null, 1).snapshot()).toMatchObject({
+      turn: null,
+      threadId: null,
+      messages: [],
+    });
     expect(askStreams(transport).open(A, 1).snapshot().turn).toBeNull();
   });
 

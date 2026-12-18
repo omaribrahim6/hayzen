@@ -58,7 +58,13 @@ export function useTimelineFollow(scroller: RefObject<HTMLElement | null>, conte
   return { showPill, scrollToEnd };
 }
 
-export function ScrollToEndButton({ onClick, label = "Scroll to end" }: { readonly onClick: () => void; readonly label?: string }) {
+export function ScrollToEndButton({
+  onClick,
+  label = "Scroll to end",
+}: {
+  readonly onClick: () => void;
+  readonly label?: string;
+}) {
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-2 z-10 flex justify-center">
       <Button

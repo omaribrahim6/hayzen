@@ -62,7 +62,10 @@ export const CourseMaterialSchema = z.object({
   title: z.string().min(1).max(300),
   fileName: z.string().min(1).max(300),
   mimeType: z.string().min(1).max(160),
-  sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  sha256: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   byteSize: z.number().int().min(0).default(0),
   pageCount: z.number().int().min(0).default(0),
   downloadState: MaterialDownloadStateSchema,
@@ -70,6 +73,8 @@ export const CourseMaterialSchema = z.object({
   remoteTopicId: z.string().max(64).optional(),
   remoteUrl: HttpUrlSchema.optional(),
   remoteModifiedAt: z.string().datetime({ offset: true }).optional(),
+  /** Version of the successful page-tree PDF index; missing on legacy or unindexed blobs. */
+  pdfTextVersion: z.number().int().positive().optional(),
   htmlIndexed: z.boolean().optional(),
   error: z.string().max(1000).optional(),
   /** Folder in the notes library (notebooks only for now). */
@@ -130,6 +135,27 @@ export const MaterialSearchHitSchema = z.object({
 });
 export type MaterialSearchHit = z.infer<typeof MaterialSearchHitSchema>;
 
+export const MaterialsSearchInputSchema = z.object({
+  query: z.string().min(1).max(300),
+  courseId: CourseIdSchema.optional(),
+  materialId: MaterialIdSchema.optional(),
+  limit: z.number().int().min(1).max(30).optional(),
+});
+export type MaterialsSearchInput = z.infer<typeof MaterialsSearchInputSchema>;
+export const MaterialsMeaningSearchSchema = z.discriminatedUnion("mode", [
+  z.object({
+    mode: z.literal("hybrid"),
+    hits: z.array(MaterialSearchHitSchema),
+    limited: z.boolean(),
+  }),
+  z.object({
+    mode: z.literal("lexical"),
+    hits: z.array(MaterialSearchHitSchema),
+    reason: z.enum(["unavailable", "busy", "empty"]),
+  }),
+]);
+export type MaterialsMeaningSearch = z.infer<typeof MaterialsMeaningSearchSchema>;
+
 // ── Semantic Annotations & Live Ink Op-Log ───────────────────────────────────
 
 export const AnnotationKindSchema = z.enum(["highlight", "note", "ink", "ai_note"]);
@@ -161,7 +187,10 @@ export const InkStrokeSchema = z.object({
   color: z.string().min(1).max(32).regex(SAFE_INK_COLOR_RE, "Expected safe CSS color"),
   width: z.number().positive().max(0.05),
   /** Flattened or paired [x, y, pressure?] points in [0..1] page coordinates. */
-  points: z.array(z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)])).min(1).max(5000),
+  points: z
+    .array(z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)]))
+    .min(1)
+    .max(5000),
 });
 export type InkStroke = z.infer<typeof InkStrokeSchema>;
 
@@ -233,11 +262,22 @@ export const SELECTION_IMAGE_MAX_CHARS = 1_600_000;
 export const SelectionImageSchema = z
   .string()
   .max(SELECTION_IMAGE_MAX_CHARS)
-  .regex(/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/, "Expected a base64 image data URL");
+  .regex(
+    /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/,
+    "Expected a base64 image data URL",
+  );
 
 export const ChatContextItemSchema = z.object({
   /** "selection": an area the student circled on a page (slide text, their own ink, or both). */
-  kind: z.enum(["material", "material_page", "annotation", "assessment", "course", "exam", "selection"]),
+  kind: z.enum([
+    "material",
+    "material_page",
+    "annotation",
+    "assessment",
+    "course",
+    "exam",
+    "selection",
+  ]),
   id: z.string().min(1),
   label: z.string().min(1).max(200),
   courseId: CourseIdSchema.optional(),

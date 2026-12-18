@@ -4,7 +4,18 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     network_mode: none
-    command: ["postgres", "-c", "listen_addresses=", "-c", "shared_buffers=32MB", "-c", "max_connections=15", "-c", "log_min_error_statement=panic"]
+    command:
+      [
+        "postgres",
+        "-c",
+        "listen_addresses=",
+        "-c",
+        "shared_buffers=32MB",
+        "-c",
+        "max_connections=15",
+        "-c",
+        "log_min_error_statement=panic",
+      ]
     environment:
       POSTGRES_DB: insights
       POSTGRES_HOST_AUTH_METHOD: trust
@@ -40,7 +51,13 @@ services:
       VIRTUAL_PORT: "8080"
       LETSENCRYPT_HOST: analytics.hayzen.ca
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1))"]
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1))",
+        ]
       interval: 30s
       timeout: 4s
       retries: 3

@@ -98,7 +98,12 @@ describe("Assessment change conflicts", () => {
     const store = createSqliteSemesterStore({ dataDir: dir });
     try {
       const course = (await store.getSemester()).courses[0]!;
-      const asmt = await store.createAssessment({ courseId: course.id, title: "Lab report", kind: "Assignment", weight: 5 });
+      const asmt = await store.createAssessment({
+        courseId: course.id,
+        title: "Lab report",
+        kind: "Assignment",
+        weight: 5,
+      });
       const propose = (oldValue: number, newValue: number) =>
         store.proposeChange({
           courseId: course.id,
@@ -114,7 +119,8 @@ describe("Assessment change conflicts", () => {
           proposedBy: "ai_assistant",
           sourceIds: [],
         });
-      const weightNow = async () => (await store.getSemester()).assessments.find((a) => a.id === asmt.id)!.weight;
+      const weightNow = async () =>
+        (await store.getSemester()).assessments.find((a) => a.id === asmt.id)!.weight;
 
       const stale = await propose(5, 10);
       await store.updateAssessment({ id: asmt.id, weight: 7 });
@@ -143,7 +149,12 @@ describe("Assessment score edits", () => {
     const store = createSqliteSemesterStore({ dataDir: dir });
     try {
       const course = (await store.getSemester()).courses[0]!;
-      const asmt = await store.createAssessment({ courseId: course.id, title: "Lab report", kind: "Assignment", weight: 5 });
+      const asmt = await store.createAssessment({
+        courseId: course.id,
+        title: "Lab report",
+        kind: "Assignment",
+        weight: 5,
+      });
       expect((await store.updateAssessment({ id: asmt.id, score: 88 })).state).toBe("graded");
       const cleared = await store.updateAssessment({ id: asmt.id, score: null });
       expect(cleared.score).toBeNull();
@@ -159,12 +170,26 @@ describe("Assessment categories", () => {
     const dir = makeTempDir();
     const store = createSqliteSemesterStore({ dataDir: dir });
     try {
-      const course = (await store.getSemester()).courses.find((c) => (c.grading?.categories?.length ?? 0) > 0)!;
+      const course = (await store.getSemester()).courses.find(
+        (c) => (c.grading?.categories?.length ?? 0) > 0,
+      )!;
       const category = course.grading!.categories![0]!;
-      const asmt = await store.createAssessment({ courseId: course.id, title: "Bonus lab", kind: "Lab", weight: null, categoryId: category.id });
+      const asmt = await store.createAssessment({
+        courseId: course.id,
+        title: "Bonus lab",
+        kind: "Lab",
+        weight: null,
+        categoryId: category.id,
+      });
       expect(asmt.categoryId).toBe(category.id);
       await expect(
-        store.createAssessment({ courseId: course.id, title: "Stray", kind: "Lab", weight: null, categoryId: "cat_nope" as never }),
+        store.createAssessment({
+          courseId: course.id,
+          title: "Stray",
+          kind: "Lab",
+          weight: null,
+          categoryId: "cat_nope" as never,
+        }),
       ).rejects.toThrow(/no grading category/);
     } finally {
       await store.close();
@@ -190,14 +215,29 @@ describe("Brightspace duplicate retirement", () => {
         sourceIds: [],
         brightspaceKey: id,
       });
-      const base = { universityId: semester.universityId, courses: [course], sources: [], proposedChanges: [] };
+      const base = {
+        universityId: semester.universityId,
+        courses: [course],
+        sources: [],
+        proposedChanges: [],
+      };
       await store.applyBrightspaceSync({
         ...base,
-        assessments: [synced("asmt_bs_1_drop_11", "Assignment 1"), synced("asmt_bs_1_quiz_21", "Assignment 1")],
+        assessments: [
+          synced("asmt_bs_1_drop_11", "Assignment 1"),
+          synced("asmt_bs_1_quiz_21", "Assignment 1"),
+        ],
         syncedAt: "2026-10-01T12:00:00.000Z",
       });
-      await store.updateAssessment({ id: "asmt_bs_1_quiz_21" as never, notes: "Question 4 was tricky", score: 80 });
-      const task = await store.createTask({ title: "Redo question 4", assessmentId: "asmt_bs_1_quiz_21" as never });
+      await store.updateAssessment({
+        id: "asmt_bs_1_quiz_21" as never,
+        notes: "Question 4 was tricky",
+        score: 80,
+      });
+      const task = await store.createTask({
+        title: "Redo question 4",
+        assessmentId: "asmt_bs_1_quiz_21" as never,
+      });
       const change = await store.proposeChange({
         courseId: course.id,
         entityType: "assessment",
@@ -216,14 +256,22 @@ describe("Brightspace duplicate retirement", () => {
       await store.applyBrightspaceSync({
         ...base,
         assessments: [synced("asmt_bs_1_drop_11", "Assignment 1")],
-        retiredAssessments: [{ id: "asmt_bs_1_quiz_21" as never, into: "asmt_bs_1_drop_11" as never }],
+        retiredAssessments: [
+          { id: "asmt_bs_1_quiz_21" as never, into: "asmt_bs_1_drop_11" as never },
+        ],
         syncedAt: "2026-10-02T12:00:00.000Z",
       });
 
       const after = await store.getSemester();
-      const items = after.assessments.filter((a) => a.title === "Assignment 1" && a.courseId === course.id);
+      const items = after.assessments.filter(
+        (a) => a.title === "Assignment 1" && a.courseId === course.id,
+      );
       expect(items.map((a) => a.id)).toEqual(["asmt_bs_1_drop_11"]);
-      expect(items[0]).toMatchObject({ notes: "Question 4 was tricky", score: 80, state: "graded" });
+      expect(items[0]).toMatchObject({
+        notes: "Question 4 was tricky",
+        score: 80,
+        state: "graded",
+      });
       expect(after.tasks.find((t) => t.id === task.id)?.assessmentId).toBe("asmt_bs_1_drop_11");
       expect((await store.approveChange(change.id)).change.status).toBe("approved");
     } finally {

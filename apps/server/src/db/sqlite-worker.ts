@@ -1,5 +1,5 @@
 import { parentPort, workerData } from "node:worker_threads";
-import { HayzenRpcError } from "@hayzen/contracts";
+import { HayzenRpcError } from "@hayzen/contracts/protocol";
 import { SqliteEngine } from "./sqlite-engine.js";
 
 interface WorkerRequest {
@@ -11,6 +11,11 @@ interface WorkerRequest {
 const ALLOWED_ENGINE_OPS = new Set([
   "getOrigin",
   "getSemester",
+  "listArchivedTerms",
+  "getArchivedSemester",
+  "getArchivedStudy",
+  "getArchivedPage",
+  "archivedBlobReference",
   "updateCourse",
   "createAssessment",
   "updateAssessment",
@@ -51,12 +56,14 @@ const ALLOWED_ENGINE_OPS = new Set([
   "getMaterial",
   "getMaterialBySha256",
   "upsertMaterial",
+  "replacePdfIndex",
   "deleteMaterial",
   "listFolders",
   "upsertFolder",
   "deleteFolder",
   "readMaterialPages",
   "searchMaterials",
+  "listMaterialSearchPages",
   "listAnnotations",
   "upsertAnnotation",
   "deleteAnnotation",

@@ -9,13 +9,19 @@ export const CONNECTION_WORD: Readonly<Record<ConnectionState, string>> = {
   error: "Sync problem",
 };
 
-export const PROVIDER_LABEL: Readonly<Record<ConnectionProvider, { readonly name: string; readonly what: string }>> = {
+export const PROVIDER_LABEL: Readonly<
+  Record<ConnectionProvider, { readonly name: string; readonly what: string }>
+> = {
   brightspace: { name: "Brightspace", what: "Courses, assessments, grades, announcements" },
   banner_sis: { name: "SIS Portal", what: "Timetable, exams, official grades, holds" },
   uachieve_audit: { name: "Degree Audit", what: "Program requirements and remaining courses" },
 };
 
-export const PROVIDER_ORDER: readonly ConnectionProvider[] = ["brightspace", "banner_sis", "uachieve_audit"];
+export const PROVIDER_ORDER: readonly ConnectionProvider[] = [
+  "brightspace",
+  "banner_sis",
+  "uachieve_audit",
+];
 
 export function connectionOf(
   connections: ReadonlyArray<Connection> | undefined,
@@ -24,7 +30,9 @@ export function connectionOf(
   return connections?.find((c) => c.provider === provider);
 }
 
-export function brightspaceOf(connections: ReadonlyArray<Connection> | undefined): Connection | undefined {
+export function brightspaceOf(
+  connections: ReadonlyArray<Connection> | undefined,
+): Connection | undefined {
   return connectionOf(connections, "brightspace");
 }
 
@@ -49,7 +57,8 @@ export function stateDot(state: ConnectionState | undefined): string {
 export function lastSyncAt(connections: ReadonlyArray<Connection> | undefined): string | undefined {
   let best: string | undefined;
   for (const c of connections ?? []) {
-    if (c.lastSuccessAt && (!best || Date.parse(c.lastSuccessAt) > Date.parse(best))) best = c.lastSuccessAt;
+    if (c.lastSuccessAt && (!best || Date.parse(c.lastSuccessAt) > Date.parse(best)))
+      best = c.lastSuccessAt;
   }
   return best;
 }
@@ -57,7 +66,13 @@ export function lastSyncAt(connections: ReadonlyArray<Connection> | undefined): 
 /** Overall state: the "worst" actionable state wins so problems are never hidden behind a green dot. */
 export function overallState(connections: ReadonlyArray<Connection> | undefined): ConnectionState {
   const states = (connections ?? []).map((c) => c.state);
-  for (const s of ["syncing", "waiting_for_signin", "needs_reauth", "error", "connected"] as const) {
+  for (const s of [
+    "syncing",
+    "waiting_for_signin",
+    "needs_reauth",
+    "error",
+    "connected",
+  ] as const) {
     if (states.includes(s)) return s;
   }
   return "disconnected";

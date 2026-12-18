@@ -53,14 +53,32 @@ const QUERY_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
   prof: ["draft_professor_email"],
   schedule: ["get_class_schedule", "find_study_slots", "workload_heatmap"],
   timetable: ["get_class_schedule", "find_study_slots"],
+  archive: ["list_terms"],
+  archived: ["list_terms"],
+  past: ["list_terms"],
+  previous: ["list_terms"],
+  history: ["list_terms"],
+  historical: ["list_terms"],
+  term: ["list_terms"],
+  terms: ["list_terms"],
+  retake: ["list_terms"],
 };
 
+const compactedSchemaCache = new WeakMap<z.ZodType, Record<string, unknown>>();
+
 export function compactToolSchema(schema: z.ZodType): Record<string, unknown> {
+  const cached = compactedSchemaCache.get(schema);
+  if (cached) return cached;
   const raw = z.toJSONSchema(schema, { io: "input" }) as Record<string, unknown>;
-  return compactJsonSchema(raw);
+  const compacted = compactJsonSchema(raw);
+  compactedSchemaCache.set(schema, compacted);
+  return compacted;
 }
 
-function scoreTool(tool: Pick<HayzenToolDef, "name" | "description">, terms: ReadonlyArray<string>): number {
+function scoreTool(
+  tool: Pick<HayzenToolDef, "name" | "description">,
+  terms: ReadonlyArray<string>,
+): number {
   const name = tool.name.toLowerCase();
   const desc = tool.description.toLowerCase();
   let total = 0;

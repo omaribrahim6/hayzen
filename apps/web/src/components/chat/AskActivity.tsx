@@ -65,11 +65,22 @@ function label(name: string, active: boolean): string {
 // The wire format has no success flag. Only flag explicit failure messages;
 // never infer success from the mere arrival of a tool-result event.
 function failed({ name, summary }: ToolActivity): boolean {
-  return summary === "Tool failed" || summary === "Invalid tool input" ||
-    (name === "browser" && !!summary?.endsWith(" failed"));
+  return (
+    summary === "Tool failed" ||
+    summary === "Invalid tool input" ||
+    (name === "browser" && !!summary?.endsWith(" failed"))
+  );
 }
 
-function Step({ tool, active, stopping }: { tool: ToolActivity; active: boolean; stopping: boolean }) {
+function Step({
+  tool,
+  active,
+  stopping,
+}: {
+  tool: ToolActivity;
+  active: boolean;
+  stopping: boolean;
+}) {
   const pending = tool.summary === null && active;
   const issue = failed(tool);
   const Icon = issue ? CircleAlert : pending || !tool.summary ? CircleDashed : CircleDot;
@@ -89,11 +100,24 @@ function Step({ tool, active, stopping }: { tool: ToolActivity; active: boolean;
 }
 
 export const ToolActivityRow = memo(function ToolActivityRow({
-  tools, running, stopping = false, hasText = false, error, startedAt,
+  tools,
+  running,
+  stopping = false,
+  hasText = false,
+  error,
+  startedAt,
 }: ActivityProps) {
   const active = running && error == null;
   const current = active ? tools.findLast((tool) => tool.summary === null) : undefined;
-  const phase = !active ? null : stopping ? "Stopping" : current ? label(current.name, true) : !hasText ? "Thinking" : null;
+  const phase = !active
+    ? null
+    : stopping
+      ? "Stopping"
+      : current
+        ? label(current.name, true)
+        : !hasText
+          ? "Thinking"
+          : null;
   if (!phase && !tools.length) return null;
 
   const count = tools.length === 1 ? "1 step" : `${tools.length} steps`;
@@ -109,23 +133,35 @@ export const ToolActivityRow = memo(function ToolActivityRow({
       {failures > 0 && <span className="text-warn">· {failures} failed</span>}
       {missing && <span>· No result{tools.length > 1 ? " for some steps" : ""}</span>}
       {phase && startedAt !== undefined && (
-        <span aria-hidden="true" className="empty:hidden"><Elapsed startedAt={startedAt} /></span>
+        <span aria-hidden="true" className="empty:hidden">
+          <Elapsed startedAt={startedAt} />
+        </span>
       )}
     </>
   );
   if (!tools.length) {
-    return <p role="status" className="flex min-h-6 items-center gap-2 text-[0.8125rem] text-fg-muted">{status}</p>;
+    return (
+      <p role="status" className="flex min-h-6 items-center gap-2 text-[0.8125rem] text-fg-muted">
+        {status}
+      </p>
+    );
   }
   return (
     <details className="ask-activity mb-2 text-xs leading-5 text-fg-muted">
       <summary className="flex min-h-6 w-fit max-w-full cursor-pointer list-none items-center gap-1 rounded-md hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-        <span aria-live={active ? "polite" : "off"} aria-atomic="true" className="flex min-w-0 flex-wrap items-center gap-x-2 [overflow-wrap:anywhere]">
+        <span
+          aria-live={active ? "polite" : "off"}
+          aria-atomic="true"
+          className="flex min-w-0 flex-wrap items-center gap-x-2 [overflow-wrap:anywhere]"
+        >
           {status}
         </span>
         <ChevronRight aria-hidden="true" className="size-3.5 shrink-0" />
       </summary>
       <ol aria-label="Steps" className="mt-1.5 pl-0.5">
-        {tools.map((tool) => <Step key={tool.id} tool={tool} active={active} stopping={stopping} />)}
+        {tools.map((tool) => (
+          <Step key={tool.id} tool={tool} active={active} stopping={stopping} />
+        ))}
       </ol>
     </details>
   );

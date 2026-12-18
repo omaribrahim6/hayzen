@@ -14,7 +14,8 @@ export function useRestoreFocusOnUnmount(): void {
     () => () => {
       if (!opener) return;
       requestAnimationFrame(() => {
-        if (opener.isConnected && !document.querySelector("[role=dialog]")) opener.focus({ preventScroll: true });
+        if (opener.isConnected && !document.querySelector("[role=dialog]"))
+          opener.focus({ preventScroll: true });
       });
     },
     [opener],

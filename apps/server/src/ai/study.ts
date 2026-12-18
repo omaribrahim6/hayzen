@@ -1,4 +1,9 @@
-import { StudyBlockSchema, type ChatMessage, type StudyBlock, type StudyState } from "@hayzen/contracts";
+import {
+  StudyBlockSchema,
+  type ChatMessage,
+  type StudyBlock,
+  type StudyState,
+} from "@hayzen/contracts";
 import { studyProgress } from "@hayzen/core";
 
 export function parseLesson(
@@ -15,7 +20,10 @@ export function parseLesson(
         const block = StudyBlockSchema.parse(JSON.parse(body));
         if (block.type === "figure" && !pages.has(block.materialId + ":" + block.page))
           return "The requested figure could not be verified against the pages read this turn.";
-        if (block.type === "diagram" && block.edges.some(([a, b]) => !block.nodes[a] || !block.nodes[b]))
+        if (
+          block.type === "diagram" &&
+          block.edges.some(([a, b]) => !block.nodes[a] || !block.nodes[b])
+        )
           throw new Error();
         if (block.type === "plot" && !block.points && !block.formula) throw new Error();
         blocks.push(block);
@@ -33,11 +41,17 @@ export function parseLesson(
     const { plan } = studyProgress(history, new Date());
     if (
       plan &&
-      (replacement.examId ? replacement.examId === plan.data.examId : replacement.title === plan.data.title)
+      (replacement.examId
+        ? replacement.examId === plan.data.examId
+        : replacement.title === plan.data.title)
     ) {
       replacement.modules.forEach((m, item) => {
-        const old = plan.data.modules.findIndex((p) => p.name === m.name && p.sections === m.sections);
-        const record = plan.message.study?.records.find((r) => r.block === plan.block && r.item === old);
+        const old = plan.data.modules.findIndex(
+          (p) => p.name === m.name && p.sections === m.sections,
+        );
+        const record = plan.message.study?.records.find(
+          (r) => r.block === plan.block && r.item === old,
+        );
         if (record) records.push({ ...record, item, block: index });
       });
     }
@@ -74,7 +88,8 @@ const teaching = [
 
 function quizFocus(history: readonly ChatMessage[], prompt: string) {
   // A short follow-up can refer to an older quiz. Don't carry it past a new exercise.
-  const followUp = /^(?:why|again|another hint|one more hint|hint(?: only)?|simpler|try again|ليه|تلميح|pourquoi)[?!.؟\s]*$/i;
+  const followUp =
+    /^(?:why|again|another hint|one more hint|hint(?: only)?|simpler|try again|ليه|تلميح|pourquoi)[?!.؟\s]*$/i;
   let text = prompt;
   for (let i = history.length - 1; i >= 0 && followUp.test(text.trim()); i--) {
     const message = history[i]!;
@@ -82,27 +97,43 @@ function quizFocus(history: readonly ChatMessage[], prompt: string) {
     if (message.role === "user") text = message.content;
   }
   const normalized = text.toLowerCase().replace(/[٠-٩]/gu, (d) => String(d.charCodeAt(0) - 0x660));
-  const questions = /(?:\bq(?:uestion)?|(?:^|\s)(?:س|(?:ال|لل)?سؤال|#))\s*(?:(?:#|رقم)\s*)?([1-9]\d?)(?![\p{L}\p{N}_])/gu;
+  const questions =
+    /(?:\bq(?:uestion)?|(?:^|\s)(?:س|(?:ال|لل)?سؤال|#))\s*(?:(?:#|رقم)\s*)?([1-9]\d?)(?![\p{L}\p{N}_])/gu;
   const reference = questions.exec(normalized);
   if (!reference || questions.test(normalized)) return;
   const number = Number(reference[1]);
-  const quizzes = history.flatMap((m) =>
-    m.study?.blocks.flatMap((quiz, block) =>
-      quiz.type === "quiz" ? [{ quiz, block, records: m.study!.records }] : [],
-    ) ?? [],
+  const quizzes = history.flatMap(
+    (m) =>
+      m.study?.blocks.flatMap((quiz, block) =>
+        quiz.type === "quiz" ? [{ quiz, block, records: m.study!.records }] : [],
+      ) ?? [],
   );
   if (!quizzes.length) return;
 
-  const named = quizzes.filter(({ quiz }) => quiz.title.length > 2 && normalized.includes(quiz.title.toLowerCase()));
+  const named = quizzes.filter(
+    ({ quiz }) => quiz.title.length > 2 && normalized.includes(quiz.title.toLowerCase()),
+  );
   const ordinal = /\b(first|second|previous|last|latest) quiz\b/.exec(normalized)?.[1];
-  const position: Record<string, number> = { first: 0, second: 1, previous: -2, last: -1, latest: -1 };
+  const position: Record<string, number> = {
+    first: 0,
+    second: 1,
+    previous: -2,
+    last: -1,
+    latest: -1,
+  };
   const matches = named.length ? named : quizzes;
-  const selected = ordinal ? quizzes.at(position[ordinal]!) : matches.length === 1 ? matches[0] : undefined;
+  const selected = ordinal
+    ? quizzes.at(position[ordinal]!)
+    : matches.length === 1
+      ? matches[0]
+      : undefined;
   const q = selected?.quiz.questions[number - 1];
   if (!selected || !q) {
     return {
       questionNumber: number,
-      quizChoices: matches.slice(-4).map(({ quiz }) => ({ title: quiz.title, count: quiz.questions.length })),
+      quizChoices: matches
+        .slice(-4)
+        .map(({ quiz }) => ({ title: quiz.title, count: quiz.questions.length })),
     };
   }
   // Skill summaries can refer to a different question. Only replay this attempt, never the key or rationale.
@@ -133,7 +164,9 @@ export function lessonContext(history: readonly ChatMessage[], prompt: string, n
     !!plan ||
     evidence.length > 0 ||
     history.slice(-4).some((m) => m.study) ||
-    /\b(?:hint only|give me a hint|interroge-moi|un indice)\b|اختبرني|تلميح|من غير الحل/i.test(prompt) ||
+    /\b(?:hint only|give me a hint|interroge-moi|un indice)\b|اختبرني|تلميح|من غير الحل/i.test(
+      prompt,
+    ) ||
     /\b(stud(?:y|ying)|prep(?:are|aring)?|teach|practice|quiz|mock|test me|sample (?:exam|final)|simulat\w*|draw|plot|diagram|graph|visual\w*|timeline|figure|illustrat\w*|tutor|revise|revision|walk me through)\b/i.test(
       prompt,
     );
@@ -151,5 +184,9 @@ export function lessonContext(history: readonly ChatMessage[], prompt: string, n
       .at(-1)
       ?.study?.blocks.map((b) => ("title" in b ? b.title : b.type)),
   };
-  return { examId: plan?.data.examId, instructions: teaching, memory: memory.last ? JSON.stringify(memory) : "" };
+  return {
+    examId: plan?.data.examId,
+    instructions: teaching,
+    memory: memory.last ? JSON.stringify(memory) : "",
+  };
 }

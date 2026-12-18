@@ -44,6 +44,7 @@ import type {
   MaterialPage,
   MessageId,
   MaterialSearchHit,
+  MaterialsSearchInput,
   NoteFolder,
   NormalizedRect,
   ProviderConfig,
@@ -63,6 +64,7 @@ import type {
   UniversityId,
   ClassMeeting,
 } from "@hayzen/contracts";
+import type { SearchPage } from "./materials/search-ranking.js";
 
 /**
  * OS-encrypted secret storage injected by Desktop (Electron safeStorage) or a clearly-labelled
@@ -104,7 +106,10 @@ export interface PortalFetchResult {
 }
 
 export interface BrightspaceBridge {
-  readonly openSignInWindow: (universityId: UniversityId, platform?: ConnectionProvider) => Promise<void>;
+  readonly openSignInWindow: (
+    universityId: UniversityId,
+    platform?: ConnectionProvider,
+  ) => Promise<void>;
   readonly checkSession: (universityId: UniversityId) => Promise<boolean>;
   /** Fast, zero-window cookie-jar check so the app never displays fake green Connected badges after restart. */
   readonly hasSessionCookies?: (universityId: UniversityId) => Promise<boolean>;
@@ -151,7 +156,18 @@ export interface ProposeChangeInput {
 export interface SemesterStore {
   readonly getOrigin: () => Promise<SemesterOrigin>;
   readonly getSemester: () => Promise<SemesterView>;
-  readonly subscribe: (listener: (event: { revision: number; origin: SemesterOrigin }) => void) => () => void;
+  readonly listArchivedTerms: () => Promise<RpcOutput<"terms.list">>;
+  readonly getArchivedSemester: (id: string) => Promise<SemesterView>;
+  readonly getArchivedStudy: (id: string) => Promise<RpcOutput<"terms.study">>;
+  readonly getArchivedPage: (input: {
+    termId: string;
+    materialId: MaterialId;
+    pageNumber: number;
+  }) => Promise<RpcOutput<"terms.page">>;
+  readonly archivedBlobReference: (hash: string) => Promise<CourseMaterial | null>;
+  readonly subscribe: (
+    listener: (event: { revision: number; origin: SemesterOrigin }) => void,
+  ) => () => void;
 
   // Courses & Assessments
   readonly updateCourse: (input: {
@@ -221,7 +237,9 @@ export interface SemesterStore {
     materials?: ReadonlyArray<CourseMaterial> | undefined;
     proposedChanges: ReadonlyArray<ProposeChangeInput>;
     /** Synced items folded into another one that is the same work; the store removes them. */
-    retiredAssessments?: ReadonlyArray<{ readonly id: AssessmentId; readonly into: AssessmentId }> | undefined;
+    retiredAssessments?:
+      | ReadonlyArray<{ readonly id: AssessmentId; readonly into: AssessmentId }>
+      | undefined;
     syncedAt: string;
   }) => Promise<{ coursesSynced: number; changesProposed: number }>;
   readonly applySisSync: (payload: {
@@ -297,10 +315,26 @@ export interface SemesterStore {
   // Course Materials, Live Annotations & Flashcards
   readonly listMaterials: (courseId?: CourseId) => Promise<ReadonlyArray<CourseMaterial>>;
   readonly getMaterial: (id: MaterialId) => Promise<CourseMaterial | null>;
-  readonly getMaterialBySha256: (sha256: string, courseId?: CourseId) => Promise<CourseMaterial | null>;
+  /** Rebuild derived page/FTS rows only if this exact material still belongs to the active workspace. */
+  readonly replacePdfIndex: (
+    origin: SemesterOrigin,
+    id: MaterialId,
+    sha256: string,
+    version: number,
+    pages: ReadonlyArray<import("@hayzen/core").ExtractedPageDraft>,
+    options?: { readonly notify?: boolean | undefined },
+  ) => Promise<boolean>;
+  readonly getMaterialBySha256: (
+    sha256: string,
+    courseId?: CourseId,
+  ) => Promise<CourseMaterial | null>;
   readonly upsertMaterial: (
     material: CourseMaterial,
-    pages?: ReadonlyArray<{ pageNumber: number; heading?: string | undefined; textContent: string }>,
+    pages?: ReadonlyArray<{
+      pageNumber: number;
+      heading?: string | undefined;
+      textContent: string;
+    }>,
     options?: { readonly notify?: boolean | undefined },
   ) => Promise<CourseMaterial>;
   /** Emits a single semester revision event for any earlier silent `upsertMaterial(..., { notify: false })` writes. */
@@ -314,12 +348,12 @@ export interface SemesterStore {
     startPage?: number,
     endPage?: number,
   ) => Promise<ReadonlyArray<MaterialPage>>;
-  readonly searchMaterials: (input: {
-    query: string;
-    courseId?: CourseId | undefined;
-    materialId?: MaterialId | undefined;
-    limit?: number | undefined;
-  }) => Promise<ReadonlyArray<MaterialSearchHit>>;
+  readonly searchMaterials: (
+    input: MaterialsSearchInput,
+  ) => Promise<ReadonlyArray<MaterialSearchHit>>;
+  readonly listMaterialSearchPages: (
+    input: MaterialsSearchInput,
+  ) => Promise<{ pages: ReadonlyArray<SearchPage>; limited: boolean }>;
 
   readonly listAnnotations: (filter?: {
     materialId?: MaterialId | undefined;
@@ -349,7 +383,10 @@ export interface SemesterStore {
     id: AnnotationId,
     deviceId?: string,
   ) => Promise<{ deleted: boolean; op?: AnnotationOp | undefined }>;
-  readonly listAnnotationOps: (sinceSeq: number, materialId?: MaterialId) => Promise<ReadonlyArray<AnnotationOp>>;
+  readonly listAnnotationOps: (
+    sinceSeq: number,
+    materialId?: MaterialId,
+  ) => Promise<ReadonlyArray<AnnotationOp>>;
   readonly subscribeAnnotations: (listener: (op: AnnotationOp) => void) => () => void;
 
   readonly listFlashcards: (filter?: {
@@ -377,9 +414,7 @@ export interface SemesterStore {
 export interface AiService {
   readonly listProviders: () => Promise<ReadonlyArray<ProviderConfig>>;
   readonly saveProvider: (input: SaveProviderInput) => Promise<ProviderConfig>;
-  readonly testProvider: (
-    id: AiProviderId,
-  ) => Promise<RpcOutput<"ai.provider.test">>;
+  readonly testProvider: (id: AiProviderId) => Promise<RpcOutput<"ai.provider.test">>;
   readonly removeProvider: (id: AiProviderId) => Promise<ProviderConfig>;
   readonly chatGptStatus: () => Promise<ChatGptAuthStatus>;
   readonly chatGptSignIn: () => Promise<ChatGptAuthStatus>;

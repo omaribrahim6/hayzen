@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-export const CURRENT_SCHEMA_VERSION = 6;
+export const CURRENT_SCHEMA_VERSION = 8;
 
 /**
  * Low-RAM, durable SQLite pragmas inspired by t3code's Sqlite.ts:
@@ -274,6 +274,56 @@ export function migrateSqliteDatabase(db: DatabaseSync): void {
       );
 
       PRAGMA user_version = 6;
+    `);
+  }
+
+  if (version < 7) {
+    runMigration(`
+      CREATE INDEX IF NOT EXISTS idx_materials_updated ON materials (updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_changes_created ON changes (created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_flashcards_material ON flashcards (material_id, due_at ASC);
+      CREATE INDEX IF NOT EXISTS idx_annotations_mat_page_upd ON annotations (material_id, page_number, updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_note_folders_updated ON note_folders (updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_announcements_dismissed ON announcements (dismissed);
+
+      DELETE FROM material_chunks_fts;
+      INSERT INTO material_chunks_fts (rowid, material_id, course_id, page_number, heading, content)
+      SELECT mp.rowid, mp.material_id, COALESCE(m.course_id, ''), CAST(mp.page_number AS TEXT), COALESCE(mp.heading, ''), mp.text_content
+      FROM material_pages mp
+      LEFT JOIN materials m ON m.id = mp.material_id;
+
+      PRAGMA user_version = 7;
+    `);
+  }
+  if (version < 8) {
+    runMigration(`
+      CREATE TABLE IF NOT EXISTS archived_terms (
+        id TEXT PRIMARY KEY,
+        label TEXT NOT NULL,
+        university_id TEXT NOT NULL,
+        archived_at TEXT NOT NULL,
+        revision INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS term_archive_rows (
+        term_id TEXT NOT NULL REFERENCES archived_terms(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        json TEXT NOT NULL,
+        PRIMARY KEY (term_id, kind, entity_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_archive_blob
+        ON term_archive_rows (json_extract(json, '$.sha256'))
+        WHERE kind = 'materials';
+      CREATE TABLE IF NOT EXISTS term_archive_pages (
+        term_id TEXT NOT NULL REFERENCES archived_terms(id) ON DELETE CASCADE,
+        material_id TEXT NOT NULL,
+        page_number INTEGER NOT NULL,
+        heading TEXT,
+        text_content TEXT NOT NULL,
+        PRIMARY KEY (term_id, material_id, page_number)
+      );
+
+      PRAGMA user_version = 8;
     `);
   }
 }
