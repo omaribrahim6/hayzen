@@ -444,6 +444,10 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
       if (r.deleted) void notify(r.revision);
       return r.deleted;
     },
+    getLectureAudioStatus: (materialId) => call("getLectureAudioStatus", materialId),
+    saveLectureAudio: (input) => call("saveLectureAudio", input),
+    getLectureAudioPlayback: (materialId, id) => call("getLectureAudioPlayback", materialId, id),
+    deleteLectureAudio: (materialId, id) => call("deleteLectureAudio", materialId, id),
     listFolders: () => call("listFolders"),
     async upsertFolder(folder) {
       const r = await call<{ folder: typeof folder; revision: number }>("upsertFolder", folder);

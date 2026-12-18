@@ -72,6 +72,11 @@ import {
   MAX_NOTEBOOK_PAGES,
   NormalizedRectSchema,
 } from "./materials.js";
+import {
+  LectureAudioDetailsSchema,
+  LectureAudioInfoSchema,
+  LectureAudioSaveSchema,
+} from "./lecture-audio.js";
 import { AppSettingsPatchSchema, AppSettingsSchema, McpStatusSchema } from "./settings.js";
 import { HayzenRpcError, PROTOCOL_VERSION, type RpcError, type RpcErrorCode } from "./protocol.js";
 
@@ -652,6 +657,32 @@ export const RPC_METHODS = {
     name: "materials.delete",
     kind: "unary",
     input: z.object({ id: MaterialIdSchema }),
+    output: z.object({ deleted: z.boolean() }),
+  }),
+
+  // Private recordings are intentionally separate from the material/companion/AI APIs.
+  "lectureAudio.status": defineMethod({
+    name: "lectureAudio.status",
+    kind: "unary",
+    input: z.object({ materialId: MaterialIdSchema }),
+    output: z.object({ generation: z.uuid(), clip: LectureAudioInfoSchema.nullable() }),
+  }),
+  "lectureAudio.save": defineMethod({
+    name: "lectureAudio.save",
+    kind: "unary",
+    input: LectureAudioSaveSchema,
+    output: LectureAudioInfoSchema,
+  }),
+  "lectureAudio.playback": defineMethod({
+    name: "lectureAudio.playback",
+    kind: "unary",
+    input: z.object({ materialId: MaterialIdSchema, id: z.uuid() }),
+    output: LectureAudioDetailsSchema,
+  }),
+  "lectureAudio.delete": defineMethod({
+    name: "lectureAudio.delete",
+    kind: "unary",
+    input: z.object({ materialId: MaterialIdSchema, id: z.uuid() }),
     output: z.object({ deleted: z.boolean() }),
   }),
 

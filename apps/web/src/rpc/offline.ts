@@ -435,6 +435,11 @@ export class OfflinePreviewTransport implements RpcTransport {
       case "mcp.setEnabled":
       case "mcp.revealConfig":
         return this.unavailable("The local MCP server");
+      case "lectureAudio.status":
+      case "lectureAudio.save":
+      case "lectureAudio.playback":
+      case "lectureAudio.delete":
+        return this.unavailable("Lecture audio");
       case "data.export":
       case "data.wipeAll":
         return this.unavailable("Managing saved data");

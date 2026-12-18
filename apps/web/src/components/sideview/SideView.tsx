@@ -695,7 +695,7 @@ export function TabContent({
     case "browser":
       return <BrowserTab tab={tab} active={active} />;
     case "material":
-      return <MaterialViewer tab={tab} />;
+      return <MaterialViewer tab={tab} visible={active} />;
     case "flashcards":
       return <FlashcardsTab tab={tab} active={active} />;
     case "evidence":

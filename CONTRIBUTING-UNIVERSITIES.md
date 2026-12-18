@@ -80,3 +80,7 @@ separately verified manifest.
    ```
 4. **Never commit personal student data** (student IDs, real grades, names, cookies, or tokens). If you add a custom parser (e.g. for your school's exam schedule page), write unit tests using anonymized fixture HTML in `packages/core/src/`.
 5. Open a Pull Request!
+
+### Moodle coursework
+
+Set `lms.driver` to `moodle_lms`, specify a bare HTTPS `origin` and IANA `timeZone`, and set `basePath` only for a subdirectory such as `/learn`. The dashboard must support Moodle's active courses and timeline AJAX services. Check sign-in, time zones, deadlines and expired sessions on your campus before submitting a manifest. The driver reads due and close events for active courses starting 30 days ago. Submitted work may disappear from Moodle's timeline. No grades or files are imported.

@@ -10,7 +10,7 @@ import {
   parseCanvasAssignments,
   parseCanvasCourses,
 } from "./canvas.js";
-import { getUniversity, isCanvasHomeUrl, registerUniversity } from "./universities.js";
+import { getUniversity, isSessionLmsHomeUrl, registerUniversity } from "./universities.js";
 
 const context = {
   universityId: "canvas-fixture",
@@ -246,9 +246,9 @@ describe("Canvas API request boundary", () => {
     };
     registerUniversity(profile);
     for (const path of ["/", "/courses", "/courses/125", "/dashboard"])
-      expect(isCanvasHomeUrl(context.origin + path, profile)).toBe(true);
-    expect(isCanvasHomeUrl(`${context.origin}/login/canvas`, profile)).toBe(false);
-    expect(isCanvasHomeUrl("https://other.example.invalid/courses", profile)).toBe(false);
+      expect(isSessionLmsHomeUrl(context.origin + path, profile)).toBe(true);
+    expect(isSessionLmsHomeUrl(`${context.origin}/login/canvas`, profile)).toBe(false);
+    expect(isSessionLmsHomeUrl("https://other.example.invalid/courses", profile)).toBe(false);
     expect(() =>
       registerUniversity({
         ...profile,

@@ -15,6 +15,7 @@ import {
   evaluateCourseGrades,
   getLocalParts,
   getUniversity,
+  lmsName,
   isSubmittedLate,
   MATERIAL_CATEGORY_ORDER,
   organizeCourseMaterials,
@@ -358,15 +359,15 @@ function LmsUpdates({ course }: { readonly course: Course }) {
 
 /** The course's Brightspace home page, when the sync knows its org unit. */
 function LmsHomeLink({ course }: { readonly course: Course }) {
-  const canvas = course.lmsUrl;
-  const brightspaceOrigin = getUniversity(course.universityId).brightspaceOrigin;
+  const uni = getUniversity(course.universityId);
+  const { brightspaceOrigin } = uni;
   const url =
-    canvas ??
+    course.lmsUrl ??
     (course.brightspaceOrgId && brightspaceOrigin
       ? `${brightspaceOrigin}/d2l/home/${encodeURIComponent(course.brightspaceOrgId)}`
       : null);
   if (!url) return null;
-  const label = canvas ? "Canvas" : "Brightspace";
+  const label = lmsName(uni);
   return (
     <button
       type="button"
