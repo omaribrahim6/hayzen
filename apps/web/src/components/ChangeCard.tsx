@@ -33,6 +33,7 @@ export const PROPOSER: Readonly<
   Record<Change["proposedBy"], { readonly label: string; readonly icon: ReactNode }>
 > = {
   brightspace_sync: { label: "Found during sync", icon: <RefreshCw className="size-3" /> },
+  canvas_sync: { label: "Found during Canvas sync", icon: <RefreshCw className="size-3" /> },
   ai_assistant: { label: "Suggested by Hayzen", icon: <Bot className="size-3" /> },
   reconciler: {
     label: "Found by comparing sources",

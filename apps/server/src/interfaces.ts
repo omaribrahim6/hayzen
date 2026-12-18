@@ -84,6 +84,10 @@ export interface BrightspaceFetchResult {
   readonly data: unknown;
   readonly isJson: boolean;
   readonly redirectedToSso: boolean;
+  /** Optional Canvas pagination and throttling headers; no cookies or other headers cross this bridge. */
+  readonly link?: string;
+  readonly retryAfter?: string;
+  readonly rateLimitRemaining?: string;
 }
 
 export interface PortalFetchOptions {
@@ -147,7 +151,7 @@ export interface ProposeChangeInput {
   readonly oldDisplay: string;
   readonly newDisplay: string;
   readonly reason: string;
-  readonly proposedBy: "brightspace_sync" | "ai_assistant" | "reconciler";
+  readonly proposedBy: Change["proposedBy"];
   readonly sourceIds: ReadonlyArray<SourceId>;
 }
 
@@ -219,6 +223,7 @@ export interface SemesterStore {
   readonly saveConnection: (connection: Connection) => Promise<Connection>;
   readonly applyBrightspaceSync: (payload: {
     universityId: UniversityId;
+    lmsDriver?: "canvas_lms";
     courses: ReadonlyArray<Course>;
     assessments: ReadonlyArray<Assessment>;
     announcements?: ReadonlyArray<Announcement> | undefined;

@@ -309,7 +309,7 @@ function LmsUpdates({ course }: { readonly course: Course }) {
   const unattemptedQuizzes = u?.unattemptedQuizzes ?? 0;
   if (!u || (u.unreadFeedback === 0 && u.unreadDiscussions === 0 && unattemptedQuizzes === 0))
     return null;
-  const origin = getUniversity(course.universityId).brightspaceOrigin;
+  const origin = getUniversity(course.universityId).brightspaceOrigin ?? "";
   const org = course.brightspaceOrgId ? encodeURIComponent(course.brightspaceOrgId) : null;
   const feedbackUrl = org
     ? `${origin}/d2l/lms/dropbox/user/folders_list.d2l?ou=${org}`
@@ -356,17 +356,24 @@ function LmsUpdates({ course }: { readonly course: Course }) {
 }
 
 /** The course's Brightspace home page, when the sync knows its org unit. */
-function BrightspaceHomeLink({ course }: { readonly course: Course }) {
-  if (!course.brightspaceOrgId) return null;
-  const url = `${getUniversity(course.universityId).brightspaceOrigin}/d2l/home/${encodeURIComponent(course.brightspaceOrgId)}`;
+function LmsHomeLink({ course }: { readonly course: Course }) {
+  const canvas = course.lmsUrl;
+  const brightspaceOrigin = getUniversity(course.universityId).brightspaceOrigin;
+  const url =
+    canvas ??
+    (course.brightspaceOrgId && brightspaceOrigin
+      ? `${brightspaceOrigin}/d2l/home/${encodeURIComponent(course.brightspaceOrgId)}`
+      : null);
+  if (!url) return null;
+  const label = canvas ? "Canvas" : "Brightspace";
   return (
     <button
       type="button"
       className="inline-flex cursor-pointer items-center gap-1 hover:text-fg"
       onClick={() => openExternal(url)}
-      title={`Open ${course.code} on Brightspace`}
+      title={`Open ${course.code} on ${label}`}
     >
-      <ExternalLink size={13} /> Brightspace
+      <ExternalLink size={13} /> {label}
     </button>
   );
 }
@@ -1027,7 +1034,11 @@ const SOURCE_GROUPS: ReadonlyArray<{
       "uachieve_audit",
     ],
   },
-  { id: "announcements", label: "Announcements", kinds: ["brightspace_announcement"] },
+  {
+    id: "announcements",
+    label: "Announcements",
+    kinds: ["brightspace_announcement", "canvas_announcement"],
+  },
 ];
 const SOURCE_PREVIEW = 4;
 
@@ -1042,7 +1053,8 @@ function AnnouncementsSection({
   const [showAll, setShowAll] = useState(false);
   if (announcements.length === 0) return null;
   const shown = showAll ? announcements : announcements.slice(0, 3);
-  const boardUrl = announcements.find((a) => a.url)?.url;
+  const boardItem = announcements.find((a) => a.url);
+  const boardUrl = boardItem?.url;
 
   return (
     <Section
@@ -1056,10 +1068,11 @@ function AnnouncementsSection({
             <button
               type="button"
               onClick={() => openExternal(boardUrl)}
-              title="Open course announcements on Brightspace"
+              title="Open course announcements in the LMS"
               className="inline-flex cursor-pointer items-center gap-1 text-brand-ink hover:underline"
             >
-              <ExternalLink size={11} /> Brightspace
+              <ExternalLink size={11} />{" "}
+              {boardItem?.sourceId?.startsWith("src_canvas_") ? "Canvas" : "Brightspace"}
             </button>
           )}
         </span>
@@ -1351,7 +1364,7 @@ function CourseDetail({ courseId }: { readonly courseId: string }) {
             </span>
             {course.instructor && <span>{course.instructor}</span>}
             {course.email && <InstructorEmail email={course.email} />}
-            <BrightspaceHomeLink course={course} />
+            <LmsHomeLink course={course} />
             <LmsUpdates course={course} />
           </span>
         }
@@ -1419,7 +1432,7 @@ function CourseDetail({ courseId }: { readonly courseId: string }) {
                 </Button>
               }
             >
-              Assessments appear here after a Brightspace sync, or add the ones from your syllabus.
+              Assessments appear here after an LMS sync, or add the ones from your syllabus.
             </EmptyNote>
           )}
           {showKindFilter && (

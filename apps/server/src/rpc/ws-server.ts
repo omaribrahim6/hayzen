@@ -25,7 +25,7 @@ import {
   type UniversityId,
 } from "@hayzen/contracts";
 import type { AiService, BrightspaceBridge, SemesterStore, SecretStore } from "../interfaces.js";
-import { listUniversitySummaries, semesterCalendarFile } from "@hayzen/core";
+import { getUniversity, listUniversitySummaries, semesterCalendarFile } from "@hayzen/core";
 import { syncUniversityAll } from "../connectors/university-sync.js";
 import type { BrightspaceService } from "../brightspace/sync.js";
 import { handleMcpHttpRequest } from "../mcp/mcp-http.js";
@@ -689,7 +689,9 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       try {
         const universityId = requested ?? (await store.getSettings()).universityId;
         if (controller.signal.aborted) return;
-        await prefetchBrightspacePdfs(dataDir, store, bridge, universityId, controller.signal);
+        if (getUniversity(universityId).lms?.driver !== "canvas_lms") {
+          await prefetchBrightspacePdfs(dataDir, store, bridge, universityId, controller.signal);
+        }
       } catch {
         // Prefetch is a bonus; any file can still be downloaded on open.
       } finally {

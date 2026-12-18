@@ -28,7 +28,7 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
-import { PROVIDER_LABEL } from "~/lib/connections";
+import { providerName } from "~/lib/connections";
 import { cx, relativeTime } from "~/lib/format";
 import { hasOwnSemester } from "~/lib/onboarding";
 import { errorMessage } from "~/rpc/client";
@@ -183,7 +183,7 @@ function whatSyncs(summary: UniversityManifestSummary | undefined): string | nul
   if (!summary) return null;
   const c = summary.capabilities;
   const parts: string[] = [];
-  if (c.lms) parts.push("courses and grades from Brightspace");
+  if (c.lms) parts.push(`courses and grades from ${providerName("brightspace", summary)}`);
   if (c.timetable)
     parts.push(`your timetable${c.exams ? " and exams" : ""} from ${summary.portalName}`);
   if (c.degreeAudit) parts.push("your degree audit");
@@ -247,7 +247,7 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
         <Row
           icon={<Spinner size="sm" className="text-primary" />}
           title={syncProgress?.message ?? `Syncing ${profile.shortName}…`}
-          detail={syncProgress?.platform ? PROVIDER_LABEL[syncProgress.platform].name : undefined}
+          detail={syncProgress?.platform ? providerName(syncProgress.platform, summary) : undefined}
           action={
             syncProgress && syncProgress.total > 0 ? (
               <span className="text-xs tabular-nums text-muted-foreground">
@@ -342,7 +342,7 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
           <Row
             key={c.provider}
             icon={<AlertCircle className="size-4 text-warning-foreground" />}
-            title={`${PROVIDER_LABEL[c.provider].name} didn't finish`}
+            title={`${providerName(c.provider, summary)} didn't finish`}
             detail={c.error ?? "Sign in again to sync it."}
             action={
               <Button size="xs" variant="outline" onClick={() => void connect()}>

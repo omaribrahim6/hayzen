@@ -29,6 +29,16 @@ export interface LocalDateTimeParts {
   readonly minutesOfDay: number;
 }
 
+export function isSupportedTimezone(tz: string): boolean {
+  if (!tz || tz.length > 100) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function safeTimezone(tz: string | undefined): string {
   const candidate = tz || DEFAULT_TIMEZONE;
   const cached = safeTzCache.get(candidate);

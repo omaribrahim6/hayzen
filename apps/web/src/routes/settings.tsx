@@ -63,7 +63,7 @@ import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import {
   CONNECTION_WORD,
   connectionOf,
-  PROVIDER_LABEL,
+  providerName,
   PROVIDER_ORDER,
   stateDot,
 } from "~/lib/connections";
@@ -884,7 +884,7 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-medium text-foreground">
-                    {PROVIDER_LABEL[p].name}
+                    {providerName(p, summary)}
                   </span>
                   <span
                     className={cx(
@@ -2270,7 +2270,7 @@ export default function SettingsPage() {
       <SettingsSection
         id="university"
         title="University"
-        note="One sign-in connects Brightspace, your SIS portal and the degree audit."
+        note="Connect your school’s learning platform, student portal and degree audit when available."
       >
         <University onError={setError} />
       </SettingsSection>

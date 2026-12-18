@@ -5,6 +5,7 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
+    "./canvas": "./src/canvas.ts",
     "./practice": "./src/practice.ts",
     "./demo": "./src/demo.ts",
     "./fsrs": "./src/fsrs.ts",
