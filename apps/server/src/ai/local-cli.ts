@@ -50,7 +50,7 @@ function resolveWindowsCommand(cmdPath: string): ResolvedBinary {
   }
   try {
     const content = readFileSync(cmdPath, "utf8").slice(0, 4096);
-    const match = content.match(/"%(?:dp0|~dp0)%\\([^"\r\n]+?\.(?:[cm]?js))"/i);
+    const match = content.match(/"%(?:dp0%|~dp0)[\\/]?([^"\r\n]+?\.(?:[cm]?js))"/i);
     if (match?.[1]) {
       const target = resolve(dirname(cmdPath), match[1]);
       if (existsSync(target)) {
@@ -71,7 +71,7 @@ function resolveCandidatePaths(id: LocalCliProviderId): ReadonlyArray<string> {
     if (id === "claude_cli")
       return [join(home, ".local", "bin", "claude.exe"), "claude.exe", "claude"];
     if (id === "agy_cli") return [join(localAppData, "agy", "bin", "agy.exe"), "agy.exe", "agy"];
-    return [join(appData, "npm", "codex.cmd"), "codex.cmd", "codex"];
+    return [join(appData, "npm", "codex.cmd"), "codex.cmd", "codex.exe", "codex"];
   }
   if (id === "claude_cli")
     return [join(home, ".local", "bin", "claude"), "/usr/local/bin/claude", "claude"];
@@ -85,6 +85,7 @@ function cliEnvironment(command: string): NodeJS.ProcessEnv {
   const env = { ...process.env };
   delete env.CLAUDECODE;
   delete env.ELECTRON_RUN_AS_NODE;
+  delete env[TURN_MCP_ENV];
   if (command === process.execPath && process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
   return env;
 }
@@ -125,7 +126,7 @@ const CLI_CACHE_TTL_MS = 60_000;
 export async function resolveLocalCliBinary(
   id: LocalCliProviderId,
 ): Promise<ResolvedBinary | null> {
-  const cacheKey = `${id}\0${homedir()}\0${process.env.PATH ?? ""}`;
+  const cacheKey = `${id}\0${homedir()}\0${process.env.APPDATA ?? ""}\0${process.env.LOCALAPPDATA ?? ""}\0${process.env.PATH ?? ""}`;
   const cached = resolvedCliCache.get(cacheKey);
   if (cached && Date.now() - cached.at < CLI_CACHE_TTL_MS) {
     if (
@@ -172,7 +173,7 @@ export async function codexNativeAvailable(): Promise<boolean> {
   const cached = codexNativeCache.get(key);
   if (cached && Date.now() - cached.at < CLI_CACHE_TTL_MS) return cached.ok;
   const help = await execProbe(bin.command, [...bin.prefixArgs, "exec", "--help"], {
-    timeout: 3_000,
+    timeout: 5_000,
     cwd: tmpdir(),
   });
   const ok =
@@ -710,9 +711,11 @@ export async function* streamLocalCliChat(
   // command path with spaces would split. Every remaining arg is a fixed flag or SAFE_CLI_MODEL_RE-validated.
   const spawnCommand = bin.shell && /\s/.test(bin.command) ? `"${bin.command}"` : bin.command;
   const spawnArgs = [...bin.prefixArgs, ...args].map((a) => (bin.shell && a === "" ? '""' : a));
+  const detachGroup = process.platform !== "win32";
   const child = spawn(spawnCommand, spawnArgs, {
     stdio: ["pipe", "pipe", "pipe"],
     shell: bin.shell,
+    detached: detachGroup,
     windowsHide: true,
     cwd: codexTurn?.cwd ?? tmpdir(),
     env: codexTurn
@@ -732,6 +735,11 @@ export async function* streamLocalCliChat(
     }
   };
 
+  const childExited = new Promise<void>((resolve) => {
+    child.once("close", () => resolve());
+    child.once("error", () => resolve());
+  });
+
   // Attach error handlers immediately so spawn failures or early-exit EPIPE never crash the process.
   child.on("error", (err) => {
     exitErr = err;
@@ -742,16 +750,38 @@ export async function* streamLocalCliChat(
     // Ignore EPIPE if child exits before consuming stdin
   });
 
-  const stopChild = () => {
+  let killTimer: ReturnType<typeof setTimeout> | undefined;
+  let stopping = false;
+  const killProcessTree = (sig: NodeJS.Signals) => {
+    if (detachGroup && child.pid) {
+      try {
+        process.kill(-child.pid, sig);
+        return;
+      } catch {
+        // Process group already exited; fall through to direct kill.
+      }
+    }
     try {
-      child.kill();
+      child.kill(sig);
     } catch {
       // ignore
     }
+  };
+  const stopChild = () => {
+    if (stopping || child.exitCode !== null || child.signalCode !== null) return;
+    stopping = true;
+    if (process.platform === "win32" && child.pid) {
+      execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }, () => {
+        if (child.exitCode === null && child.signalCode === null) killProcessTree("SIGTERM");
+      });
+      return;
+    }
+    killProcessTree("SIGTERM");
     // A CLI that ignores SIGTERM must not outlive the turn.
-    setTimeout(() => {
-      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-    }, 3_000).unref();
+    killTimer = setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) killProcessTree("SIGKILL");
+    }, 3_000);
+    killTimer.unref();
   };
   const onAbort = () => {
     stopChild();
@@ -833,6 +863,7 @@ export async function* streamLocalCliChat(
   });
 
   child.on("close", (code) => {
+    if (killTimer) clearTimeout(killTimer);
     if (input.id !== "agy_cli" && lineBuf.trim()) {
       processJsonLine(lineBuf);
       lineBuf = "";
@@ -864,13 +895,25 @@ export async function* streamLocalCliChat(
   } finally {
     input.signal.removeEventListener("abort", onAbort);
     if (child.exitCode === null && child.signalCode === null) stopChild();
+    if (process.platform === "win32" && child.exitCode === null && child.signalCode === null) {
+      await Promise.race([
+        childExited,
+        new Promise<void>((resolve) => setTimeout(resolve, 2_000).unref()),
+      ]);
+    }
   }
 }
 
 export type NativeCliEvent =
   | { type: "text-delta"; delta: string }
   | { type: "tool-call"; id: string; name: string; args: Record<string, unknown> }
-  | { type: "tool-result"; id: string; name: string; result: ToolExecutionResult };
+  | {
+      type: "tool-result";
+      id: string;
+      name: string;
+      args: Record<string, unknown>;
+      result: ToolExecutionResult;
+    };
 
 /**
  * One ephemeral Codex process stays alive across every native MCP call and its answer.
@@ -920,12 +963,13 @@ export async function* streamNativeCodex(
           summary: "Tool failed",
         };
       }
-      enqueue({ type: "tool-result", id, name, result });
+      enqueue({ type: "tool-result", id, name, args, result });
       return result.data;
     },
   });
   let done = false;
   let failure: unknown;
+  signal.addEventListener("abort", wake, { once: true });
   const producer = (async () => {
     try {
       for await (const delta of streamLocalCliChat(
@@ -958,6 +1002,7 @@ export async function* streamNativeCodex(
     }
     if (failure && !signal.aborted) throw failure;
   } finally {
+    signal.removeEventListener("abort", wake);
     local.abort();
     try {
       await producer;

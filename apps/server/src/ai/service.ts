@@ -60,42 +60,27 @@ export const providerKeySecret = (id: AiProviderId): string => `ai:key:${id}`;
 
 const MAX_STEPS = 20;
 
-// An explicit native surface: no generic dispatcher and no browser, filesystem, or
-// study-state mutation tools. The proposal tools below only enqueue local Inbox entries.
-const CODEX_READ_TOOLS = new Set([
-  "get_today",
-  "search_semester",
-  "get_course",
-  "get_assessment",
-  "get_source",
-  "simulate_grade",
-  "simulate_cgpa",
-  "get_class_schedule",
-  "get_exam_schedule",
-  "get_transcript_and_cgpa",
-  "get_degree_audit",
-  "find_study_slots",
-  "university_guide",
-  "material_list",
-  "material_outline",
-  "material_search",
-  "material_read_pages",
-  "annotations_list",
-  "flashcard_due_list",
-  "compile_study_sheet",
-  "exam_conflict_check",
-  "workload_heatmap",
-  "optimize_study_roi",
-  "draft_professor_email",
-]);
+// Explicit native Codex surface: concrete read-only tools plus Inbox proposal-only tools
+// (never tool_search/tool_call, research browser, or direct study-state mutations).
 const CODEX_PROPOSAL_TOOLS = new Set([
   "propose_change",
   "consolidate_course",
   "propose_exam_deferral",
 ]);
 const CODEX_ASK_TOOLS = HAYZEN_TOOLS.filter((def) =>
-  def.readOnly ? CODEX_READ_TOOLS.has(def.name) : CODEX_PROPOSAL_TOOLS.has(def.name),
+  def.readOnly ? def.name !== "tool_search" : CODEX_PROPOSAL_TOOLS.has(def.name),
 );
+const CODEX_ASK_TOOL_MAP = new Map(CODEX_ASK_TOOLS.map((def) => [def.name, def]));
+const CODEX_TOOL_DESCRIPTORS = CODEX_ASK_TOOLS.map((def) => ({
+  name: def.name,
+  description: def.description,
+  inputSchema: compactToolSchema(def.inputSchema),
+  annotations: {
+    readOnlyHint: def.readOnly,
+    destructiveHint: false as const,
+    openWorldHint: false as const,
+  },
+}));
 
 type ProviderMeta = {
   enabled: boolean;
@@ -303,8 +288,10 @@ async function buildAttachedContextBlock(
 }
 
 /** The circled areas' pictures, as image parts for a model that can see. */
-function selectionImages(items: ReadonlyArray<ChatContextItem> | undefined): ImagePart[] {
-  const images: ImagePart[] = [];
+function selectionImages(
+  items: ReadonlyArray<ChatContextItem> | undefined,
+): Array<ImagePart & { readonly image: string; readonly mediaType: string }> {
+  const images: Array<ImagePart & { readonly image: string; readonly mediaType: string }> = [];
   for (const item of items ?? []) {
     const match = item.image ? /^data:(image\/[a-z]+);base64,(.+)$/s.exec(item.image) : null;
     if (match) images.push({ type: "image", image: match[2]!, mediaType: match[1]! });
@@ -759,13 +746,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
       const images = selectionImages(input.contextItems);
       const nativeCodex = providerId === "codex_cli" && (await codexNativeAvailable());
       const cliImages = nativeCodex
-        ? codexImages(
-            images.flatMap((image) =>
-              typeof image.image === "string" && image.mediaType
-                ? [{ data: image.image, mediaType: image.mediaType }]
-                : [],
-            ),
-          )
+        ? codexImages(images.map(({ image, mediaType }) => ({ data: image, mediaType })))
         : [];
       const apiVision =
         PROVIDER_CATALOG[providerId].capabilities.vision && !isLocalCliProvider(providerId);
@@ -858,74 +839,54 @@ export function createAiService(deps: AiServiceDeps): AiService {
           usage.imageTokens = (usage.imageTokens ?? 0) + counts.imageTokens;
       };
       if (nativeCodex) {
-        const calls = new Map<string, { name: string; args: Record<string, unknown> }>();
         for await (const event of streamNativeCodex({
           model,
           effort: input.effort,
           systemPrompt: system,
           history: recent,
           prompt: turnPrompt,
-          tools: CODEX_ASK_TOOLS.map((def) => ({
-            name: def.name,
-            description: def.description,
-            inputSchema: toolJsonSchema(def.inputSchema),
-            annotations: {
-              readOnlyHint: def.readOnly,
-              destructiveHint: false,
-              openWorldHint: false,
-            },
-          })),
+          tools: CODEX_TOOL_DESCRIPTORS,
           images: cliImages,
           signal: controller.signal,
           limit: MAX_STEPS,
-          execute: (name, args, id) =>
-            runTool(
-              CODEX_ASK_TOOLS.find((def) => def.name === name)!,
-              args,
-              id,
-            ),
+          execute: (name, args, id) => {
+            const def = CODEX_ASK_TOOL_MAP.get(name);
+            if (!def) throw new Error(`Unavailable tool: ${name}`);
+            return runTool(def, args, id);
+          },
           onUsage: addCliUsage,
         })) {
-          switch (event.type) {
-            case "text-delta":
-              firstMs ??= performance.now() - started;
-              text += event.delta;
-              yield { type: "text-delta", threadId, messageId: assistantId, delta: event.delta };
-              break;
-            case "tool-call":
-              calls.set(event.id, { name: event.name, args: event.args });
+          if (event.type === "text-delta") {
+            firstMs ??= performance.now() - started;
+            text += event.delta;
+            yield { type: "text-delta", threadId, messageId: assistantId, delta: event.delta };
+          } else if (event.type === "tool-call") {
+            yield {
+              type: "tool-call",
+              threadId,
+              toolCallId: event.id,
+              name: event.name,
+              input: event.args,
+            };
+          } else {
+            const { id, name, args, result } = event;
+            if (!toolResults.has(id)) usage.toolErrors++;
+            toolCalls.push({ id, name, input: args, outputSummary: result.summary });
+            yield {
+              type: "tool-result",
+              threadId,
+              toolCallId: id,
+              name,
+              summary: result.summary,
+            };
+            if (result.proposedChangeId) {
+              proposedChangeIds.push(result.proposedChangeId);
               yield {
-                type: "tool-call",
+                type: "change-proposed",
                 threadId,
-                toolCallId: event.id,
-                name: event.name,
-                input: event.args,
-              };
-              break;
-            case "tool-result": {
-              const { id, name, result } = event;
-              const call = calls.get(id);
-              if (!call) break;
-              calls.delete(id);
-              if (!toolResults.has(id)) usage.toolErrors++;
-              toolCalls.push({ id, name, input: call.args, outputSummary: result.summary });
-              yield {
-                type: "tool-result",
-                threadId,
-                toolCallId: id,
-                name,
+                changeId: result.proposedChangeId,
                 summary: result.summary,
               };
-              if (result.proposedChangeId) {
-                proposedChangeIds.push(result.proposedChangeId);
-                yield {
-                  type: "change-proposed",
-                  threadId,
-                  changeId: result.proposedChangeId,
-                  summary: result.summary,
-                };
-              }
-              break;
             }
           }
         }
