@@ -31,6 +31,7 @@ import type { BrightspaceService } from "../brightspace/sync.js";
 import { handleMcpHttpRequest } from "../mcp/mcp-http.js";
 import { getMcpToolDescriptors } from "../tools/registry.js";
 import { resolveBlobPath, serveBlobHttpRange } from "../materials/blob-store.js";
+import { searchMaterialsByMeaning } from "../materials/meaning-search.js";
 import {
   createNotebook,
   deleteFolder,
@@ -1443,6 +1444,8 @@ async function dispatchUnary(
       );
     case "materials.search":
       return store.searchMaterials(input as never);
+    case "materials.searchByMeaning":
+      return searchMaterialsByMeaning(store, input as never);
     case "materials.delete": {
       const existing = await store.getMaterial(input.id as never);
       const deleted = await store.deleteMaterial(input.id as never);

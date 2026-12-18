@@ -135,6 +135,27 @@ export const MaterialSearchHitSchema = z.object({
 });
 export type MaterialSearchHit = z.infer<typeof MaterialSearchHitSchema>;
 
+export const MaterialsSearchInputSchema = z.object({
+  query: z.string().min(1).max(300),
+  courseId: CourseIdSchema.optional(),
+  materialId: MaterialIdSchema.optional(),
+  limit: z.number().int().min(1).max(30).optional(),
+});
+export type MaterialsSearchInput = z.infer<typeof MaterialsSearchInputSchema>;
+export const MaterialsMeaningSearchSchema = z.discriminatedUnion("mode", [
+  z.object({
+    mode: z.literal("hybrid"),
+    hits: z.array(MaterialSearchHitSchema),
+    limited: z.boolean(),
+  }),
+  z.object({
+    mode: z.literal("lexical"),
+    hits: z.array(MaterialSearchHitSchema),
+    reason: z.enum(["unavailable", "busy", "empty"]),
+  }),
+]);
+export type MaterialsMeaningSearch = z.infer<typeof MaterialsMeaningSearchSchema>;
+
 // ── Semantic Annotations & Live Ink Op-Log ───────────────────────────────────
 
 export const AnnotationKindSchema = z.enum(["highlight", "note", "ink", "ai_note"]);

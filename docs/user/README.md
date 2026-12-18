@@ -89,6 +89,10 @@ Open **Settings → AI providers** and pick whichever option you prefer—you ca
 
 Every grade and CGPA number is calculated deterministically by code, every citation `[S:...]` links straight to the archived source, and every proposed edit lands in your **Inbox** for one-click Approve, Dismiss, or Undo.
 
+### Draft future semesters
+
+**Degree & Transcript → Graduation planner** lets you draft courses over future terms. For each course, enter the prerequisite rule from your academic calendar, or leave it unknown. Hayzen checks your earned transcript credits, then courses drafted in earlier terms (assuming you pass them). A course in the same term does not count, and an unknown rule is never treated as met. The preview ignores restrictions, waivers, seats and future GPA, never changes your enrollment, and resets when you leave the page.
+
 ## 6. Make It Yours
 
 - **Themes.** Settings → Appearance has seven palettes (Hayzen, Paper, Grove, Ocean, Ember, Iris, Rosé), each in light and dark. Pick Light, Dark or System, then More contrast, a text size, and a 12- or 24-hour clock. The command palette (Ctrl/⌘+K) switches them too.

@@ -6,7 +6,7 @@ import {
   universityLetterGrade,
 } from "@hayzen/core";
 import { Link } from "@tanstack/react-router";
-import type { Course, MaterialSearchHit } from "@hayzen/contracts";
+import type { Course, MaterialSearchHit, MaterialsMeaningSearch } from "@hayzen/contracts";
 import { Loader2, MapPin, MessageSquareText, Plus, Search, Timer, X } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CourseTag, EmptyNote, PageHeader, Progress, UrgencyTag } from "~/components/bits";
@@ -45,18 +45,26 @@ function Snippet({ text }: { readonly text: string }): ReactNode {
 
 type SearchState =
   | { readonly status: "idle" }
-  | { readonly status: "loading"; readonly query: string }
+  | { readonly status: "loading"; readonly query: string; readonly meaning?: boolean }
   | {
       readonly status: "done";
       readonly query: string;
       readonly hits: ReadonlyArray<MaterialSearchHit>;
+      readonly meaning?: MaterialsMeaningSearch;
     }
   | { readonly status: "error"; readonly query: string; readonly message: string };
 
-/** Full-text search over every synced or imported slide deck, PDF and note; a hit opens that exact page. */
+const meaningFallback = {
+  unavailable:
+    "Couldn’t reach Ollama with nomic-embed-text:v1.5 installed. Showing keyword matches.",
+  busy: "Ollama is still finishing another search. Showing keyword matches.",
+  empty: "No downloaded text to search by meaning. Showing keyword matches.",
+};
+
+/** Search slides, PDFs and notes; a hit opens that exact page. */
 function MaterialsSearch() {
   const semester = useSemester();
-  const { transport } = useHayzen();
+  const { transport, mode } = useHayzen();
   const { materials, materialsLoaded, openMaterialTab } = useStudy();
   const [query, setQuery] = useState("");
   const [state, setState] = useState<SearchState>({ status: "idle" });
@@ -76,6 +84,7 @@ function MaterialsSearch() {
       return;
     }
     const timer = setTimeout(() => {
+      if (id !== seq.current) return;
       setState({ status: "loading", query: q });
       transport.call("materials.search", { query: q.slice(0, 300), limit: 8 }).then(
         (hits) => id === seq.current && setState({ status: "done", query: q, hits }),
@@ -85,6 +94,19 @@ function MaterialsSearch() {
     }, 250);
     return () => clearTimeout(timer);
   }, [query, transport]);
+
+  async function searchByMeaning() {
+    const q = query.trim();
+    const id = ++seq.current;
+    setState({ status: "loading", query: q, meaning: true });
+    try {
+      const meaning = await transport.call("materials.searchByMeaning", { query: q, limit: 8 });
+      if (id === seq.current) setState({ status: "done", query: q, hits: meaning.hits, meaning });
+    } catch (e) {
+      if (id === seq.current) setState({ status: "error", query: q, message: errorMessage(e) });
+    }
+  }
+  const { meaning } = state.status === "done" ? state : {};
 
   if (!materialsLoaded || materials.length === 0) return null;
   const hits = state.status === "done" ? state.hits : [];
@@ -140,6 +162,24 @@ function MaterialsSearch() {
             <X size={13} />
           </button>
         )}
+      </div>
+      {mode === "live" && query.trim().length >= 2 && (
+        <button
+          type="button"
+          onClick={() => void searchByMeaning()}
+          disabled={state.status === "loading" && state.meaning}
+          title="Uses an embedding model in Ollama on this computer"
+          className="mt-1.5 rounded px-1 text-[0.75rem] text-fg-muted underline underline-offset-2 hover:text-fg disabled:no-underline"
+        >
+          Search by meaning
+        </button>
+      )}
+      <div role="status" className="px-1 text-[0.75rem] text-fg-subtle">
+        {state.status === "loading" && state.meaning && "Looking for related passages…"}
+        {meaning?.mode === "lexical" && meaningFallback[meaning.reason]}
+        {meaning?.mode === "hybrid" &&
+          meaning.limited &&
+          "Meaning search covered a sample of pages; keyword matches cover everything."}
       </div>
       {state.status === "error" && <p className="mt-2 text-[0.75rem] text-bad">{state.message}</p>}
       {state.status === "done" && hits.length === 0 && (

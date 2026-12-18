@@ -143,6 +143,8 @@ describe("tool_search catalog", () => {
       "flashcard_review_record",
     ]);
     expect(namesFor("crunch")[0]).toBe("workload_heatmap");
+    expect(namesFor("prerequisites")[0]).toBe("prereq_chain_check");
+    expect(namesFor("electives")[0]).toBe("elective_gap_analyze");
     expect(namesFor("gpa").slice(0, 2).sort()).toEqual([
       "get_transcript_and_cgpa",
       "simulate_cgpa",
@@ -211,6 +213,9 @@ describe("eager vs deferred exposure", () => {
     expect(mcpNames).not.toContain("propose_change");
     expect(mcpNames).not.toContain("annotation_add_ai_note");
     expect(mcpNames).toContain("material_search");
+    expect(mcpNames).toEqual(
+      expect.arrayContaining(["prereq_chain_check", "elective_gap_analyze"]),
+    );
   });
 });
 
@@ -758,6 +763,31 @@ it("solves an alternative syllabus through the grade tool without recording what
     const after = await store.getSemester();
     expect(after.assessments).toEqual(assessments);
     expect(after.courses).toEqual(courses);
+  } finally {
+    await store.close();
+  }
+});
+
+it("checks a drafted degree plan and audit gaps through tool_call without changing the workspace", async () => {
+  const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+  const dispatch = HAYZEN_TOOLS.find((t) => t.name === "tool_call")!;
+  try {
+    const before = await store.getSemester();
+    const plan = {
+      terms: [{ label: "Fall 2030", courses: [{ code: "EXAM 234" }] }],
+      prerequisites: [],
+    };
+    const prereq = await dispatch.execute(
+      { name: "prereq_chain_check", arguments: { plan } },
+      store,
+    );
+    expect(prereq.data).toMatchObject({
+      mode: "what_if",
+      terms: [{ courses: [{ state: "unknown" }] }],
+    });
+    const gaps = await dispatch.execute({ name: "elective_gap_analyze", arguments: {} }, store);
+    expect(gaps.data).toMatchObject({ audit: "synced", gaps: expect.any(Array) });
+    expect(await store.getSemester()).toEqual(before);
   } finally {
     await store.close();
   }

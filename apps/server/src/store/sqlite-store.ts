@@ -437,6 +437,7 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
     readMaterialPages: (materialId, startPage, endPage) =>
       call("readMaterialPages", materialId, startPage, endPage),
     searchMaterials: (input) => call("searchMaterials", input),
+    listMaterialSearchPages: (input) => call("listMaterialSearchPages", input),
     listAnnotations: (filter) => call("listAnnotations", filter),
     // Ink streams on annotations.subscribe; a semester revision event per stroke would make every client refetch the whole semester.
     async upsertAnnotation(input) {
