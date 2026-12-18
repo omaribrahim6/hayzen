@@ -757,9 +757,7 @@ function useStudyState(
   contextRef.current = composerContext;
   const addContextItem = useCallback((item: ChatContextItem): boolean => {
     const key = contextItemKey(item);
-    const current = item.visualRegion
-      ? contextRef.current.filter((c) => c.visualRegion === undefined)
-      : contextRef.current;
+    const current = contextRef.current;
     if (current.some((c) => contextItemKey(c) === key)) return true;
     if (current.length >= MAX_CONTEXT_ITEMS) return false;
     const next = [...current, item];
