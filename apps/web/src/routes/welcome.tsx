@@ -183,7 +183,10 @@ function whatSyncs(summary: UniversityManifestSummary | undefined): string | nul
   if (!summary) return null;
   const c = summary.capabilities;
   const parts: string[] = [];
-  if (c.lms) parts.push(`courses and grades from ${providerName("brightspace", summary)}`);
+  if (c.lms)
+    parts.push(
+      `${summary.drivers.includes("moodle_lms") ? "courses and assignment deadlines" : "courses and grades"} from ${providerName("brightspace", summary)}`,
+    );
   if (c.timetable)
     parts.push(`your timetable${c.exams ? " and exams" : ""} from ${summary.portalName}`);
   if (c.degreeAudit) parts.push("your degree audit");
@@ -201,6 +204,7 @@ function plural(n: number, one: string, many = `${one}s`): string {
 
 function UniversityBand({ offline }: { readonly offline: boolean }) {
   const { semester, settings, updateSettings, signInAndSync, syncing } = useHayzen();
+  const navigate = useNavigate();
   const { syncProgress } = useSyncProgress();
   const now = useNow();
   const universities = useUniversities();
@@ -209,6 +213,7 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
   const [error, setError] = useState<string | null>(null);
 
   const summary = universities.find((u) => u.id === university);
+  const isMoodle = summary?.drivers.includes("moodle_lms") ?? false;
   const profile = getUniversity(university);
   const own = semester ? hasOwnSemester(semester) : false;
   const connections = semester?.origin === "real" ? semester.connections : [];
@@ -225,6 +230,10 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
     try {
       if (settings && settings.universityId !== university)
         await updateSettings({ universityId: university });
+      if (isMoodle) {
+        await navigate({ to: "/settings", hash: "university" });
+        return;
+      }
       const result = await signInAndSync(university);
       if (result === null) setError(`Sign-in wasn't finished. Try again when you're ready.`);
     } catch (e) {
@@ -323,15 +332,17 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
             onClick={() => void connect()}
           >
             <LogIn />
-            Sign in with {profile.shortName}
+            {isMoodle ? "Set up Moodle" : `Sign in with ${profile.shortName}`}
           </Button>
         )}
       </div>
 
       {!own && !busy && (
         <p className="ml-8 mt-1 max-w-xl text-xs leading-relaxed text-muted-foreground">
-          {whatSyncs(summary)} You sign in on {profile.shortName}'s own page; Hayzen never sees your
-          password.
+          {whatSyncs(summary)}{" "}
+          {isMoodle
+            ? "Moodle requires a read-only service token approved by your school."
+            : `You sign in on ${profile.shortName}’s own page; Hayzen never sees your password.`}
         </p>
       )}
 
@@ -346,7 +357,9 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
             detail={c.error ?? "Sign in again to sync it."}
             action={
               <Button size="xs" variant="outline" onClick={() => void connect()}>
-                Sign in again
+                {isMoodle && c.provider === "brightspace"
+                  ? "Update Moodle access"
+                  : "Sign in again"}
               </Button>
             }
           />

@@ -689,7 +689,8 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       try {
         const universityId = requested ?? (await store.getSettings()).universityId;
         if (controller.signal.aborted) return;
-        if (getUniversity(universityId).lms?.driver !== "canvas_lms") {
+        const driver = getUniversity(universityId).lms?.driver;
+        if (!driver || driver === "brightspace_d2l") {
           await prefetchBrightspacePdfs(dataDir, store, bridge, universityId, controller.signal);
         }
       } catch {
@@ -830,7 +831,9 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           error: {
             code: "Invalid",
             message: `Invalid params for ${methodName}`,
-            details: parsedInput.error.issues,
+            ...(methodName === "moodle.credentials.set"
+              ? {}
+              : { details: parsedInput.error.issues }),
           },
         });
         return;
@@ -1228,6 +1231,18 @@ async function dispatchUnary(
       ctx.schedulePrefetch(input.universityId as UniversityId | undefined);
       return result;
     }
+
+    case "moodle.credentials.status":
+      if (!brightspace.moodleStatus)
+        throw new HayzenRpcError("Unavailable", "Moodle access requires Hayzen Desktop.");
+      return brightspace.moodleStatus(input.universityId as UniversityId);
+    case "moodle.credentials.set":
+      if (!brightspace.setMoodleCredentials)
+        throw new HayzenRpcError("Unavailable", "Moodle access requires Hayzen Desktop.");
+      return brightspace.setMoodleCredentials(
+        input.universityId as UniversityId,
+        input.token as string | null,
+      );
 
     case "brightspace.status":
       return brightspace.status();

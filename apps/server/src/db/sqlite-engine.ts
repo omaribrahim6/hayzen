@@ -1105,7 +1105,7 @@ export class SqliteEngine {
 
   applyBrightspaceSync(payload: {
     universityId: UniversityId;
-    lmsDriver?: "canvas_lms";
+    lmsDriver?: "canvas_lms" | "moodle_lms";
     courses: ReadonlyArray<Course>;
     assessments: ReadonlyArray<Assessment>;
     announcements?: ReadonlyArray<Announcement> | undefined;
@@ -1122,7 +1122,7 @@ export class SqliteEngine {
 
       // Prune stale Brightspace-synced courses (old terms, clubs, previous retake attempts)
       // when a non-empty current-term course set arrives from Brightspace.
-      const shouldPruneBrightspace = payload.lmsDriver !== "canvas_lms";
+      const shouldPruneBrightspace = payload.lmsDriver === undefined;
       if (shouldPruneBrightspace && payload.courses.length > 0) {
         const keepIds = new Set<string>(payload.courses.map((c) => c.id));
         const delCourse = this.activeDb.prepare("DELETE FROM courses WHERE id = ?");

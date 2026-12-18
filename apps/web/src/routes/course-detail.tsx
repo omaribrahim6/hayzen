@@ -355,17 +355,21 @@ function LmsUpdates({ course }: { readonly course: Course }) {
   );
 }
 
-/** The course's Brightspace home page, when the sync knows its org unit. */
+/** Link to the course home on its learning platform. */
 function LmsHomeLink({ course }: { readonly course: Course }) {
-  const canvas = course.lmsUrl;
+  const lmsUrl = course.lmsUrl;
   const brightspaceOrigin = getUniversity(course.universityId).brightspaceOrigin;
   const url =
-    canvas ??
+    lmsUrl ??
     (course.brightspaceOrgId && brightspaceOrigin
       ? `${brightspaceOrigin}/d2l/home/${encodeURIComponent(course.brightspaceOrgId)}`
       : null);
   if (!url) return null;
-  const label = canvas ? "Canvas" : "Brightspace";
+  const label = course.id.startsWith("course_moodle_")
+    ? "Moodle"
+    : lmsUrl
+      ? "Canvas"
+      : "Brightspace";
   return (
     <button
       type="button"

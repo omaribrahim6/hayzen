@@ -6,6 +6,7 @@
   "sideEffects": false,
   "exports": {
     "./canvas": "./src/canvas.ts",
+    "./moodle": "./src/moodle.ts",
     "./practice": "./src/practice.ts",
     "./demo": "./src/demo.ts",
     "./fsrs": "./src/fsrs.ts",

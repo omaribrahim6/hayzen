@@ -769,6 +769,102 @@ function Notifications({ onError }: { readonly onError: (m: string | null) => vo
 }
 
 // ── University ───────────────────────────────────────────────────────────────
+function MoodleAccess({ universityId }: { readonly universityId: UniversityId }) {
+  const { transport, refresh, syncing } = useHayzen();
+  const field = useRef<HTMLInputElement>(null);
+  const [status, setStatus] = useState<{ canStore: boolean; hasToken: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    transport.call("moodle.credentials.status", { universityId }).then(
+      (next) => {
+        if (live) setStatus(next);
+      },
+      (reason) => {
+        if (live) setError(errorMessage(reason));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [transport, universityId]);
+
+  const save = async (token: string | null) => {
+    if (field.current) field.current.value = "";
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await transport.call("moodle.credentials.set", { universityId, token });
+      setStatus(result);
+      if (result.hasToken) await transport.call("brightspace.syncNow", { universityId });
+      await refresh();
+    } catch (reason) {
+      setError(errorMessage(reason));
+      await refresh().catch(() => undefined);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-2 border-t border-border px-4 py-3">
+      <label htmlFor="moodle-service-token" className="text-sm font-medium">
+        Moodle service token
+      </label>
+      <p className="max-w-prose text-xs leading-relaxed text-muted-foreground">
+        Ask your school’s Moodle administrator for a read-only service token. Hayzen saves it only
+        in this computer’s OS keychain. Don’t enter your Moodle password.
+      </p>
+      {status?.canStore === false && (
+        <p className="text-xs text-muted-foreground">
+          Unlock an OS keychain to save Moodle access.
+        </p>
+      )}
+      <form
+        className="flex flex-wrap items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const token = field.current?.value.trim();
+          if (token) void save(token);
+        }}
+      >
+        <Input
+          ref={field}
+          id="moodle-service-token"
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={512}
+          required
+          placeholder={status?.hasToken ? "Replace saved token" : "Paste approved token"}
+          disabled={!status?.canStore || busy || syncing}
+          className="max-w-sm"
+        />
+        <Button type="submit" size="sm" disabled={!status?.canStore || busy || syncing}>
+          <KeyRound /> {busy ? "Checking…" : "Save & sync"}
+        </Button>
+        {status?.hasToken && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={busy || syncing}
+            onClick={() => void save(null)}
+          >
+            Remove token
+          </Button>
+        )}
+      </form>
+      {error && (
+        <p role="alert" className="text-xs text-destructive-foreground">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function University({ onError }: { readonly onError: (m: string | null) => void }) {
   const { settings, updateSettings, semester, transport, syncAll, syncing, refresh, mode } =
     useHayzen();
@@ -779,20 +875,24 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
   const universities = useUniversities();
   const current = settings?.universityId ?? semester?.universityId ?? "carleton";
   const summary = universities.find((u) => u.id === current);
+  const isMoodle = summary?.drivers.includes("moodle_lms") ?? false;
+  const currentConnections = semester?.connections.filter(
+    (connection) => connection.universityId === current,
+  );
   const [signingInPlatform, setSigningInPlatform] = useState<ConnectionProvider | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
 
   const visiblePlatforms = PROVIDER_ORDER.filter((p) => {
     if (p === "brightspace") return true;
     if (p === "banner_sis")
-      return summary?.capabilities.timetable ?? Boolean(connectionOf(semester?.connections, p));
+      return summary?.capabilities.timetable ?? Boolean(connectionOf(currentConnections, p));
     if (p === "uachieve_audit")
-      return summary?.capabilities.degreeAudit ?? Boolean(connectionOf(semester?.connections, p));
+      return summary?.capabilities.degreeAudit ?? Boolean(connectionOf(currentConnections, p));
     return false;
   });
 
   const anyConnected = visiblePlatforms.some(
-    (p) => connectionOf(semester?.connections, p)?.state === "connected",
+    (p) => connectionOf(currentConnections, p)?.state === "connected",
   );
 
   const signInPlatform = async (platform: ConnectionProvider) => {
@@ -863,7 +963,7 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
         )}
 
         {visiblePlatforms.map((p) => {
-          const c = connectionOf(semester?.connections, p);
+          const c = connectionOf(currentConnections, p);
           const isThisSyncing = syncing && syncProgress?.platform === p;
           const isThisSigningIn = signingInPlatform === p;
           const effectiveState = isThisSigningIn
@@ -902,7 +1002,9 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
                       ? "Waiting for sign-in…"
                       : isThisSyncing
                         ? "Syncing…"
-                        : CONNECTION_WORD[effectiveState]}
+                        : isMoodle && p === "brightspace" && effectiveState === "needs_reauth"
+                          ? "Needs access token"
+                          : CONNECTION_WORD[effectiveState]}
                   </span>
                   {c?.lastSuccessAt && !isThisSyncing && !isThisSigningIn && (
                     <span className="text-[0.7rem] tabular-nums text-muted-foreground">
@@ -914,7 +1016,7 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
                   <p className="mt-0.5 text-xs text-destructive-foreground">{c.error}</p>
                 )}
               </div>
-              {needsAction && mode === "live" && (
+              {needsAction && mode === "live" && !(isMoodle && p === "brightspace") && (
                 <Button
                   size="xs"
                   variant={effectiveState === "needs_reauth" ? "default" : "outline"}
@@ -929,6 +1031,8 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
             </div>
           );
         })}
+
+        {mode === "live" && isMoodle && <MoodleAccess key={current} universityId={current} />}
 
         <div className="flex flex-wrap items-center justify-end gap-2 bg-muted/20 px-4 py-2.5">
           {anyConnected && mode === "live" && (

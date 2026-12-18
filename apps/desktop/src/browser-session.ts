@@ -1705,7 +1705,7 @@ export function createElectronBrightspaceBridge(
   const fetchBinary = async (universityId: UniversityId, apiPath: string, signal?: AbortSignal) => {
     const uni = getUniversity(universityId);
     const bsSession = await getReadySession(universityId);
-    if (uni.lms?.driver === "canvas_lms") {
+    if (uni.lms && uni.lms.driver !== "brightspace_d2l") {
       return {
         status: 404,
         bytes: Buffer.alloc(0),

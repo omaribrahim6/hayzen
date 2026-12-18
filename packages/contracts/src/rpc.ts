@@ -293,6 +293,28 @@ export const RPC_METHODS = {
     }),
   }),
 
+  "moodle.credentials.status": defineMethod({
+    name: "moodle.credentials.status",
+    kind: "unary",
+    input: z.object({ universityId: UniversityIdSchema }),
+    output: z.object({ canStore: z.boolean(), hasToken: z.boolean() }),
+  }),
+  "moodle.credentials.set": defineMethod({
+    name: "moodle.credentials.set",
+    kind: "unary",
+    input: z.object({
+      universityId: UniversityIdSchema,
+      token: z
+        .string()
+        .trim()
+        .min(16)
+        .max(512)
+        .regex(/^[A-Za-z0-9_-]+$/)
+        .nullable(),
+    }),
+    output: z.object({ canStore: z.boolean(), hasToken: z.boolean() }),
+  }),
+
   // Brightspace (Embedded Browser + Session Fetch)
   "brightspace.status": defineMethod({
     name: "brightspace.status",

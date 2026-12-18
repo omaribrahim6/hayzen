@@ -395,6 +395,10 @@ export class OfflinePreviewTransport implements RpcTransport {
       case "chat.thread.delete":
         // The preview never stores threads, so there is nothing to delete.
         return { deleted: false };
+      case "moodle.credentials.status":
+        return { canStore: false, hasToken: false };
+      case "moodle.credentials.set":
+        return this.unavailable("Configuring Moodle access");
       case "brightspace.status":
         return (
           this.semester.connections[0] ?? {

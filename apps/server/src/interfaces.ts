@@ -70,6 +70,11 @@ import type {
  */
 export interface SecretStore {
   readonly isEncrypted: boolean;
+  /** A strict write that may never use this store’s legacy unencrypted fallback. */
+  readonly protectedWrites?: {
+    readonly available: boolean;
+    readonly set: (key: string, value: string) => Promise<void>;
+  };
   readonly get: (key: string) => Promise<string | null>;
   readonly set: (key: string, value: string) => Promise<void>;
   readonly delete: (key: string) => Promise<void>;
@@ -223,7 +228,7 @@ export interface SemesterStore {
   readonly saveConnection: (connection: Connection) => Promise<Connection>;
   readonly applyBrightspaceSync: (payload: {
     universityId: UniversityId;
-    lmsDriver?: "canvas_lms";
+    lmsDriver?: "canvas_lms" | "moodle_lms";
     courses: ReadonlyArray<Course>;
     assessments: ReadonlyArray<Assessment>;
     announcements?: ReadonlyArray<Announcement> | undefined;

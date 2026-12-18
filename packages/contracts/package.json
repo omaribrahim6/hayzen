@@ -6,6 +6,7 @@
   "sideEffects": false,
   "exports": {
     "./canvas": "./src/canvas.ts",
+    "./moodle": "./src/moodle.ts",
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"

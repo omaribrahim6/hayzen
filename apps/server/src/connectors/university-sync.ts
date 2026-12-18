@@ -161,6 +161,7 @@ export async function syncUniversityAll(deps: {
       // avoids wasting 30+ seconds retrying Banner and myAudit against an already-expired SSO session.
       const sharedSsoExpired =
         Boolean(uni.ssoIdpHost) &&
+        uni.lms?.driver !== "moodle_lms" &&
         brightspaceError instanceof HayzenRpcError &&
         brightspaceError.code === "Unauthorized";
       if (sharedSsoExpired) {

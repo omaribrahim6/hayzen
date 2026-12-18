@@ -45,7 +45,7 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
   });
   const secrets = options.secrets ?? createDevFileSecretStore(options.dataDir);
   const bridge = options.bridge ?? null;
-  const brightspace = createBrightspaceService({ store, bridge });
+  const brightspace = createBrightspaceService({ store, bridge, secrets });
   // Fast (<2ms, 0 BrowserWindows) cookie check so stale "connected" rows from a prior app launch
   // immediately reflect `needs_reauth` instead of showing misleading green dots until the user clicks Sync.
   await brightspace.reconcileSessionState().catch(() => undefined);
