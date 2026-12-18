@@ -12,6 +12,7 @@
     "./lms-activity": "./src/lms-activity.ts",
     "./materials": "./src/materials.ts",
     "./study": "./src/study.ts",
+    "./notebook-pdf": "./src/notebook-pdf.ts",
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"

@@ -46,8 +46,11 @@ import type {
   MaterialSearchHit,
   MaterialsSearchInput,
   NoteFolder,
+  NotebookPageEditInput,
+  NotebookPageId,
   NormalizedRect,
   ProviderConfig,
+  RpcInput,
   RpcOutput,
   Receipt,
   SaveProviderInput,
@@ -339,6 +342,10 @@ export interface SemesterStore {
   ) => Promise<CourseMaterial>;
   /** Emits a single semester revision event for any earlier silent `upsertMaterial(..., { notify: false })` writes. */
   readonly flushNotifications?: () => void;
+  readonly snapshotNotebook: (
+    input: RpcInput<"notebooks.pages.snapshot">,
+  ) => Promise<RpcOutput<"notebooks.pages.snapshot">>;
+  readonly editNotebookPage: (input: NotebookPageEditInput) => Promise<CourseMaterial>;
   readonly deleteMaterial: (id: MaterialId) => Promise<boolean>;
   readonly listFolders: () => Promise<ReadonlyArray<NoteFolder>>;
   readonly upsertFolder: (folder: NoteFolder) => Promise<NoteFolder>;
@@ -366,6 +373,7 @@ export interface SemesterStore {
     materialId: MaterialId;
     courseId?: CourseId | undefined;
     pageNumber: number;
+    pageId?: NotebookPageId | undefined;
     kind: AnnotationKind;
     layer?: AnnotationLayer | undefined;
     color?: AnnotationColor | undefined;
