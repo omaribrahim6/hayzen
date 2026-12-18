@@ -34,6 +34,7 @@ To connect later, or to sign in again:
 **How Hayzen keeps your course list honest and clean:**
 
 - **Honest session checks:** Hayzen checks whether a live session cookie exists in its isolated browser partition without spawning hidden windows or exposing cookies. If your university SSO expires, Hayzen marks the connection as needing sign-in rather than faking a successful sync.
+- **Background refresh (optional).** In **Settings → University**, turn on **Refresh Brightspace courses in the background** after your first sync. While the desktop app is open, Hayzen re-syncs your courses about every 30 minutes with your current sign-in, outside your notification quiet hours. It never asks you to sign in: when your session expires, the connection shows **Sign in again** and refresh waits until you do. SIS and degree audit still sync manually. Deadline changes still go to your Inbox for approval.
 - **Automatic Lab / Tutorial merging:** Companion Brightspace shells (such as separate Lab or Tutorial sections) are automatically merged into their parent course so deadlines, files, and grades stay in one place.
 
 Don't see your university yet? Anyone can add a school in under 40 lines — see [CONTRIBUTING-UNIVERSITIES.md](../../CONTRIBUTING-UNIVERSITIES.md) or file a [University integration request](../../.github/ISSUE_TEMPLATE/university_request.yml).

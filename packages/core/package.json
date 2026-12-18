@@ -14,6 +14,7 @@
     "./materials": "./src/materials.ts",
     "./study": "./src/study.ts",
     "./notebook-pdf": "./src/notebook-pdf.ts",
+    "./syllabus-draft": "./src/syllabus-draft.ts",
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"

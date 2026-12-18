@@ -6,6 +6,7 @@ import {
   lassoBounds,
   MAX_SELECTION_CHARS,
   pointInPolygon,
+  renderLassoImage,
   selectionContextItem,
   textInLasso,
   type LassoPoint,
@@ -68,6 +69,26 @@ describe("lasso selection", () => {
       { text: "  output\n depends ", x: 0.12, y: 0.4, w: 0.3, h: 0.02 },
     ];
     expect(textInLasso(runs, square)).toBe("Mealy machines output depends");
+  });
+
+  it("rejects invalid crop geometry before accessing a page", async () => {
+    for (const point of [
+      [-0.1, 0.2],
+      [0.9, 1.01],
+      [NaN, 0.4],
+    ] as const) {
+      expect(
+        await renderLassoImage({
+          page: null,
+          annotations: [],
+          polygon: [...square, point],
+          aspect: 1,
+        }),
+      ).toBeUndefined();
+    }
+    expect(
+      await renderLassoImage({ page: null, annotations: [], polygon: square, aspect: NaN }),
+    ).toBeUndefined();
   });
 
   it("pads the box and ignores taps and flicks", () => {

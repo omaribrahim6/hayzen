@@ -87,6 +87,7 @@ export class OfflinePreviewTransport implements RpcTransport {
     textSize: "default",
     clock: "12h",
     reminders: false,
+    backgroundSync: false,
     notifications: { ...DEFAULT_NOTIFICATION_PREFS },
     timezone: "America/Toronto",
     universityId: "carleton",

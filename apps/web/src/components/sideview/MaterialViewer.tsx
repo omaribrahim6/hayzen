@@ -51,7 +51,6 @@ import {
 } from "~/lib/studyContext";
 import {
   isLassoSelection,
-  lassoBounds,
   MAX_SELECTION_CHARS,
   renderLassoImage,
   selectionContextItem,
@@ -977,20 +976,16 @@ export function MaterialViewer({
     if (!card || !material) return;
     const aspect = card.offsetHeight / Math.max(1, card.offsetWidth);
     if (!isLassoSelection(points, aspect)) return;
-    const image = renderLassoImage({
-      source: card.querySelector<HTMLCanvasElement>("canvas[data-pdf-canvas]"),
-      annotations: onPage,
-      box: lassoBounds(points),
-      aspect,
-    });
+    const page = notebook ? null : pdfPage;
     let text = "";
-    if (pdfPage && !notebook) {
+    if (page) {
       try {
-        text = textInLasso(await pageTextRuns(pdfPage), points);
+        text = textInLasso(await pageTextRuns(page), points);
       } catch {
         // The picture still carries it.
       }
     }
+    const image = await renderLassoImage({ page, annotations: onPage, polygon: points, aspect });
     attachSelection(text, image);
   };
 
