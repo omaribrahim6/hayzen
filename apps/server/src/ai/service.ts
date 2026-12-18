@@ -19,6 +19,7 @@ import { z } from "zod";
 import type { AiService, SecretStore, SemesterStore } from "../interfaces.js";
 import {
   EAGER_HAYZEN_TOOLS,
+  HAYZEN_TOOLS,
   type HayzenToolDef,
   type ToolExecutionResult,
 } from "../tools/registry.js";
@@ -29,7 +30,11 @@ import {
   buildSemesterContext,
   isLocalCliProvider,
   streamLocalCliChat,
+  streamNativeCodex,
+  codexNativeAvailable,
+  type CliUsage,
 } from "./local-cli.js";
+import { codexImages } from "./local-cli-mcp.js";
 import {
   PROVIDER_CATALOG,
   PROVIDER_IDS,
@@ -54,6 +59,43 @@ export interface AiServiceDeps {
 export const providerKeySecret = (id: AiProviderId): string => `ai:key:${id}`;
 
 const MAX_STEPS = 20;
+
+// An explicit native surface: no generic dispatcher and no browser, filesystem, or
+// study-state mutation tools. The proposal tools below only enqueue local Inbox entries.
+const CODEX_READ_TOOLS = new Set([
+  "get_today",
+  "search_semester",
+  "get_course",
+  "get_assessment",
+  "get_source",
+  "simulate_grade",
+  "simulate_cgpa",
+  "get_class_schedule",
+  "get_exam_schedule",
+  "get_transcript_and_cgpa",
+  "get_degree_audit",
+  "find_study_slots",
+  "university_guide",
+  "material_list",
+  "material_outline",
+  "material_search",
+  "material_read_pages",
+  "annotations_list",
+  "flashcard_due_list",
+  "compile_study_sheet",
+  "exam_conflict_check",
+  "workload_heatmap",
+  "optimize_study_roi",
+  "draft_professor_email",
+]);
+const CODEX_PROPOSAL_TOOLS = new Set([
+  "propose_change",
+  "consolidate_course",
+  "propose_exam_deferral",
+]);
+const CODEX_ASK_TOOLS = HAYZEN_TOOLS.filter((def) =>
+  def.readOnly ? CODEX_READ_TOOLS.has(def.name) : CODEX_PROPOSAL_TOOLS.has(def.name),
+);
 
 type ProviderMeta = {
   enabled: boolean;
@@ -715,9 +757,21 @@ export function createAiService(deps: AiServiceDeps): AiService {
           pages.add(item.materialId + ":" + (item.pageNumber ?? 1));
       }
       const images = selectionImages(input.contextItems);
-      const canSee =
+      const nativeCodex = providerId === "codex_cli" && (await codexNativeAvailable());
+      const cliImages = nativeCodex
+        ? codexImages(
+            images.flatMap((image) =>
+              typeof image.image === "string" && image.mediaType
+                ? [{ data: image.image, mediaType: image.mediaType }]
+                : [],
+            ),
+          )
+        : [];
+      const apiVision =
         PROVIDER_CATALOG[providerId].capabilities.vision && !isLocalCliProvider(providerId);
-      if (canSee) usage.images = images.length;
+      const seenImages = nativeCodex ? cliImages.length : apiVision ? images.length : 0;
+      const canSee = apiVision || nativeCodex;
+      usage.images = seenImages;
       const now = new Date();
       const localNow = getLocalParts(now, settings.timezone);
       const system =
@@ -739,14 +793,20 @@ export function createAiService(deps: AiServiceDeps): AiService {
             : "")
         : "";
       const timeTag = `[Local time: ${localNow.time}] `;
+      const imageNote =
+        images.length <= seenImages
+          ? ""
+          : canSee
+            ? "\n(Some selection pictures could not be attached. Do not infer their visual content.)"
+            : UNSEEN_IMAGE_NOTE;
       const turnPrompt =
         timeTag +
         session +
         (session ? "\nStudent: " : "") +
-        `${attachedContext ? `${input.prompt}\n${attachedContext}` : input.prompt}${images.length > 0 && !canSee ? UNSEEN_IMAGE_NOTE : ""}`;
+        `${attachedContext ? `${input.prompt}\n${attachedContext}` : input.prompt}${imageNote}`;
 
       const available: HayzenToolDef[] = [...EAGER_HAYZEN_TOOLS];
-      const browser = allowBrowser ? deps.researchBrowser : undefined;
+      const browser = allowBrowser && !nativeCodex ? deps.researchBrowser : undefined;
       if (browser)
         available.push({
           name: "browser",
@@ -788,7 +848,88 @@ export function createAiService(deps: AiServiceDeps): AiService {
         toolResults.set(toolCallId, result);
         return result;
       };
-      if (isLocalCliProvider(providerId)) {
+      const addCliUsage = (counts: CliUsage) => {
+        usage.input = (usage.input ?? 0) + counts.input;
+        usage.output = (usage.output ?? 0) + counts.output;
+        if (counts.cached !== undefined) usage.cached = (usage.cached ?? 0) + counts.cached;
+        if (counts.reasoning !== undefined)
+          usage.reasoning = (usage.reasoning ?? 0) + counts.reasoning;
+        if (counts.imageTokens !== undefined)
+          usage.imageTokens = (usage.imageTokens ?? 0) + counts.imageTokens;
+      };
+      if (nativeCodex) {
+        const calls = new Map<string, { name: string; args: Record<string, unknown> }>();
+        for await (const event of streamNativeCodex({
+          model,
+          effort: input.effort,
+          systemPrompt: system,
+          history: recent,
+          prompt: turnPrompt,
+          tools: CODEX_ASK_TOOLS.map((def) => ({
+            name: def.name,
+            description: def.description,
+            inputSchema: toolJsonSchema(def.inputSchema),
+            annotations: {
+              readOnlyHint: def.readOnly,
+              destructiveHint: false,
+              openWorldHint: false,
+            },
+          })),
+          images: cliImages,
+          signal: controller.signal,
+          limit: MAX_STEPS,
+          execute: (name, args, id) =>
+            runTool(
+              CODEX_ASK_TOOLS.find((def) => def.name === name)!,
+              args,
+              id,
+            ),
+          onUsage: addCliUsage,
+        })) {
+          switch (event.type) {
+            case "text-delta":
+              firstMs ??= performance.now() - started;
+              text += event.delta;
+              yield { type: "text-delta", threadId, messageId: assistantId, delta: event.delta };
+              break;
+            case "tool-call":
+              calls.set(event.id, { name: event.name, args: event.args });
+              yield {
+                type: "tool-call",
+                threadId,
+                toolCallId: event.id,
+                name: event.name,
+                input: event.args,
+              };
+              break;
+            case "tool-result": {
+              const { id, name, result } = event;
+              const call = calls.get(id);
+              if (!call) break;
+              calls.delete(id);
+              if (!toolResults.has(id)) usage.toolErrors++;
+              toolCalls.push({ id, name, input: call.args, outputSummary: result.summary });
+              yield {
+                type: "tool-result",
+                threadId,
+                toolCallId: id,
+                name,
+                summary: result.summary,
+              };
+              if (result.proposedChangeId) {
+                proposedChangeIds.push(result.proposedChangeId);
+                yield {
+                  type: "change-proposed",
+                  threadId,
+                  changeId: result.proposedChangeId,
+                  summary: result.summary,
+                };
+              }
+              break;
+            }
+          }
+        }
+      } else if (isLocalCliProvider(providerId)) {
         const { contextText, sourceIds } =
           lesson || history.length
             ? { contextText: "Use Hayzen tools for current course data.", sourceIds: [] }
@@ -817,15 +958,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
             toolTranscript:
               transcript.length > 0 ? transcript.slice(-8).join("\n").slice(-32_000) : undefined,
             signal: controller.signal,
-            onUsage: (counts) => {
-              usage.input = (usage.input ?? 0) + counts.input;
-              usage.output = (usage.output ?? 0) + counts.output;
-              if (counts.cached !== undefined) usage.cached = (usage.cached ?? 0) + counts.cached;
-              if (counts.reasoning !== undefined)
-                usage.reasoning = (usage.reasoning ?? 0) + counts.reasoning;
-              if (counts.imageTokens !== undefined)
-                usage.imageTokens = (usage.imageTokens ?? 0) + counts.imageTokens;
-            },
+            onUsage: addCliUsage,
           });
           let buffer = "";
           let answering = false;
