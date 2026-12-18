@@ -1,6 +1,6 @@
 import type { Assessment, CourseMaterial, CourseSyllabus, GradePlan } from "@hayzen/contracts";
 import { GradePlanSchema } from "@hayzen/contracts/domain";
-import { PDF_TEXT_VERSION, isPdfDocument } from "./pdf-pages.js";
+import { PDF_TEXT_VERSION, isPdfDocument } from "./pdf-index-identity.js";
 
 export const SYLLABUS_PAGE_LIMIT = 30;
 const MAX_LINE = 1_000;
