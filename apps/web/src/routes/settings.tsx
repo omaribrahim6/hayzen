@@ -1483,6 +1483,8 @@ interface LanTargetView {
 
 interface LanStatusView {
   readonly lanEnabled: boolean;
+  readonly lanTransport?: "https" | "http";
+  readonly lanTransportError?: string | null;
   readonly lanPort: number | null;
   readonly lanUrls: ReadonlyArray<string>;
   readonly lanTargets?: ReadonlyArray<LanTargetView>;
@@ -1607,7 +1609,10 @@ function DevicesGroup() {
       setTick(Date.now());
       setSelectedAddress(res.lanTargets?.[0]?.address ?? null);
     } catch (e) {
-      if (aliveRef.current) setError(errorMessage(e));
+      if (aliveRef.current) {
+        setError(errorMessage(e));
+        loadLanStatus();
+      }
     } finally {
       if (aliveRef.current) setBusy(false);
     }
@@ -1626,7 +1631,10 @@ function DevicesGroup() {
       setLanStatus(next);
       if (!enabled) setGrant(null);
     } catch (e) {
-      if (aliveRef.current) setError(errorMessage(e));
+      if (aliveRef.current) {
+        setError(errorMessage(e));
+        loadLanStatus();
+      }
     } finally {
       if (aliveRef.current) setLanBusy(false);
     }
@@ -1794,7 +1802,9 @@ function DevicesGroup() {
                   </div>
 
                   <p className="text-[0.68rem] text-muted-foreground">
-                    If your firewall asks, allow Hayzen on private networks.
+                    {lanStatus?.lanTransport === "https"
+                      ? "Open the HTTPS link only if your tablet trusts the certificate. Do not continue past a trust warning."
+                      : "This link uses unencrypted HTTP. Use a trusted private network or encrypted overlay, never public Wi-Fi."}
                   </p>
                 </div>
               </div>
@@ -1816,8 +1826,12 @@ function DevicesGroup() {
           title="Allow iPad over local Wi-Fi"
           description={
             lanStatus?.lanEnabled
-              ? `Listening on local Wi-Fi (port ${lanStatus.lanPort ?? 47821}) for paired tablets only. Settings, AI keys, and MCP stay loopback-only.`
-              : "Off (loopback only). Turns on automatically when you show a QR code."
+              ? lanStatus.lanTransport === "https"
+                ? "On · HTTPS with your configured certificate. Only paired tablets can access study data."
+                : "On · Unencrypted HTTP. Use only on a trusted private network or encrypted overlay."
+              : lanStatus?.lanTransport === "https"
+                ? "Off · HTTPS required. No unencrypted fallback."
+                : "Off (loopback only). Showing a QR code enables unencrypted HTTP pairing."
           }
           control={
             <Switch
@@ -1828,6 +1842,23 @@ function DevicesGroup() {
             />
           }
         />
+
+        {lanStatus?.lanTransportError && !lanStatus.lanEnabled && (
+          <SettingsRow
+            title="Secure pairing unavailable"
+            description={lanStatus.lanTransportError}
+            control={
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={lanBusy}
+                onClick={() => void toggleLan(false)}
+              >
+                Forget saved HTTPS preference
+              </Button>
+            }
+          />
+        )}
 
         {devices.map((d) => (
           <SettingsRow
