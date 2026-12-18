@@ -14,6 +14,7 @@ import {
   ChevronRight,
   CloudDownload,
   FileText,
+  ImagePlus,
   LassoSelect,
   Layers,
   Loader2,
@@ -45,17 +46,10 @@ import {
   TAG_COLOR,
   TAG_LABEL,
 } from "~/lib/studyContext";
-import {
-  isLassoSelection,
-  lassoBounds,
-  renderLassoImage,
-  selectionContextItem,
-  textInLasso,
-  type LassoPoint,
-} from "~/lib/lasso";
+import { isLassoSelection, lassoBounds, selectionContextItem, type LassoPoint } from "~/lib/lasso";
 import { NOTEBOOK_ASPECT, paperBackground } from "~/lib/paper";
 import { pageAspect, PdfPage, usePdfPage } from "~/pdf/PdfPage";
-import { pageTextRuns } from "~/pdf/pdfjs";
+import { renderPageRegion, WHOLE_PAGE } from "~/lib/page-region";
 import { usePdfDocument } from "~/pdf/usePdfDocument";
 import { errorMessage } from "~/rpc/client";
 import { useHayzen, useNow, useStudy, type SideTab } from "~/state/store";
@@ -609,6 +603,17 @@ export function MaterialViewer({
   const [attachedPage, setAttachedPage] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [lassoOn, setLassoOn] = useState(false);
+  const regionCapture = useRef<AbortController | null>(null);
+  const [capturingRegion, setCapturingRegion] = useState(false);
+  useEffect(() => {
+    setCapturingRegion(false);
+    setLassoOn(false);
+    return () => {
+      regionCapture.current?.abort();
+      regionCapture.current = null;
+    };
+  }, [materialId, material?.sha256, material?.updatedAt, page, semester?.origin]);
+
   const docScroller = useRef<HTMLDivElement | null>(null);
   const pageCard = useRef<HTMLDivElement | null>(null);
   const [pageWidthRef, pageWidth] = useElementSize<HTMLDivElement>();
@@ -941,29 +946,64 @@ export function MaterialViewer({
     </div>
   );
 
-  // ── Lasso: draw around part of the page and ask Hayzen about it ──
-  const canLasso = Boolean(notebook) || (showDocument && isPdf);
-  const askAbout = async (points: ReadonlyArray<LassoPoint>) => {
+  const canLasso = mode === "live" && (Boolean(notebook) || (showDocument && isPdf));
+  const pageImageReady =
+    canLasso &&
+    Boolean(semester) &&
+    (notebook
+      ? true
+      : pdfPage?.pageNumber === page &&
+        Boolean(material?.sha256) &&
+        page <= (material?.pageCount ?? 0));
+  const askAbout = async (points?: ReadonlyArray<LassoPoint>) => {
     setLassoOn(false);
     const card = pageCard.current;
-    if (!card || !material) return;
+    if (!card || !material || !semester || !pageImageReady || regionCapture.current) return;
     const aspect = card.offsetHeight / Math.max(1, card.offsetWidth);
-    if (!isLassoSelection(points, aspect)) return;
-    const image = renderLassoImage({
-      source: card.querySelector<HTMLCanvasElement>("canvas[data-pdf-canvas]"),
-      annotations: onPage,
-      box: lassoBounds(points),
-      aspect,
-    });
-    let text = "";
-    if (pdfPage && !notebook) {
-      try {
-        text = textInLasso(await pageTextRuns(pdfPage), points);
-      } catch {
-        // The picture still carries it.
+    if (points && !isLassoSelection(points, aspect)) return;
+    const box = points ? lassoBounds(points) : WHOLE_PAGE;
+    const revision = notebook ? material.updatedAt : material.sha256;
+    if (!revision) return;
+    const controller = new AbortController();
+    regionCapture.current = controller;
+    setCapturingRegion(true);
+    setActionError(null);
+    try {
+      const image = await renderPageRegion({
+        page: notebook ? null : pdfPage,
+        notebookAspect: notebook ? NOTEBOOK_ASPECT : undefined,
+        annotations: onPage.filter((a) => a.materialId === material.id && a.pageNumber === page),
+        box,
+        polygon: points,
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted || regionCapture.current !== controller) return;
+      if (!image) {
+        setActionError(
+          "Couldn’t prepare this crop. Wait for the page to load or select a smaller area.",
+        );
+        return;
+      }
+      const item = selectionContextItem({ material, course, pageNumber: page, text: "", image });
+      if (
+        !attach({
+          ...item,
+          ...(material.courseId ? { courseId: material.courseId } : {}),
+          visualRegion: { box, revision, origin: semester.origin },
+        })
+      ) {
+        setActionError("A message can carry up to 12 attachments.");
+      }
+    } catch {
+      if (!controller.signal.aborted && regionCapture.current === controller) {
+        setActionError("Couldn’t prepare a picture of this page.");
+      }
+    } finally {
+      if (regionCapture.current === controller) {
+        regionCapture.current = null;
+        setCapturingRegion(false);
       }
     }
-    attach(selectionContextItem({ material, course, pageNumber: page, text, image }));
   };
 
   const pageCardHandlers = {
@@ -1234,11 +1274,24 @@ export function MaterialViewer({
               size="icon-xs"
               variant={lassoOn ? "secondary" : "ghost-muted"}
               aria-pressed={lassoOn}
-              aria-label="Ask about an area"
+              aria-label="Select an area to attach to Ask"
+              disabled={!pageImageReady || capturingRegion}
               onClick={() => setLassoOn(!lassoOn)}
-              title="Ask about an area: draw around part of the page"
+              title="Draw around an area to attach a picture to Ask. It stays local until you send."
             >
               <LassoSelect />
+            </Button>
+          )}
+          {canLasso && (
+            <Button
+              size="icon-xs"
+              variant="ghost-muted"
+              disabled={!pageImageReady || capturingRegion}
+              aria-label="Attach this page image to Ask"
+              onClick={() => void askAbout()}
+              title="Attach this page and its ink. The image stays local until you send."
+            >
+              {capturingRegion ? <Loader2 className="animate-spin" /> : <ImagePlus />}
             </Button>
           )}
           <Button

@@ -66,7 +66,7 @@ function ChipIcon({ item }: { readonly item: ChatContextItem }) {
 
 export function contextChipLabel(item: ChatContextItem): string {
   return item.pageNumber && item.kind !== "course"
-    ? `${item.label} · p.${item.pageNumber}`
+    ? `${item.visualRegion ? "Image · " : ""}${item.label} · p.${item.pageNumber}`
     : item.label;
 }
 
@@ -91,7 +91,13 @@ export function ContextChip({
   );
   return (
     <span
-      title={item.excerpt ? `${label}\n\n${item.excerpt}` : label}
+      title={
+        item.visualRegion
+          ? `${label}\nOnly this selected image is made available to the provider when sent.`
+          : item.excerpt
+            ? `${label}\n\n${item.excerpt}`
+            : label
+      }
       className={cx(
         "group/chip inline-flex h-6 max-w-[16rem] items-center gap-1.5 rounded-md border border-border/80 bg-muted/50 pl-1.5 text-xs text-foreground/90",
         onRemove ? "pr-0.5" : "pr-2",

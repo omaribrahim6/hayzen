@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { AssessmentIdSchema, CourseIdSchema, ExamIdSchema, HttpUrlSchema } from "./domain.js";
+import {
+  AssessmentIdSchema,
+  CourseIdSchema,
+  ExamIdSchema,
+  HttpUrlSchema,
+  SemesterOriginSchema,
+} from "./domain.js";
 
 // ── Branded IDs ──────────────────────────────────────────────────────────────
 
@@ -267,6 +273,18 @@ export const SelectionImageSchema = z
     "Expected a base64 image data URL",
   );
 
+/** Desktop-only visual consent for this selection and document revision, not model-chosen geometry. */
+export const VISUAL_REGION_MAX_EDGE = 1200;
+export const VISUAL_REGION_MAX_CHARS = 850_000;
+export const VisualRegionSchema = z.object({
+  box: NormalizedRectSchema.refine(
+    ({ x, y, w, h }) => w >= 0.02 && h >= 0.02 && x + w <= 1.000001 && y + h <= 1.000001,
+  ),
+  origin: SemesterOriginSchema,
+  revision: z.string().min(1).max(64),
+});
+export type VisualRegion = z.infer<typeof VisualRegionSchema>;
+
 export const ChatContextItemSchema = z.object({
   /** "selection": an area the student circled on a page (slide text, their own ink, or both). */
   kind: z.enum([
@@ -290,5 +308,6 @@ export const ChatContextItemSchema = z.object({
   excerpt: z.string().max(1000).optional(),
   /** Only on a "selection": sent to the model with the turn, never stored with the message. */
   image: SelectionImageSchema.optional(),
+  visualRegion: VisualRegionSchema.optional(),
 });
 export type ChatContextItem = z.infer<typeof ChatContextItemSchema>;

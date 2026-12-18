@@ -39,6 +39,8 @@ import {
   type ModelSpec,
 } from "./providers.js";
 
+import { resolveVisualRegion, visualRegionModelOutput, visualRegionTool } from "./visual-region.js";
+
 export interface AiServiceDeps {
   readonly analytics?: import("../analytics.js").Analytics;
   readonly researchBrowser?: import("@hayzen/contracts").ResearchBrowser | undefined;
@@ -199,9 +201,10 @@ async function buildAttachedContextBlock(
   items: ReadonlyArray<ChatContextItem> | undefined,
   store: SemesterStore,
 ): Promise<string> {
-  if (!items || items.length === 0) return "";
+  const ordinaryItems = items?.filter((item) => item.visualRegion === undefined) ?? [];
+  if (!ordinaryItems.length) return "";
   const rendered = await Promise.all(
-    items.slice(0, 8).map(async (item): Promise<string[]> => {
+    ordinaryItems.slice(0, 8).map(async (item): Promise<string[]> => {
       if (
         (item.kind === "material" || item.kind === "material_page") &&
         item.materialId &&
@@ -264,6 +267,7 @@ async function buildAttachedContextBlock(
 function selectionImages(items: ReadonlyArray<ChatContextItem> | undefined): ImagePart[] {
   const images: ImagePart[] = [];
   for (const item of items ?? []) {
+    if (item.visualRegion) continue;
     const match = item.image ? /^data:(image\/[a-z]+);base64,(.+)$/s.exec(item.image) : null;
     if (match) images.push({ type: "image", image: match[2]!, mediaType: match[1]! });
   }
@@ -701,23 +705,49 @@ export function createAiService(deps: AiServiceDeps): AiService {
 
     try {
       const turnStore = createTurnStore(store);
-      const [spec, settings, attachedContext] = await Promise.all([
+      const hasRegion =
+        input.contextItems?.some((item) => item.visualRegion !== undefined) ?? false;
+      const canSee =
+        PROVIDER_CATALOG[providerId].capabilities.vision && !isLocalCliProvider(providerId);
+      const [spec, settings, attachedContext, region] = await Promise.all([
         resolveSpec(providerId, input.model),
         turnStore.getSettings(),
         buildAttachedContextBlock(input.contextItems, turnStore),
+        hasRegion && canSee && allowBrowser
+          ? resolveVisualRegion(input.contextItems, store).catch(() => null)
+          : Promise.resolve(null),
       ]);
       model = spec.model;
       for (const item of input.contextItems?.slice(0, 8) ?? []) {
         if (
+          !item.visualRegion &&
           item.materialId &&
           (item.kind === "material" || item.kind === "material_page" || item.kind === "selection")
         )
           pages.add(item.materialId + ":" + (item.pageNumber ?? 1));
       }
+      // Chat-Completions compatible APIs stringify multimedia tool results. Keep the explicit
+      // crop as a normal image part on those transports instead of sending base64 as text.
+      const scopedTool =
+        region && providerId !== "openai_compat"
+          ? visualRegionTool(region, store, controller.signal, (key) => pages.add(key))
+          : null;
+      const directRegionImage =
+        region && !scopedTool ? region.image.slice("data:image/jpeg;base64,".length) : undefined;
       const images = selectionImages(input.contextItems);
-      const canSee =
-        PROVIDER_CATALOG[providerId].capabilities.vision && !isLocalCliProvider(providerId);
+      if (directRegionImage && region) {
+        images.unshift({ type: "image", image: directRegionImage, mediaType: "image/jpeg" });
+        if (images.length > 2) images.pop();
+        pages.add(region.pageKey);
+      }
       if (canSee) usage.images = images.length;
+      const regionPrompt = scopedTool
+        ? "\nThe student attached one visual region. For questions about its pixels, call material_render_region with {} and use its exact page citation. Do not fetch the rest of the document on the basis of this selection."
+        : directRegionImage && region
+          ? `\nThe student attached a selected crop from ${region.citation}. Only that crop is pictured.`
+          : hasRegion
+            ? "\nThe selected visual region is not available on this turn. Do not describe its pixels; ask the student to reattach it from the current page using a vision provider."
+            : "";
       const now = new Date();
       const localNow = getLocalParts(now, settings.timezone);
       const system =
@@ -743,9 +773,10 @@ export function createAiService(deps: AiServiceDeps): AiService {
         timeTag +
         session +
         (session ? "\nStudent: " : "") +
-        `${attachedContext ? `${input.prompt}\n${attachedContext}` : input.prompt}${images.length > 0 && !canSee ? UNSEEN_IMAGE_NOTE : ""}`;
+        `${attachedContext ? `${input.prompt}\n${attachedContext}` : input.prompt}${images.length > 0 && !canSee ? UNSEEN_IMAGE_NOTE : ""}${regionPrompt}`;
 
       const available: HayzenToolDef[] = [...EAGER_HAYZEN_TOOLS];
+      if (scopedTool) available.push(scopedTool);
       const browser = allowBrowser ? deps.researchBrowser : undefined;
       if (browser)
         available.push({
@@ -783,7 +814,11 @@ export function createAiService(deps: AiServiceDeps): AiService {
         rememberPages(pages, def.name, args, result.data);
         if (result.data && typeof result.data === "object" && "error" in result.data)
           usage.toolErrors++;
-        if (def.name === "browser" && (result.data as { image?: string })?.image) usage.images++;
+        if (
+          (def.name === "browser" || def.name === "material_render_region") &&
+          (result.data as { image?: string })?.image
+        )
+          usage.images++;
         for (const id of result.sourceIds) allowedSourceIds.add(id);
         toolResults.set(toolCallId, result);
         return result;
@@ -889,25 +924,27 @@ export function createAiService(deps: AiServiceDeps): AiService {
                 ),
                 execute: async (args, { toolCallId }) =>
                   (await runTool(def, args, toolCallId)).data,
-                ...(def.name === "browser"
-                  ? {
-                      toModelOutput: (output: unknown) => {
-                        const image = (output as { image?: string })?.image;
-                        return image?.startsWith("data:image/jpeg;base64,")
-                          ? {
-                              type: "content" as const,
-                              value: [
-                                {
-                                  type: "media" as const,
-                                  data: image.slice(23),
-                                  mediaType: "image/jpeg",
-                                },
-                              ],
-                            }
-                          : { type: "text" as const, value: JSON.stringify(output) };
-                      },
-                    }
-                  : {}),
+                ...(def.name === "material_render_region"
+                  ? { toModelOutput: visualRegionModelOutput }
+                  : def.name === "browser"
+                    ? {
+                        toModelOutput: (output: unknown) => {
+                          const image = (output as { image?: string })?.image;
+                          return image?.startsWith("data:image/jpeg;base64,")
+                            ? {
+                                type: "content" as const,
+                                value: [
+                                  {
+                                    type: "media" as const,
+                                    data: image.slice(23),
+                                    mediaType: "image/jpeg",
+                                  },
+                                ],
+                              }
+                            : { type: "text" as const, value: JSON.stringify(output) };
+                        },
+                      }
+                    : {}),
               }),
             ];
           }),
@@ -934,6 +971,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
                   return false;
                 }
               })()));
+        const sentRegions = new Set<string>();
         const result = streamText({
           model: languageModel,
           system,
@@ -941,8 +979,49 @@ export function createAiService(deps: AiServiceDeps): AiService {
           tools,
           stopWhen: stepCountIs(MAX_STEPS),
           prepareStep: ({ stepNumber, messages: stepMessages }) => {
-            if (stepNumber < 2) return undefined;
-            const compacted = compactOlderToolMessages(stepMessages);
+            let compacted = stepNumber < 2 ? stepMessages : compactOlderToolMessages(stepMessages);
+            if (scopedTool || directRegionImage) {
+              compacted = compacted.map((msg) => {
+                if (
+                  msg.role === "user" &&
+                  Array.isArray(msg.content) &&
+                  directRegionImage &&
+                  stepNumber > 0
+                ) {
+                  return {
+                    ...msg,
+                    content: msg.content.filter(
+                      (part) => part.type !== "image" || part.image !== directRegionImage,
+                    ),
+                  };
+                }
+                if (msg.role !== "tool") return msg;
+                return {
+                  ...msg,
+                  content: msg.content.map((part) => {
+                    if (
+                      part.toolName !== "material_render_region" ||
+                      part.output.type !== "content"
+                    )
+                      return part;
+                    if (!sentRegions.has(part.toolCallId)) {
+                      sentRegions.add(part.toolCallId);
+                      return part;
+                    }
+                    return {
+                      ...part,
+                      output: {
+                        type: "text" as const,
+                        value: part.output.value
+                          .filter((c) => c.type === "text")
+                          .map((c) => c.text)
+                          .join("\n"),
+                      },
+                    };
+                  }),
+                };
+              });
+            }
             return compacted === stepMessages ? undefined : { messages: compacted };
           },
           abortSignal: controller.signal,
