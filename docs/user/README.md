@@ -83,6 +83,12 @@ Open **Settings → AI providers** and pick whichever option you prefer—you ca
 
 Every grade and CGPA number is calculated deterministically by code, every citation `[S:...]` links straight to the archived source, and every proposed edit lands in your **Inbox** for one-click Approve, Dismiss, or Undo.
 
+### Draft future semesters
+
+Open **Degree & Transcript → Graduation planner** to compare the open credit gaps shown by your synced audit and draft courses over multiple terms. “Credit gap not published” means the portal did not send both the required and earned amounts. Listed course codes are hints; the planner does not assume they are mandatory or that they satisfy an elective.
+
+For each drafted course, enter the exact prerequisite rule from your academic calendar, or leave it unknown. Hayzen checks earned transcript credits first, then earlier terms in your draft. A course in the same term does not qualify. A match that depends on an earlier draft assumes you pass that course. The preview does not account for unpublished restrictions, waivers, seat availability, or future GPA, and it does not change your enrollment. The draft resets when you leave Degree.
+
 ## 6. Make It Yours
 
 - **Themes.** Settings → Appearance has seven palettes (Hayzen, Paper, Grove, Ocean, Ember, Iris, Rosé), each in light and dark. Pick Light, Dark or System, then More contrast, a text size, and a 12- or 24-hour clock. The command palette (Ctrl/⌘+K) switches them too.
