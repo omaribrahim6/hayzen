@@ -379,6 +379,55 @@ export class SqliteEngine {
     }
   }
 
+  private assertLectureAudioMaterial(materialId: MaterialId): void {
+    if (this.origin !== "real")
+      throw new HayzenRpcError("Unavailable", "Lecture recording is not available in Sample Data.");
+    if (!this.getMaterial(materialId))
+      throw new HayzenRpcError("NotFound", "This document is no longer in the active workspace.");
+  }
+
+  getLectureAudioStatus(materialId: MaterialId) {
+    this.assertLectureAudioMaterial(materialId);
+    return {
+      generation: this.lectureAudioGeneration,
+      clip: readLectureAudioInfo(this.dataDir, materialId),
+    };
+  }
+
+  saveLectureAudio(input: LectureAudioSave) {
+    this.assertLectureAudioMaterial(input.materialId);
+    if (input.generation !== this.lectureAudioGeneration)
+      throw new HayzenRpcError(
+        "Conflict",
+        "The workspace changed before the recording could save.",
+      );
+    const validIds = new Set(
+      this.listAnnotations({ materialId: input.materialId, layer: "student" })
+        .filter((annotation) => annotation.kind === "note" || annotation.kind === "highlight")
+        .map((annotation) => annotation.id),
+    );
+    const seen = new Set<string>();
+    const cues = input.cues
+      .filter(({ annotationId, offsetMs }) => {
+        if (offsetMs >= input.durationMs || !validIds.has(annotationId) || seen.has(annotationId))
+          return false;
+        seen.add(annotationId);
+        return true;
+      })
+      .sort((a, b) => a.offsetMs - b.offsetMs);
+    return writeLectureAudio(this.dataDir, { ...input, cues });
+  }
+
+  getLectureAudioPlayback(materialId: MaterialId, id: string) {
+    this.assertLectureAudioMaterial(materialId);
+    return readLectureAudioPlayback(this.dataDir, materialId, id);
+  }
+
+  deleteLectureAudio(materialId: MaterialId, id: string) {
+    this.assertLectureAudioMaterial(materialId);
+    return { deleted: removeLectureAudio(this.dataDir, materialId, id) };
+  }
+
   // ── Public Operations ──────────────────────────────────────────────────────
 
   getOrigin(): SemesterOrigin {
@@ -1943,55 +1992,6 @@ export class SqliteEngine {
       pages,
     ).revision;
   }
-  private assertLectureAudioMaterial(materialId: MaterialId): void {
-    if (this.origin !== "real")
-      throw new HayzenRpcError("Unavailable", "Lecture recording is not available in Sample Data.");
-    if (!this.getMaterial(materialId))
-      throw new HayzenRpcError("NotFound", "This document is no longer in the active workspace.");
-  }
-
-  getLectureAudioStatus(materialId: MaterialId) {
-    this.assertLectureAudioMaterial(materialId);
-    return {
-      generation: this.lectureAudioGeneration,
-      clip: readLectureAudioInfo(this.dataDir, materialId),
-    };
-  }
-
-  saveLectureAudio(input: LectureAudioSave) {
-    this.assertLectureAudioMaterial(input.materialId);
-    if (input.generation !== this.lectureAudioGeneration)
-      throw new HayzenRpcError(
-        "Conflict",
-        "The workspace changed before the recording could save.",
-      );
-    const validIds = new Set(
-      this.listAnnotations({ materialId: input.materialId, layer: "student" })
-        .filter((annotation) => annotation.kind === "note" || annotation.kind === "highlight")
-        .map((annotation) => annotation.id),
-    );
-    const seen = new Set<string>();
-    const cues = input.cues
-      .filter(({ annotationId, offsetMs }) => {
-        if (offsetMs >= input.durationMs || !validIds.has(annotationId) || seen.has(annotationId))
-          return false;
-        seen.add(annotationId);
-        return true;
-      })
-      .sort((a, b) => a.offsetMs - b.offsetMs);
-    return writeLectureAudio(this.dataDir, { ...input, cues });
-  }
-
-  getLectureAudioPlayback(materialId: MaterialId, id: string) {
-    this.assertLectureAudioMaterial(materialId);
-    return readLectureAudioPlayback(this.dataDir, materialId, id);
-  }
-
-  deleteLectureAudio(materialId: MaterialId, id: string) {
-    this.assertLectureAudioMaterial(materialId);
-    return { deleted: removeLectureAudio(this.dataDir, materialId, id) };
-  }
-
   deleteMaterial(id: Parameters<typeof matOps.deleteMaterialDb>[3]) {
     if (this.origin === "real" && this.getMaterial(id))
       removeMaterialLectureAudio(this.dataDir, id);
