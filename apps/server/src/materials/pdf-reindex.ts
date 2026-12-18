@@ -5,6 +5,7 @@ import type { SemesterStore } from "../interfaces.js";
 import { resolveBlobPath } from "./blob-store.js";
 import { extractPdfPages, isPdfDocument, MAX_PDF_BYTES, PDF_TEXT_VERSION } from "./pdf-pages.js";
 import { startMaterialWrite } from "./service.js";
+import { proposeSyllabusFromMaterial } from "./syllabus-ingestion.js";
 
 // Blob content is immutable. Never redownload, switch workspace, delete a material,
 // or guess other pages if a legacy blob is missing/unreadable.
@@ -40,7 +41,7 @@ export async function reindexCachedPdfs(
         if (createHash("sha256").update(bytes).digest("hex") !== material.sha256) continue;
         const { pages } = await extractPdfPages(bytes, signal);
         if (!signal.aborted && pages.length) {
-          await store.replacePdfIndex(
+          const upgraded = await store.replacePdfIndex(
             origin,
             material.id,
             material.sha256,
@@ -48,6 +49,19 @@ export async function reindexCachedPdfs(
             pages,
             { notify: false },
           );
+          if (upgraded && !signal.aborted) {
+            await proposeSyllabusFromMaterial(
+              store,
+              {
+                ...material,
+                downloadState: "indexed",
+                pdfTextVersion: PDF_TEXT_VERSION,
+                pageCount: pages.length,
+              },
+              pages,
+              signal,
+            );
+          }
         }
       } catch {
         // Leave old indexes untouched to retry on a later launch; never log private paths/errors.

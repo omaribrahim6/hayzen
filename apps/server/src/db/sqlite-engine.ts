@@ -32,6 +32,7 @@ import type {
   CourseGradingRules,
   CourseId,
   CourseMaterial,
+  CourseSyllabus,
   DegreeAuditSummary,
   DueAt,
   ExamEvent,
@@ -55,6 +56,12 @@ import type {
 import { createDemoSemester } from "@hayzen/core/demo";
 import { mergeSyncedAssessment } from "@hayzen/core/lms-activity";
 import { recordStudyAnswer } from "@hayzen/core/study";
+import {
+  canScanSyllabus,
+  extractSyllabusDraft,
+  isOutlineCandidate,
+  SYLLABUS_PAGE_LIMIT,
+} from "@hayzen/core/syllabus-draft";
 import type { ProposeChangeInput } from "../interfaces.js";
 import { configureSqliteDatabase, migrateSqliteDatabase } from "./schema.js";
 import {
@@ -700,20 +707,89 @@ export class SqliteEngine {
     }
   }
 
+  /** Automatic drafts must be reproducible from today's active course, assessments and exact source pages. */
+  private assertAutoSyllabusEvidence(
+    course: Course | undefined,
+    next: CourseSyllabus,
+    mode: "propose" | "approve",
+  ): void {
+    const material = this.getMaterial(next.materialId as MaterialId);
+    if (
+      this.origin !== "real" ||
+      !course ||
+      course.term !== next.sourceTerm ||
+      !material ||
+      material.courseId !== course.id ||
+      material.sha256 !== next.contentHash ||
+      !canScanSyllabus(material)
+    )
+      throw new HayzenRpcError(
+        "Conflict",
+        "Course or outline changed. Review the current term's outline.",
+      );
+    const pages = this.readMaterialPages(material.id, 1, SYLLABUS_PAGE_LIMIT + 1);
+    const rows = this.stmt(this.activeDb, "SELECT json FROM assessments WHERE course_id = ?").all(
+      course.id,
+    ) as Array<{ json: string }>;
+    const assessments = rows.map((r) => JSON.parse(r.json) as Assessment);
+    const { facts, plan } = extractSyllabusDraft(pages, assessments);
+    const planMismatch =
+      (mode === "propose" || next.plan !== undefined) &&
+      JSON.stringify(plan ?? null) !== JSON.stringify(next.plan ?? null);
+    if (
+      !isOutlineCandidate(material, pages) ||
+      !facts.length ||
+      JSON.stringify(facts) !== JSON.stringify(next.facts) ||
+      planMismatch ||
+      (course.syllabus?.plan && !next.plan)
+    )
+      throw new HayzenRpcError(
+        "Conflict",
+        "Outline citations or linked assessments changed. Review the source again.",
+      );
+  }
+
   proposeChange(input: ProposeChangeInput): { change: Change; revision: number } {
+    let newValue = input.newValue;
     if (input.field === "syllabus") {
       const next = CourseSyllabusSchema.parse(input.newValue);
-      const changes = this.readAllJson<Change>("changes");
+      newValue = next;
+      const changes = this.readAllJson<Change>("changes").filter(
+        (c) => c.entityId === input.entityId && c.field === "syllabus",
+      );
+      const priorDraft = (c: Change) => c.newValue as CourseSyllabus;
+      const sameTerm = (c: Change) =>
+        !next.sourceTerm ||
+        !priorDraft(c).sourceTerm ||
+        priorDraft(c).sourceTerm === next.sourceTerm;
       const previous = changes.find(
-        (c) =>
-          c.entityId === input.entityId &&
-          c.field === "syllabus" &&
-          (c.newValue as { contentHash: string }).contentHash === next.contentHash,
+        (c) => sameTerm(c) && priorDraft(c).contentHash === next.contentHash,
       );
       if (previous) return { change: previous, revision: this.getRevision() };
+      if (next.sourceTerm !== undefined) {
+        const row = this.stmt(this.activeDb, "SELECT json FROM courses WHERE id = ?").get(
+          input.entityId,
+        ) as { json: string } | undefined;
+        const course = row ? (JSON.parse(row.json) as Course) : undefined;
+        this.assertAutoSyllabusEvidence(course, next, "propose");
+        if (JSON.stringify(course?.syllabus ?? null) !== JSON.stringify(input.oldValue))
+          throw new HayzenRpcError(
+            "Conflict",
+            "The accepted outline changed before this review was prepared.",
+          );
+        // Do not silently dismiss a manual review or a different document's pending review.
+        if (
+          changes.some(
+            (c) =>
+              sameTerm(c) &&
+              c.status === "pending" &&
+              (!priorDraft(c).sourceTerm || priorDraft(c).materialId !== next.materialId),
+          )
+        )
+          throw new HayzenRpcError("Conflict", "Review the course's pending outline first.");
+      }
       for (const c of changes) {
-        if (c.entityId === input.entityId && c.field === "syllabus" && c.status === "pending")
-          this.dismissChange(c.id);
+        if (sameTerm(c) && c.status === "pending") this.dismissChange(c.id);
       }
     }
     const change: Change = {
@@ -724,7 +800,7 @@ export class SqliteEngine {
       entityTitle: input.entityTitle,
       field: input.field,
       oldValue: input.oldValue,
-      newValue: input.newValue,
+      newValue,
       oldDisplay: input.oldDisplay,
       newDisplay: input.newDisplay,
       reason: input.reason,
@@ -799,6 +875,8 @@ export class SqliteEngine {
             "Conflict",
             "Course or outline changed. Review the latest outline.",
           );
+        if (next.sourceTerm !== undefined)
+          this.assertAutoSyllabusEvidence(current, next, "approve");
         previousSnapshot = current;
         this.stmt(this.activeDb, "UPDATE courses SET json = ? WHERE id = ?").run(
           JSON.stringify({ ...current, syllabus: next }),

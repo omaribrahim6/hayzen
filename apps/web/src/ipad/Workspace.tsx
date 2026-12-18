@@ -24,11 +24,11 @@ import {
   PanelLeft,
   Sparkles,
 } from "lucide-react";
+import type { PDFPageProxy } from "pdfjs-dist";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { COURSE_COLOR, cx } from "~/lib/format";
 import {
   isLassoSelection,
-  lassoBounds,
   renderLassoImage,
   selectionContextItem,
   textInLasso,
@@ -459,28 +459,28 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
     const pageEl = scope?.querySelector<HTMLElement>(`[data-stack-page="${page}"]`);
     const aspect = pageEl ? pageEl.offsetHeight / Math.max(1, pageEl.offsetWidth) : 11 / 8.5;
     if (!isLassoSelection(points, aspect)) return;
-    const box = lassoBounds(points);
-    const source =
-      pageEl?.querySelector<HTMLCanvasElement>("canvas[data-pdf-canvas]") ??
-      pageEl?.querySelector("img") ??
-      null;
-    const image = renderLassoImage({
-      source,
-      annotations: annotations[side].filter((a) => a.pageNumber === page),
-      box,
-      aspect,
-    });
+    const render = (source: PDFPageProxy | HTMLImageElement | null) =>
+      renderLassoImage({
+        page: source,
+        annotations: annotations[side].filter((a) => a.pageNumber === page),
+        polygon: points,
+        aspect,
+      });
     let text = "";
+    let image: string | undefined;
     if (m.mimeType === "application/pdf" && m.sha256) {
       const pdf = acquirePdf(transport.fileUrl(m.sha256) ?? "");
       try {
-        text = textInLasso(await pageTextRuns(await (await pdf.promise).getPage(page)), points);
+        const pdfPage = await (await pdf.promise).getPage(page);
+        image = await render(pdfPage);
+        text = textInLasso(await pageTextRuns(pdfPage), points);
       } catch {
         // The picture still carries it.
       } finally {
         pdf.release();
       }
     }
+    image ??= await render(pageEl?.querySelector("img") ?? null);
     setSelection(
       selectionContextItem({ material: m, course: courseOf(m), pageNumber: page, text, image }),
     );

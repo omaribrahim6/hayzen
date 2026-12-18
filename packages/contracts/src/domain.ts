@@ -329,6 +329,8 @@ export const CourseSyllabusSchema = z.object({
   materialId: z.string().min(1).max(200),
   contentHash: z.string().regex(/^[a-f0-9]{64}$/),
   consolidatedAt: z.string().datetime(),
+  /** Term captured when the deterministic draft was made; legacy/manual drafts may omit it. */
+  sourceTerm: z.string().min(1).max(60).optional(),
   schemaVersion: z.literal(1),
   plan: GradePlanSchema.optional(),
   facts: z
