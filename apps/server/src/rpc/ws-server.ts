@@ -1426,6 +1426,8 @@ async function dispatchUnary(
       );
     case "materials.search":
       return store.searchMaterials(input as never);
+    case "materials.searchByMeaning":
+      return store.searchMaterialsByMeaning(input as never);
     case "materials.delete": {
       const existing = await store.getMaterial(input.id as never);
       const deleted = await store.deleteMaterial(input.id as never);

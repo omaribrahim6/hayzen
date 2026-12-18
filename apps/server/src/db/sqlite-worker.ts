@@ -57,6 +57,8 @@ const ALLOWED_ENGINE_OPS = new Set([
   "deleteFolder",
   "readMaterialPages",
   "searchMaterials",
+  "getMaterialSearchSnapshot",
+  "materialSearchStamp",
   "listAnnotations",
   "upsertAnnotation",
   "deleteAnnotation",

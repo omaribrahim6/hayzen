@@ -27,6 +27,8 @@ import type {
 import { scheduleFlashcardReview } from "@hayzen/core/fsrs";
 import { segmentTextDocument } from "@hayzen/core/materials";
 
+import { queryTerms, rankLexicalPassages, type SearchPage } from "../materials/search-ranking.js";
+
 const stmtCache = new WeakMap<DatabaseSync, Map<string, StatementSync>>();
 
 function stmt(db: DatabaseSync, sql: string): StatementSync {
@@ -511,82 +513,107 @@ export function readMaterialPagesDb(
   }));
 }
 
+export interface MaterialSearchInput {
+  query: string;
+  courseId?: CourseId | undefined;
+  materialId?: MaterialId | undefined;
+  limit?: number | undefined;
+}
+
+export function materialSearchLimit(input: MaterialSearchInput): number {
+  const raw =
+    input.limit !== undefined && Number.isFinite(input.limit) ? Math.floor(input.limit) : 10;
+  return Math.max(1, Math.min(30, raw));
+}
+
+type SearchRow = {
+  material_id: MaterialId;
+  page_number: number | string;
+  heading: string | null;
+  text: string;
+  json: string;
+};
+function materialSearchPage(row: SearchRow): SearchPage {
+  const mat = JSON.parse(row.json) as CourseMaterial;
+  return {
+    materialId: row.material_id,
+    ...(mat.courseId ? { courseId: mat.courseId } : {}),
+    title: mat.title,
+    pageNumber: Number(row.page_number),
+    ...(row.heading ? { heading: row.heading } : {}),
+    text: row.text,
+  };
+}
+function filters(input: MaterialSearchInput): { clauses: string[]; params: string[] } {
+  const clauses: string[] = [],
+    params: string[] = [];
+  if (input.courseId) {
+    clauses.push("m.course_id = ?");
+    params.push(input.courseId);
+  }
+  if (input.materialId) {
+    clauses.push("m.id = ?");
+    params.push(input.materialId);
+  }
+  return { clauses, params };
+}
+
 export function searchMaterialsDb(
   db: DatabaseSync,
-  input: {
-    query: string;
-    courseId?: CourseId | undefined;
-    materialId?: MaterialId | undefined;
-    limit?: number | undefined;
-  },
+  input: MaterialSearchInput,
 ): MaterialSearchHit[] {
-  const rawLimit =
-    input.limit !== undefined && Number.isFinite(input.limit) ? Math.floor(input.limit) : 10;
-  const limit = Math.max(1, Math.min(30, rawLimit));
-  const terms = input.query
-    .trim()
-    .split(/[^\p{L}\p{N}_]+/u)
-    .filter((t) => t.length >= 2)
-    .slice(0, 8);
-  if (terms.length === 0) return [];
+  const limit = materialSearchLimit(input);
+  const terms = queryTerms(input.query);
+  if (!terms.length) return [];
+  const { clauses, params } = filters(input);
+  // Page-level FTS5 is the broad recall layer: no migration, and hits beyond the chunking budget survive.
+  const ftsQuery = terms.map((term) => `"${term}"*`).join(" OR ");
+  const rows = stmt(
+    db,
+    `
+    SELECT f.material_id, f.page_number, f.heading, m.json,
+           substr(p.text_content, 1, 12000) AS text,
+           snippet(material_chunks_fts, 4, '[', ']', '…', 24) AS snippet,
+           bm25(material_chunks_fts) AS rank
+    FROM material_chunks_fts f
+    JOIN material_pages p ON p.rowid = f.rowid AND p.material_id = f.material_id
+    JOIN materials m ON m.id = p.material_id
+    WHERE ${["material_chunks_fts MATCH ?", ...clauses].join(" AND ")}
+    ORDER BY rank ASC, m.id ASC, p.page_number ASC
+    LIMIT ?
+  `,
+  ).all(ftsQuery, ...params, Math.min(60, Math.max(24, limit * 3))) as Array<
+    SearchRow & { snippet: string; rank: number }
+  >;
+  const pages = rows.map(materialSearchPage);
+  const fallback = pages.map(({ text: _, ...page }, i) => ({
+    ...page,
+    snippet: rows[i]!.snippet,
+    score: Math.abs(rows[i]!.rank),
+  }));
+  return rankLexicalPassages(terms, pages, fallback, limit);
+}
 
-  const ftsQuery = terms.map((t) => `"${t.replace(/"/g, "")}"*`).join(" OR ");
-
-  try {
-    const clauses = ["material_chunks_fts MATCH ?"];
-    const params: Array<string | number> = [ftsQuery];
-    if (input.courseId) {
-      clauses.push("course_id = ?");
-      params.push(input.courseId);
-    }
-    if (input.materialId) {
-      clauses.push("material_id = ?");
-      params.push(input.materialId);
-    }
-    params.push(limit);
-
-    const rows = stmt(
-      db,
-      `SELECT material_id, course_id, page_number, heading,
-              snippet(material_chunks_fts, 4, '[', ']', '…', 24) AS snippet,
-              bm25(material_chunks_fts) AS rank
-       FROM material_chunks_fts
-       WHERE ${clauses.join(" AND ")}
-       ORDER BY rank ASC
-       LIMIT ?`,
-    ).all(...params) as Array<{
-      material_id: string;
-      course_id: string;
-      page_number: string;
-      heading: string;
-      snippet: string;
-      rank: number;
-    }>;
-
-    if (rows.length === 0) return [];
-    const distinctIds = [...new Set(rows.map((r) => r.material_id))];
-    const matMap = new Map<string, CourseMaterial>();
-    const getMat = stmt(db, "SELECT json FROM materials WHERE id = ?");
-    for (const id of distinctIds) {
-      const mRow = getMat.get(id) as { json: string } | undefined;
-      if (mRow) matMap.set(id, JSON.parse(mRow.json) as CourseMaterial);
-    }
-
-    return rows.map((r) => {
-      const mat = matMap.get(r.material_id);
-      return {
-        materialId: r.material_id as MaterialId,
-        ...(mat?.courseId ? { courseId: mat.courseId } : {}),
-        title: mat?.title ?? r.material_id,
-        pageNumber: Number(r.page_number) || 1,
-        ...(r.heading ? { heading: r.heading } : {}),
-        snippet: r.snippet,
-        score: Math.round(Math.abs(Number(r.rank) || 0) * 100) / 100,
-      };
-    });
-  } catch {
-    return [];
-  }
+const SEMANTIC_PAGE_LIMIT = 36;
+/** Matches the same live material/course scope as FTS. Do not load the whole library. */
+export function getSemanticSearchPagesDb(db: DatabaseSync, input: MaterialSearchInput) {
+  const { clauses, params } = filters(input);
+  const rows = stmt(
+    db,
+    `
+    SELECT p.material_id, p.page_number, p.heading, m.json,
+           substr(p.text_content, 1, 12000) AS text
+    FROM material_pages p
+    JOIN materials m ON m.id = p.material_id
+    WHERE ${["p.text_content <> ''", ...clauses].join(" AND ")}
+    ORDER BY p.page_number ASC, m.updated_at DESC, m.id ASC
+    LIMIT ?
+  `,
+  ).all(...params, SEMANTIC_PAGE_LIMIT + 1) as SearchRow[];
+  return {
+    pages: rows.slice(0, SEMANTIC_PAGE_LIMIT).map(materialSearchPage),
+    limited: rows.length > SEMANTIC_PAGE_LIMIT,
+  };
 }
 
 export function listAnnotationsDb(

@@ -1,6 +1,13 @@
 import { Worker } from "node:worker_threads";
 import { HayzenRpcError, type AnnotationOp, type SemesterOrigin } from "@hayzen/contracts";
 import { KeyedLock } from "@hayzen/core";
+import { embedWithOllama, type LocalEmbedder } from "../materials/ollama-embeddings.js";
+import {
+  rankByMeaning,
+  SEMANTIC_PASSAGE_LIMIT,
+  reciprocalRankFusion,
+  samplePassages,
+} from "../materials/search-ranking.js";
 import type { SqliteEngine } from "../db/sqlite-engine.js";
 import type { SemesterStore } from "../interfaces.js";
 
@@ -17,6 +24,7 @@ interface WorkerResponse {
 
 export interface SqliteStoreOptions {
   readonly dataDir: string;
+  readonly embedLocally?: LocalEmbedder | undefined;
   /**
    * Absolute path to the compiled JS worker script (`sqlite-worker.cjs`) when running in production Electron.
    * When omitted (e.g. unit tests or dev tsx), executes cleanly on a serialized async queue without crashing on TS worker paths.
@@ -37,6 +45,8 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
   let worker: Worker | null = null;
   let directEngine: SqliteEngine | null = null;
   let closed = false;
+  let semanticInFlight = false;
+  let workspaceEpoch = 0;
   let nextReqId = 1;
   const pending = new Map<
     number,
@@ -341,11 +351,13 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
     },
 
     async loadDemo() {
+      workspaceEpoch++;
       const semester = await call<Awaited<ReturnType<SemesterStore["loadDemo"]>>>("loadDemo");
       void notify(semester.revision, semester.origin);
       return semester;
     },
     async clearDemo() {
+      workspaceEpoch++;
       const semester = await call<Awaited<ReturnType<SemesterStore["clearDemo"]>>>("clearDemo");
       void notify(semester.revision, semester.origin);
       return semester;
@@ -354,6 +366,7 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
     getSettings: () => call("getSettings"),
     updateSettings: (patch) => call("updateSettings", patch),
     async wipeAll() {
+      workspaceEpoch++;
       await call("wipeAll");
       void notify(1, "real");
     },
@@ -414,6 +427,46 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
     readMaterialPages: (materialId, startPage, endPage) =>
       call("readMaterialPages", materialId, startPage, endPage),
     searchMaterials: (input) => call("searchMaterials", input),
+    async searchMaterialsByMeaning(input) {
+      const fallback = async (reason: "busy" | "changed" | "empty" | "unavailable") => ({
+        mode: "lexical" as const,
+        hits: await call<ReturnType<SqliteEngine["searchMaterials"]>>("searchMaterials", input),
+        reason,
+      });
+      if (semanticInFlight) return fallback("busy");
+      const query = input.query.trim().slice(0, 300);
+      if (!query) return { mode: "lexical", hits: [], reason: "empty" };
+      const epoch = workspaceEpoch;
+      semanticInFlight = true;
+      try {
+        const snapshot = await call<ReturnType<SqliteEngine["getMaterialSearchSnapshot"]>>(
+          "getMaterialSearchSnapshot",
+          input,
+        );
+        const passages = samplePassages(snapshot.pages);
+        if (passages.length === 0) return fallback("empty");
+        if (epoch !== workspaceEpoch) return { mode: "lexical", hits: [], reason: "changed" };
+        // Only an explicit desktop request reaches here. Never ask an AI chat provider to embed materials.
+        const vectors = await (options.embedLocally ?? embedWithOllama)([
+          `search_query: ${query}`,
+          ...passages.map((p) => `search_document: ${p.heading?.slice(0, 96) ?? ""}\n${p.text}`),
+        ]);
+        const stamp = closed ? null : await call<string>("materialSearchStamp");
+        if (closed || epoch !== workspaceEpoch || snapshot.stamp !== stamp)
+          return { mode: "lexical", hits: [], reason: "changed" };
+        const limit = Math.max(1, Math.min(30, input.limit ?? 10));
+        const semantic = rankByMeaning(passages, vectors);
+        return {
+          mode: "hybrid",
+          hits: reciprocalRankFusion(snapshot.lexical, semantic, limit),
+          limited: snapshot.limited || passages.length >= SEMANTIC_PASSAGE_LIMIT,
+        };
+      } catch {
+        return fallback("unavailable");
+      } finally {
+        semanticInFlight = false;
+      }
+    },
     listAnnotations: (filter) => call("listAnnotations", filter),
     // Ink streams on annotations.subscribe; a semester revision event per stroke would make every client refetch the whole semester.
     async upsertAnnotation(input) {

@@ -44,6 +44,8 @@ import type {
   MaterialPage,
   MessageId,
   MaterialSearchHit,
+  MaterialsMeaningSearch,
+  MaterialsSearchInput,
   NoteFolder,
   NormalizedRect,
   ProviderConfig,
@@ -328,12 +330,12 @@ export interface SemesterStore {
     startPage?: number,
     endPage?: number,
   ) => Promise<ReadonlyArray<MaterialPage>>;
-  readonly searchMaterials: (input: {
-    query: string;
-    courseId?: CourseId | undefined;
-    materialId?: MaterialId | undefined;
-    limit?: number | undefined;
-  }) => Promise<ReadonlyArray<MaterialSearchHit>>;
+  readonly searchMaterials: (
+    input: MaterialsSearchInput,
+  ) => Promise<ReadonlyArray<MaterialSearchHit>>;
+  readonly searchMaterialsByMeaning: (
+    input: MaterialsSearchInput,
+  ) => Promise<MaterialsMeaningSearch>;
 
   readonly listAnnotations: (filter?: {
     materialId?: MaterialId | undefined;
