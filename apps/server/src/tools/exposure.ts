@@ -28,6 +28,11 @@ export const EAGER_TOOL_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 const QUERY_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
+  prerequisite: ["prereq_chain_check"],
+  prerequisites: ["prereq_chain_check"],
+  elective: ["elective_gap_analyze"],
+  electives: ["elective_gap_analyze"],
+  graduation: ["prereq_chain_check", "elective_gap_analyze", "get_degree_audit"],
   syllabus: ["consolidate_course", "material_list", "material_read_pages"],
   outline: ["consolidate_course", "material_outline", "material_read_pages"],
   pdf: ["material_list", "material_outline", "material_search", "material_read_pages"],
