@@ -58,6 +58,8 @@ import {
   FolderIdSchema,
   NoteFolderSchema,
   NotebookPageSchema,
+  NotebookPageIdSchema,
+  NotebookPageEditInputSchema,
   NotebookPaperSchema,
   FsrsRatingSchema,
   InkStrokeSchema,
@@ -67,6 +69,7 @@ import {
   MaterialSearchHitSchema,
   MaterialsMeaningSearchSchema,
   MaterialsSearchInputSchema,
+  MAX_NOTEBOOK_PAGES,
   NormalizedRectSchema,
 } from "./materials.js";
 import { AppSettingsPatchSchema, AppSettingsSchema, McpStatusSchema } from "./settings.js";
@@ -674,7 +677,7 @@ export const RPC_METHODS = {
       courseId: CourseIdSchema.nullable().optional(),
       folderId: FolderIdSchema.nullable().optional(),
       /** Pages can be added or restyled, never removed, so ink stays on its page. */
-      pages: z.array(NotebookPageSchema).min(1).max(500).optional(),
+      pages: z.array(NotebookPageSchema).min(1).max(MAX_NOTEBOOK_PAGES).optional(),
     }),
     output: CourseMaterialSchema,
   }),
@@ -698,6 +701,21 @@ export const RPC_METHODS = {
     kind: "unary",
     input: OfflineInkReplaySchema.extend({ binding: z.string().regex(/^[0-9a-f]{64}$/) }),
     output: z.object({ result: z.enum(["applied", "already_applied"]) }),
+  }),
+  "notebooks.pages.edit": defineMethod({
+    name: "notebooks.pages.edit",
+    kind: "unary",
+    input: NotebookPageEditInputSchema,
+    output: CourseMaterialSchema,
+  }),
+  "notebooks.pages.snapshot": defineMethod({
+    name: "notebooks.pages.snapshot",
+    kind: "unary",
+    input: z.object({ id: MaterialIdSchema, expectedRevision: z.number().int().nonnegative() }),
+    output: z.object({
+      material: CourseMaterialSchema,
+      annotations: z.array(MaterialAnnotationSchema),
+    }),
   }),
   "notebooks.delete": defineMethod({
     name: "notebooks.delete",
@@ -762,6 +780,7 @@ export const RPC_METHODS = {
       id: AnnotationIdSchema.optional(),
       materialId: MaterialIdSchema,
       courseId: CourseIdSchema.optional(),
+      pageId: NotebookPageIdSchema.optional(),
       pageNumber: z.number().int().min(1).max(100_000),
       kind: AnnotationKindSchema,
       layer: AnnotationLayerSchema.optional(),

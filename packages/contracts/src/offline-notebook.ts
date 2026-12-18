@@ -9,10 +9,17 @@ import {
 } from "./materials.js";
 
 /** The companion can pin one handwritten notebook, never an unrestricted workspace snapshot. */
-export const MAX_OFFLINE_NOTEBOOK_PAGES = 128;
-export const MAX_OFFLINE_SAVED_INK = 256;
-export const MAX_OFFLINE_PENDING_INK = 200;
-export const OFFLINE_NOTEBOOK_BYTE_LIMIT = 1_048_576;
+import {
+  MAX_OFFLINE_NOTEBOOK_PAGES,
+  MAX_OFFLINE_SAVED_INK,
+  MAX_OFFLINE_PENDING_INK,
+} from "./protocol.js";
+export {
+  MAX_OFFLINE_NOTEBOOK_PAGES,
+  MAX_OFFLINE_SAVED_INK,
+  MAX_OFFLINE_PENDING_INK,
+  OFFLINE_NOTEBOOK_BYTE_LIMIT,
+} from "./protocol.js";
 const pageKey = z.string().regex(/^[a-z0-9_-]{1,100}$/i);
 const position = z.number().int().min(1).max(MAX_OFFLINE_NOTEBOOK_PAGES);
 const fingerprint = z.string().regex(/^[a-f0-9]{64}$/);

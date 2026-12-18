@@ -418,7 +418,7 @@ function ItemEditor({
                 <p className="text-[0.8125rem] text-fg-muted">
                   {trackedStatus(assessment, settings?.timezone)}
                   <span className="block text-xs text-fg-subtle">
-                    Brightspace reports this one, so it updates on each sync.
+                    Your LMS reports this one, so it updates on each sync.
                   </span>
                 </p>
                 {assessment.url && (
@@ -429,7 +429,7 @@ function ItemEditor({
                     className="flex-none"
                     onClick={() => openExternal(assessment.url)}
                   >
-                    <ExternalLink /> Open on Brightspace
+                    <ExternalLink /> Open in the LMS
                   </Button>
                 )}
               </div>

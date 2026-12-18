@@ -204,8 +204,8 @@ function OpenOnLmsButton({ assessment }: { readonly assessment: Assessment }) {
     <button
       type="button"
       onClick={() => openExternal(assessment.url)}
-      aria-label={`Open “${assessment.title}” on Brightspace`}
-      title="Submit on Brightspace. Hayzen sees it on the next sync."
+      aria-label={`Open “${assessment.title}” in the LMS`}
+      title="Submit in your LMS. Hayzen sees it on the next sync."
       className="grid size-6 flex-none cursor-pointer place-items-center rounded-full text-fg-subtle transition-[opacity,color] hover:bg-hover hover:text-brand-ink focus-visible:opacity-100 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100"
     >
       <ExternalLink size={14} />

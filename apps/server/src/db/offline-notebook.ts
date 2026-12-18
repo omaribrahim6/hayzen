@@ -8,19 +8,11 @@ import {
   type CourseMaterial,
   type MaterialAnnotation,
   type MaterialId,
-  type NotebookPage,
   type OfflineInkReplay,
   type OfflineNotebookSnapshot,
 } from "@hayzen/contracts";
 import { HayzenRpcError } from "@hayzen/contracts/protocol";
 import { getMaterialDb, upsertAnnotationDb } from "./materials-ops.js";
-
-type StablePageId = NotebookPage extends { paper: unknown; id?: infer Id } ? Id : never;
-
-/** #16 adds stable IDs to NotebookPage. Accept them without coupling this opt-in draft to a migration. */
-function stableId(page: NotebookPage): StablePageId | undefined {
-  return "id" in page && typeof page.id === "string" ? (page.id as StablePageId) : undefined;
-}
 
 function target(db: DatabaseSync, id: MaterialId) {
   const material = getMaterialDb(db, id);
@@ -29,11 +21,11 @@ function target(db: DatabaseSync, id: MaterialId) {
   if (material.notebook.pages.length > MAX_OFFLINE_NOTEBOOK_PAGES)
     throw new HayzenRpcError("Invalid", "Offline notebooks support at most 128 pages.");
   const pages = material.notebook.pages.map((p, i) => ({
-    key: String(stableId(p) ?? `ordinal_${i + 1}`),
+    key: p.id ?? `ordinal_${i + 1}`,
     paper: p.paper,
   }));
   // Any change in membership, order, paper style or creation identity invalidates an older draft.
-  const epoch = "pageRevision" in material.notebook ? material.notebook.pageRevision : 0;
+  const epoch = material.notebook.pageRevision ?? 0;
   const layout = createHash("sha256")
     .update(JSON.stringify([id, material.createdAt, epoch, pages]))
     .digest("hex");
@@ -109,7 +101,7 @@ export function replayOfflineInk(
       "An existing stroke has this ID. No saved ink was overwritten.",
     );
   }
-  const pageId = stableId(notebook.pages[input.page - 1]!);
+  const pageId = notebook.pages[input.page - 1]!.id;
   const newInk = {
     id: input.id,
     materialId: material.id,

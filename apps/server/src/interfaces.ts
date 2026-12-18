@@ -46,8 +46,11 @@ import type {
   MaterialSearchHit,
   MaterialsSearchInput,
   NoteFolder,
+  NotebookPageEditInput,
+  NotebookPageId,
   NormalizedRect,
   ProviderConfig,
+  RpcInput,
   RpcOutput,
   Receipt,
   SaveProviderInput,
@@ -86,6 +89,10 @@ export interface BrightspaceFetchResult {
   readonly data: unknown;
   readonly isJson: boolean;
   readonly redirectedToSso: boolean;
+  /** Optional Canvas pagination and throttling headers; no cookies or other headers cross this bridge. */
+  readonly link?: string;
+  readonly retryAfter?: string;
+  readonly rateLimitRemaining?: string;
 }
 
 export interface PortalFetchOptions {
@@ -149,7 +156,7 @@ export interface ProposeChangeInput {
   readonly oldDisplay: string;
   readonly newDisplay: string;
   readonly reason: string;
-  readonly proposedBy: "brightspace_sync" | "ai_assistant" | "reconciler";
+  readonly proposedBy: Change["proposedBy"];
   readonly sourceIds: ReadonlyArray<SourceId>;
 }
 
@@ -230,6 +237,7 @@ export interface SemesterStore {
   readonly saveConnection: (connection: Connection) => Promise<Connection>;
   readonly applyBrightspaceSync: (payload: {
     universityId: UniversityId;
+    lmsDriver?: "canvas_lms";
     courses: ReadonlyArray<Course>;
     assessments: ReadonlyArray<Assessment>;
     announcements?: ReadonlyArray<Announcement> | undefined;
@@ -346,6 +354,10 @@ export interface SemesterStore {
   ) => Promise<CourseMaterial>;
   /** Emits a single semester revision event for any earlier silent `upsertMaterial(..., { notify: false })` writes. */
   readonly flushNotifications?: () => void;
+  readonly snapshotNotebook: (
+    input: RpcInput<"notebooks.pages.snapshot">,
+  ) => Promise<RpcOutput<"notebooks.pages.snapshot">>;
+  readonly editNotebookPage: (input: NotebookPageEditInput) => Promise<CourseMaterial>;
   readonly deleteMaterial: (id: MaterialId) => Promise<boolean>;
   readonly listFolders: () => Promise<ReadonlyArray<NoteFolder>>;
   readonly upsertFolder: (folder: NoteFolder) => Promise<NoteFolder>;
@@ -373,6 +385,7 @@ export interface SemesterStore {
     materialId: MaterialId;
     courseId?: CourseId | undefined;
     pageNumber: number;
+    pageId?: NotebookPageId | undefined;
     kind: AnnotationKind;
     layer?: AnnotationLayer | undefined;
     color?: AnnotationColor | undefined;
