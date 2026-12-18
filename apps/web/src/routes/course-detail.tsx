@@ -266,10 +266,10 @@ function AssessmentActions({ a }: { readonly a: Assessment }) {
         </MenuItem>
         {a.url && (
           <MenuItem onClick={() => openExternal(a.url)}>
-            <ExternalLink /> Open on Brightspace
+            <ExternalLink /> Open in the LMS
           </MenuItem>
         )}
-        {/* Brightspace reports hand-ins for tracked work, so only untracked work is marked by hand. */}
+        {/* Only work without LMS submission tracking is marked by hand. */}
         {!a.submissionTracked && open && (
           <MenuItem onClick={() => void setState("submitted", `Marked “${a.title}” submitted`)}>
             <CircleCheck /> Mark submitted
