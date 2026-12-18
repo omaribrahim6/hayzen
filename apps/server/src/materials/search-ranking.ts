@@ -84,7 +84,7 @@ export function samplePassages(pages: readonly SearchPage[]): Passage[] {
 }
 
 function snippet(text: string, terms: readonly string[]): string {
-  const body = text.replace(/[\[\]]/g, "");
+  const body = text.replace(/[[\]]/g, "");
   const matches = (token: string) => terms.some((term) => normalize(token).startsWith(term));
   const index = Array.from(body.matchAll(TOKENS)).find((m) => matches(m[0]))?.index ?? 0;
   const left = Math.max(0, index - 55);

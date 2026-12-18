@@ -586,8 +586,12 @@ export function searchMaterialsDb(
     SearchRow & { snippet: string; rank: number }
   >;
   const pages = rows.map(materialSearchPage);
-  const fallback = pages.map(({ text: _, ...page }, i) => ({
-    ...page,
+  const fallback = pages.map(({ materialId, courseId, title, pageNumber, heading }, i) => ({
+    materialId,
+    ...(courseId ? { courseId } : {}),
+    title,
+    pageNumber,
+    ...(heading ? { heading } : {}),
     snippet: rows[i]!.snippet,
     score: Math.abs(rows[i]!.rank),
   }));
