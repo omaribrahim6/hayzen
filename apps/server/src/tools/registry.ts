@@ -16,7 +16,6 @@ import {
   describeAvailabilityWindow,
   evaluateCourseGrades,
   evaluateGradePlan,
-  solveGradePlanItem,
   InvalidGradeScenario,
   findFreeStudySlots,
   formatDueLabel,
@@ -559,6 +558,8 @@ const BASE_TOOLS = [
       ),
       solveFor: z
         .string()
+        .trim()
+        .min(1)
         .max(240)
         .optional()
         .describe("Item title to isolate. Returns bounds if other scores are unknown."),
@@ -578,32 +579,16 @@ const BASE_TOOLS = [
       const assessments = semester.assessments.filter((a) => a.courseId === course.id);
       const selected = plan ?? course.syllabus?.plan;
       let projection: ReturnType<typeof evaluateGradePlan> | undefined;
-      let bounds: ReturnType<typeof solveGradePlanItem>["bounds"] | undefined;
       try {
-        if (lateWork?.length && !selected)
+        if (!selected && (lateWork?.length || solveFor))
           throw new InvalidGradeScenario(
-            "Late work requires a confirmed or hypothetical syllabus plan.",
+            "Late work and solveFor require a confirmed or hypothetical syllabus plan.",
           );
-        if (selected) {
-          if (solveFor) {
-            ({ projection, bounds } = solveGradePlanItem(
-              selected,
-              assessments,
-              targetPercent,
-              solveFor,
-              scenarioScores,
-              lateWork,
-            ));
-          } else {
-            projection = evaluateGradePlan(
-              selected,
-              assessments,
-              targetPercent,
-              scenarioScores,
-              lateWork,
-            );
-          }
-        }
+        if (selected)
+          projection = evaluateGradePlan(selected, assessments, targetPercent, scenarioScores, {
+            lateWork,
+            solveFor,
+          });
       } catch (error) {
         if (!(error instanceof InvalidGradeScenario)) throw error;
         return { data: { error: error.message }, sourceIds: [], summary: "Invalid grade scenario" };
@@ -621,11 +606,11 @@ const BASE_TOOLS = [
           targetPercent,
           targetLetter: universityLetterGrade(targetPercent, course.universityId),
           estimate: Boolean(
-            bounds || plan || lateWork?.length || Object.keys(scenarioScores ?? {}).length,
+            solveFor || plan || lateWork?.length || Object.keys(scenarioScores ?? {}).length,
           ),
-          ...(bounds ? { bounds } : {}),
           ...(projection
             ? {
+                bounds: projection.bounds,
                 openItems: projection.openItems,
                 attainable: projection.attainable,
                 atRequiredScore: projection.atRequiredScore,

@@ -233,12 +233,15 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
       grades.summary.currentPercent !== null
         ? `${grades.summary.currentPercent.toFixed(1)}% (${universityLetterGrade(grades.summary.currentPercent, c.universityId)})`
         : "No graded work yet";
-    const req =
-      grades.summary.requiredForTarget !== null
-        ? grades.summary.requiredForTarget > 100
-          ? "impossible (>100%)"
-          : `${grades.summary.requiredForTarget.toFixed(1)}% needed on remaining ${grades.summary.remainingWeight.toFixed(0)}% for 85%`
-        : "weights incomplete";
+    const required = grades.summary.requiredForTarget;
+    let req = grades.summary.complete ? "no open items" : "weights incomplete";
+    if (grades.examBlocked) req = "course minimum missed";
+    else if (required !== null) {
+      if (required > 100) req = "impossible (>100%)";
+      else if (grades.planInputs) req = `${required.toFixed(2)}% on each remaining item`;
+      else
+        req = `${required.toFixed(1)}% needed on remaining ${grades.summary.remainingWeight.toFixed(0)}% for 85%`;
+    }
     const updatesBits: string[] = [];
     if ((c.lmsUpdates?.unreadFeedback ?? 0) > 0)
       updatesBits.push(`${c.lmsUpdates!.unreadFeedback} unread feedback`);

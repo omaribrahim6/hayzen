@@ -1,6 +1,8 @@
 import type { Assessment, AssessmentId, GradePlan, LateWorkScenario } from "@hayzen/contracts";
 import type { CourseGradesResult } from "./grades.js";
 
+const EPSILON = 1e-12;
+
 export class InvalidGradeScenario extends Error {}
 
 export function evaluateGradePlan(
@@ -8,7 +10,10 @@ export function evaluateGradePlan(
   assessments: readonly Assessment[],
   target: number,
   scenario: Readonly<Record<string, number | null | undefined>> = {},
-  lateWork: LateWorkScenario = [],
+  {
+    lateWork = [],
+    solveFor,
+  }: { lateWork?: LateWorkScenario | undefined; solveFor?: string | undefined } = {},
 ) {
   const byId = new Map(assessments.map((a) => [a.id, a]));
   const byTitle = new Map<string, Assessment[]>();
@@ -18,32 +23,32 @@ export function evaluateGradePlan(
   }
   const reserved = new Set(plan.components.flatMap((c) => c.items.map((i) => i.assessmentId)));
   const linked = new Set<string>();
-  const effectiveWeights: Record<string, number> = {};
+  const effectiveWeights: Record<string, number> = Object.create(null);
   const notes: string[] = [];
-  // Lateness is a what-if input, never inferred from incomplete sync timestamps.
-  // LMS grades already include any deductions and must not be penalized a second time.
+  const { latePolicy, alternatives = [] } = plan;
   const penalties = new Map<string, number>();
-  let graceUsed = 0;
-  for (const entry of lateWork) {
+  let used = 0;
+  for (const { title, daysLate, graceDays } of lateWork) {
     if (
-      !plan.latePolicy ||
-      penalties.has(entry.title) ||
-      entry.graceDays > entry.daysLate ||
-      !Number.isInteger(entry.daysLate) ||
-      !Number.isInteger(entry.graceDays) ||
-      entry.graceDays < 0 ||
-      entry.daysLate < 0 ||
-      entry.daysLate > 365
+      !latePolicy ||
+      penalties.has(title) ||
+      graceDays > daysLate ||
+      !Number.isInteger(daysLate) ||
+      !Number.isInteger(graceDays) ||
+      graceDays < 0 ||
+      daysLate > 365
     )
       throw new InvalidGradeScenario(
-        "Late work needs distinct plan items, whole days and an applicable grace policy.",
+        "Late work needs distinct items, valid whole days and a late policy.",
       );
-    graceUsed += entry.graceDays;
-    penalties.set(entry.title, (entry.daysLate - entry.graceDays) * plan.latePolicy.penaltyPerDay);
+    used += graceDays;
+    if (used > latePolicy.graceDays)
+      throw new InvalidGradeScenario("The requested grace days exceed the shared syllabus budget.");
+    penalties.set(title, (daysLate - graceDays) * latePolicy.penaltyPerDay);
   }
-  if (plan.latePolicy && graceUsed > plan.latePolicy.graceDays)
-    throw new InvalidGradeScenario("The requested grace days exceed the shared syllabus budget.");
-  const applied = new Set<string>();
+  if (lateWork.length) notes.push(`Used ${used}/${latePolicy!.graceDays} grace days.`);
+  const schemes = ["Base", ...alternatives.map((a) => a.name)];
+  if (alternatives.length) notes.push("Highest course total wins. Minimums use base points.");
   const groups = plan.components.map((c) => {
     const items = c.items
       .map((item) => {
@@ -60,22 +65,24 @@ export function evaluateGradePlan(
         const actual = a?.score ?? (a?.state === "missed" ? 0 : null);
         const graded = a?.score ?? null;
         const penalty = penalties.get(item.title) ?? 0;
-        if (penalties.has(item.title)) {
+        if (penalties.delete(item.title)) {
           if (
             graded !== null ||
             a?.state === "excused" ||
-            !plan.latePolicy?.components.includes(c.name)
+            a?.state === "graded" ||
+            !latePolicy?.components.includes(c.name)
           )
             throw new InvalidGradeScenario(
               "Apply late-work scenarios only to ungraded, eligible plan items.",
             );
-          applied.add(item.title);
+          notes.push(`${item.title} late deduction: ${penalty} percentage points`);
         }
         if (graded === null && assumed != null)
           notes.push(item.title + " assumed " + assumed + "%");
         // A what-if score replaces a missed zero, like the flat and category engine; it never replaces a real grade.
         return {
           a,
+          id: a?.id ?? item.title,
           title: item.title,
           points: item.points,
           penalty,
@@ -87,166 +94,122 @@ export function evaluateGradePlan(
     const keep = Math.min(c.keepBest ?? items.length, items.length);
     const rows = items.map((i) => {
       const weight = i.points ?? c.weight / keep;
-      if (i.a) effectiveWeights[i.a.id] = weight;
+      effectiveWeights[i.id] = weight;
       return { ...i, weight };
     });
-    return {
-      name: c.name,
-      rows,
-      keep,
-      cap: c.capPoints ?? Infinity,
-      passCount: c.passCount,
-      weight: c.weight,
-    };
-  });
-  if (applied.size !== penalties.size)
-    throw new InvalidGradeScenario("Late work references an unknown plan item.");
-  if (plan.latePolicy)
-    notes.push(
-      "Late-work scenarios use " +
-        graceUsed +
-        "/" +
-        plan.latePolicy.graceDays +
-        " grace days. Unspecified work has no simulated deduction.",
-    );
-  // All factors are nonnegative. Top-k sums, capped points, the maximum of weighted
-  // schemes, and pass-count thresholds are monotone in every hypothetical score.
-  const schemes = [
-    { name: "Base", factors: groups.map(() => 1) },
-    ...(plan.alternatives ?? []).map((scheme) => {
-      const weights = new Map(scheme.weights.map((entry) => [entry.component, entry.weight]));
-      return { name: scheme.name, factors: groups.map((g) => weights.get(g.name)! / g.weight) };
-    }),
-  ];
-  if (schemes.length > 1)
-    notes.push(
-      "Uses the highest total among " +
-        schemes.map((v) => v.name).join(", ") +
-        ". Minimum course-point hurdles use the base syllabus weights.",
-    );
-  for (const group of groups) {
-    if (group.passCount)
+    if (keep < items.length) notes.push(`${c.name}: best ${keep} of ${items.length}`);
+    if (c.passCount)
       notes.push(
-        group.name +
-          ": at least " +
-          group.passCount.atLeast +
-          " items at " +
-          group.passCount.score +
-          "% or higher",
+        `${c.name}: at least ${c.passCount.atLeast} items at ${c.passCount.score}% or higher`,
       );
-    if (Number.isFinite(group.cap))
-      notes.push(group.name + ": capped at " + group.cap + " base course points");
-  }
-  const planInputs = groups.flatMap((g) =>
-    g.rows
-      .filter((i) => i.actual === null)
-      .map((i) => ({
-        id: i.a?.id ?? i.title,
-        title: i.title,
-        weight: i.weight,
-      })),
-  );
-  for (const c of plan.components) {
-    if (c.keepBest && c.keepBest < c.items.length)
-      notes.push(c.name + ": best " + c.keepBest + " of " + c.items.length);
-  }
+    if (c.capPoints != null) notes.push(`${c.name}: capped at ${c.capPoints} base course points`);
+    const factors = [
+      1,
+      ...alternatives.map((a) => a.weights.find((w) => w.component === c.name)!.weight / c.weight),
+    ];
+    return { ...c, rows, keep, cap: c.capPoints ?? Infinity, factors };
+  });
+  if (penalties.size) throw new InvalidGradeScenario("Late work references an unknown plan item.");
   for (const rule of plan.minimums)
     notes.push(rule.components.join(" + ") + ": minimum " + rule.points + " points");
-  const open = groups
-    .flatMap((g) => g.rows)
-    .filter((i) => i.value === null)
-    .sort((x, y) => y.weight - x.weight);
-  function calculate(score: number, actualOnly = false) {
+  const rows = groups.flatMap((g) => g.rows);
+  const planInputs = rows
+    .filter((i) => i.actual === null)
+    .map(({ id, title, weight }) => ({ id, title, weight }));
+  const open = rows.filter((i) => i.value === null);
+  if (solveFor !== undefined && !open.some((i) => i.title === solveFor))
+    throw new InvalidGradeScenario("Choose an open plan item and leave its scenario score unset.");
+
+  function calculate(score: number | null, peers = score) {
     const dropped: AssessmentId[] = [];
-    const points = new Map<string, number>();
     const failedCounts: { component: string; atLeast: number; score: number; passing: number }[] =
       [];
-    const countedWeights: number[] = [];
-    const cutoffs: number[] = [];
-    const raw: number[] = [];
-    for (const g of groups) {
+    const totals = schemes.map(() => 0);
+    const counted = schemes.map(() => 0);
+    const parts = groups.map((g) => {
       let passing = 0;
       const ranked = g.rows
         .map((i) => {
-          const value = actualOnly ? i.actual : i.value;
-          const adjusted = Math.max(0, (value ?? score) - (actualOnly ? 0 : i.penalty));
-          if (g.passCount && adjusted + 1e-9 >= g.passCount.score) passing++;
-          return {
-            id: i.a?.id,
-            resolved: value !== null,
-            weight: i.weight,
-            earned: (adjusted * i.weight) / 100,
-          };
+          const value = score === null ? i.actual : i.value;
+          const assumed = i.title === solveFor ? score : peers;
+          const adjusted = Math.max(0, (value ?? assumed ?? 0) - (score === null ? 0 : i.penalty));
+          if (g.passCount && adjusted + EPSILON >= g.passCount.score) passing++;
+          return { item: i, resolved: value !== null, earned: (adjusted * i.weight) / 100 };
         })
-        .sort((x, y) => y.earned - x.earned || Number(y.resolved) - Number(x.resolved));
-      let earned = 0,
-        counted = 0;
-      for (const [index, item] of ranked.entries()) {
-        if (index < g.keep) {
-          earned += item.earned;
-          if (item.resolved) counted += item.weight;
-        } else if (item.id) dropped.push(item.id);
-      }
+        .sort((a, b) => b.earned - a.earned || Number(b.resolved) - Number(a.resolved));
       if (g.passCount && passing < g.passCount.atLeast)
         failedCounts.push({ component: g.name, ...g.passCount, passing });
-      countedWeights.push(counted);
-      raw.push(earned);
-      cutoffs.push(ranked[g.keep - 1]?.earned ?? 0);
-      points.set(g.name, Math.min(g.cap, earned));
-    }
-    const scores = schemes.map((scheme) =>
-      scheme.factors.reduce((sum, factor, i) => sum + factor * points.get(groups[i]!.name)!, 0),
-    );
-    const best = scores.indexOf(Math.max(...scores));
-    const winner = schemes[best]!;
+      let raw = 0,
+        weight = 0;
+      for (const [index, { item, earned, resolved }] of ranked.entries()) {
+        if (index < g.keep) {
+          raw += earned;
+          if (resolved) weight += item.weight;
+        } else if (item.a) dropped.push(item.a.id);
+      }
+      const points = Math.min(g.cap, raw);
+      g.factors.forEach((factor, j) => {
+        totals[j]! += factor * points;
+        counted[j]! += factor * weight;
+      });
+      return { g, points, cutoff: ranked[g.keep - 1]?.earned ?? 0 };
+    });
+    const points = Object.fromEntries(parts.map(({ g, points }) => [g.name, points]));
     const failed = plan.minimums.filter(
-      (rule) => rule.components.reduce((s, n) => s + (points.get(n) ?? 0), 0) + 1e-9 < rule.points,
+      (rule) => rule.components.reduce((sum, n) => sum + points[n]!, 0) + EPSILON < rule.points,
     );
+    const total = Math.min(100, Math.max(...totals));
+    const best = totals.findIndex((t) => t + EPSILON >= total);
     return {
-      total: Math.min(100, scores[best]!),
-      counted: winner.factors.reduce((sum, f, i) => sum + f * countedWeights[i]!, 0),
-      dropped,
-      failed,
-      failedCounts,
-      winningScheme: winner.name,
-      points: Object.fromEntries(points),
-      scores,
-      raw,
-      cutoffs,
+      parts,
+      totals,
+      standing: {
+        total,
+        counted: counted[best]!,
+        dropped,
+        failed,
+        failedCounts,
+        winningScheme: schemes[best]!,
+        points,
+      },
     };
   }
-  const actual = calculate(0, true);
-  const low = calculate(0),
-    high = calculate(100);
-  const meets = (x: number) => {
-    const r = calculate(x);
-    return !r.failed.length && !r.failedCounts.length && r.total + 1e-9 >= target;
-  };
-  let left = 0,
-    right = 10001;
-  while (left < right) {
-    const mid = Math.floor((left + right) / 2);
-    if (meets(mid / 100)) right = mid;
-    else left = mid + 1;
+  const actual = calculate(null).standing;
+  const { standing: low, parts, totals } = calculate(0);
+  const high = calculate(100).standing;
+  const blocked = (r: typeof low) => r.failed.length > 0 || r.failedCounts.length > 0;
+  const meets = (r: typeof low) => !blocked(r) && r.total + EPSILON >= target;
+
+  // Top-k sums, caps, nonnegative schemes and pass counts are monotone in each score.
+  function solve(peers?: number) {
+    let left = 0,
+      right = 10001;
+    while (left < right) {
+      const mid = Math.floor((left + right) / 2);
+      if (meets(calculate(mid / 100, peers).standing)) right = mid;
+      else left = mid + 1;
+    }
+    return left > 10000 ? null : left / 100;
   }
-  const required = open.length ? (left > 10000 ? 101 : left / 100) : null;
-  for (const item of planInputs) effectiveWeights[item.id] = item.weight;
-  // One open item's 0→100 swing with all other open items at 0. A promoted
-  // top-k item replaces the weakest counted row. Reuse the evaluation so ROI
-  // stays linear in the number of items times the bounded number of schemes.
-  const marginalPoints: Record<string, number> = {};
-  for (const [index, g] of groups.entries()) {
+  const needed = meets(low) ? 0 : meets(high) ? solve() : null;
+  const required = open.length ? (needed ?? 101) : null;
+  const bound = (score: number) => {
+    const value = open.length === 1 ? needed : solve(score);
+    return { achievable: value !== null, needed: value };
+  };
+  // A promoted open item replaces the weakest kept row, up to the remaining cap.
+  const marginalPoints: Record<string, number> = Object.create(null);
+  for (const { g, points, cutoff } of parts) {
     for (const row of g.rows) {
       if (row.value !== null) continue;
       const full = (Math.max(0, 100 - row.penalty) * row.weight) / 100;
-      const increment = Math.max(0, full - low.cutoffs[index]!);
-      const gain = Math.min(g.cap, low.raw[index]! + increment) - low.points[g.name]!;
-      const best = Math.max(
-        ...schemes.map((scheme, j) => low.scores[j]! + scheme.factors[index]! * gain),
-      );
-      marginalPoints[row.a?.id ?? row.title] = Math.max(0, Math.min(100, best) - low.total);
+      const gain = Math.min(g.cap - points, Math.max(0, full - cutoff));
+      const best = Math.max(...totals.map((t, j) => t + g.factors[j]! * gain));
+      marginalPoints[row.id] = Math.min(100, best) - low.total;
     }
   }
+  open.sort((a, b) => marginalPoints[b.id]! - marginalPoints[a.id]!);
+  const openItems = open.map((i) => i.title);
   const openWeight = high.total - low.total;
   const result: CourseGradesResult = {
     planInputs,
@@ -274,7 +237,7 @@ export function evaluateGradePlan(
       heaviestOpen: open[0]?.a ?? null,
     },
     categoryMode: true,
-    examBlocked: high.failed.length > 0 || high.failedCounts.length > 0,
+    examBlocked: blocked(high),
     marginalPoints,
     effectiveWeights,
     droppedAssessmentIds: actual.dropped,
@@ -282,49 +245,20 @@ export function evaluateGradePlan(
   };
   return {
     ...result,
-    openItems: open.map((i) => i.title),
-    attainable: left <= 10000,
+    openItems,
+    bounds: solveFor
+      ? {
+          solveFor,
+          other: openItems.filter((t) => t !== solveFor),
+          otherAtZero: bound(0),
+          otherAtFull: bound(100),
+        }
+      : undefined,
+    attainable: needed !== null,
     failedMinimumsAtBest: high.failed,
     failedPassCountsAtBest: high.failedCounts,
     winningSchemes: { atLow: low.winningScheme, atHigh: high.winningScheme },
-    atRequiredScore: left <= 10000 ? publicStanding(calculate(left / 100)) : null,
+    atRequiredScore: needed === null ? null : calculate(needed).standing,
     componentPoints: low.points,
-  };
-}
-
-// Keep cached intermediate rows and alternative totals out of the tool response.
-function publicStanding<T extends { scores: number[]; raw: number[]; cutoffs: number[] }>(
-  value: T,
-) {
-  const { scores: _scores, raw: _raw, cutoffs: _cutoffs, ...standing } = value;
-  return standing;
-}
-
-/** Unknown peers are bounded at both extrema; never filled with an invented grade. */
-export function solveGradePlanItem(
-  plan: GradePlan,
-  assessments: readonly Assessment[],
-  target: number,
-  solveFor: string,
-  scenario: Readonly<Record<string, number | null | undefined>> = {},
-  lateWork: LateWorkScenario = [],
-) {
-  const projection = evaluateGradePlan(plan, assessments, target, scenario, lateWork);
-  if (!projection.openItems.includes(solveFor))
-    throw new InvalidGradeScenario("Choose an open plan item and leave its scenario score unset.");
-  const other = projection.openItems.filter((title) => title !== solveFor);
-  const bound = (score: number) => {
-    const peers = Object.fromEntries(other.map((title) => [title, score]));
-    const run = other.length
-      ? evaluateGradePlan(plan, assessments, target, { ...scenario, ...peers }, lateWork)
-      : projection;
-    return {
-      achievable: run.attainable,
-      needed: run.attainable ? run.simulation.requiredOnOpen : null,
-    };
-  };
-  return {
-    projection,
-    bounds: { solveFor, other, otherAtZero: bound(0), otherAtFull: bound(100) },
   };
 }

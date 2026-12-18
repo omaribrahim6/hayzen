@@ -1,8 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { GradePlanSchema } from "@hayzen/contracts";
-import { evaluateGradePlan, solveGradePlanItem } from "./grade-plan.js";
+import { AssessmentSchema, GradePlanSchema } from "@hayzen/contracts";
+import { evaluateGradePlan } from "./grade-plan.js";
 
 const component = (name: string, weight: number) => ({ name, weight, items: [{ title: name }] });
+const assessment = (title: string, state = "upcoming", score: number | null = null) =>
+  AssessmentSchema.parse({
+    id: title,
+    courseId: "test",
+    title,
+    kind: "Exam",
+    weight: null,
+    state,
+    score,
+    sourceIds: [],
+  });
 const components = [component("Midterm", 40), component("Final", 60)];
 const replacement = {
   name: "Final replaces midterm",
@@ -22,22 +33,31 @@ describe("conditional syllabus plans", () => {
       winningSchemes: { atHigh: replacement.name },
       simulation: { projectedFinal: 90 },
     });
-    expect(evaluateGradePlan(plan, [], 85, { Midterm: 80, Final: 80 }).winningSchemes.atLow).toBe(
-      "Base",
-    );
+    for (const score of [80, 56]) {
+      const tie = evaluateGradePlan(plan, [], 85, { Midterm: score, Final: score });
+      expect(tie.winningSchemes.atLow).toBe("Base");
+    }
+    expect(evaluateGradePlan(plan, [], 85.0000000005).simulation.requiredOnOpen).toBe(85.01);
   });
-  it("returns exact conditional bounds, keeps missing scores unknown, and credits only actual point swing", () => {
-    const { projection, bounds } = solveGradePlanItem(plan, [], 85, "Final");
-    expect(bounds).toEqual({
+  it("identifies the biggest remaining swing after caps", () => {
+    const capped = GradePlanSchema.parse({
+      components: [components[0], { ...components[1], capPoints: 0 }],
+    });
+    const items = [assessment("Midterm"), assessment("Final")];
+    expect(evaluateGradePlan(capped, items, 30).simulation.heaviestOpen?.title).toBe("Midterm");
+  });
+  it("bounds unknown peers and finds the first passing hundredth", () => {
+    const projection = evaluateGradePlan(plan, [], 85, {}, { solveFor: "Final" });
+    expect(projection.bounds).toEqual({
       solveFor: "Final",
       other: ["Midterm"],
       otherAtZero: { achievable: true, needed: 85 },
       otherAtFull: { achievable: true, needed: 75 },
     });
     expect(projection.simulation.projectedFinal).toBeNull();
-    const known = solveGradePlanItem(plan, [], 85, "Final", { Midterm: 90 });
-    expect(known.bounds.otherAtZero.needed).toBe(81.67);
-    expect(known.projection.marginalPoints?.Final).toBe(64);
+    const known = evaluateGradePlan(plan, [], 85, { Midterm: 90 }, { solveFor: "Final" });
+    expect(known.bounds?.otherAtZero.needed).toBe(81.67);
+    expect(known.marginalPoints?.Final).toBe(64);
     expect(evaluateGradePlan(plan, [], 85, { Midterm: 90, Final: 81.66 }).attainable).toBe(false);
     expect(evaluateGradePlan(plan, [], 85, { Midterm: 90, Final: 81.67 }).attainable).toBe(true);
   });
@@ -46,9 +66,8 @@ describe("conditional syllabus plans", () => {
       for (const target of [0, 50, 67.25, 85, 100]) {
         let expected = 101;
         for (let bp = 0; bp <= 10000; bp++) {
-          const final = bp / 100;
-          if (Math.max(0.4 * midterm + 0.6 * final, final) + 1e-9 >= target) {
-            expected = final;
+          if (Math.max(40 * midterm * 100 + 60 * bp, 100 * bp) >= target * 10000) {
+            expected = bp / 100;
             break;
           }
         }
@@ -64,14 +83,10 @@ describe("conditional syllabus plans", () => {
         {
           name: "Labs",
           weight: 20,
-          keepBest: 2,
+          keepBest: 1,
           capPoints: 16,
           passCount: { atLeast: 2, score: 60 },
-          items: [
-            { title: "L1", points: 12 },
-            { title: "L2", points: 12 },
-            { title: "L3", points: 12 },
-          ],
+          items: ["L1", "L2", "L3"].map((title) => ({ title, points: 22 })),
         },
         component("Final", 80),
       ],
@@ -81,6 +96,12 @@ describe("conditional syllabus plans", () => {
       componentPoints: { Labs: 16 },
       marginalPoints: { L3: 0 },
     });
+    const excused = evaluateGradePlan(p, [assessment("L3", "excused")], 70, {
+      L1: 100,
+      L2: 50,
+      Final: 100,
+    });
+    expect(excused.failedPassCountsAtBest).toMatchObject([{ atLeast: 2, passing: 1 }]);
     expect(evaluateGradePlan(p, [], 70, { L1: 100, L2: 50, L3: 59.99, Final: 100 })).toMatchObject({
       attainable: false,
       examBlocked: true,
@@ -103,65 +124,47 @@ describe("conditional syllabus plans", () => {
       components,
       latePolicy: { components: ["Midterm", "Final"], graceDays: 2, penaltyPerDay: 10 },
     });
-    const late = [
-      { title: "Midterm", daysLate: 4, graceDays: 1 },
-      { title: "Final", daysLate: 2, graceDays: 1 },
-    ];
-    const r = evaluateGradePlan(p, [], 60, { Midterm: 5 }, late);
+    const mid = { title: "Midterm", daysLate: 4, graceDays: 1 };
+    const final = { title: "Final", daysLate: 2, graceDays: 1 };
+    const lateWork = [mid, final];
+    const r = evaluateGradePlan(p, [], 60, { Midterm: 5 }, { lateWork });
     expect(r.simulation).toMatchObject({ maximumPossible: 54, requiredOnOpen: 101 });
-    expect(() => evaluateGradePlan(p, [], 50, {}, [...late, { ...late[0]! }])).toThrow(/distinct/);
-    expect(() =>
-      evaluateGradePlan(p, [], 50, {}, [late[0]!, { ...late[1]!, graceDays: 2 }]),
-    ).toThrow(/shared/);
-    expect(() =>
-      evaluateGradePlan(p, [], 50, {}, [{ title: "ghost", daysLate: 1, graceDays: 1 }]),
-    ).toThrow(/unknown/);
-    expect(() =>
-      evaluateGradePlan(
-        p,
-        [{ id: "a", title: "Final", score: 80, state: "graded" } as never],
-        50,
-        {},
-        [late[1]!],
-      ),
-    ).toThrow(/ungraded/);
+    const bounds = evaluateGradePlan(p, [], 60, {}, { lateWork, solveFor: "Final" }).bounds;
+    expect(bounds?.otherAtZero).toEqual({ achievable: false, needed: null });
+    expect(bounds?.otherAtFull).toEqual({ achievable: true, needed: 63.34 });
+    const run = (...entries: typeof lateWork) =>
+      evaluateGradePlan(p, [], 50, {}, { lateWork: entries });
+    expect(() => run(mid, final, mid)).toThrow(/distinct/);
+    expect(() => run(mid, { ...final, graceDays: 2 })).toThrow(/shared/);
+    expect(() => run({ ...final, title: "ghost" })).toThrow(/unknown/);
+    const graded = assessment("Final", "graded", 80);
+    expect(() => evaluateGradePlan(p, [graded], 50, {}, { lateWork })).toThrow(/ungraded/);
   });
 
   it("matches actual finite differences of the capped best-of course under every alternative", () => {
     const p = GradePlanSchema.parse({
       components: [
         {
-          name: "Labs",
-          weight: 40,
+          ...components[0],
           capPoints: 35,
           keepBest: 2,
-          items: [
-            { title: "A", points: 21 },
-            { title: "B", points: 19 },
-            { title: "C", points: 16 },
-          ],
+          items: [21, 19, 16].map((points, i) => ({ title: "ABC"[i], points })),
         },
-        component("Final", 60),
+        components[1],
       ],
-      alternatives: [
-        {
-          name: "Replacement",
-          weights: [
-            { component: "Labs", weight: 0 },
-            { component: "Final", weight: 100 },
-          ],
-        },
-      ],
+      alternatives: [replacement],
     });
     for (const score of [0, 25, 50, 75, 100]) {
-      const r = evaluateGradePlan(p, [], 50, { A: score });
-      for (const open of ["B", "C", "Final"]) {
-        const assumptions = { A: score, B: 0, C: 0, Final: 0, [open]: 100 };
-        const hi = evaluateGradePlan(p, [], 50, assumptions);
-        expect(r.marginalPoints?.[open]).toBeCloseTo(
-          hi.simulation.projectedFinal! - r.simulation.earnedMinimum,
-          9,
-        );
+      for (const scenario of [{ A: score }, { A: score, B: 75 }]) {
+        const r = evaluateGradePlan(p, [], 50, scenario);
+        for (const open of "B" in scenario ? ["C", "Final"] : ["B", "C", "Final"]) {
+          const assumptions = { B: 0, C: 0, Final: 0, ...scenario, [open]: 100 };
+          const hi = evaluateGradePlan(p, [], 50, assumptions);
+          expect(r.marginalPoints?.[open]).toBeCloseTo(
+            hi.simulation.projectedFinal! - r.simulation.earnedMinimum,
+            9,
+          );
+        }
       }
     }
   });
@@ -170,15 +173,15 @@ describe("conditional syllabus plans", () => {
       { ...replacement, weights: [replacement.weights[1]] },
       {
         ...replacement,
-        weights: [
-          { component: "Final", weight: -10 },
-          { component: "Midterm", weight: 110 },
-        ],
+        weights: replacement.weights.map((w, i) => ({ ...w, weight: i ? 110 : -10 })),
       },
       { ...replacement, when: "final is below 80" },
       { ...replacement, name: "Base" },
     ])
       expect(GradePlanSchema.safeParse({ components, alternatives: [alt] }).success).toBe(false);
-    expect(() => solveGradePlanItem(plan, [], 50, "Not an assessment")).toThrow(/open plan item/);
+    expect(GradePlanSchema.safeParse({ components, when: "final below 80" }).success).toBe(false);
+    expect(() => evaluateGradePlan(plan, [], 50, {}, { solveFor: "Not an assessment" })).toThrow(
+      /open plan item/,
+    );
   });
 });
