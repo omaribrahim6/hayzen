@@ -813,8 +813,8 @@ function MoodleAccess({ universityId }: { readonly universityId: UniversityId })
         Moodle service token
       </label>
       <p className="max-w-prose text-xs leading-relaxed text-muted-foreground">
-        Ask your school’s Moodle administrator for a read-only service token. Hayzen saves it only
-        in this computer’s OS keychain. Don’t enter your Moodle password.
+        Ask your school’s Moodle administrator for a read-only service token. Hayzen encrypts it
+        locally using this computer’s OS keychain. Don’t enter your Moodle password.
       </p>
       {status?.canStore === false && (
         <p className="text-xs text-muted-foreground">

@@ -46,6 +46,20 @@ describe("strict OS-protected secure storage", () => {
     expect(await createElectronSafeStorage(dir).get(key)).toBe(value);
   });
 
+  it("can remove every Moodle secret while the keychain is locked without removing other secrets", async () => {
+    const store = createElectronSafeStorage(dir);
+    await store.protectedWrites!.set(key, value);
+    await store.protectedWrites!.set("moodle:service-token:old-fixture", value);
+    await store.protectedWrites!.set("unrelated:secret", "untouched");
+    cipher.available = false;
+    await store.protectedWrites!.deletePrefix("moodle:service-token:");
+    expect(await store.get(key)).toBeNull();
+    expect(await store.get("moodle:service-token:old-fixture")).toBeNull();
+    expect(await store.get("unrelated:secret")).toBe("untouched");
+    cipher.available = true;
+    expect(await createElectronSafeStorage(dir).get(key)).toBeNull();
+  });
+
   it("never falls back to plaintext on Linux basic_text or if the keychain is locked after checking status", async () => {
     const store = createElectronSafeStorage(dir);
     cipher.backend = "basic_text";

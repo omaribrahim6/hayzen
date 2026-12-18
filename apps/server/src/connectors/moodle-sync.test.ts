@@ -41,6 +41,9 @@ function secretStore(available: boolean) {
       set: async (key, value) => {
         values.set(key, value);
       },
+      deletePrefix: async (prefix) => {
+        for (const key of values.keys()) if (key.startsWith(prefix)) values.delete(key);
+      },
     },
   };
   return { values, secrets, fallback };
@@ -209,6 +212,19 @@ describe("Moodle desktop RPC configuration and standard REST sync", () => {
       ).toMatchObject({ ok: true, result: { hasToken: false } });
       expect(values.size).toBe(0);
       expect(await store.getConnection()).toMatchObject({ state: "disconnected" });
+      // A removed community manifest's token must not survive a confirmed local wipe.
+      expect(
+        await client.call("moodle.credentials.set", { universityId, token: syntheticValue }),
+      ).toMatchObject({ ok: true });
+      values.set("moodle:service-token:removed-fixture", syntheticValue);
+      values.set("unrelated-fixture", "keep-scope");
+      expect(await client.call("data.wipeAll", { confirm: "DELETE_MY_DATA" })).toMatchObject({
+        ok: true,
+        result: { wiped: true },
+      });
+      expect(values.get(credentialKey)).toBeUndefined();
+      expect(values.get("moodle:service-token:removed-fixture")).toBeUndefined();
+      expect(values.get("unrelated-fixture")).toBe("keep-scope");
     } finally {
       await fixture.close();
     }

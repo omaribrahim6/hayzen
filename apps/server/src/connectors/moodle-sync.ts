@@ -15,6 +15,7 @@ const MAX_COURSES = 50;
 const MAX_PAGES = 8;
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const MAX_COURSES_PER_REQUEST = 10;
+const MOODLE_TOKEN_PREFIX = "moodle:service-token:";
 
 type Query =
   | { readonly kind: "courses"; readonly offset: number; readonly limit: number }
@@ -22,7 +23,18 @@ type Query =
 type Transport = typeof fetch;
 
 function tokenKey(universityId: UniversityId) {
-  return `moodle:service-token:${universityId}`;
+  return MOODLE_TOKEN_PREFIX + universityId;
+}
+
+export async function clearMoodleCredentials(secrets: SecretStore): Promise<void> {
+  try {
+    await secrets.protectedWrites?.deletePrefix(MOODLE_TOKEN_PREFIX);
+  } catch {
+    throw new HayzenRpcError(
+      "Unavailable",
+      "Could not remove Moodle credentials. Data was not wiped. Check that Hayzen can write to its data folder, then try again.",
+    );
+  }
 }
 
 export function moodleConfig(universityId: UniversityId): MoodleDriverConfig {

@@ -100,6 +100,8 @@ export interface BrightspaceService {
   readonly emitProgress: (event: SyncProgressEvent) => void;
   /** Serializes multi-platform sync/connect operations and suppresses cookie reconciliation while active. */
   readonly runExclusiveOperation?: <T>(fn: () => Promise<T>) => Promise<T>;
+  /** Prevent direct LMS syncs or credential changes from reintroducing data during a wipe. */
+  readonly runExclusiveWipe?: <T>(fn: () => Promise<T>) => Promise<T>;
 }
 
 export function createBrightspaceService(deps: {
@@ -206,6 +208,10 @@ export function createBrightspaceService(deps: {
     },
 
     emitProgress: emit,
+
+    async runExclusiveWipe<T>(fn: () => Promise<T>): Promise<T> {
+      return lock.run("university-sync", () => lock.run("brightspace-sync", fn));
+    },
 
     async runExclusiveOperation<T>(fn: () => Promise<T>): Promise<T> {
       return lock.run("university-sync", async () => {

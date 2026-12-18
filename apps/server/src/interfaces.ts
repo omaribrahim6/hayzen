@@ -74,6 +74,7 @@ export interface SecretStore {
   readonly protectedWrites?: {
     readonly available: boolean;
     readonly set: (key: string, value: string) => Promise<void>;
+    readonly deletePrefix: (prefix: string) => Promise<void>;
   };
   readonly get: (key: string) => Promise<string | null>;
   readonly set: (key: string, value: string) => Promise<void>;

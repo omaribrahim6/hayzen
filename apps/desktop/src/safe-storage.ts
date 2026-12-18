@@ -186,6 +186,24 @@ export function createElectronSafeStorage(dataDir: string): SecretStore {
         return protectedEncryptionAvailable();
       },
       set: (key, value) => writeSecret(key, value, true),
+      async deletePrefix(prefix) {
+        if (!prefix) throw new Error("A protected secret namespace is required.");
+        await enqueueWrite(() => {
+          const store = readStore();
+          const keys = Object.keys(store.entries).filter((key) => key.startsWith(prefix));
+          if (keys.length > 0) {
+            const entries = Object.assign(
+              Object.create(null) as Record<string, string>,
+              store.entries,
+            );
+            for (const key of keys) delete entries[key];
+            writeStore({ encrypted: store.encrypted, entries });
+          }
+          for (const key of decryptedCache.keys()) {
+            if (key.startsWith(prefix)) decryptedCache.delete(key);
+          }
+        });
+      },
     },
 
     async delete(key) {

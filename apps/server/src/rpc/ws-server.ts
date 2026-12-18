@@ -26,6 +26,7 @@ import {
 } from "@hayzen/contracts";
 import type { AiService, BrightspaceBridge, SemesterStore, SecretStore } from "../interfaces.js";
 import { getUniversity, listUniversitySummaries, semesterCalendarFile } from "@hayzen/core";
+import { clearMoodleCredentials } from "../connectors/moodle-sync.js";
 import { syncUniversityAll } from "../connectors/university-sync.js";
 import type { BrightspaceService } from "../brightspace/sync.js";
 import { handleMcpHttpRequest } from "../mcp/mcp-http.js";
@@ -1329,40 +1330,46 @@ async function dispatchUnary(
         settings: await store.getSettings(),
       };
     case "data.wipeAll": {
-      await ctx.cancelPrefetch();
-      // Sign out of every connected/configured university too: wiping data must not leave a saved session behind.
-      const [{ universityId }, semester] = await Promise.all([
-        store.getSettings(),
-        store.getSemester(),
-      ]);
-      const universityIds = new Set<UniversityId>([
-        universityId,
-        ...semester.connections.map((c) => c.universityId),
-      ]);
-      for (const uid of universityIds) {
-        await bridge?.clearSession(uid).catch(() => undefined);
-      }
-      ctx.deps.analytics?.configure(false);
-      await wipeWithMaterialWritesStopped(store, () => store.wipeAll());
-      ctx.deps.notifications?.reset();
-      // Revoke all paired devices and close their sockets.
-      for (const dev of ctx.pairing.listDevices()) {
-        ctx.pairing.revokeDevice(dev.deviceId);
-        for (const sock of ctx.deviceSockets.get(dev.deviceId) ?? []) {
-          ctx.dropSocket(sock, 4401, "Data wiped");
+      const performWipe = async () => {
+        await ctx.cancelPrefetch();
+        await clearMoodleCredentials(secrets);
+        // Sign out of every connected/configured university too: wiping data must not leave a saved session behind.
+        const [{ universityId }, semester] = await Promise.all([
+          store.getSettings(),
+          store.getSemester(),
+        ]);
+        const universityIds = new Set<UniversityId>([
+          universityId,
+          ...semester.connections.map((c) => c.universityId),
+        ]);
+        for (const uid of universityIds) {
+          await bridge?.clearSession(uid).catch(() => undefined);
         }
-        ctx.deviceSockets.delete(dev.deviceId);
-      }
-      // Clear stored secrets (API keys, ChatGPT OAuth, MCP token) without eagerly loading the AI SDK chunk.
-      await Promise.all([
-        secrets.delete(MCP_TOKEN_KEY).catch(() => undefined),
-        secrets.delete("ai:chatgpt_oauth").catch(() => undefined),
-        secrets.delete("ai:chatgpt_registration").catch(() => undefined),
-        ...AiProviderIdSchema.options.map((pid) =>
-          secrets.delete(`ai:key:${pid}`).catch(() => undefined),
-        ),
-      ]);
-      return { wiped: true };
+        ctx.deps.analytics?.configure(false);
+        await wipeWithMaterialWritesStopped(store, () => store.wipeAll());
+        ctx.deps.notifications?.reset();
+        // Revoke all paired devices and close their sockets.
+        for (const dev of ctx.pairing.listDevices()) {
+          ctx.pairing.revokeDevice(dev.deviceId);
+          for (const sock of ctx.deviceSockets.get(dev.deviceId) ?? []) {
+            ctx.dropSocket(sock, 4401, "Data wiped");
+          }
+          ctx.deviceSockets.delete(dev.deviceId);
+        }
+        // Clear stored secrets (API keys, ChatGPT OAuth, MCP token) without eagerly loading the AI SDK chunk.
+        await Promise.all([
+          secrets.delete(MCP_TOKEN_KEY).catch(() => undefined),
+          secrets.delete("ai:chatgpt_oauth").catch(() => undefined),
+          secrets.delete("ai:chatgpt_registration").catch(() => undefined),
+          ...AiProviderIdSchema.options.map((pid) =>
+            secrets.delete(`ai:key:${pid}`).catch(() => undefined),
+          ),
+        ]);
+        return { wiped: true };
+      };
+      return brightspace.runExclusiveWipe
+        ? brightspace.runExclusiveWipe(performWipe)
+        : performWipe();
     }
 
     case "calendar.exportIcs": {
