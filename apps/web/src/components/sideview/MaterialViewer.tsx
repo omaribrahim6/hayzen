@@ -1,3 +1,5 @@
+import { pageIdentityAt, visibleNotebookAnnotations } from "@hayzen/core";
+import { NotebookPageControls } from "~/components/NotebookPageControls";
 import type {
   AnnotationTag,
   Course,
@@ -492,7 +494,10 @@ export function MaterialViewer({
   const material = listed ?? (fetched?.id === materialId ? fetched : null);
   const course = semester?.courses.find((c) => c.id === material?.courseId);
 
-  const page = Math.max(1, tab.pageNumber ?? 1);
+  const page = Math.max(
+    1,
+    Math.min(tab.pageNumber ?? 1, material?.notebook ? material.pageCount : Infinity),
+  );
 
   const isPdf = material?.mimeType === "application/pdf";
   const isImage = material?.mimeType.startsWith("image/") ?? false;
@@ -586,8 +591,11 @@ export function MaterialViewer({
     }
   };
   const visible = useMemo(
-    () => annotations.filter((a) => showAi || a.layer !== "ai"),
-    [annotations, showAi],
+    () =>
+      (material?.notebook ? visibleNotebookAnnotations(material, annotations) : annotations).filter(
+        (a) => showAi || a.layer !== "ai",
+      ),
+    [annotations, showAi, material],
   );
   const onPage = useMemo(() => visible.filter((a) => a.pageNumber === page), [visible, page]);
   const aiCount = annotations.filter((a) => a.layer === "ai").length;
@@ -601,6 +609,7 @@ export function MaterialViewer({
     readonly text: string;
     readonly tag: AnnotationTag;
     readonly quote?: string;
+    readonly pageId?: import("@hayzen/contracts").NotebookPageId | undefined;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [card, setCard] = useState<CardDraft | null>(null);
@@ -716,6 +725,7 @@ export function MaterialViewer({
     readonly quote?: string;
     readonly comment?: string;
     readonly rects?: ReadonlyArray<NormalizedRect>;
+    readonly pageId?: import("@hayzen/contracts").NotebookPageId | undefined;
   }) => {
     if (!material) return;
     setBusy(true);
@@ -724,6 +734,7 @@ export function MaterialViewer({
       const res = await transport.call("annotations.upsert", {
         materialId: material.id,
         pageNumber: page,
+        pageId: input.pageId ?? pageIdentityAt(material, page),
         kind: input.kind,
         tag: input.tag,
         color: TAG_COLOR[input.tag],
@@ -1295,6 +1306,20 @@ export function MaterialViewer({
         </div>
       </div>
 
+      {material?.notebook && mode === "live" && (
+        <NotebookPageControls
+          key={material.id}
+          material={material}
+          page={page}
+          transport={transport}
+          onLayout={(next, p) => {
+            setFetched(next);
+            setPage(p);
+            void reloadMaterials();
+          }}
+        />
+      )}
+
       {(actionError || annError) && (
         <p className="flex flex-none items-center gap-1.5 border-b border-border/70 bg-error-surface px-3 py-1.5 text-xs text-destructive-foreground">
           <AlertCircle className="size-3.5 shrink-0" /> {actionError ?? annError}
@@ -1379,7 +1404,9 @@ export function MaterialViewer({
                 size="xs"
                 variant="ghost-muted"
                 className="ml-auto"
-                onClick={() => setNote({ text: "", tag: "note" })}
+                onClick={() =>
+                  setNote({ text: "", tag: "note", pageId: pageIdentityAt(material, page) })
+                }
                 disabled={needsDownload}
               >
                 <MessageSquarePlus /> Note
@@ -1395,6 +1422,7 @@ export function MaterialViewer({
                   void save({
                     kind: note.quote ? "highlight" : "note",
                     tag: note.tag,
+                    pageId: note.pageId,
                     ...(note.quote ? { quote: note.quote } : {}),
                     ...(note.text.trim() ? { comment: note.text.trim() } : {}),
                   });

@@ -55,7 +55,7 @@ export function NotebookDocument({
   onAddPage,
   ...writing
 }: WritingProps & {
-  readonly pages: ReadonlyArray<{ readonly paper: NotebookPaper }>;
+  readonly pages: ReadonlyArray<import("@hayzen/contracts").NotebookPage>;
   readonly onAddPage: (paper: NotebookPaper) => void;
 }) {
   const [penDown, setPenDown] = useState(false);
@@ -64,6 +64,7 @@ export function NotebookDocument({
   return (
     <PageStack
       count={pages.length}
+      pageKey={(n) => pages[n - 1]?.id ?? n}
       aspectOf={() => NOTEBOOK_ASPECT}
       penDown={penDown}
       onVisiblePage={writing.onVisiblePage}

@@ -51,6 +51,12 @@ Hayzen pairs your AI workspace with a resizable **Side View** (`Ctrl+J` / `⌘+J
 - **Semantic highlights & FSRS flashcards:** Highlight key passages while reading in the Side View, turn concepts into **FSRS spaced-repetition flashcards**, and review due cards directly in the Side View without leaving your workspace.
 - **Page-linked citations:** Click `[S:...]` or `[M:...:pN]` pills in any AI reply to jump straight to the exact source or document page in the Side View.
 
+### Reorder notebook pages or save a copy
+
+Open a handwritten notebook and expand **Notebook pages** on the desktop or iPad. You can insert a page before the current one, move it up or down, or remove it. **Recently removed** restores a page and its ink without affecting the other pages. Page-linked flashcards are hidden while a page is removed and return when you restore it.
+
+Use **Save notebook PDF** for the visible pages, with vector handwriting and PDF notes. It stays on your device. This feature does not modify or export annotations onto imported PDFs. If ink from an older offline session cannot safely be matched to a page after a reorder, the iPad keeps it off the page and offers **Save recovery copy** rather than placing it on the wrong page.
+
 ## 3. Pair an iPad over Local Wi-Fi (Zero App Store Needed)
 
 Use your iPad as a fullscreen **Apple Pencil** companion synced live over your local Wi-Fi—no App Store, Mac, or Apple Developer account required.
