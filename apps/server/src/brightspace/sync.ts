@@ -37,6 +37,7 @@ import {
   type LmsCompletion,
 } from "@hayzen/core";
 import type { BrightspaceBridge, ProposeChangeInput, SemesterStore } from "../interfaces.js";
+import { incomingCourseTerm, singleAcademicTerm } from "../db/term-archive.js";
 import { parseBrightspaceContentToc } from "../materials/service.js";
 import {
   enrollmentToCourse,
@@ -518,9 +519,16 @@ export function createBrightspaceService(deps: {
           const courses: Course[] = courseGroups.map((g, idx) =>
             enrollmentToCourse(g.primary, idx, universityId),
           );
-          const existingById = isRealDb
-            ? new Map(existingSemester.assessments.map((a) => [a.id, a]))
-            : new Map<string, Assessment>();
+          // Never carry a prior attempt's user-approved due date into a new term
+          // just because a provider happens to reuse its assessment ID.
+          const priorTerm =
+            singleAcademicTerm(existingSemester.termLabel)?.label ??
+            incomingCourseTerm(existingSemester.courses);
+          const nextTerm = incomingCourseTerm(courses);
+          const existingById =
+            isRealDb && (!priorTerm || !nextTerm || priorTerm === nextTerm)
+              ? new Map(existingSemester.assessments.map((a) => [a.id, a]))
+              : new Map<string, Assessment>();
           const allAssessments: Assessment[] = [];
           const allAnnouncements: Announcement[] = [];
           const allSources: Source[] = [];

@@ -56,6 +56,15 @@ import { mergeSyncedAssessment } from "@hayzen/core/lms-activity";
 import { recordStudyAnswer } from "@hayzen/core/study";
 import type { ProposeChangeInput } from "../interfaces.js";
 import { configureSqliteDatabase, migrateSqliteDatabase } from "./schema.js";
+import {
+  archiveBeforeBrightspaceSync,
+  archiveBeforeSisSync,
+  archiveList,
+  archivedMaterialByHash,
+  readArchive,
+  readArchivePage,
+  readArchiveStudy,
+} from "./term-archive.js";
 import * as matOps from "./materials-ops.js";
 
 interface ProviderMetaRow {
@@ -412,6 +421,22 @@ export class SqliteEngine {
     };
     this.cachedSemester = base;
     return base;
+  }
+
+  listArchivedTerms() {
+    return archiveList(this.activeDb);
+  }
+  getArchivedSemester(id: string) {
+    return readArchive(this.activeDb, id);
+  }
+  getArchivedStudy(id: string) {
+    return readArchiveStudy(this.activeDb, id);
+  }
+  getArchivedPage(input: { termId: string; materialId: MaterialId; pageNumber: number }) {
+    return readArchivePage(this.activeDb, input);
+  }
+  archivedBlobReference(hash: string) {
+    return archivedMaterialByHash(this.activeDb, hash);
   }
 
   updateCourse(input: {
@@ -1117,11 +1142,18 @@ export class SqliteEngine {
     syncedAt: string;
   }): { coursesSynced: number; changesProposed: number; revision: number } {
     return this.runRealDbTransaction(() => {
+      const detectedTerm = archiveBeforeBrightspaceSync(
+        this.activeDb,
+        payload.courses,
+        payload.universityId,
+        payload.syncedAt,
+        this.getRevision(),
+      );
       const existingCourses = new Map(this.readAllJson<Course>("courses").map((c) => [c.id, c]));
 
       // Prune stale Brightspace-synced courses (old terms, clubs, previous retake attempts)
       // when a non-empty current-term course set arrives from Brightspace.
-      if (payload.courses.length > 0) {
+      if (payload.courses.length > 0 && detectedTerm) {
         const keepIds = new Set<string>(payload.courses.map((c) => c.id));
         const delCourse = this.activeDb.prepare("DELETE FROM courses WHERE id = ?");
         const delCourseAsmts = this.activeDb.prepare(
@@ -1384,10 +1416,7 @@ export class SqliteEngine {
       }
 
       this.setMeta(this.activeDb, "last_synced_at", payload.syncedAt);
-      const detectedTerm = payload.courses
-        .map((c) => c.term)
-        .find((t) => t && t !== "Current Semester");
-      this.setMeta(this.activeDb, "term_label", detectedTerm ?? "Current Semester");
+      if (detectedTerm) this.setMeta(this.activeDb, "term_label", detectedTerm);
 
       const conn: Connection = {
         provider: "brightspace",
@@ -1430,6 +1459,14 @@ export class SqliteEngine {
     revision: number;
   } {
     return this.runRealDbTransaction(() => {
+      const sisTerm = archiveBeforeSisSync(this.activeDb, {
+        termLabel: payload.termLabel,
+        meetingsCount: payload.meetings.length,
+        examsCount: payload.exams.length,
+        universityId: payload.universityId,
+        syncedAt: payload.syncedAt,
+        revision: this.getRevision(),
+      });
       if (payload.meetings.length > 0) {
         this.activeDb.exec("DELETE FROM meetings;");
         const insMtg = this.activeDb.prepare(
@@ -1511,8 +1548,8 @@ export class SqliteEngine {
       if (payload.profile) {
         this.setMeta(this.activeDb, "student_profile_json", JSON.stringify(payload.profile));
       }
-      if (payload.termLabel) {
-        this.setMeta(this.activeDb, "term_label", payload.termLabel);
+      if (sisTerm) {
+        this.setMeta(this.activeDb, "term_label", sisTerm);
       }
 
       const insSrc = this.activeDb.prepare(
