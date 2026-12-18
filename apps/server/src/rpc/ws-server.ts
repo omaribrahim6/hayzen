@@ -84,6 +84,8 @@ const PAIRED_DEVICE_RPC_METHODS: ReadonlySet<RpcMethodName> = new Set<RpcMethodN
   "materials.search",
   "notebooks.create",
   "notebooks.update",
+  "notebooks.pages.edit",
+  "notebooks.pages.snapshot",
   "notebooks.delete",
   "folders.list",
   "folders.save",
@@ -1469,6 +1471,10 @@ async function dispatchUnary(
       return createNotebook(store, input as never);
     case "notebooks.update":
       return updateNotebook(store, input as never);
+    case "notebooks.pages.snapshot":
+      return store.snapshotNotebook(input as never);
+    case "notebooks.pages.edit":
+      return store.editNotebookPage(input as never);
     case "notebooks.delete":
       return { deleted: await deleteNotebook(store, input.id as never) };
     case "folders.list":

@@ -418,6 +418,17 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
       deferredRevision = null;
       void notify(rev);
     },
+    snapshotNotebook: (input) => call("snapshotNotebook", input),
+    async editNotebookPage(input) {
+      const result = await call<{
+        material: Awaited<ReturnType<SemesterStore["editNotebookPage"]>>;
+        revision: number;
+        ops: AnnotationOp[];
+      }>("editNotebookPage", input);
+      for (const op of result.ops) notifyAnnotation(op);
+      void notify(result.revision);
+      return result.material;
+    },
     async deleteMaterial(id) {
       const r = await call<{ deleted: boolean; revision: number }>("deleteMaterial", id);
       if (r.deleted) void notify(r.revision);

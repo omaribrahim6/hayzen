@@ -1932,6 +1932,27 @@ export class SqliteEngine {
       pages,
     ).revision;
   }
+  snapshotNotebook(input: import("@hayzen/contracts").RpcParsedInput<"notebooks.pages.snapshot">) {
+    const material = this.getMaterial(input.id);
+    if (!material?.notebook) throw new HayzenRpcError("NotFound", "Notebook not found.");
+    if ((material.notebook.pageRevision ?? 0) !== input.expectedRevision)
+      throw new HayzenRpcError(
+        "Conflict",
+        "The notebook layout changed. Refresh before exporting.",
+      );
+    return {
+      material,
+      annotations: matOps.listAnnotationsDb(this.activeDb, { materialId: material.id }),
+    };
+  }
+  editNotebookPage(input: Parameters<typeof matOps.editNotebookPageDb>[3]) {
+    return matOps.editNotebookPageDb(
+      this.activeDb,
+      () => this.bumpRevision(),
+      () => this.getRevision(),
+      input,
+    );
+  }
   deleteMaterial(id: Parameters<typeof matOps.deleteMaterialDb>[3]) {
     return matOps.deleteMaterialDb(
       this.activeDb,

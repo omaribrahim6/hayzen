@@ -57,6 +57,8 @@ import {
   FolderIdSchema,
   NoteFolderSchema,
   NotebookPageSchema,
+  NotebookPageIdSchema,
+  NotebookPageEditInputSchema,
   NotebookPaperSchema,
   FsrsRatingSchema,
   InkStrokeSchema,
@@ -677,6 +679,21 @@ export const RPC_METHODS = {
     }),
     output: CourseMaterialSchema,
   }),
+  "notebooks.pages.edit": defineMethod({
+    name: "notebooks.pages.edit",
+    kind: "unary",
+    input: NotebookPageEditInputSchema,
+    output: CourseMaterialSchema,
+  }),
+  "notebooks.pages.snapshot": defineMethod({
+    name: "notebooks.pages.snapshot",
+    kind: "unary",
+    input: z.object({ id: MaterialIdSchema, expectedRevision: z.number().int().nonnegative() }),
+    output: z.object({
+      material: CourseMaterialSchema,
+      annotations: z.array(MaterialAnnotationSchema),
+    }),
+  }),
   "notebooks.delete": defineMethod({
     name: "notebooks.delete",
     kind: "unary",
@@ -740,6 +757,7 @@ export const RPC_METHODS = {
       id: AnnotationIdSchema.optional(),
       materialId: MaterialIdSchema,
       courseId: CourseIdSchema.optional(),
+      pageId: NotebookPageIdSchema.optional(),
       pageNumber: z.number().int().min(1).max(100_000),
       kind: AnnotationKindSchema,
       layer: AnnotationLayerSchema.optional(),
