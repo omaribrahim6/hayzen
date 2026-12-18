@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { PageHeader } from "~/components/bits";
+import { CampusExportPreview } from "~/components/CampusExportPreview";
 import { CapabilityChips, useUniversities } from "~/components/ConnectSheet";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
@@ -2202,6 +2203,7 @@ function UpdatesGroup() {
 }
 
 export default function SettingsPage() {
+  const { settings } = useHayzen();
   const hash = useRouterState({ select: (s) => s.location.hash });
   const [error, setError] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<string>(hash || "appearance");
@@ -2305,6 +2307,7 @@ export default function SettingsPage() {
 
       <SettingsSection id="data" title="Your data" note="Stored locally on this computer.">
         <DataGroup />
+        <CampusExportPreview timezone={settings?.timezone ?? "America/Toronto"} />
       </SettingsSection>
 
       {HAS_UPDATER && (

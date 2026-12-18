@@ -36,6 +36,15 @@ To connect later, or to sign in again:
 
 Don't see your university yet? Anyone can add a school in under 40 lines — see [CONTRIBUTING-UNIVERSITIES.md](../../CONTRIBUTING-UNIVERSITIES.md) or file a [University integration request](../../.github/ISSUE_TEMPLATE/university_request.yml).
 
+### Preview a Banner 9 or Degree Works export
+
+Open **Settings → Data → Preview campus exports**. Hayzen reads only what you choose. The preview does not save, sync or upload your data and closes without changing your timetable, transcript or degree plan.
+
+- **Banner 9:** If your campus offers the email export under **View Registration Information**, save the `.ics` attachment and choose it in Hayzen. The preview shows readable event entries and locations; it does not expand all occurrences in a recurring series. It's a snapshot of the selected export, not a live calendar.
+- **Degree Works:** Open **Student View** and select **Print** or **Save as PDF**. Copy the labeled **Credits required** and **Credits applied** lines from one block, plus **Catalog year** if shown. Paste those lines (not your name or student number) into the preview. Applied totals can include courses in progress and are not a confirmation of eligibility to graduate.
+
+Available exports and worksheet layouts depend on the school. This does not connect to Banner or Degree Works. See the [Banner 9 schedule example from Oklahoma State’s registrar](https://registrar.okstate.edu/banner_students/banner_view_my_class_schedule_students) and [Degree Works worksheet guide from Western Washington’s registrar](https://registrar.wwu.edu/degree-works/understanding-the-worksheet).
+
 ### Browse an earlier semester
 
 After a sync identifies a later semester, open **Courses → Viewing term** and select the earlier term. Expand a course to see its grades, saved outline, materials, annotations and flashcards. The archive is read-only: returning to Today, checking notifications or syncing still uses the current semester. Chat history and unfiled personal notebooks stay on your desk. You can also ask “How did I do in COMP 1001 in Fall 2026?”; include the term when asking about a retake.
