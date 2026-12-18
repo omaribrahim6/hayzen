@@ -60,6 +60,8 @@ const ALLOWED_ENGINE_OPS = new Set([
   "replayOfflineInk",
   "upsertMaterial",
   "replacePdfIndex",
+  "snapshotNotebook",
+  "editNotebookPage",
   "deleteMaterial",
   "listFolders",
   "upsertFolder",

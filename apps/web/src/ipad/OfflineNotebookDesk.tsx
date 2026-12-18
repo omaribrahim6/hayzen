@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { BookOpen, Download, Undo2, X } from "lucide-react";
-import {
-  OfflineStrokeSchema,
-  type AnnotationId,
-  type MaterialAnnotation,
-  type MaterialId,
+import type {
+  AnnotationId,
+  MaterialAnnotation,
+  MaterialId,
+  OfflineStroke,
 } from "@hayzen/contracts";
 import { Button } from "~/components/ui/button";
 import { errorMessage, type RpcTransport } from "~/rpc/client";
@@ -160,19 +160,15 @@ export function OfflineNotebookDesk({
     if (!vault || busy || s.tool.kind !== "pen") return;
     const key = vault.notebook.pages[page - 1]?.key;
     if (!key) return;
-    const raw = OfflineStrokeSchema.safeParse({
-      id: `off_${Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) => v.toString(16).padStart(2, "0")).join("")}`,
+    const raw: OfflineStroke = {
+      id: `off_${Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) => v.toString(16).padStart(2, "0")).join("")}` as AnnotationId,
       page,
       pageKey: key,
       stroke: { color: s.tool.color, width: s.tool.width, points: s.points },
-    });
-    if (!raw.success) {
-      setError("This stroke exceeded the offline ink limit; try a shorter stroke.");
-      return;
-    }
+    };
     drawWork.current = drawWork.current
       .then(async () => {
-        const next = await appendOfflineStroke(vault, raw.data);
+        const next = await appendOfflineStroke(vault, raw);
         if (mounted.current) setVault(next);
       })
       .catch((e) => {

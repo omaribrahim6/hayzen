@@ -1,12 +1,15 @@
+import type {
+  OfflineNotebookVault,
+  OfflineNotebookSnapshot,
+  OfflineStroke,
+  InkStroke,
+} from "@hayzen/contracts";
 import {
+  MAX_OFFLINE_NOTEBOOK_PAGES,
+  MAX_OFFLINE_SAVED_INK,
   MAX_OFFLINE_PENDING_INK,
   OFFLINE_NOTEBOOK_BYTE_LIMIT,
-  OfflineNotebookVaultSchema,
-  type OfflineNotebookVault,
-  OfflineStrokeSchema,
-  type OfflineNotebookSnapshot,
-  type OfflineStroke,
-} from "@hayzen/contracts";
+} from "@hayzen/contracts/protocol";
 
 const DATABASE = "hayzen-companion-offline";
 const STORE = "local";
@@ -72,14 +75,64 @@ function values(store: IDBObjectStore, next: (epoch: number, current: unknown) =
   saved.onsuccess = () =>
     next(typeof generation.result === "number" ? generation.result : 0, saved.result);
 }
+function validStroke(s: InkStroke) {
+  return (
+    typeof s?.color === "string" &&
+    s.color.length <= 32 &&
+    s.width > 0 &&
+    s.width <= 0.05 &&
+    Array.isArray(s.points) &&
+    s.points.length > 0 &&
+    s.points.length <= 5000 &&
+    s.points.every(
+      (p) =>
+        Array.isArray(p) &&
+        p.length === 2 &&
+        p.every((v) => Number.isFinite(v) && v >= 0 && v <= 1),
+    )
+  );
+}
 function parse(raw: unknown): OfflineNotebookVault | null {
   if (raw === undefined) return null;
-  const checked = OfflineNotebookVaultSchema.safeParse(raw);
-  if (!checked.success)
+  const v = raw as OfflineNotebookVault;
+  const book = v?.notebook;
+  if (
+    v?.version !== 1 ||
+    !/^[a-f0-9]{64}$/.test(v.binding) ||
+    !book ||
+    typeof book.title !== "string" ||
+    typeof book.materialId !== "string" ||
+    !/^[a-f0-9]{64}$/.test(book.layout) ||
+    !Array.isArray(book.pages) ||
+    !book.pages.length ||
+    book.pages.length > MAX_OFFLINE_NOTEBOOK_PAGES ||
+    !book.pages.every(
+      (p) => typeof p?.key === "string" && ["lined", "blank", "grid", "dotted"].includes(p.paper),
+    ) ||
+    !Array.isArray(book.ink) ||
+    book.ink.length > MAX_OFFLINE_SAVED_INK ||
+    !book.ink.every(
+      (a) =>
+        Array.isArray(a?.strokes) &&
+        a.strokes.every(validStroke) &&
+        Array.isArray(a.rects) &&
+        a.rects.every(
+          (r) => r && [r.x, r.y, r.w, r.h].every((n) => Number.isFinite(n) && n >= 0 && n <= 1),
+        ),
+    ) ||
+    !Array.isArray(v.draft) ||
+    v.draft.length > MAX_OFFLINE_PENDING_INK ||
+    !v.draft.every(
+      (d) =>
+        /^off_[a-f0-9]{32}$/.test(d?.id) &&
+        book.pages[d.page - 1]?.key === d.pageKey &&
+        validStroke(d.stroke),
+    )
+  )
     throw new Error(
       "This offline notebook could not be read. Forget the local copy before pinning another.",
     );
-  return checked.data;
+  return v;
 }
 function checkSize(value: unknown, limit: number, message: string) {
   if (new TextEncoder().encode(JSON.stringify(value)).byteLength > limit) throw new Error(message);
@@ -107,12 +160,12 @@ export function pinOfflineNotebook(input: {
     OFFLINE_NOTEBOOK_BYTE_LIMIT,
     "This notebook is too large for an offline copy.",
   );
-  const record = OfflineNotebookVaultSchema.parse({
+  const record: OfflineNotebookVault = {
     version: 1,
     binding: input.binding,
     notebook: input.notebook,
     draft: [],
-  });
+  };
   return access<OfflineNotebookVault>("readwrite", (store, done, fail) =>
     values(store, (epoch, current) => {
       try {
@@ -162,7 +215,9 @@ function editDraft(stamp: Stamp, edit: (pending: OfflineStroke[]) => OfflineStro
   );
 }
 export function appendOfflineStroke(stamp: Stamp, stroke: OfflineStroke) {
-  return editDraft(stamp, (pending) => [...pending, OfflineStrokeSchema.parse(stroke)]);
+  if (!validStroke(stroke.stroke))
+    throw new Error("This stroke exceeds the offline ink limit. Try a shorter stroke.");
+  return editDraft(stamp, (pending) => [...pending, stroke]);
 }
 export function removeOfflineStroke(stamp: Stamp, id: OfflineStroke["id"]) {
   return editDraft(stamp, (pending) => pending.filter((s) => s.id !== id));

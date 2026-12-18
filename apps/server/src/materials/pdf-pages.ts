@@ -3,14 +3,10 @@ import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import type { ExtractedPageDraft } from "@hayzen/core";
 
-export const PDF_TEXT_VERSION = 1;
+export { isPdfDocument, PDF_TEXT_VERSION } from "@hayzen/core/materials";
 export const MAX_PDF_BYTES = 20 * 1024 * 1024;
 const MAX_IN_FLIGHT = 6;
 const WORKER_TIMEOUT_MS = 20_000;
-
-export function isPdfDocument(mime: string, fileName: string): boolean {
-  return mime.toLowerCase().includes("pdf") || fileName.toLowerCase().endsWith(".pdf");
-}
 
 type Result = { pageCount: number; pages: ExtractedPageDraft[] };
 const unavailable = (): Result => ({ pageCount: 0, pages: [] });

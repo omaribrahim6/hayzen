@@ -12,6 +12,7 @@ export function aiNotesForPage(
     (note) =>
       note.materialId === materialId &&
       note.pageNumber === page &&
+      !note.pageHidden &&
       note.layer === "ai" &&
       note.kind === "ai_note" &&
       Boolean(note.comment?.trim() || note.quote?.trim()),

@@ -16,6 +16,15 @@ const notes = [
     comment: "Review the <angle> here.",
   },
   {
+    id: "ann_hidden",
+    materialId,
+    pageNumber: 2,
+    pageHidden: true,
+    layer: "ai",
+    kind: "ai_note",
+    comment: "Hidden page",
+  },
+  {
     id: "ann_other_page",
     materialId,
     pageNumber: 3,
@@ -50,7 +59,9 @@ it("shows only AI margin notes for this material and currently visible page", ()
   expect(html).not.toContain("<details open");
   expect(html).toContain("AI notes on page 2");
   expect(html).toContain("Review the &lt;angle&gt; here.");
-  expect(html).not.toMatch(/Wrong page|Wrong side|Student note|<button|<input|<textarea/);
+  expect(html).not.toMatch(
+    /Wrong page|Wrong side|Hidden page|Student note|<button|<input|<textarea/,
+  );
   expect(
     renderToStaticMarkup(createElement(AiMarginNotes, { annotations: notes, materialId, page: 1 })),
   ).toBe("");

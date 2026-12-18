@@ -2,6 +2,7 @@ import type { Connection, ConnectionProvider, UniversityId } from "@hayzen/contr
 import {
   getUniversity,
   isBrightspaceHomeUrl,
+  isCanvasHomeUrl,
   isPeopleSoftHomeUrl,
   isSisHomeUrl,
 } from "./universities.js";
@@ -143,7 +144,9 @@ export function isPlatformSignInCompleteUrl(
   const uni = getUniversity(universityId);
   switch (platform) {
     case "brightspace":
-      return isBrightspaceHomeUrl(url, universityId);
+      return uni.lms?.driver === "canvas_lms"
+        ? isCanvasHomeUrl(url, uni)
+        : isBrightspaceHomeUrl(url, universityId);
     case "banner_sis":
       return isSisHomeUrl(url, universityId);
     case "uachieve_audit":
