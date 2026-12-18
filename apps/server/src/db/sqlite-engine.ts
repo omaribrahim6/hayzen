@@ -56,6 +56,16 @@ import { mergeSyncedAssessment } from "@hayzen/core/lms-activity";
 import { recordStudyAnswer } from "@hayzen/core/study";
 import type { ProposeChangeInput } from "../interfaces.js";
 import { configureSqliteDatabase, migrateSqliteDatabase } from "./schema.js";
+import {
+  archiveBeforeBrightspaceSync,
+  archiveBeforeSisSync,
+  archiveList,
+  archivedMaterialByHash,
+  incomingCourseTerm,
+  readArchive,
+  readArchivePage,
+  readArchiveStudy,
+} from "./term-archive.js";
 import * as matOps from "./materials-ops.js";
 
 interface ProviderMetaRow {
@@ -412,6 +422,22 @@ export class SqliteEngine {
     };
     this.cachedSemester = base;
     return base;
+  }
+
+  listArchivedTerms() {
+    return archiveList(this.activeDb);
+  }
+  getArchivedSemester(id: string) {
+    return readArchive(this.activeDb, id);
+  }
+  getArchivedStudy(id: string) {
+    return readArchiveStudy(this.activeDb, id);
+  }
+  getArchivedPage(input: { termId: string; materialId: MaterialId; pageNumber: number }) {
+    return readArchivePage(this.activeDb, input);
+  }
+  archivedBlobReference(hash: string) {
+    return archivedMaterialByHash(this.activeDb, hash);
   }
 
   updateCourse(input: {
@@ -1118,12 +1144,21 @@ export class SqliteEngine {
     syncedAt: string;
   }): { coursesSynced: number; changesProposed: number; revision: number } {
     return this.runRealDbTransaction(() => {
+      const shouldPruneBrightspace = payload.lmsDriver !== "canvas_lms";
+      const detectedTerm = shouldPruneBrightspace
+        ? archiveBeforeBrightspaceSync(
+            this.activeDb,
+            payload.courses,
+            payload.universityId,
+            payload.syncedAt,
+            this.getRevision(),
+          )
+        : incomingCourseTerm(payload.courses);
       const existingCourses = new Map(this.readAllJson<Course>("courses").map((c) => [c.id, c]));
 
       // Prune stale Brightspace-synced courses (old terms, clubs, previous retake attempts)
       // when a non-empty current-term course set arrives from Brightspace.
-      const shouldPruneBrightspace = payload.lmsDriver !== "canvas_lms";
-      if (shouldPruneBrightspace && payload.courses.length > 0) {
+      if (shouldPruneBrightspace && payload.courses.length > 0 && detectedTerm) {
         const keepIds = new Set<string>(payload.courses.map((c) => c.id));
         const delCourse = this.activeDb.prepare("DELETE FROM courses WHERE id = ?");
         const delCourseAsmts = this.activeDb.prepare(
@@ -1298,7 +1333,12 @@ export class SqliteEngine {
           const changed =
             mat.remoteModifiedAt && mat.remoteModifiedAt !== existing?.remoteModifiedAt;
           const rawHtml = existing?.mimeType === "text/html" && !existing.htmlIndexed;
-          if (existing?.downloadState === "indexed" && !changed && !rawHtml) {
+          if (
+            existing &&
+            (existing.downloadState === "indexed" || existing.downloadState === "cached") &&
+            !changed &&
+            !rawHtml
+          ) {
             const nextCourseId = mat.courseId ?? existing.courseId;
             if (
               nextCourseId === existing.courseId &&
@@ -1322,7 +1362,7 @@ export class SqliteEngine {
               JSON.stringify(updated),
             );
           } else {
-            if (existing?.downloadState === "indexed") {
+            if (existing?.downloadState === "indexed" || existing?.downloadState === "cached") {
               delMatFts.run(mat.id);
               delMatPages.run(mat.id);
             }
@@ -1381,12 +1421,7 @@ export class SqliteEngine {
       }
 
       this.setMeta(this.activeDb, "last_synced_at", payload.syncedAt);
-      const detectedTerm = payload.courses
-        .map((c) => c.term)
-        .find((t) => t && t !== "Current Semester");
-      if (shouldPruneBrightspace || detectedTerm) {
-        this.setMeta(this.activeDb, "term_label", detectedTerm ?? "Current Semester");
-      }
+      if (detectedTerm) this.setMeta(this.activeDb, "term_label", detectedTerm);
 
       const conn: Connection = {
         provider: "brightspace",
@@ -1429,6 +1464,14 @@ export class SqliteEngine {
     revision: number;
   } {
     return this.runRealDbTransaction(() => {
+      const sisTerm = archiveBeforeSisSync(this.activeDb, {
+        termLabel: payload.termLabel,
+        meetingsCount: payload.meetings.length,
+        examsCount: payload.exams.length,
+        universityId: payload.universityId,
+        syncedAt: payload.syncedAt,
+        revision: this.getRevision(),
+      });
       if (payload.meetings.length > 0) {
         this.activeDb.exec("DELETE FROM meetings;");
         const insMtg = this.activeDb.prepare(
@@ -1510,8 +1553,8 @@ export class SqliteEngine {
       if (payload.profile) {
         this.setMeta(this.activeDb, "student_profile_json", JSON.stringify(payload.profile));
       }
-      if (payload.termLabel) {
-        this.setMeta(this.activeDb, "term_label", payload.termLabel);
+      if (sisTerm) {
+        this.setMeta(this.activeDb, "term_label", sisTerm);
       }
 
       const insSrc = this.activeDb.prepare(
@@ -1871,6 +1914,28 @@ export class SqliteEngine {
     pages?: Parameters<typeof matOps.upsertMaterialDb>[3],
   ) {
     return matOps.upsertMaterialDb(this.activeDb, () => this.bumpRevision(), material, pages);
+  }
+  replacePdfIndex(
+    origin: SemesterOrigin,
+    id: MaterialId,
+    sha256: string,
+    version: number,
+    pages: ReadonlyArray<import("@hayzen/core").ExtractedPageDraft>,
+  ) {
+    if (this.origin !== origin || !pages.length) return null;
+    const current = this.getMaterial(id);
+    if (
+      !current ||
+      current.sha256 !== sha256 ||
+      (current.downloadState !== "indexed" && current.downloadState !== "cached") ||
+      (current.pdfTextVersion ?? 0) >= version
+    )
+      return null;
+    // Never reinsert a deleted material. Keep every field edited since the extraction began.
+    return this.upsertMaterial(
+      { ...current, downloadState: "indexed", pdfTextVersion: version, pageCount: pages.length },
+      pages,
+    ).revision;
   }
   deleteMaterial(id: Parameters<typeof matOps.deleteMaterialDb>[3]) {
     return matOps.deleteMaterialDb(

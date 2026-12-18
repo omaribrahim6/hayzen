@@ -197,7 +197,7 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
   readonly contextText: string;
   readonly sourceIds: ReadonlyArray<SourceId>;
 }> {
-  const [semester, settings, materials, anns, dueCards] = await Promise.all([
+  const [semester, settings, materials, anns, dueCards, archived] = await Promise.all([
     store.getSemester(),
     store.getSettings(),
     typeof store.listMaterials === "function"
@@ -209,6 +209,7 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
     typeof store.listFlashcards === "function"
       ? store.listFlashcards({ dueOnly: true }).catch(() => [])
       : Promise.resolve([]),
+    store.listArchivedTerms?.().catch(() => []) ?? Promise.resolve([]),
   ]);
   const now = new Date();
   const today = selectToday(semester, now, settings.timezone);
@@ -217,6 +218,13 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
     `=== HAYZEN SEMESTER CONTEXT (${semester.origin.toUpperCase()} · ${semester.termLabel}) ===`,
     `Local date: ${today.localDate} (${today.weekday}) · Timezone: ${settings.timezone}`,
     "",
+    ...(archived.length
+      ? [
+          "Archived past terms (read-only snapshots; the courses and grades below are for the live term only): " +
+            archived.map((a) => a.label).join(", "),
+          "",
+        ]
+      : []),
     "COURSES & DETERMINISTIC GRADE STANDING (computed by code — never redo math differently):",
   ];
 
@@ -233,12 +241,15 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
       grades.summary.currentPercent !== null
         ? `${grades.summary.currentPercent.toFixed(1)}% (${universityLetterGrade(grades.summary.currentPercent, c.universityId)})`
         : "No graded work yet";
-    const req =
-      grades.summary.requiredForTarget !== null
-        ? grades.summary.requiredForTarget > 100
-          ? "impossible (>100%)"
-          : `${grades.summary.requiredForTarget.toFixed(1)}% needed on remaining ${grades.summary.remainingWeight.toFixed(0)}% for 85%`
-        : "weights incomplete";
+    const required = grades.summary.requiredForTarget;
+    let req = grades.summary.complete ? "no open items" : "weights incomplete";
+    if (grades.examBlocked) req = "course minimum missed";
+    else if (required !== null) {
+      if (required > 100) req = "impossible (>100%)";
+      else if (grades.planInputs) req = `${required.toFixed(2)}% on each remaining item`;
+      else
+        req = `${required.toFixed(1)}% needed on remaining ${grades.summary.remainingWeight.toFixed(0)}% for 85%`;
+    }
     const updatesBits: string[] = [];
     if ((c.lmsUpdates?.unreadFeedback ?? 0) > 0)
       updatesBits.push(`${c.lmsUpdates!.unreadFeedback} unread feedback`);

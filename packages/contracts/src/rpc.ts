@@ -13,6 +13,7 @@ import {
   SaveProviderInputSchema,
 } from "./ai.js";
 import {
+  ArchivedTermSchema,
   AssessmentIdSchema,
   AssessmentKindSchema,
   AssessmentSchema,
@@ -138,6 +139,38 @@ export const RPC_METHODS = {
     kind: "unary",
     input: EmptyInput,
     output: SemesterViewSchema,
+  }),
+  "terms.list": defineMethod({
+    name: "terms.list",
+    kind: "unary",
+    input: EmptyInput,
+    output: z.array(ArchivedTermSchema),
+  }),
+  "terms.read": defineMethod({
+    name: "terms.read",
+    kind: "unary",
+    input: z.object({ termId: z.string().uuid() }),
+    output: SemesterViewSchema,
+  }),
+  "terms.study": defineMethod({
+    name: "terms.study",
+    kind: "unary",
+    input: z.object({ termId: z.string().uuid() }),
+    output: z.object({
+      materials: z.array(CourseMaterialSchema),
+      flashcards: z.array(FlashcardSchema),
+      folders: z.array(NoteFolderSchema),
+    }),
+  }),
+  "terms.page": defineMethod({
+    name: "terms.page",
+    kind: "unary",
+    input: z.object({
+      termId: z.string().uuid(),
+      materialId: MaterialIdSchema,
+      pageNumber: z.number().int().min(1),
+    }),
+    output: z.object({ text: z.string(), annotations: z.array(MaterialAnnotationSchema) }),
   }),
   "semester.subscribe": defineMethod({
     name: "semester.subscribe",

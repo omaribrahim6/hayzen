@@ -4,6 +4,7 @@ import {
   CourseIdSchema,
   CourseSyllabusSchema,
   GradePlanSchema,
+  LateWorkScenarioSchema,
   MaterialIdSchema,
   DueAtSchema,
   SourceIdSchema,
@@ -15,6 +16,7 @@ import {
   describeAvailabilityWindow,
   evaluateCourseGrades,
   evaluateGradePlan,
+  InvalidGradeScenario,
   findFreeStudySlots,
   formatDueLabel,
   getLocalParts,
@@ -63,6 +65,42 @@ function truncateChars(text: string | undefined, maxChars: number): string {
   return `${text.slice(0, Math.max(0, maxChars - 1))}…`;
 }
 
+const ARCHIVE_OMIT_KEYS = new Set([
+  "id",
+  "courseId",
+  "materialId",
+  "sourceId",
+  "sourceIds",
+  "assessmentId",
+  "assessmentIds",
+  "categoryId",
+  "categoryIds",
+  "droppedAssessmentIds",
+  "effectiveWeights",
+]);
+
+const ArchiveTermIdSchema = z
+  .string()
+  .uuid()
+  .optional()
+  .describe("Explicit read-only archive ID from list_terms; omitted reads the live term");
+
+/** Strip archived LMS IDs so a reused ID is never passed to live mutations or citation resolvers. */
+function scopedToolData(termId: string | undefined, data: Record<string, unknown>): unknown {
+  if (!termId) return data;
+  const strip = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(strip)
+      : v && typeof v === "object"
+        ? Object.fromEntries(
+            Object.entries(v)
+              .filter(([key]) => !ARCHIVE_OMIT_KEYS.has(key))
+              .map(([k, x]) => [k, strip(x)]),
+          )
+        : v;
+  return strip(data);
+}
+
 function compactSourceSummary(s: Source) {
   return {
     id: s.id,
@@ -81,6 +119,21 @@ function compactSourceSummary(s: Source) {
  * creating a pending Inbox Change for explicit student approval.
  */
 const BASE_TOOLS = [
+  defineTool({
+    name: "list_terms",
+    description:
+      "List the live semester and read-only past terms. Use an archive ID with search_semester or get_course only when the student asks about a past term.",
+    readOnly: true,
+    inputSchema: z.object({}),
+    async execute(_input, store) {
+      const [live, archived] = await Promise.all([store.getSemester(), store.listArchivedTerms()]);
+      return {
+        data: { live: live.termLabel, archived },
+        sourceIds: [],
+        summary: `${archived.length} archived terms`,
+      };
+    },
+  }),
   defineTool({
     name: "get_today",
     description:
@@ -172,9 +225,10 @@ const BASE_TOOLS = [
     readOnly: true,
     inputSchema: z.object({
       query: z.string().min(1).max(200).describe("Keyword, course code, assessment name, or topic"),
+      termId: ArchiveTermIdSchema,
     }),
-    async execute({ query }, store) {
-      const semester = await store.getSemester();
+    async execute({ query, termId }, store) {
+      const semester = termId ? await store.getArchivedSemester(termId) : await store.getSemester();
       const q = query.toLowerCase().trim();
       const terms = q.split(/\s+/).filter(Boolean);
       const matches = (hay: string) => {
@@ -220,7 +274,8 @@ const BASE_TOOLS = [
       }
 
       return {
-        data: {
+        data: scopedToolData(termId, {
+          ...(termId ? { archive: semester.termLabel, readOnly: true } : {}),
           courses: courses.map((c) => ({
             id: c.id,
             code: c.code,
@@ -253,9 +308,9 @@ const BASE_TOOLS = [
           exams,
           transcript,
           sources: sources.map(compactSourceSummary),
-        },
-        sourceIds: [...sourceIds],
-        summary: `Found ${courses.length} courses, ${assessments.length} assessments, ${announcements.length} announcements, ${exams.length} exams, ${sources.length} sources`,
+        }),
+        sourceIds: termId ? [] : [...sourceIds],
+        summary: `${termId ? semester.termLabel + " archive: " : ""}Found ${courses.length} courses, ${assessments.length} assessments, ${announcements.length} announcements, ${exams.length} exams, ${sources.length} sources`,
       };
     },
   }),
@@ -269,9 +324,10 @@ const BASE_TOOLS = [
       courseId: CourseIdSchema.optional(),
       courseCode: z.string().min(2).max(40).optional(),
       view: z.enum(["overview", "full"]).optional(),
+      termId: ArchiveTermIdSchema,
     }),
-    async execute({ courseId, courseCode, view }, store) {
-      const semester = await store.getSemester();
+    async execute({ courseId, courseCode, view, termId }, store) {
+      const semester = termId ? await store.getArchivedSemester(termId) : await store.getSemester();
       const course = courseId
         ? semester.courses.find((c) => c.id === courseId)
         : courseCode
@@ -286,7 +342,14 @@ const BASE_TOOLS = [
       }
       if (view === "overview") {
         const { id, code, name } = course;
-        return { data: { course: { id, code, name } }, sourceIds: [], summary: code };
+        return {
+          data: scopedToolData(termId, {
+            course: { id, code, name },
+            ...(termId ? { archive: semester.termLabel, readOnly: true } : {}),
+          }),
+          sourceIds: [],
+          summary: code,
+        };
       }
       const assessments = semester.assessments.filter((a) => a.courseId === course.id);
       const meetings = semester.meetings.filter((m) => m.courseId === course.id);
@@ -296,7 +359,11 @@ const BASE_TOOLS = [
       const allSources = semester.sources.filter((s) => s.courseId === course.id);
       const sources = allSources.slice(0, MAX_COURSE_SOURCES);
       const grades = evaluateCourseGrades(course, assessments, 85);
-      const outlines = ((await store.listMaterials?.(course.id)) ?? [])
+      const outlines = (
+        termId
+          ? (await store.getArchivedStudy(termId)).materials.filter((m) => m.courseId === course.id)
+          : ((await store.listMaterials?.(course.id)) ?? [])
+      )
         .filter(
           (m) =>
             m.sha256 &&
@@ -323,13 +390,14 @@ const BASE_TOOLS = [
           };
         });
       const unread = outlines.find((m) => m.status === "unread");
-      const outlinePages = unread
-        ? (await store.readMaterialPages(unread.id, 1, 5)).map((p) => ({
-            page: p.pageNumber,
-            text: p.textContent.slice(0, 3000),
-            truncated: p.textContent.length > 3000,
-          }))
-        : [];
+      const outlinePages =
+        unread && !termId
+          ? (await store.readMaterialPages(unread.id, 1, 5)).map((p) => ({
+              page: p.pageNumber,
+              text: p.textContent.slice(0, 3000),
+              truncated: p.textContent.length > 3000,
+            }))
+          : [];
       const sourceIdSet = new Set<SourceId>(sources.map((s) => s.id));
       const courseSourceIds = new Set(allSources.map((s) => s.id));
       for (const a of assessments) {
@@ -340,10 +408,13 @@ const BASE_TOOLS = [
       }
 
       return {
-        data: {
+        data: scopedToolData(termId, {
           course,
+          ...(termId ? { archive: semester.termLabel, readOnly: true } : {}),
           outlines,
-          ...(unread ? { firstRead: { materialId: unread.id, pages: outlinePages } } : {}),
+          ...(unread && !termId
+            ? { firstRead: { materialId: unread.id, pages: outlinePages } }
+            : {}),
           meetings,
           assessments: assessments.map((a) => ({
             id: a.id,
@@ -380,8 +451,8 @@ const BASE_TOOLS = [
           },
           sources: sources.map(compactSourceSummary),
           ...(allSources.length > sources.length ? { totalSources: allSources.length } : {}),
-        },
-        sourceIds: [...sourceIdSet],
+        }),
+        sourceIds: termId ? [] : [...sourceIdSet],
         summary: `${course.code} (${assessments.length} assessments, ${announcements.length} announcements, ${allSources.length} sources)`,
       };
     },
@@ -551,8 +622,13 @@ const BASE_TOOLS = [
       plan: GradePlanSchema.optional().describe(
         "Temporary full syllabus or hypothetical plan, including exams absent from the LMS",
       ),
+      lateWork: LateWorkScenarioSchema.optional().describe(
+        "Optional explicit late-day and shared grace-day allocation for ungraded hypothetical plan items.",
+      ),
       solveFor: z
         .string()
+        .trim()
+        .min(1)
         .max(240)
         .optional()
         .describe("Item title to isolate. Returns bounds if other scores are unknown."),
@@ -563,7 +639,7 @@ const BASE_TOOLS = [
           "Map of assessmentId or plan item title to hypothetical percent. Leave the item to solve for unset.",
         ),
     }),
-    async execute({ courseId, targetPercent, scenarioScores, plan, solveFor }, store) {
+    async execute({ courseId, targetPercent, scenarioScores, plan, solveFor, lateWork }, store) {
       const semester = await store.getSemester();
       const course = semester.courses.find((c) => c.id === courseId);
       if (!course) {
@@ -571,26 +647,21 @@ const BASE_TOOLS = [
       }
       const assessments = semester.assessments.filter((a) => a.courseId === course.id);
       const selected = plan ?? course.syllabus?.plan;
-      const projection = selected
-        ? evaluateGradePlan(selected, assessments, targetPercent, scenarioScores)
-        : undefined;
-      const other = projection?.openItems.filter((t) => t !== solveFor) ?? [];
-      const bound = (score: number) => {
-        if (!selected) return null;
-        const assumed = Object.fromEntries(other.map((t) => [t, score]));
-        const run = evaluateGradePlan(selected, assessments, targetPercent, {
-          ...scenarioScores,
-          ...assumed,
-        });
-        return {
-          achievable: run.attainable,
-          needed: run.attainable ? run.simulation.requiredOnOpen : null,
-        };
-      };
-      const bounds =
-        solveFor && projection?.openItems.includes(solveFor) && other.length
-          ? { solveFor, other, otherAtZero: bound(0), otherAtFull: bound(100) }
-          : undefined;
+      let projection: ReturnType<typeof evaluateGradePlan> | undefined;
+      try {
+        if (!selected && (lateWork?.length || solveFor))
+          throw new InvalidGradeScenario(
+            "Late work and solveFor require a confirmed or hypothetical syllabus plan.",
+          );
+        if (selected)
+          projection = evaluateGradePlan(selected, assessments, targetPercent, scenarioScores, {
+            lateWork,
+            solveFor,
+          });
+      } catch (error) {
+        if (!(error instanceof InvalidGradeScenario)) throw error;
+        return { data: { error: error.message }, sourceIds: [], summary: "Invalid grade scenario" };
+      }
       const result =
         projection ??
         evaluateCourseGrades(course, assessments, targetPercent, scenarioScores ?? {});
@@ -603,15 +674,20 @@ const BASE_TOOLS = [
           universityId: course.universityId,
           targetPercent,
           targetLetter: universityLetterGrade(targetPercent, course.universityId),
-          estimate: Boolean(bounds || plan || Object.keys(scenarioScores ?? {}).length),
-          ...(bounds ? { bounds } : {}),
+          estimate: Boolean(
+            solveFor || plan || lateWork?.length || Object.keys(scenarioScores ?? {}).length,
+          ),
           ...(projection
             ? {
+                bounds: projection.bounds,
                 openItems: projection.openItems,
                 attainable: projection.attainable,
                 atRequiredScore: projection.atRequiredScore,
                 componentPoints: projection.componentPoints,
                 failedMinimumsAtBest: projection.failedMinimumsAtBest,
+                failedPassCountsAtBest: projection.failedPassCountsAtBest,
+                winningSchemes: projection.winningSchemes,
+                marginalPoints: projection.marginalPoints,
               }
             : {}),
           summary: result.summary,
