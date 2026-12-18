@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import {
   createServer as createHttpServer,
   type IncomingMessage,
@@ -84,6 +84,9 @@ const PAIRED_DEVICE_RPC_METHODS: ReadonlySet<RpcMethodName> = new Set<RpcMethodN
   "materials.search",
   "notebooks.create",
   "notebooks.update",
+  "notebooks.offlineBinding",
+  "notebooks.offlineSnapshot",
+  "notebooks.replayOfflineInk",
   "notebooks.delete",
   "folders.list",
   "folders.save",
@@ -1064,6 +1067,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
         const started = performance.now();
         const result = await dispatchUnary(methodName, input, {
           deps,
+          principal,
           boundPort,
           getOrCreateMcpToken,
           pairing,
@@ -1145,6 +1149,7 @@ async function dispatchUnary(
   input: Record<string, unknown>,
   ctx: {
     readonly deps: RpcServerDeps;
+    readonly principal: Principal;
     readonly boundPort: number;
     readonly getOrCreateMcpToken: () => Promise<string>;
     readonly pairing: PairingService;
@@ -1156,6 +1161,15 @@ async function dispatchUnary(
   },
 ): Promise<unknown> {
   const { store, secrets, brightspace, bridge, ai, version } = ctx.deps;
+  const offlineBinding = async () => {
+    if (ctx.principal.kind !== "device")
+      throw new HayzenRpcError("Unauthorized", "Pin offline notebooks from a paired companion.");
+    const workspace = await store.offlineWorkspaceGeneration();
+    const binding = createHash("sha256")
+      .update(JSON.stringify([workspace, ctx.principal.device.deviceId]))
+      .digest("hex");
+    return binding;
+  };
 
   switch (method) {
     case "server.hello":
@@ -1469,6 +1483,18 @@ async function dispatchUnary(
       return createNotebook(store, input as never);
     case "notebooks.update":
       return updateNotebook(store, input as never);
+    case "notebooks.offlineBinding":
+      return { binding: await offlineBinding() };
+    case "notebooks.offlineSnapshot":
+      return {
+        binding: await offlineBinding(),
+        notebook: await store.offlineNotebookSnapshot(input.id as never),
+      };
+    case "notebooks.replayOfflineInk": {
+      if (input.binding !== (await offlineBinding()))
+        throw new HayzenRpcError("Conflict", "This draft belongs to a different paired workspace.");
+      return store.replayOfflineInk(input as never);
+    }
     case "notebooks.delete":
       return { deleted: await deleteNotebook(store, input.id as never) };
     case "folders.list":

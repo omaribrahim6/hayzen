@@ -398,6 +398,16 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
       }
       return true;
     },
+    offlineWorkspaceGeneration: () => call("offlineWorkspaceGeneration"),
+    offlineNotebookSnapshot: (id) => call("offlineNotebookSnapshot", id),
+    async replayOfflineInk(input) {
+      const out = await call<{ result: "applied" | "already_applied"; op?: AnnotationOp }>(
+        "replayOfflineInk",
+        input,
+      );
+      if (out.op) notifyAnnotation(out.op);
+      return { result: out.result };
+    },
     async upsertMaterial(material, pages, options) {
       const r = await call<{ material: typeof material; revision: number }>(
         "upsertMaterial",

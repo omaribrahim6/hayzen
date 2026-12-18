@@ -1,3 +1,4 @@
+import { offlineNotebookSnapshot, replayOfflineInk } from "./offline-notebook.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -1671,7 +1672,9 @@ export class SqliteEngine {
       rmSync(blobsDir, { recursive: true, force: true });
     }
     this.configDb
-      .prepare("DELETE FROM meta WHERE key IN ('provider_meta_json', 'settings_json')")
+      .prepare(
+        "DELETE FROM meta WHERE key IN ('provider_meta_json', 'settings_json', 'offline_workspace_generation')",
+      )
       .run();
     this.origin = "real";
     this.setMeta(this.configDb, "active_origin", "real");
@@ -1903,6 +1906,19 @@ export class SqliteEngine {
   }
   getMaterialBySha256(sha256: string, courseId?: CourseId) {
     return matOps.getMaterialBySha256Db(this.activeDb, sha256, courseId);
+  }
+  offlineWorkspaceGeneration(): string {
+    const existing = this.getMeta(this.configDb, "offline_workspace_generation");
+    if (existing) return existing;
+    const value = randomUUID();
+    this.setMeta(this.configDb, "offline_workspace_generation", value);
+    return value;
+  }
+  offlineNotebookSnapshot(id: Parameters<typeof offlineNotebookSnapshot>[1]) {
+    return offlineNotebookSnapshot(this.activeDb, id);
+  }
+  replayOfflineInk(input: Parameters<typeof replayOfflineInk>[2]) {
+    return replayOfflineInk(this.activeDb, () => this.getRevision(), input);
   }
   upsertMaterial(
     material: Parameters<typeof matOps.upsertMaterialDb>[2],

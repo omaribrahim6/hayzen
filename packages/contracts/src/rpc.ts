@@ -1,3 +1,4 @@
+import { OfflineInkReplaySchema, OfflineNotebookSnapshotSchema } from "./offline-notebook.js";
 import { StudyRecordSchema } from "./study.js";
 import { AnalyticsPreview } from "./telemetry.js";
 import { z } from "zod";
@@ -676,6 +677,27 @@ export const RPC_METHODS = {
       pages: z.array(NotebookPageSchema).min(1).max(500).optional(),
     }),
     output: CourseMaterialSchema,
+  }),
+  "notebooks.offlineBinding": defineMethod({
+    name: "notebooks.offlineBinding",
+    kind: "unary",
+    input: EmptyInput,
+    output: z.object({ binding: z.string().regex(/^[0-9a-f]{64}$/) }),
+  }),
+  "notebooks.offlineSnapshot": defineMethod({
+    name: "notebooks.offlineSnapshot",
+    kind: "unary",
+    input: z.object({ id: MaterialIdSchema }),
+    output: z.object({
+      notebook: OfflineNotebookSnapshotSchema,
+      binding: z.string().regex(/^[0-9a-f]{64}$/),
+    }),
+  }),
+  "notebooks.replayOfflineInk": defineMethod({
+    name: "notebooks.replayOfflineInk",
+    kind: "unary",
+    input: OfflineInkReplaySchema.extend({ binding: z.string().regex(/^[0-9a-f]{64}$/) }),
+    output: z.object({ result: z.enum(["applied", "already_applied"]) }),
   }),
   "notebooks.delete": defineMethod({
     name: "notebooks.delete",

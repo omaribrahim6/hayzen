@@ -8,3 +8,4 @@ export * from "./telemetry.js";
 export * from "./notifications.js";
 export * from "./rpc.js";
 export * from "./theme-pack.js";
+export * from "./offline-notebook.js";

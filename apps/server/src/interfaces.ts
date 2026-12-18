@@ -328,6 +328,13 @@ export interface SemesterStore {
     sha256: string,
     courseId?: CourseId,
   ) => Promise<CourseMaterial | null>;
+  readonly offlineWorkspaceGeneration: () => Promise<string>;
+  readonly offlineNotebookSnapshot: (
+    id: MaterialId,
+  ) => Promise<import("@hayzen/contracts").OfflineNotebookSnapshot>;
+  readonly replayOfflineInk: (
+    input: import("@hayzen/contracts").OfflineInkReplay,
+  ) => Promise<{ result: "applied" | "already_applied" }>;
   readonly upsertMaterial: (
     material: CourseMaterial,
     pages?: ReadonlyArray<{
