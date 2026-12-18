@@ -36,6 +36,13 @@ To connect later, or to sign in again:
 
 Don't see your university yet? Anyone can add a school in under 40 lines — see [CONTRIBUTING-UNIVERSITIES.md](../../CONTRIBUTING-UNIVERSITIES.md) or file a [University integration request](../../.github/ISSUE_TEMPLATE/university_request.yml).
 
+### Preview a Banner 9 or Degree Works export
+
+Open **Settings → Data → Preview campus exports**. The preview reads only what you choose, never saves, syncs or uploads it, and forgets it when you close the panel.
+
+- **Banner 9:** If your school offers the email export under **View Registration Information**, choose its `.ics` attachment. Recurring classes are listed once, not expanded.
+- **Degree Works:** In **Student View**, choose **Print** and paste the **Credits required** and **Credits applied** lines from one block, plus **Catalog year** if shown. Applied credits can include classes in progress; this is not a graduation check.
+
 ### Browse an earlier semester
 
 After a sync identifies a later semester, open **Courses → Viewing term** and select the earlier term. Expand a course to see its grades, saved outline, materials, annotations and flashcards. The archive is read-only: returning to Today, checking notifications or syncing still uses the current semester. Chat history and unfiled personal notebooks stay on your desk. You can also ask “How did I do in COMP 1001 in Fall 2026?”; include the term when asking about a retake.

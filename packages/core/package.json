@@ -6,6 +6,7 @@
   "sideEffects": false,
   "exports": {
     "./practice": "./src/practice.ts",
+    "./campus-exports": "./src/campus-exports.ts",
     "./demo": "./src/demo.ts",
     "./fsrs": "./src/fsrs.ts",
     "./lms-activity": "./src/lms-activity.ts",
