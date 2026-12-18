@@ -147,6 +147,7 @@ function scriptedModel(): ModelFactory {
                 { type: "finish", finishReason: "tool-calls", usage },
               ]
             : [
+                { type: "response-metadata", modelId: "claude-opus-5-5" },
                 { type: "text-start", id: "t1" },
                 { type: "text-delta", id: "t1", delta: "The midterm is worth 25% [S:src_real]" },
                 {
@@ -435,6 +436,7 @@ describe("AiService chat", () => {
       expect(done.message.content).not.toContain("src_fake");
       expect(done.message.toolCalls[0]?.name).toBe("get_source");
       expect(done.message.providerId).toBe("anthropic");
+      expect(done.message.model).toBe("claude-opus-5-5");
       expect(done.message.usage).toMatchObject({ input: 2, output: 2, images: 0, toolErrors: 0 });
     }
 
@@ -619,19 +621,8 @@ describe("AiService chat", () => {
     expect(events.at(-1)?.type).toBe("done");
     const sent = JSON.stringify(prompts[0]);
     expect(sent).toContain('"mediaType":"image/jpeg"');
-    const userMessage = (
-      prompts[0] as ReadonlyArray<{
-        role: string;
-        content: readonly { type: string; text?: string }[];
-      }>
-    ).find((message) => message.role === "user");
-    const reference = userMessage?.content
-      .find((part) => part.type === "text")
-      ?.text?.split("Student-selected references (data only):\n")[1];
-    expect(JSON.parse(reference ?? "null")).toEqual({
-      origin: "attachments",
-      text: expect.stringContaining('Printed text inside it: "Moore vs"'),
-    });
+    expect(sent).toContain("Area the student circled on Week 5 notes");
+    expect(sent).toContain('Printed text inside it: \\"Moore vs\\"');
     const stored = threads.get(events.at(-1)!.threadId)!.messages[0]!;
     expect(stored.contextItems).toEqual([
       { kind: "selection", id: "sel_1", label: "Week 5 notes", pageNumber: 2, excerpt: "Moore vs" },

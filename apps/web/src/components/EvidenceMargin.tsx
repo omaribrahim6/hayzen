@@ -17,6 +17,8 @@ const KIND_LABEL: Readonly<Record<SourceKind, string>> = {
   brightspace_grade: "Grade entry",
   brightspace_calendar: "Calendar entry",
   brightspace_file: "Course file",
+  canvas_assignment: "Canvas assessment",
+  canvas_announcement: "Canvas announcement",
   banner_schedule: "SIS timetable",
   banner_exam: "Official exam schedule",
   banner_grades: "Official final grades",

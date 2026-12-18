@@ -418,6 +418,17 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
       deferredRevision = null;
       void notify(rev);
     },
+    snapshotNotebook: (input) => call("snapshotNotebook", input),
+    async editNotebookPage(input) {
+      const result = await call<{
+        material: Awaited<ReturnType<SemesterStore["editNotebookPage"]>>;
+        revision: number;
+        ops: AnnotationOp[];
+      }>("editNotebookPage", input);
+      for (const op of result.ops) notifyAnnotation(op);
+      void notify(result.revision);
+      return result.material;
+    },
     async deleteMaterial(id) {
       const r = await call<{ deleted: boolean; revision: number }>("deleteMaterial", id);
       if (r.deleted) void notify(r.revision);
@@ -437,6 +448,7 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
     readMaterialPages: (materialId, startPage, endPage) =>
       call("readMaterialPages", materialId, startPage, endPage),
     searchMaterials: (input) => call("searchMaterials", input),
+    listMaterialSearchPages: (input) => call("listMaterialSearchPages", input),
     listAnnotations: (filter) => call("listAnnotations", filter),
     // Ink streams on annotations.subscribe; a semester revision event per stroke would make every client refetch the whole semester.
     async upsertAnnotation(input) {

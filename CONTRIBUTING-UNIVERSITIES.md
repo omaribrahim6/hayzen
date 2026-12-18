@@ -2,15 +2,15 @@
 
 Hayzen is designed so any student from any university can add first-class support for their school — often in **under 40 lines of TypeScript** — because most universities run on a small set of shared platforms:
 
-| Layer                                                                  | Supported Reusable Drivers                             | Examples                                                                                                                                          |
-| ---------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **LMS** (courses, live grades, assignments, quizzes, syllabi)          | `brightspace_d2l` _(Canvas & Moodle drivers welcome!)_ | Carleton, uOttawa, Waterloo, McGill, TMU, Queen's                                                                                                 |
-| **SIS** (weekly timetable, rooms, official grades, CGPA, holds, exams) | `ellucian_banner_ssb`, `peoplesoft_cs`                 | Banner: Carleton Central, McGill Minerva, Dalhousie, MUN. PeopleSoft Campus Solutions: uOttawa uoCampus, and many schools with a "Student Center" |
-| **Degree Audit** (remaining graduation requirements, major CGPA)       | `uachieve_audit`, `peoplesoft_cs`                      | uAchieve: Carleton myAudit. PeopleSoft "My Academic Requirements": uOttawa                                                                        |
+| Layer                                                                  | Supported Reusable Drivers                                  | Examples                                                                                                                                          |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **LMS** (courses, live grades, assignments, quizzes, syllabi)          | `brightspace_d2l`, `canvas_lms` _(Moodle drivers welcome!)_ | Carleton, uOttawa, Waterloo, McGill, TMU, Queen's                                                                                                 |
+| **SIS** (weekly timetable, rooms, official grades, CGPA, holds, exams) | `ellucian_banner_ssb`, `peoplesoft_cs`                      | Banner: Carleton Central, McGill Minerva, Dalhousie, MUN. PeopleSoft Campus Solutions: uOttawa uoCampus, and many schools with a "Student Center" |
+| **Degree Audit** (remaining graduation requirements, major CGPA)       | `uachieve_audit`, `peoplesoft_cs`                           | uAchieve: Carleton myAudit. PeopleSoft "My Academic Requirements": uOttawa                                                                        |
 
 ## How Single-SSO Works
 
-When your university uses one shared Identity Provider (Microsoft Entra, ADFS, Shibboleth, CAS), Hayzen stores cookies in one isolated Electron partition per school. Signing in **once** automatically authenticates your LMS, SIS, and Degree Audit with zero passwords stored in Hayzen and zero IT admin registration required.
+When your university uses one shared Identity Provider (Microsoft Entra, ADFS, Shibboleth, CAS), Hayzen stores cookies in one isolated Electron partition per school. When the campus permits a shared SSO session, one sign-in can authenticate the configured platforms. Hayzen does not collect university passwords.
 
 ## Step-by-Step: Add Your School
 
@@ -51,6 +51,28 @@ For a PeopleSoft Campus Solutions school, copy the `uottawa` entry instead: `sis
 `peoplesoft_cs` driver with your school's `origin`, `componentBase` (the `/psc/<site>/EMPLOYEE/SA/c/`
 prefix you see in Student Center URLs) and component names. Set `failingGrades` / `zeroPointGrades`
 if your school has non-letter failing grades that count in the GPA.
+
+### Canvas manifests
+
+For a Canvas school, omit the legacy `brightspaceOrigin` field and use this LMS entry (the host below
+is a placeholder, not a configured university):
+
+```ts
+lms: {
+  driver: "canvas_lms",
+  origin: "https://canvas.example.edu", // bare campus Canvas origin; no trailing slash or path
+  timeZone: "America/Toronto", // IANA fallback; an explicit Canvas course timezone wins
+},
+```
+
+Canvas sync is desktop-only. Sign in on the campus's normal Canvas page in Hayzen. The driver uses
+only read-only REST calls inside that same browser session. It syncs active student courses, effective
+assignment deadlines, the student's own released submissions and grades, quiz-backed assignments,
+and recent published course announcements. It does not provision accounts, request API tokens, or
+fallback to alternate hosts when a campus blocks access. Standalone quizzes, modules and files, and
+assignment group weight formulas are not imported in this first driver. A Canvas manifest does not
+establish SIS or audit support by itself. No Canvas host ships by default; each school needs a
+separately verified manifest.
 
 3. Run the checks CI runs (format, lint, typecheck, tests). `pnpm fmt` fixes formatting:
    ```bash

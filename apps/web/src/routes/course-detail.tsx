@@ -21,7 +21,7 @@ import {
   universityLetterGrade,
   type MaterialCategory,
 } from "@hayzen/core";
-import { Link, useParams } from "@tanstack/react-router";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import {
   ArrowLeft,
   Ban,
@@ -48,6 +48,7 @@ import {
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { isManualAssessment } from "~/components/AddDialogs";
 import { EmptyNote, InlineError, PageHeader, Section, SourceChip } from "~/components/bits";
+import { useAttachToAi } from "~/components/chat/ComposerContextChips";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Slider } from "~/components/controls";
 import { Badge } from "~/components/ui/badge";
@@ -83,7 +84,7 @@ import {
   useGroupOpenState,
   useMaterialGroupMode,
 } from "~/components/sideview/MaterialRow";
-import { courseContextItem, setDragContext } from "~/lib/studyContext";
+import { courseContextItem, MAX_CONTEXT_ITEMS, setDragContext } from "~/lib/studyContext";
 import { toast } from "~/lib/toast";
 import { useHayzen, useNow, useSemester, useStudy, useUi } from "~/state/store";
 
@@ -309,7 +310,7 @@ function LmsUpdates({ course }: { readonly course: Course }) {
   const unattemptedQuizzes = u?.unattemptedQuizzes ?? 0;
   if (!u || (u.unreadFeedback === 0 && u.unreadDiscussions === 0 && unattemptedQuizzes === 0))
     return null;
-  const origin = getUniversity(course.universityId).brightspaceOrigin;
+  const origin = getUniversity(course.universityId).brightspaceOrigin ?? "";
   const org = course.brightspaceOrgId ? encodeURIComponent(course.brightspaceOrgId) : null;
   const feedbackUrl = org
     ? `${origin}/d2l/lms/dropbox/user/folders_list.d2l?ou=${org}`
@@ -356,17 +357,24 @@ function LmsUpdates({ course }: { readonly course: Course }) {
 }
 
 /** The course's Brightspace home page, when the sync knows its org unit. */
-function BrightspaceHomeLink({ course }: { readonly course: Course }) {
-  if (!course.brightspaceOrgId) return null;
-  const url = `${getUniversity(course.universityId).brightspaceOrigin}/d2l/home/${encodeURIComponent(course.brightspaceOrgId)}`;
+function LmsHomeLink({ course }: { readonly course: Course }) {
+  const canvas = course.lmsUrl;
+  const brightspaceOrigin = getUniversity(course.universityId).brightspaceOrigin;
+  const url =
+    canvas ??
+    (course.brightspaceOrgId && brightspaceOrigin
+      ? `${brightspaceOrigin}/d2l/home/${encodeURIComponent(course.brightspaceOrgId)}`
+      : null);
+  if (!url) return null;
+  const label = canvas ? "Canvas" : "Brightspace";
   return (
     <button
       type="button"
       className="inline-flex cursor-pointer items-center gap-1 hover:text-fg"
       onClick={() => openExternal(url)}
-      title={`Open ${course.code} on Brightspace`}
+      title={`Open ${course.code} on ${label}`}
     >
-      <ExternalLink size={13} /> Brightspace
+      <ExternalLink size={13} /> {label}
     </button>
   );
 }
@@ -1029,7 +1037,11 @@ const SOURCE_GROUPS: ReadonlyArray<{
       "uachieve_audit",
     ],
   },
-  { id: "announcements", label: "Announcements", kinds: ["brightspace_announcement"] },
+  {
+    id: "announcements",
+    label: "Announcements",
+    kinds: ["brightspace_announcement", "canvas_announcement"],
+  },
 ];
 const SOURCE_PREVIEW = 4;
 
@@ -1044,7 +1056,8 @@ function AnnouncementsSection({
   const [showAll, setShowAll] = useState(false);
   if (announcements.length === 0) return null;
   const shown = showAll ? announcements : announcements.slice(0, 3);
-  const boardUrl = announcements.find((a) => a.url)?.url;
+  const boardItem = announcements.find((a) => a.url);
+  const boardUrl = boardItem?.url;
 
   return (
     <Section
@@ -1058,10 +1071,11 @@ function AnnouncementsSection({
             <button
               type="button"
               onClick={() => openExternal(boardUrl)}
-              title="Open course announcements on Brightspace"
+              title="Open course announcements in the LMS"
               className="inline-flex cursor-pointer items-center gap-1 text-brand-ink hover:underline"
             >
-              <ExternalLink size={11} /> Brightspace
+              <ExternalLink size={11} />{" "}
+              {boardItem?.sourceId?.startsWith("src_canvas_") ? "Canvas" : "Brightspace"}
             </button>
           )}
         </span>
@@ -1225,6 +1239,38 @@ export default function CourseDetailPage() {
   return <CourseDetail key={courseId} courseId={courseId} />;
 }
 
+/** Click and drag both attach this exact course, never a prewritten message. */
+function AskAboutCourse({ course }: { readonly course: Course }) {
+  const attach = useAttachToAi();
+  const navigate = useNavigate();
+  const { composerContext } = useStudy();
+  const item = courseContextItem(course);
+  const ask = () => {
+    if (!attach(item)) {
+      toast({
+        tone: "error",
+        message: `${course.code} wasn't added. Remove one of the ${MAX_CONTEXT_ITEMS} attachments first.`,
+        action: { label: "Review draft", run: () => navigate({ to: "/ask", search: {} }) },
+      });
+    } else if (composerContext.some((chip) => chip.courseId && chip.courseId !== course.id)) {
+      toast({
+        message: "Your draft includes another course. Check the attachments before sending.",
+      });
+    }
+  };
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      onClick={ask}
+      draggable
+      onDragStart={(e) => setDragContext(e, item)}
+    >
+      <Sparkles size={13} /> Ask about {course.code}
+    </Button>
+  );
+}
+
 function CourseDetail({ courseId }: { readonly courseId: string }) {
   const semester = useSemester();
   const now = useNow();
@@ -1353,7 +1399,7 @@ function CourseDetail({ courseId }: { readonly courseId: string }) {
             </span>
             {course.instructor && <span>{course.instructor}</span>}
             {course.email && <InstructorEmail email={course.email} />}
-            <BrightspaceHomeLink course={course} />
+            <LmsHomeLink course={course} />
             <LmsUpdates course={course} />
           </span>
         }
@@ -1376,18 +1422,7 @@ function CourseDetail({ courseId }: { readonly courseId: string }) {
               >
                 <Pencil />
               </Button>
-              <Link
-                to="/ask"
-                search={{
-                  q: `Give me a status report on ${course.code}: where I stand, what's next, and what I need on the rest.`,
-                  send: true,
-                }}
-                className={buttonVariants({ size: "sm", variant: "outline" })}
-                draggable
-                onDragStart={(e) => setDragContext(e, courseContextItem(course))}
-              >
-                <Sparkles size={13} /> Ask about {course.code}
-              </Link>
+              <AskAboutCourse course={course} />
             </div>
             {s.currentPercent !== null ? (
               <div className="text-right">
@@ -1421,7 +1456,7 @@ function CourseDetail({ courseId }: { readonly courseId: string }) {
                 </Button>
               }
             >
-              Assessments appear here after a Brightspace sync, or add the ones from your syllabus.
+              Assessments appear here after an LMS sync, or add the ones from your syllabus.
             </EmptyNote>
           )}
           {showKindFilter && (

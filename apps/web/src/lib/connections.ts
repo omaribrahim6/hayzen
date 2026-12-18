@@ -1,4 +1,9 @@
-import type { Connection, ConnectionProvider, ConnectionState } from "@hayzen/contracts";
+import type {
+  Connection,
+  ConnectionProvider,
+  ConnectionState,
+  UniversityManifestSummary,
+} from "@hayzen/contracts";
 
 export const CONNECTION_WORD: Readonly<Record<ConnectionState, string>> = {
   disconnected: "Not connected",
@@ -76,4 +81,13 @@ export function overallState(connections: ReadonlyArray<Connection> | undefined)
     if (states.includes(s)) return s;
   }
   return "disconnected";
+}
+
+export function providerName(
+  provider: ConnectionProvider,
+  summary: UniversityManifestSummary | undefined,
+): string {
+  return provider === "brightspace" && summary?.drivers.includes("canvas_lms")
+    ? "Canvas"
+    : PROVIDER_LABEL[provider].name;
 }

@@ -44,9 +44,13 @@ import type {
   MaterialPage,
   MessageId,
   MaterialSearchHit,
+  MaterialsSearchInput,
   NoteFolder,
+  NotebookPageEditInput,
+  NotebookPageId,
   NormalizedRect,
   ProviderConfig,
+  RpcInput,
   RpcOutput,
   Receipt,
   SaveProviderInput,
@@ -63,6 +67,7 @@ import type {
   UniversityId,
   ClassMeeting,
 } from "@hayzen/contracts";
+import type { SearchPage } from "./materials/search-ranking.js";
 
 /**
  * OS-encrypted secret storage injected by Desktop (Electron safeStorage) or a clearly-labelled
@@ -84,6 +89,10 @@ export interface BrightspaceFetchResult {
   readonly data: unknown;
   readonly isJson: boolean;
   readonly redirectedToSso: boolean;
+  /** Optional Canvas pagination and throttling headers; no cookies or other headers cross this bridge. */
+  readonly link?: string;
+  readonly retryAfter?: string;
+  readonly rateLimitRemaining?: string;
 }
 
 export interface PortalFetchOptions {
@@ -147,7 +156,7 @@ export interface ProposeChangeInput {
   readonly oldDisplay: string;
   readonly newDisplay: string;
   readonly reason: string;
-  readonly proposedBy: "brightspace_sync" | "ai_assistant" | "reconciler";
+  readonly proposedBy: Change["proposedBy"];
   readonly sourceIds: ReadonlyArray<SourceId>;
 }
 
@@ -228,6 +237,7 @@ export interface SemesterStore {
   readonly saveConnection: (connection: Connection) => Promise<Connection>;
   readonly applyBrightspaceSync: (payload: {
     universityId: UniversityId;
+    lmsDriver?: "canvas_lms";
     courses: ReadonlyArray<Course>;
     assessments: ReadonlyArray<Assessment>;
     announcements?: ReadonlyArray<Announcement> | undefined;
@@ -337,6 +347,10 @@ export interface SemesterStore {
   ) => Promise<CourseMaterial>;
   /** Emits a single semester revision event for any earlier silent `upsertMaterial(..., { notify: false })` writes. */
   readonly flushNotifications?: () => void;
+  readonly snapshotNotebook: (
+    input: RpcInput<"notebooks.pages.snapshot">,
+  ) => Promise<RpcOutput<"notebooks.pages.snapshot">>;
+  readonly editNotebookPage: (input: NotebookPageEditInput) => Promise<CourseMaterial>;
   readonly deleteMaterial: (id: MaterialId) => Promise<boolean>;
   readonly listFolders: () => Promise<ReadonlyArray<NoteFolder>>;
   readonly upsertFolder: (folder: NoteFolder) => Promise<NoteFolder>;
@@ -346,12 +360,12 @@ export interface SemesterStore {
     startPage?: number,
     endPage?: number,
   ) => Promise<ReadonlyArray<MaterialPage>>;
-  readonly searchMaterials: (input: {
-    query: string;
-    courseId?: CourseId | undefined;
-    materialId?: MaterialId | undefined;
-    limit?: number | undefined;
-  }) => Promise<ReadonlyArray<MaterialSearchHit>>;
+  readonly searchMaterials: (
+    input: MaterialsSearchInput,
+  ) => Promise<ReadonlyArray<MaterialSearchHit>>;
+  readonly listMaterialSearchPages: (
+    input: MaterialsSearchInput,
+  ) => Promise<{ pages: ReadonlyArray<SearchPage>; limited: boolean }>;
 
   readonly listAnnotations: (filter?: {
     materialId?: MaterialId | undefined;
@@ -364,6 +378,7 @@ export interface SemesterStore {
     materialId: MaterialId;
     courseId?: CourseId | undefined;
     pageNumber: number;
+    pageId?: NotebookPageId | undefined;
     kind: AnnotationKind;
     layer?: AnnotationLayer | undefined;
     color?: AnnotationColor | undefined;
