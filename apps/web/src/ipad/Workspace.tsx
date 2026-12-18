@@ -140,10 +140,15 @@ export function Workspace({
       setLoadError(errorMessage(err));
     }
   }, [transport]);
+  // The initial child effect can run before the parent connects. Fetch once the
+  // socket is really open, including reconnects; the subscription only delivers later edits.
   useEffect(() => {
-    void reload();
-    return transport.subscribe("semester.subscribe", {}, () => void reload());
-  }, [transport, reload]);
+    if (status.kind === "open") void reload();
+  }, [status.kind, reload]);
+  useEffect(
+    () => transport.subscribe("semester.subscribe", {}, () => void reload()),
+    [transport, reload],
+  );
   const replaceMaterial = (fresh: CourseMaterial) =>
     setMaterials((list) =>
       list.some((x) => x.id === fresh.id)
