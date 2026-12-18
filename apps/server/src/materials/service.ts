@@ -12,6 +12,9 @@ import type { BrightspaceBridge, SemesterStore } from "../interfaces.js";
 import { isPdfDocument, PDF_TEXT_VERSION } from "./pdf-pages.js";
 import { extractDocumentPages, writeBlob } from "./blob-store.js";
 
+import { proposeSyllabusFromMaterial } from "./syllabus-ingestion.js";
+import { isNamedSyllabus } from "./syllabus-draft.js";
+
 const MAX_IMPORT_BYTES = 20 * 1024 * 1024; // 20 MiB per dropped or downloaded file
 const MAX_BASE64_CHARS = Math.ceil((MAX_IMPORT_BYTES * 4) / 3) + 1024;
 const VALID_MIME_RE = /^[a-z0-9][a-z0-9.+-]{0,63}\/[a-z0-9][a-z0-9.+-]{0,127}$/;
@@ -189,6 +192,7 @@ async function runImportLocalMaterial(
     existingByHash.courseId === input.courseId &&
     (existingByHash.downloadState === "indexed" || existingByHash.downloadState === "cached")
   ) {
+    await proposeSyllabusFromMaterial(store, existingByHash, undefined, signal);
     return existingByHash;
   }
 
@@ -218,7 +222,9 @@ async function runImportLocalMaterial(
     updatedAt: now,
   };
 
-  return store.upsertMaterial(material, pages);
+  const saved = await store.upsertMaterial(material, pages);
+  await proposeSyllabusFromMaterial(store, saved, pages, signal);
+  return saved;
 }
 
 interface D2lTocTopic {
@@ -449,7 +455,9 @@ async function runDownloadBrightspaceMaterial(
     updatedAt: now,
   };
   delete (indexed as { error?: string }).error;
-  return store.upsertMaterial(indexed, pages, { notify: shouldNotify() });
+  const saved = await store.upsertMaterial(indexed, pages, { notify: shouldNotify() });
+  await proposeSyllabusFromMaterial(store, saved, pages, signal);
+  return saved;
 }
 
 export async function downloadBrightspaceMaterial(
@@ -565,12 +573,39 @@ export async function prefetchBrightspacePdfs(
   try {
     // Demo materials point at made-up Brightspace ids.
     if ((await store.getOrigin()) !== "real") return 0;
-    const pending = (await store.listMaterials()).filter(
-      (m) =>
-        m.sourceKind === "brightspace_content" &&
-        m.downloadState === "metadata" &&
-        (m.mimeType === "application/pdf" || m.mimeType === "text/html"),
+    const listed = (await store.listMaterials()).filter(
+      (m) => m.sourceKind === "brightspace_content",
     );
+    const outlines = listed
+      .filter((m) => m.courseId && isNamedSyllabus(m))
+      .sort(
+        (a, b) =>
+          (b.remoteModifiedAt ?? b.updatedAt).localeCompare(a.remoteModifiedAt ?? a.updatedAt) ||
+          a.id.localeCompare(b.id),
+      );
+    // Review already cached outlines too (e.g. materials indexed before this app version).
+    for (const m of outlines.filter((m) => m.downloadState === "indexed").slice(0, 30)) {
+      if (signal?.aborted) return 0;
+      await proposeSyllabusFromMaterial(store, m, undefined, signal);
+    }
+    // Prioritize clearly named documents on the existing authenticated sync path. Other PDFs/HTML retain normal prefetch.
+    const supportedOutline = (m: CourseMaterial) =>
+      /^text\/(?:plain|markdown|html)$/.test(m.mimeType) ||
+      m.mimeType === "application/pdf" ||
+      m.mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    const first = outlines
+      .filter((m) => m.downloadState === "metadata" && supportedOutline(m))
+      .slice(0, 30);
+    const prioritized = new Set(first.map((m) => m.id));
+    const pending = [
+      ...first,
+      ...listed.filter(
+        (m) =>
+          m.downloadState === "metadata" &&
+          !prioritized.has(m.id) &&
+          (m.mimeType === "application/pdf" || m.mimeType === "text/html"),
+      ),
+    ];
     let downloaded = 0;
     let stop = false;
     await mapWithConcurrency(pending, 2, async (m) => {

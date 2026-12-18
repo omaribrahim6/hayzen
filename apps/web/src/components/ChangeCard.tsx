@@ -128,6 +128,9 @@ function SyllabusReview({ syllabus }: { syllabus: CourseSyllabus }) {
   const { latePolicy } = syllabus.plan ?? {};
   return (
     <div className="w-full space-y-2 text-xs">
+      {syllabus.sourceTerm && (
+        <p className="text-muted-foreground">Source term: {syllabus.sourceTerm}</p>
+      )}
       {syllabus.plan?.components.map((c) => (
         <details key={c.name}>
           <summary className="cursor-pointer">
@@ -163,7 +166,13 @@ function SyllabusReview({ syllabus }: { syllabus: CourseSyllabus }) {
         <p key={i}>
           <b>{f.topic}</b> {f.detail}{" "}
           <button
+            type="button"
             className="underline"
+            aria-label={
+              syllabus.sourceTerm
+                ? `Open citation [M:${syllabus.materialId}:p${f.page}]`
+                : `Open outline page ${f.page}`
+            }
             onClick={() => openMaterialTab(syllabus.materialId as MaterialId, f.page)}
           >
             p. {f.page}
