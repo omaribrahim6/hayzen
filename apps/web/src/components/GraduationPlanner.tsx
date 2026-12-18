@@ -1,504 +1,292 @@
-import { useMemo, useRef, useState } from "react";
-import {
-  GraduationPlanSchema,
-  PlannerCourseCodeSchema,
-  type DegreeAuditSummary,
-  type DegreeRuleGraph,
-  type GraduationPlan,
-  type TranscriptCourse,
+import { useMemo, useState } from "react";
+import type {
+  DegreeAuditSummary,
+  DegreeRuleGraph,
+  GraduationPlan,
+  TranscriptCourse,
 } from "@hayzen/contracts";
+import { COURSE_CODE_PATTERN } from "@hayzen/contracts/protocol";
 import {
-  auditCreditGaps,
   checkGraduationPlan,
   degreeFacts,
   plannerCourseCode,
   plannerTerm,
-  type DegreeRuleResult,
+  type PlannedCourseResult,
 } from "@hayzen/core";
-import { CalendarRange, ChevronDown, ListChecks, Plus, X } from "lucide-react";
+import { CalendarRange, Plus, X } from "lucide-react";
+import { Section } from "~/components/bits";
+import { Select } from "~/components/controls";
 import { Button } from "~/components/ui/button";
+import { cx } from "~/lib/format";
 
+type Rule = "unknown" | "none" | "all" | "choose";
 type DraftCourse = {
   id: number;
   code: string;
   credits: string;
-  rule: "unknown" | "none" | "all" | "choose";
+  rule: Rule;
   needs: string;
   count: string;
 };
 type DraftTerm = { id: number; label: string; courses: DraftCourse[] };
 
-const seasons = ["Winter", "Spring", "Summer", "Fall"];
-function nextLabel(label: string): string {
-  const known = plannerTerm(label);
-  if (known) {
-    const order = known.order + 1;
-    return `${seasons[order % 4]} ${Math.floor(order / 4)}`;
-  }
-  const current = new Date();
-  const season = Math.floor(current.getMonth() / 3);
-  return `${seasons[(season + 1) % 4]} ${current.getFullYear() + (season === 3 ? 1 : 0)}`;
+const RULES = [
+  { value: "unknown", label: "Prereqs unknown" },
+  { value: "none", label: "No prereqs" },
+  { value: "all", label: "Needs all of" },
+  { value: "choose", label: "Needs N of" },
+] as const;
+const STATUS: Record<PlannedCourseResult["state"], readonly [string, string]> = {
+  met: ["Prerequisites met", "text-ok"],
+  planned: ["Met by an earlier draft", "text-ok"],
+  unmet: ["Prerequisite missing", "text-bad"],
+  unknown: ["Needs verification", "text-warn"],
+  cycle: ["Circular rule", "text-bad"],
+  already_earned: ["Already earned", "text-fg-muted"],
+};
+const SEASONS = ["Winter", "Spring", "Summer", "Fall"];
+const MAX = 12;
+
+let lastId = 0;
+const isCode = (text: string) => COURSE_CODE_PATTERN.test(text);
+
+/** The semester after `label`, skipping Spring, which few calendars use. */
+function nextTerm(label: string): string {
+  const term = plannerTerm(label);
+  if (!term) return "";
+  const order = term.order + (term.order % 4 === 0 ? 2 : 1);
+  return `${SEASONS[order % 4]} ${Math.floor(order / 4)}`;
 }
 
-function draftToPlan(terms: DraftTerm[]): { plan?: GraduationPlan; issues: string[] } {
+function toPlan(terms: readonly DraftTerm[]): { plan: GraduationPlan; issues: string[] } {
   const issues: string[] = [];
-  const prerequisites: GraduationPlan["prerequisites"] = [];
-  const planTerms = terms.map((t) => ({
-    label: t.label,
-    courses: t.courses.flatMap((c) => {
-      if (!c.code.trim()) {
-        if (c.needs || c.credits || c.rule !== "unknown")
-          issues.push(`Enter the course code in ${t.label || "the undated term"}.`);
-        return [];
-      }
-      const course = PlannerCourseCodeSchema.safeParse(c.code);
-      if (!course.success) {
-        issues.push(`“${c.code}” is not one exact course code.`);
-        return [];
+  const plan: GraduationPlan = { terms: [], prerequisites: [] };
+  for (const term of terms) {
+    const courses: GraduationPlan["terms"][number]["courses"] = [];
+    for (const c of term.courses) {
+      const code = c.code.trim();
+      if (!code) continue;
+      if (!isCode(code)) {
+        issues.push(`“${code}” is not one course code.`);
+        continue;
       }
       const credits = c.credits.trim() ? Number(c.credits) : undefined;
-      if (credits !== undefined && (!Number.isFinite(credits) || credits <= 0 || credits > 20))
-        issues.push(`Enter credits between 0 and 20 for ${course.data}, or leave blank.`);
-      if (c.rule === "none") prerequisites.push({ code: course.data, rule: null });
-      if (c.rule === "all" || c.rule === "choose") {
-        const children = c.needs
-          .split(",")
-          .map((x) => x.trim())
-          .filter(Boolean);
-        const count = c.rule === "choose" ? Number(c.count) : children.length;
-        if (
-          !children.length ||
-          children.length > 40 ||
-          children.some((x) => !PlannerCourseCodeSchema.safeParse(x).success)
-        )
-          issues.push(
-            `Enter exact prerequisite course codes for ${course.data}, separated by commas.`,
-          );
-        else if (!Number.isInteger(count) || count < 1 || count > children.length)
-          issues.push(`Choose a valid prerequisite count for ${course.data}.`);
-        else {
-          const ids = children.map((_s, i) => `r${i}`);
-          const rule: DegreeRuleGraph = {
-            root: "root",
-            rules: [
-              c.rule === "all"
-                ? { id: "root", kind: "all_of", children: ids }
-                : { id: "root", kind: "n_of", children: ids, count },
-              ...children.map((code, i) => ({ id: ids[i]!, kind: "course" as const, code })),
-            ],
-          };
-          prerequisites.push({ code: course.data, rule });
-        }
+      if (credits !== undefined && !(credits > 0 && credits <= 20))
+        issues.push(`Credits for ${code} must be between 0 and 20, or blank.`);
+      courses.push(credits === undefined ? { code } : { code, credits });
+      if (c.rule === "none") plan.prerequisites.push({ code, rule: null });
+      if (c.rule !== "all" && c.rule !== "choose") continue;
+      const needs = c.needs
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const count = c.rule === "all" ? needs.length : Number(c.count);
+      if (!needs.length || !needs.every(isCode))
+        issues.push(`List ${code}'s prerequisites as course codes separated by commas.`);
+      else if (!Number.isInteger(count) || count < 1 || count > needs.length)
+        issues.push(`Pick how many of ${code}'s ${needs.length} prerequisites are required.`);
+      else {
+        const children = needs.map((_, i) => `c${i}`);
+        const rule: DegreeRuleGraph = {
+          root: "root",
+          rules: [
+            c.rule === "all"
+              ? { id: "root", kind: "all_of", children }
+              : { id: "root", kind: "n_of", children, count },
+            ...needs.map((need, i) => ({ id: children[i]!, kind: "course" as const, code: need })),
+          ],
+        };
+        plan.prerequisites.push({ code, rule });
       }
-      return [{ code: course.data, ...(credits !== undefined ? { credits } : {}) }];
-    }),
-  }));
-  if (issues.length) return { issues };
-  const parsed = GraduationPlanSchema.safeParse({ terms: planTerms, prerequisites });
-  return parsed.success
-    ? { plan: parsed.data, issues: [] }
-    : {
-        issues: [
-          "Use a dated term label and keep the draft to at most twelve terms, twelve courses per term, and sixty explicit rules.",
-        ],
-      };
+    }
+    plan.terms.push({ label: term.label, courses });
+  }
+  return { plan, issues };
 }
 
-const statusText = {
-  met: "Matches entered rule",
-  planned: "Depends on earlier draft",
-  unmet: "Prerequisite not evidenced",
-  unknown: "Needs verification",
-  cycle: "Circular rule",
-  already_earned: "Already earned",
-} as const;
-
-const field = "field w-full text-xs";
-
-function RuleEvidence({ evidence }: { readonly evidence: DegreeRuleResult }) {
-  return (
-    <li className="my-1">
-      <strong>{evidence.label}:</strong> {evidence.detail}
-      {evidence.children && (
-        <ul className="ml-3 border-l border-line pl-2">
-          {evidence.children.map((child, i) => (
-            <RuleEvidence key={i} evidence={child} />
-          ))}
-        </ul>
-      )}
-    </li>
-  );
-}
-
-export function GraduationPlanner({
-  audit,
-  transcript,
-  currentTerm,
-}: {
-  audit: DegreeAuditSummary | undefined;
-  transcript: readonly TranscriptCourse[];
-  currentTerm: string;
+export function GraduationPlanner(props: {
+  readonly audit: DegreeAuditSummary | undefined;
+  readonly transcript: readonly TranscriptCourse[];
+  readonly currentTerm: string;
 }) {
-  const serial = useRef(2);
-  const [expanded, setExpanded] = useState(false);
+  const { audit, transcript, currentTerm } = props;
   const [terms, setTerms] = useState<DraftTerm[]>(() => [
-    { id: 1, label: nextLabel(currentTerm), courses: [] },
+    { id: ++lastId, label: nextTerm(currentTerm), courses: [] },
   ]);
-  const [selectedTerm, setSelectedTerm] = useState(1);
-  const gaps = useMemo(() => auditCreditGaps(audit), [audit]);
   const preview = useMemo(() => {
-    const { plan, issues } = draftToPlan(terms);
-    if (!plan) return { issues, terms: [] };
+    const { plan, issues } = toPlan(terms);
+    if (issues.length) return { issues, terms: [] };
     return checkGraduationPlan(plan, degreeFacts(transcript, audit), currentTerm);
   }, [terms, transcript, audit, currentTerm]);
-  const resultByTerm = new Map(
-    preview.terms.map((t) => [
-      t.label,
-      new Map(t.courses.map((c) => [plannerCourseCode(c.code), c])),
-    ]),
+  // Codes are unique across a checked plan: a duplicate is an issue and blanks every result.
+  const results = new Map(
+    preview.terms.flatMap((t) => t.courses.map((c) => [plannerCourseCode(c.code), c] as const)),
   );
-  const selectedDraft = terms.find((t) => t.id === selectedTerm) ?? terms[0];
-  function update(id: number, patch: Partial<DraftTerm>) {
-    setTerms((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
-  }
-  function patchCourse(termId: number, id: number, patch: Partial<DraftCourse>) {
-    setTerms((prev) =>
-      prev.map((t) =>
-        t.id === termId
-          ? { ...t, courses: t.courses.map((c) => (c.id === id ? { ...c, ...patch } : c)) }
-          : t,
-      ),
-    );
-  }
-  function addCourse(termId: number, code = "") {
-    const id = serial.current++;
-    setTerms((prev) =>
-      prev.map((t) =>
-        t.id === termId && t.courses.length < 12
-          ? {
-              ...t,
-              courses: [
-                ...t.courses,
-                { id, code, credits: "", rule: "unknown", needs: "", count: "1" },
-              ],
-            }
-          : t,
-      ),
-    );
-  }
+  const editTerm = (id: number, edit: (t: DraftTerm) => DraftTerm) =>
+    setTerms((prev) => prev.map((t) => (t.id === id ? edit(t) : t)));
+  const editCourse = (termId: number, id: number, patch: Partial<DraftCourse>) =>
+    editTerm(termId, (t) => ({
+      ...t,
+      courses: t.courses.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+    }));
+
   return (
-    <section
-      id="graduation-plan"
-      aria-labelledby="graduation-title"
-      className="card mb-6 overflow-hidden"
+    <Section
+      title="Graduation planner"
+      icon={<CalendarRange size={13} />}
+      aside={
+        <Button
+          size="xs"
+          variant="ghost"
+          disabled={terms.length >= MAX}
+          onClick={() =>
+            setTerms([
+              ...terms,
+              { id: ++lastId, label: nextTerm(terms.at(-1)?.label ?? currentTerm), courses: [] },
+            ])
+          }
+        >
+          <Plus /> Add term
+        </Button>
+      }
     >
-      <button
-        type="button"
-        aria-expanded={expanded}
-        aria-controls="graduation-planner-panel"
-        onClick={() => setExpanded(!expanded)}
-        className="flex w-full items-start gap-3 px-4 py-4 text-left hover:bg-hover"
-      >
-        <span className="mt-0.5 rounded-lg bg-brand-soft p-2 text-brand-ink">
-          <CalendarRange size={17} />
-        </span>
-        <span className="grow">
-          <span id="graduation-title" className="block text-sm font-semibold text-fg">
-            Graduation planner
-          </span>
-          <span className="mt-0.5 block text-xs text-fg-muted">
-            Map future terms, test prerequisites, and see gaps in your audit.
-          </span>
-        </span>
-        <ChevronDown className={expanded ? "mt-1 rotate-180" : "mt-1"} size={15} aria-hidden />
-      </button>
-      {expanded && (
-        <div id="graduation-planner-panel" className="space-y-4 border-t border-line px-4 py-4">
-          <p className="text-xs text-fg-muted">
-            This is a what-if draft, not registration or graduation clearance. Enter rules from your
-            academic calendar. Unknown rules never count as satisfied. This draft resets when you
-            leave Degree.
-          </p>
-          <details className="rounded-lg border border-line p-3">
-            <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium">
-              <ListChecks size={15} /> Open requirements &amp; credit gaps
-            </summary>
-            {gaps.length ? (
-              <>
-                <p className="mb-2 mt-2 text-xs text-fg-muted">
-                  From your last synced audit. Course codes here are possibilities, not confirmed
-                  electives or prerequisites.
-                </p>
-                <label className="mb-2 flex items-center gap-2 text-xs text-fg-muted">
-                  Add suggestions to
-                  <select
-                    value={selectedDraft?.id ?? ""}
-                    onChange={(e) => setSelectedTerm(Number(e.target.value))}
-                    className="field w-36 text-xs"
-                  >
-                    {terms.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.label || "Undated term"}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <ul className="divided">
-                  {gaps.map((r, i) => (
-                    <li key={i} className="py-2 text-xs">
-                      <div className="flex flex-wrap items-center justify-between gap-1">
-                        <span className="font-medium">{r.title}</span>
-                        <span className="text-fg-muted">
-                          {r.remainingCredits === null
-                            ? "Credit gap not published"
-                            : r.remainingCredits === 0
-                              ? "No numeric gap shown"
-                              : `${r.remainingCredits} credits left`}
-                        </span>
-                      </div>
-                      {r.portalSummary && <p className="mt-1 text-fg-muted">{r.portalSummary}</p>}
-                      {r.possibleCourses.length > 0 && (
-                        <div className="mt-2 flex flex-wrap gap-1">
-                          {r.possibleCourses.map((code) =>
-                            PlannerCourseCodeSchema.safeParse(code).success ? (
-                              <Button
-                                key={code}
-                                size="compact"
-                                variant="outline"
-                                disabled={
-                                  !selectedDraft ||
-                                  selectedDraft.courses.length >= 12 ||
-                                  terms.some((t) =>
-                                    t.courses.some(
-                                      (c) => plannerCourseCode(c.code) === plannerCourseCode(code),
-                                    ),
-                                  )
-                                }
-                                onClick={() => selectedDraft && addCourse(selectedDraft.id, code)}
-                                aria-label={`Draft ${code} in ${selectedDraft?.label ?? "term"}`}
-                              >
-                                <Plus size={12} /> {code}
-                              </Button>
-                            ) : (
-                              <span key={code} className="chip">
-                                {code}
-                              </span>
-                            ),
-                          )}
-                        </div>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : (
-              <p className="mt-2 text-xs text-fg-muted">
-                {audit
-                  ? "No open requirements were published in the synced audit."
-                  : "Sync a degree audit to see official credit gaps. You can still build a draft."}
-              </p>
-            )}
-          </details>
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold">Future terms</h2>
-            <Button
-              size="compact"
-              variant="outline"
-              disabled={terms.length >= 12}
-              onClick={() => {
-                const id = serial.current++;
-                const last = [...terms]
-                  .sort(
-                    (a, b) =>
-                      (plannerTerm(a.label)?.order ?? 0) - (plannerTerm(b.label)?.order ?? 0),
-                  )
-                  .at(-1);
-                setTerms([
-                  ...terms,
-                  { id, label: nextLabel(last?.label ?? currentTerm), courses: [] },
-                ]);
-                setSelectedTerm(id);
-              }}
-            >
-              <Plus size={13} /> Add term
-            </Button>
-          </div>
-          {preview.issues.length > 0 && (
-            <ul
-              aria-live="polite"
-              className="rounded-md border border-warn/40 bg-warn-soft p-2 text-xs text-warn"
-            >
-              {preview.issues.map((text, i) => (
-                <li key={i}>{text}</li>
-              ))}
-            </ul>
-          )}
-          <div className="space-y-3">
-            {terms.map((t) => {
-              const canonical = plannerTerm(t.label)?.label;
-              return (
-                <fieldset
-                  key={t.id}
-                  className="min-w-0 space-y-2 rounded-lg border border-line p-3"
+      <div className="space-y-3">
+        {preview.issues.length > 0 && (
+          <ul
+            aria-live="polite"
+            className="rounded-md bg-warn-soft px-3 py-2 text-[0.72rem] text-warn"
+          >
+            {preview.issues.map((text, i) => (
+              <li key={i}>{text}</li>
+            ))}
+          </ul>
+        )}
+        {terms.map((t) => (
+          <div key={t.id} className="card overflow-hidden">
+            <div className="flex items-center gap-2 border-b border-line px-3 py-2">
+              <input
+                className="field h-7 w-36 text-[0.72rem] font-semibold"
+                value={t.label}
+                maxLength={40}
+                placeholder="Fall 2027"
+                aria-label="Semester"
+                onChange={(e) => editTerm(t.id, (x) => ({ ...x, label: e.target.value }))}
+              />
+              <Button
+                size="xs"
+                variant="ghost"
+                className="ml-auto"
+                disabled={t.courses.length >= MAX}
+                onClick={() =>
+                  editTerm(t.id, (x) => ({
+                    ...x,
+                    courses: [
+                      ...x.courses,
+                      {
+                        id: ++lastId,
+                        code: "",
+                        credits: "",
+                        rule: "unknown",
+                        needs: "",
+                        count: "1",
+                      },
+                    ],
+                  }))
+                }
+              >
+                <Plus /> Add course
+              </Button>
+              {terms.length > 1 && (
+                <Button
+                  size="icon-xs"
+                  variant="ghost-destructive"
+                  aria-label={`Remove ${t.label || "term"}`}
+                  onClick={() => setTerms(terms.filter((x) => x.id !== t.id))}
                 >
-                  <legend className="px-1 text-xs font-semibold">
-                    {canonical ?? "Draft term"}
-                  </legend>
-                  <div className="flex flex-wrap items-end gap-2">
-                    <label className="min-w-24 grow text-xs text-fg-muted">
-                      Semester
+                  <X />
+                </Button>
+              )}
+            </div>
+            <ul className="divided">
+              {t.courses.map((c) => {
+                const result = results.get(plannerCourseCode(c.code));
+                const [status, tone] = result ? STATUS[result.state] : [];
+                return (
+                  <li key={c.id} className="px-3 py-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <input
-                        className={field}
-                        value={t.label}
-                        maxLength={40}
-                        onChange={(e) => update(t.id, { label: e.target.value })}
-                        placeholder="Fall 2027"
+                        className="field h-7 w-28 font-mono text-[0.72rem]"
+                        value={c.code}
+                        maxLength={20}
+                        placeholder="EXAM 101"
+                        aria-label="Course code"
+                        onChange={(e) => editCourse(t.id, c.id, { code: e.target.value })}
                       />
-                    </label>
-                    <Button
-                      size="compact"
-                      variant="outline"
-                      type="button"
-                      disabled={t.courses.length >= 12}
-                      onClick={() => addCourse(t.id)}
-                    >
-                      <Plus size={13} /> Add course
-                    </Button>
-                    {terms.length > 1 && (
+                      <input
+                        className="field nums h-7 w-16 text-right text-[0.72rem]"
+                        value={c.credits}
+                        inputMode="decimal"
+                        placeholder="Credits"
+                        aria-label={`Credits for ${c.code || "course"}`}
+                        onChange={(e) => editCourse(t.id, c.id, { credits: e.target.value })}
+                      />
+                      <Select
+                        label={`Prerequisite rule for ${c.code || "course"}`}
+                        value={c.rule}
+                        options={RULES}
+                        className="h-7 w-36 text-[0.72rem]"
+                        onChange={(rule) => editCourse(t.id, c.id, { rule })}
+                      />
+                      {(c.rule === "all" || c.rule === "choose") && (
+                        <input
+                          className="field h-7 min-w-40 flex-1 font-mono text-[0.72rem]"
+                          value={c.needs}
+                          maxLength={1000}
+                          placeholder="EXAM 101, EXAM 120"
+                          aria-label={`Prerequisites for ${c.code || "course"}, comma separated`}
+                          onChange={(e) => editCourse(t.id, c.id, { needs: e.target.value })}
+                        />
+                      )}
+                      {c.rule === "choose" && (
+                        <input
+                          className="field nums h-7 w-12 text-right text-[0.72rem]"
+                          value={c.count}
+                          inputMode="numeric"
+                          aria-label="How many are required"
+                          onChange={(e) => editCourse(t.id, c.id, { count: e.target.value })}
+                        />
+                      )}
                       <Button
-                        size="compact"
-                        variant="ghost"
-                        type="button"
-                        aria-label={`Remove ${t.label || "undated term"}`}
-                        onClick={() => setTerms(terms.filter((x) => x.id !== t.id))}
+                        size="icon-xs"
+                        variant="ghost-destructive"
+                        className="ml-auto"
+                        aria-label={`Remove ${c.code || "course"}`}
+                        onClick={() =>
+                          editTerm(t.id, (x) => ({
+                            ...x,
+                            courses: x.courses.filter((y) => y.id !== c.id),
+                          }))
+                        }
                       >
-                        <X size={14} />
+                        <X />
                       </Button>
+                    </div>
+                    {result && (
+                      <p className="mt-1 text-[0.7rem] text-fg-muted">
+                        <span className={cx("font-medium", tone)}>{status}:</span> {result.detail}
+                      </p>
                     )}
-                  </div>
-                  {!t.courses.length && (
-                    <p className="py-1 text-xs text-fg-muted">No courses drafted yet.</p>
-                  )}
-                  {t.courses.map((c, i) => {
-                    const result =
-                      canonical && resultByTerm.get(canonical)?.get(plannerCourseCode(c.code));
-                    return (
-                      <div key={c.id} className="rounded-md bg-surface-2 px-2 py-2">
-                        <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] items-end gap-2">
-                          <label className="text-xs text-fg-muted">
-                            Course code
-                            <input
-                              className={field}
-                              value={c.code}
-                              maxLength={32}
-                              placeholder="EXAM 101"
-                              onChange={(e) => patchCourse(t.id, c.id, { code: e.target.value })}
-                            />
-                          </label>
-                          <label className="text-xs text-fg-muted">
-                            Credits (optional)
-                            <input
-                              className={field}
-                              type="number"
-                              value={c.credits}
-                              min="0.001"
-                              max="20"
-                              step="any"
-                              onChange={(e) => patchCourse(t.id, c.id, { credits: e.target.value })}
-                            />
-                          </label>
-                          <Button
-                            variant="ghost"
-                            size="compact"
-                            type="button"
-                            aria-label={`Remove ${c.code || `course ${i + 1}`}`}
-                            onClick={() =>
-                              update(t.id, { courses: t.courses.filter((x) => x.id !== c.id) })
-                            }
-                          >
-                            <X size={14} />
-                          </Button>
-                        </div>
-                        <details className="mt-2 text-xs">
-                          <summary className="cursor-pointer text-fg-muted">
-                            Prerequisite rule ·{" "}
-                            {c.rule === "unknown" ? "not entered" : "entered by you"}
-                          </summary>
-                          <div className="mt-2 space-y-2">
-                            <label className="block text-fg-muted">
-                              Rule
-                              <select
-                                className={field}
-                                value={c.rule}
-                                onChange={(e) =>
-                                  patchCourse(t.id, c.id, {
-                                    rule: e.target.value as DraftCourse["rule"],
-                                  })
-                                }
-                              >
-                                <option value="unknown">Not known</option>
-                                <option value="none">Calendar lists none</option>
-                                <option value="all">All listed courses</option>
-                                <option value="choose">Choose N of listed courses</option>
-                              </select>
-                            </label>
-                            {(c.rule === "all" || c.rule === "choose") && (
-                              <label className="block text-fg-muted">
-                                Prerequisite course codes (comma separated)
-                                <input
-                                  className={field}
-                                  placeholder="EXAM 101, EXAM 120"
-                                  value={c.needs}
-                                  maxLength={1000}
-                                  onChange={(e) =>
-                                    patchCourse(t.id, c.id, { needs: e.target.value })
-                                  }
-                                />
-                              </label>
-                            )}
-                            {c.rule === "choose" && (
-                              <label className="block text-fg-muted">
-                                Number required
-                                <input
-                                  className={field}
-                                  type="number"
-                                  min="1"
-                                  max="40"
-                                  step="1"
-                                  value={c.count}
-                                  onChange={(e) =>
-                                    patchCourse(t.id, c.id, { count: e.target.value })
-                                  }
-                                />
-                              </label>
-                            )}
-                          </div>
-                        </details>
-                        {result && (
-                          <p aria-live="polite" className="mt-2 text-xs text-fg-muted">
-                            <strong className={result.state === "met" ? "text-ok" : "text-fg"}>
-                              {statusText[result.state]}:
-                            </strong>{" "}
-                            {result.detail}
-                          </p>
-                        )}
-                        {result && result.evidence?.children?.length ? (
-                          <details className="mt-1 text-xs text-fg-muted">
-                            <summary className="cursor-pointer">See the rule check</summary>
-                            <ul>
-                              <RuleEvidence evidence={result.evidence} />
-                            </ul>
-                          </details>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </fieldset>
-              );
-            })}
+                  </li>
+                );
+              })}
+            </ul>
           </div>
-        </div>
-      )}
-    </section>
+        ))}
+        <p className="text-[0.68rem] text-fg-subtle">
+          What-if only. Enter prerequisites from your academic calendar: unknown rules never count
+          as met, and a course only counts toward later terms. Nothing here is saved.
+        </p>
+      </div>
+    </Section>
   );
 }

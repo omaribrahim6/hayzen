@@ -115,10 +115,10 @@ describe("degree planning", () => {
         "unknown",
       );
   });
-  it("sorts terms deterministically, projects qualified earlier courses only, and never forecasts same-term completion", () => {
+  it("sorts terms, projects qualified earlier courses only, keeps unverified drafts unknown, and never forecasts same-term completion", () => {
     const plan: GraduationPlan = {
       terms: [
-        { label: "Fall 2027", courses: [{ code: "EXAM 300" }] },
+        { label: "Fall 2027", courses: [{ code: "EXAM 300" }, { code: "EXAM 350" }] },
         {
           label: "Winter 2027",
           courses: [{ code: "EXAM 100", credits: 0.5 }, { code: "EXAM 103" }, { code: "EXAM 150" }],
@@ -128,16 +128,18 @@ describe("degree planning", () => {
         { code: "EXAM100", rule: null },
         { code: "EXAM 103", rule: requires("EXAM100") },
         { code: "EXAM300", rule: requires("EXAM 100") },
+        { code: "EXAM 350", rule: requires("EXAM 150") },
       ],
     };
     const result = checkGraduationPlan(plan, degreeFacts([]), "Fall 2026");
     expect(result.issues).toEqual([]);
     expect(result.terms.map((t) => [t.label, t.courses.map((c) => c.state)])).toEqual([
       ["Winter 2027", ["met", "unmet", "unknown"]],
-      ["Fall 2027", ["planned"]],
+      ["Fall 2027", ["planned", "unknown"]],
     ]);
     expect(result.facts.projected.get("EXAM100")).toBe(0.5);
     expect(result.facts.projected.has("EXAM150")).toBe(false);
+    expect(result.facts.pending.has("EXAM150")).toBe(true);
   });
   it("detects circular dependencies across catalog entries, even if one is unscheduled", () => {
     const result = checkGraduationPlan(

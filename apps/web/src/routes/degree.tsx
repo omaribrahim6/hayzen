@@ -832,12 +832,6 @@ export default function DegreePage() {
       ) : (
         <ProfileCard />
       )}
-      <GraduationPlanner
-        key={semester.origin + ":" + semester.universityId}
-        audit={semester.degreeAudit}
-        transcript={semester.transcript}
-        currentTerm={semester.termLabel}
-      />
       <div className="grid gap-x-6 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0">
           <DegreeAudit />
@@ -849,6 +843,12 @@ export default function DegreePage() {
           </div>
         </div>
       </div>
+      <GraduationPlanner
+        key={`${semester.origin}:${semester.universityId}`}
+        audit={semester.degreeAudit}
+        transcript={semester.transcript}
+        currentTerm={semester.termLabel}
+      />
     </div>
   );
 }

@@ -91,9 +91,7 @@ Every grade and CGPA number is calculated deterministically by code, every citat
 
 ### Draft future semesters
 
-Open **Degree & Transcript → Graduation planner** to compare the open credit gaps shown by your synced audit and draft courses over multiple terms. “Credit gap not published” means the portal did not send both the required and earned amounts. Listed course codes are hints; the planner does not assume they are mandatory or that they satisfy an elective.
-
-For each drafted course, enter the exact prerequisite rule from your academic calendar, or leave it unknown. Hayzen checks earned transcript credits first, then earlier terms in your draft. A course in the same term does not qualify. A match that depends on an earlier draft assumes you pass that course. The preview does not account for unpublished restrictions, waivers, seat availability, or future GPA, and it does not change your enrollment. The draft resets when you leave Degree.
+**Degree & Transcript → Graduation planner** lets you draft courses over future terms. For each course, enter the prerequisite rule from your academic calendar, or leave it unknown. Hayzen checks your earned transcript credits, then courses drafted in earlier terms (assuming you pass them). A course in the same term does not count, and an unknown rule is never treated as met. The preview ignores restrictions, waivers, seats and future GPA, never changes your enrollment, and resets when you leave the page.
 
 ## 6. Make It Yours
 

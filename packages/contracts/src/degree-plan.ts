@@ -1,33 +1,24 @@
 import { z } from "zod";
+import { COURSE_CODE_PATTERN } from "./protocol.js";
 
-export const PlannerCourseCodeSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(32)
-  .regex(/^[A-Za-z]{2,8}[ -]?\d{2,6}[A-Za-z]{0,3}$/, "Enter one exact course code (e.g. EXAM 101)");
+const code = z.string().trim().regex(COURSE_CODE_PATTERN, "Enter one exact course code");
 const id = z
   .string()
   .min(1)
   .max(40)
   .regex(/^[A-Za-z0-9_-]+$/);
 const common = { id, label: z.string().trim().min(1).max(120).optional() };
-const minCredits = z.number().min(0.001).max(1_000);
-const refs = z.array(id).min(1).max(40);
+const credits = z.number().positive().max(1_000);
+const children = z.array(id).min(1).max(40);
 const DegreeRuleSchema = z.discriminatedUnion("kind", [
-  z.object({ ...common, kind: z.literal("course"), code: PlannerCourseCodeSchema }),
-  z.object({ ...common, kind: z.literal("all_of"), children: refs }),
-  z.object({
-    ...common,
-    kind: z.literal("n_of"),
-    children: refs,
-    count: z.number().int().min(1).max(40),
-  }),
+  z.object({ ...common, kind: z.literal("course"), code }),
+  z.object({ ...common, kind: z.literal("all_of"), children }),
+  z.object({ ...common, kind: z.literal("n_of"), children, count: z.number().int().min(1) }),
   z.object({
     ...common,
     kind: z.literal("credits"),
-    eligible: z.array(PlannerCourseCodeSchema).min(1).max(80),
-    minimum: minCredits,
+    eligible: z.array(code).min(1).max(80),
+    minimum: credits,
   }),
   z.object({
     ...common,
@@ -48,22 +39,11 @@ export const GraduationPlanSchema = z.object({
     .array(
       z.object({
         label: z.string().trim().min(1).max(40),
-        courses: z
-          .array(
-            z.object({ code: PlannerCourseCodeSchema, credits: minCredits.max(20).optional() }),
-          )
-          .max(12),
+        courses: z.array(z.object({ code, credits: credits.max(20).optional() })).max(12),
       }),
     )
     .max(12),
-  prerequisites: z
-    .array(
-      z.object({
-        code: PlannerCourseCodeSchema,
-        /** null = explicitly no prerequisites; no entry = not known. Only use verified catalog or user-entered rules. */
-        rule: DegreeRuleGraphSchema.nullable(),
-      }),
-    )
-    .max(60),
+  /** `rule: null` means the calendar lists no prerequisites; a course with no entry is unknown. */
+  prerequisites: z.array(z.object({ code, rule: DegreeRuleGraphSchema.nullable() })).max(60),
 });
 export type GraduationPlan = z.infer<typeof GraduationPlanSchema>;

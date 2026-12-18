@@ -966,7 +966,7 @@ const BASE_TOOLS = [
   defineTool({
     name: "prereq_chain_check",
     description:
-      "Evaluate prerequisite chains across future terms using the local transcript. Rules must be explicitly supplied by the student or an authoritative catalog. Never infer prerequisites from a flat course list. Mark unknown requirements as absent, not null (no prerequisites). This is a draft, not an enrollment check.",
+      "Check prerequisite chains across drafted future terms against the local transcript. Supply only rules from the student or the official calendar; never infer them from a flat course list. Omit a course's rule when unknown; `rule: null` means the calendar lists none. A draft, not an enrollment check.",
     readOnly: true,
     inputSchema: z.object({ plan: GraduationPlanSchema }),
     async execute({ plan }, store) {
