@@ -131,7 +131,7 @@ export function canvasNextPath(
   if (!header) return null;
   if (header.length > 12_000) bad("Canvas sent an oversized pagination header.");
   const matches = Array.from(
-    header.matchAll(/<([^>]*)>\s*;\s*rel\s*=\s*(?:"([^"]+)"|([^\s,;]+))/gi),
+    header.matchAll(/<([^<>]*)>\s*;\s*rel\s*=\s*(?:"([^"]+)"|([^\s,;]+))/gi),
   ).filter((m) => /(?:^|\s)next(?:\s|$)/i.test(m[2] ?? m[3] ?? ""));
   if (matches.length === 0) return null;
   if (matches.length !== 1) bad("Canvas returned conflicting pagination links.");
