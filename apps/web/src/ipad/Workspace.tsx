@@ -50,6 +50,7 @@ import { useSystemUndo } from "./systemUndo";
 import { DEFAULT_TOOL, type Tool } from "./InkSurface";
 import { PEN_COLORS, PEN_WIDTHS } from "./ink";
 import { isWritable, Library, needsDownload } from "./Library";
+import { AiMarginNotes } from "./AiMarginNotes";
 import { MaterialDocument, NotebookDocument, Notice, type WritingProps } from "./MaterialDocument";
 import { NoteSheet, type NoteDraft } from "./NoteSheet";
 import type { PageStackHandle } from "./PageStack";
@@ -535,6 +536,18 @@ export function Workspace({
     return <MaterialDocument key={m.id} material={m} fileUrl={fileUrl} {...writing} />;
   };
 
+  const renderMarginNotes = (side: Side) => {
+    const id = docs[side]?.id;
+    return id ? (
+      <AiMarginNotes
+        key={`${id}:${pages[side]}`}
+        materialId={id}
+        page={pages[side]}
+        annotations={annotations[side]}
+      />
+    ) : null;
+  };
+
   let body: ReactNode;
   if (split) {
     const rightCourse = courseOf(docs.left);
@@ -553,6 +566,7 @@ export function Workspace({
             focused={focus === "left"}
             onClose={() => closeSide("left")}
           />
+          {renderMarginNotes("left")}
           {docs.left ? (
             renderDoc("left")
           ) : (
@@ -581,6 +595,7 @@ export function Workspace({
             focused={focus === "right"}
             onClose={() => closeSide("right")}
           />
+          {renderMarginNotes("right")}
           {docs.right ? (
             renderDoc("right")
           ) : (
@@ -619,6 +634,7 @@ export function Workspace({
           focused
           onClose={() => show("left", null)}
         />
+        {renderMarginNotes("left")}
         {renderDoc("left")}
       </div>
     );
