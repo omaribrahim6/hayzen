@@ -13,12 +13,12 @@ const event = (...props: string[]) => ["BEGIN:VEVENT", ...props, "END:VEVENT"].j
 const basic = ["UID:synthetic-01", "DTSTART:20270111T143000Z", "SUMMARY:Systems seminar"];
 
 describe("Banner exported calendar preview", () => {
-  it("reads only selected calendar fields, including folded lines and escaped text", () => {
+  it("reads only selected fields, unfolding lines and stripping escapes and bidi marks", () => {
     const result = previewBannerScheduleExport(
       calendar(
         event(
           ...basic.slice(0, 2),
-          "SUMMARY:Systems seminar\\, with an intentionally",
+          "SUMMARY:Systems\u202E seminar\\, with an\\nintentionally",
           "  folded title",
           'LOCATION;ALTREP="https://external.invalid/location":Synthetic building\\; room 4',
           "DESCRIPTION:ignored description marker",
@@ -147,20 +147,6 @@ describe("Banner exported calendar preview", () => {
         TZ,
       ),
     ).toMatchObject({ status: "ok", skipped: 6, entries: [{ title: "Systems seminar" }] });
-  });
-
-  it("does not execute or render links and strips misleading control marks", () => {
-    const result = previewBannerScheduleExport(
-      calendar(
-        event(
-          ...basic.slice(0, 2),
-          "SUMMARY:Synthetic\u202E studio\\n lab",
-          "ATTACH:https://example.invalid/",
-        ),
-      ),
-      TZ,
-    );
-    expect(result).toMatchObject({ status: "ok", entries: [{ title: "Synthetic studio lab" }] });
   });
 
   it("rejects malformed, cancellation and oversized input", () => {

@@ -2203,7 +2203,6 @@ function UpdatesGroup() {
 }
 
 export default function SettingsPage() {
-  const { settings } = useHayzen();
   const hash = useRouterState({ select: (s) => s.location.hash });
   const [error, setError] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<string>(hash || "appearance");
@@ -2307,7 +2306,7 @@ export default function SettingsPage() {
 
       <SettingsSection id="data" title="Your data" note="Stored locally on this computer.">
         <DataGroup />
-        <CampusExportPreview timezone={settings?.timezone ?? "America/Toronto"} />
+        <CampusExportPreview />
       </SettingsSection>
 
       {HAS_UPDATER && (

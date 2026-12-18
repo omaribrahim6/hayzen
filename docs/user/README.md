@@ -38,12 +38,10 @@ Don't see your university yet? Anyone can add a school in under 40 lines — see
 
 ### Preview a Banner 9 or Degree Works export
 
-Open **Settings → Data → Preview campus exports**. Hayzen reads only what you choose. The preview does not save, sync or upload your data and closes without changing your timetable, transcript or degree plan.
+Open **Settings → Data → Preview campus exports**. The preview reads only what you choose, never saves, syncs or uploads it, and forgets it when you close the panel.
 
-- **Banner 9:** If your campus offers the email export under **View Registration Information**, save the `.ics` attachment and choose it in Hayzen. The preview shows readable event entries and locations; it does not expand all occurrences in a recurring series. It's a snapshot of the selected export, not a live calendar.
-- **Degree Works:** Open **Student View** and select **Print** or **Save as PDF**. Copy the labeled **Credits required** and **Credits applied** lines from one block, plus **Catalog year** if shown. Paste those lines (not your name or student number) into the preview. Applied totals can include courses in progress and are not a confirmation of eligibility to graduate.
-
-Available exports and worksheet layouts depend on the school. This does not connect to Banner or Degree Works. See the [Banner 9 schedule example from Oklahoma State’s registrar](https://registrar.okstate.edu/banner_students/banner_view_my_class_schedule_students) and [Degree Works worksheet guide from Western Washington’s registrar](https://registrar.wwu.edu/degree-works/understanding-the-worksheet).
+- **Banner 9:** If your school offers the email export under **View Registration Information**, choose its `.ics` attachment. Recurring classes are listed once, not expanded.
+- **Degree Works:** In **Student View**, choose **Print** and paste the **Credits required** and **Credits applied** lines from one block, plus **Catalog year** if shown. Applied credits can include classes in progress; this is not a graduation check.
 
 ### Browse an earlier semester
 

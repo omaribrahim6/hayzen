@@ -4,12 +4,15 @@ export const BANNER_EXPORT_MAX_BYTES = 512 * 1024;
 export const DEGREE_WORKS_EXCERPT_MAX_LENGTH = 4000;
 const MAX_CALENDAR_ENTRIES = 512;
 
-interface ScheduleDate {
-  readonly date: string;
-  readonly time?: string;
-  readonly timeZone?: string;
-  readonly instant?: string;
-}
+type ScheduleDate =
+  | { readonly date: string; readonly time?: undefined; readonly instant?: undefined }
+  | {
+      readonly date: string;
+      readonly time: string;
+      readonly timeZone: string;
+      readonly instant: string;
+    };
+const sortKey = (date: ScheduleDate) => date.instant ?? date.date;
 
 export interface BannerScheduleEntry {
   readonly title: string;
@@ -69,26 +72,18 @@ function calendarDate(
   const dateCheck = new Date(`${date}T00:00:00Z`);
   if (!Number.isFinite(dateCheck.valueOf()) || dateCheck.toISOString().slice(0, 10) !== date)
     return undefined;
-  const timeZoneParameter =
-    /(?:^|;)TZID=(?:"([A-Za-z0-9_+/-]{1,80})"|([A-Za-z0-9_+/-]{1,80}))(?=;|$)/i.exec(
-      property.parameters,
-    );
-  const hasTimezoneParameter = /(?:^|;)TZID=/i.test(property.parameters);
-  if ((hasTimezoneParameter && !timeZoneParameter) || (utc && hasTimezoneParameter))
+  const tzid = /(?:^|;)TZID=([^;]*)/i.exec(property.parameters)?.[1];
+  const zone = tzid === undefined ? undefined : /^("?)([\w+/-]{1,80})\1$/.exec(tzid)?.[2];
+  const valueType = /(?:^|;)VALUE=([^;]*)/i.exec(property.parameters)?.[1]?.toUpperCase();
+  if (tzid !== undefined && (!zone || utc)) return undefined;
+  if (valueType !== undefined && valueType !== "DATE" && valueType !== "DATE-TIME")
     return undefined;
-  const declaredValue = /(?:^|;)VALUE=(DATE(?:-TIME)?)(?=;|$)/i
-    .exec(property.parameters)?.[1]
-    ?.toUpperCase();
-  if (/(?:^|;)VALUE=/i.test(property.parameters) && !declaredValue) return undefined;
-  if (!hour) return hasTimezoneParameter || declaredValue === "DATE-TIME" ? undefined : { date };
-  if (declaredValue === "DATE" || Number(hour) > 23 || Number(minute) > 59 || Number(second) > 59)
+  if (!hour) return tzid !== undefined || valueType === "DATE-TIME" ? undefined : { date };
+  if (valueType === "DATE" || Number(hour) > 23 || Number(minute) > 59 || Number(second) > 59)
     return undefined;
   const time = `${hour}:${minute}`;
-  const timeZone = utc
-    ? "UTC"
-    : (timeZoneParameter?.[1] ?? timeZoneParameter?.[2] ?? floatingTimeZone);
+  const timeZone = utc ? "UTC" : (zone ?? floatingTimeZone);
   try {
-    if (!timeZone) return undefined;
     const canonicalZone = new Intl.DateTimeFormat("en-US", { timeZone }).resolvedOptions().timeZone;
     const value = utc
       ? Date.parse(`${date}T${time}:${second}Z`)
@@ -124,7 +119,6 @@ export function previewBannerScheduleExport(
   let event: Map<string, CalendarProperty> | undefined;
   let duplicateEventField = false;
   let root = false;
-  let closed = false;
   let cancelled = false;
   let version = false;
   let eventCount = 0;
@@ -152,7 +146,6 @@ export function previewBannerScheduleExport(
         continue;
       }
       if (stack.pop() !== section) return { status: "invalid_calendar" };
-      if (section === "VCALENDAR") closed = true;
       if (stack.length !== 1 || section !== "VEVENT" || !event) continue;
       const fields = event;
       event = undefined;
@@ -177,14 +170,12 @@ export function previewBannerScheduleExport(
         !uid ||
         uid.length > 1024 ||
         (fields.has("DTEND") &&
-          (!end ||
-            Boolean(end.instant) !== Boolean(start.instant) ||
-            (end.instant ?? end.date) <= (start.instant ?? start.date)))
+          (!end || !end.instant !== !start.instant || sortKey(end) <= sortKey(start)))
       ) {
         skipped += 1;
         continue;
       }
-      const key = JSON.stringify([uid, start.instant ?? start.date, exception?.value]);
+      const key = JSON.stringify([uid, sortKey(start), exception?.value]);
       if (seen.has(key)) {
         skipped += 1;
         continue;
@@ -206,32 +197,20 @@ export function previewBannerScheduleExport(
       if (/^METHOD:CANCEL$/i.test(line)) cancelled = true;
     }
     if (!event || stack.length !== 2) continue;
-    // Only the date fields use parameters. Preserve quoted ':' such as ALTREP values; never use them.
-    const name = /^[A-Z0-9-]{1,32}(?=[:;])/i.exec(line)?.[0]?.toUpperCase();
-    if (!name || !PREVIEW_FIELDS.has(name)) continue;
-    let quoted = false;
-    let separator = name.length;
-    for (; separator < Math.min(line.length, 512); separator += 1) {
-      const next = line[separator];
-      if (next === '"') quoted = !quoted;
-      if (next === ":" && !quoted) break;
-    }
-    if (separator >= Math.min(line.length, 512)) continue;
+    // Parameters may quote ':' (e.g. ALTREP URLs); the value starts at the first unquoted ':'.
+    const match = /^([A-Z0-9-]{1,32})(?=[;:])((?:[^:"]|"[^"]*")*):(.*)$/is.exec(line);
+    const name = match?.[1]?.toUpperCase();
+    if (!match || !name || !PREVIEW_FIELDS.has(name)) continue;
     if (event.has(name)) {
       if (name !== "RDATE" && name !== "LOCATION") duplicateEventField = true;
       continue;
     }
-    event.set(name, {
-      parameters: line.slice(name.length, separator),
-      value: line.slice(separator + 1),
-    });
+    event.set(name, { parameters: match[2] ?? "", value: match[3] ?? "" });
   }
-  if (!root || !closed || !version || stack.length || cancelled)
-    return { status: "invalid_calendar" };
+  if (!root || !version || stack.length || cancelled) return { status: "invalid_calendar" };
   entries.sort((a, b) => {
-    const aDate = a.start.instant ?? a.start.date;
-    const bDate = b.start.instant ?? b.start.date;
-    return aDate < bDate ? -1 : aDate > bDate ? 1 : 0;
+    const [x, y] = [sortKey(a.start), sortKey(b.start)];
+    return x < y ? -1 : x > y ? 1 : 0;
   });
   return { status: "ok", entries, skipped };
 }
@@ -264,7 +243,7 @@ export function previewDegreeWorksCredits(excerpt: string): DegreeWorksCreditPre
     if (figures.has(field)) return { status: "choose_one_block" };
     const end = labels[index + 1]?.index ?? prepared.length;
     const afterLabel = prepared.slice(match.index + match[0].length, end);
-    const value = /^[ \t]*(?:\r?\n[ \t]*)?(\S+)(?=[ \t]|\r?\n|$)/.exec(afterLabel)?.[1] ?? "";
+    const value = /^[ \t]*(?:\r?\n[ \t]*)?(\S+)/.exec(afterLabel)?.[1] ?? "";
     figures.set(field, value);
   }
   const toCredits = (value: string | undefined) =>
