@@ -20,6 +20,7 @@ import {
   MessageSquarePlus,
   Mic,
   Paperclip,
+  Play,
   Sparkles,
   StickyNote,
   Trash2,
@@ -383,20 +384,6 @@ function AnnotationCard({
         {ann.kind === "ink" && <span className="text-muted-foreground">· Ink</span>}
         {ann.kind === "note" && <span className="text-muted-foreground">· Margin note</span>}
         <span className="tabular-nums text-muted-foreground">· p.{ann.pageNumber}</span>
-        {audioCue !== undefined && onListen && (
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            aria-label={`Listen from ${formatAudioOffset(audioCue)}`}
-            className="shrink-0 font-mono tabular-nums text-primary"
-            onClick={(e) => {
-              e.stopPropagation();
-              onListen();
-            }}
-          >
-            {formatAudioOffset(audioCue)}
-          </Button>
-        )}
         <span className="ml-auto flex items-center gap-0.5 opacity-0 transition-opacity group-hover/ann:opacity-100 group-focus-within/ann:opacity-100 pointer-coarse:opacity-100">
           <Button
             size="icon-xs"
@@ -443,9 +430,27 @@ function AnnotationCard({
         <p className="mt-1 whitespace-pre-line text-muted-foreground">{ann.comment}</p>
       )}
       {ann.ocrText && !ann.comment && <p className="mt-1 text-muted-foreground">{ann.ocrText}</p>}
-      <p className="mt-1 text-[0.68rem] text-muted-foreground/70">
-        {relativeTime(ann.updatedAt, now)}
-      </p>
+      <div className="mt-1 flex items-center justify-between gap-1">
+        <p className="text-[0.68rem] text-muted-foreground/70">
+          {relativeTime(ann.updatedAt, now)}
+        </p>
+        {audioCue !== undefined && onListen && (
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            aria-label={`Listen from ${formatAudioOffset(audioCue)}`}
+            title={`Replay this part of the lecture from ${formatAudioOffset(audioCue)}`}
+            className="shrink-0 text-primary"
+            onClick={(e) => {
+              e.stopPropagation();
+              onListen();
+            }}
+          >
+            <Play className="size-3 fill-current" />
+            Replay <span className="font-mono tabular-nums">{formatAudioOffset(audioCue)}</span>
+          </Button>
+        )}
+      </div>
     </li>
   );
 }
