@@ -1,6 +1,10 @@
 import type { Assessment, AssessmentId, CourseId, SourceId } from "@hayzen/contracts";
 import { describe, expect, it } from "vitest";
-import { activityIdentity, mergeActivityDuplicates, type ActivityCandidate } from "./activity-dedup.js";
+import {
+  activityIdentity,
+  mergeActivityDuplicates,
+  type ActivityCandidate,
+} from "./activity-dedup.js";
 
 const due = (instant: string) => ({ instant, tz: "America/Toronto", dateOnly: false });
 
@@ -41,7 +45,9 @@ describe("activityIdentity", () => {
 
   it("keeps words that name a different piece of work", () => {
     expect(activityIdentity("Lab 1 Prelab")).not.toBe(activityIdentity("Lab 1 Report"));
-    expect(activityIdentity("Assignment 1 Part A")).not.toBe(activityIdentity("Assignment 1 Part B"));
+    expect(activityIdentity("Assignment 1 Part A")).not.toBe(
+      activityIdentity("Assignment 1 Part B"),
+    );
     expect(activityIdentity("Assignment 2")).not.toBe(activityIdentity("Assignment 1"));
     expect(activityIdentity("Quiz 1")).not.toBe(activityIdentity("Assignment 1 Quiz"));
     expect(activityIdentity("Quiz 1")).toBe("quiz 1");
@@ -109,16 +115,31 @@ describe("mergeActivityDuplicates", () => {
   it("attaches a grade-only gradebook entry to its dropbox when the names differ", () => {
     const { assessments } = mergeActivityDuplicates([
       candidate("dropbox", "drop", "Final Project - Upload here (PDF)", { title: "Final Project" }),
-      candidate("grade", "grade", "Final Project", { score: 72, state: "graded", weight: 20 }, ["41"]),
+      candidate("grade", "grade", "Final Project", { score: 72, state: "graded", weight: 20 }, [
+        "41",
+      ]),
     ]);
     expect(assessments).toHaveLength(1);
-    expect(assessments[0]).toMatchObject({ id: "asmt_drop", score: 72, state: "graded", weight: 20 });
+    expect(assessments[0]).toMatchObject({
+      id: "asmt_drop",
+      score: 72,
+      state: "graded",
+      weight: 20,
+    });
   });
 
   it("keeps items apart when each has its own gradebook entry", () => {
     const { assessments } = mergeActivityDuplicates([
-      candidate("dropbox", "drop", "Assignment 1 written", { due: due("2026-10-20T03:59:00.000Z") }, ["900"]),
-      candidate("quiz", "quiz", "Assignment 1 MC", { due: due("2026-10-20T03:59:00.000Z") }, ["901"]),
+      candidate(
+        "dropbox",
+        "drop",
+        "Assignment 1 written",
+        { due: due("2026-10-20T03:59:00.000Z") },
+        ["900"],
+      ),
+      candidate("quiz", "quiz", "Assignment 1 MC", { due: due("2026-10-20T03:59:00.000Z") }, [
+        "901",
+      ]),
     ]);
     expect(assessments).toHaveLength(2);
   });

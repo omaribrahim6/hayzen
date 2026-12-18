@@ -73,7 +73,8 @@ export async function stats(db = sql) {
   const [repeat] =
     await db`select count(*) as returning from (select id from active where day>=date_trunc('month',current_date)
     group by id having count(*)>1) t`;
-  const schools = await db`select school,count(*) as installs from campus where month=date_trunc('month',current_date) group by school order by installs desc`;
+  const schools =
+    await db`select school,count(*) as installs from campus where month=date_trunc('month',current_date) group by school order by installs desc`;
   const releases =
     await db`select platform,version,count(*) as installs from active where day=current_date group by platform,version`;
   const metrics = await db`select kind,dimensions,jsonb_object_agg(metric,n) as values from

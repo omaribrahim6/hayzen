@@ -24,8 +24,10 @@ export function resolveFirstRun(input: FirstRunInput): {
 } {
   // The offline preview has no server to connect or save to.
   if (input.mode === "offline") return { decision: "app", persistCompletion: false };
-  if (input.settings === null || input.semester === null) return { decision: "pending", persistCompletion: false };
-  if (input.settings.onboardingCompletedAt !== null) return { decision: "app", persistCompletion: false };
+  if (input.settings === null || input.semester === null)
+    return { decision: "pending", persistCompletion: false };
+  if (input.settings.onboardingCompletedAt !== null)
+    return { decision: "app", persistCompletion: false };
   if (!isFreshWorkspace(input.semester)) return { decision: "app", persistCompletion: true };
   return { decision: "welcome", persistCompletion: false };
 }
@@ -35,7 +37,9 @@ export function resolveFirstRun(input: FirstRunInput): {
  * That is not a completed setup. Keep returning students out of setup if there is
  * actual course data, a prior successful connection, or an established session state.
  */
-export function isFreshWorkspace(semester: Pick<SemesterView, "origin" | "courses" | "connections">): boolean {
+export function isFreshWorkspace(
+  semester: Pick<SemesterView, "origin" | "courses" | "connections">,
+): boolean {
   const established = semester.connections.some(
     (c) => c.state !== "disconnected" || c.lastSuccessAt !== undefined || c.courseCount > 0,
   );
@@ -44,7 +48,9 @@ export function isFreshWorkspace(semester: Pick<SemesterView, "origin" | "course
 }
 
 /** True once the student's own semester has data in it, which is what setup needs to finish. */
-export function hasOwnSemester(semester: Pick<SemesterView, "origin" | "courses" | "connections">): boolean {
+export function hasOwnSemester(
+  semester: Pick<SemesterView, "origin" | "courses" | "connections">,
+): boolean {
   if (semester.origin !== "real") return false;
   return semester.courses.length > 0 || semester.connections.some((c) => c.state === "connected");
 }
@@ -55,13 +61,20 @@ interface Size {
 }
 
 /** Place the coach card beside, below or above its target. Fall back to a readable centered card. */
-export function tourPosition(target: (Size & { left: number; top: number }) | null, card: Size, viewport: Size) {
+export function tourPosition(
+  target: (Size & { left: number; top: number }) | null,
+  card: Size,
+  viewport: Size,
+) {
   const margin = 16;
   const maxLeft = viewport.width - card.width - margin;
   const maxTop = viewport.height - card.height - margin;
   const clamp = (n: number, max: number) => Math.max(margin, Math.min(n, max));
   const centered = {
-    panel: { left: clamp((viewport.width - card.width) / 2, maxLeft), top: clamp((viewport.height - card.height) / 2, maxTop) },
+    panel: {
+      left: clamp((viewport.width - card.width) / 2, maxLeft),
+      top: clamp((viewport.height - card.height) / 2, maxTop),
+    },
     focus: null,
   };
   if (!target) return centered;
@@ -75,7 +88,8 @@ export function tourPosition(target: (Size & { left: number; top: number }) | nu
   const x = clamp(left + (width - card.width) / 2, maxLeft);
   if (left < margin * 2 && side.left <= maxLeft) return { focus, panel: side };
   if (bottom + margin <= maxTop) return { focus, panel: { left: x, top: bottom + margin } };
-  if (top - margin - card.height >= margin) return { focus, panel: { left: x, top: top - margin - card.height } };
+  if (top - margin - card.height >= margin)
+    return { focus, panel: { left: x, top: top - margin - card.height } };
   if (side.left <= maxLeft) return { focus, panel: side };
   return centered;
 }

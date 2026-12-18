@@ -1,6 +1,7 @@
 import { build } from "esbuild";
-import { rmSync } from "node:fs";
+import { cpSync, mkdirSync, rmSync } from "node:fs";
 import { resolve, dirname } from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -11,6 +12,21 @@ const serverAiEntry = resolve(desktopDir, "../server/src/ai/index.ts");
 const updaterEntry = resolve(desktopDir, "src/updates/engine.ts");
 
 rmSync(outDir, { recursive: true, force: true });
+
+// PDF.js is used for text only, in a bounded worker, never parsed at desktop startup.
+const pdfRoot = dirname(
+  createRequire(resolve(desktopDir, "../server/package.json")).resolve("pdfjs-dist/package.json"),
+);
+const pdfRuntime = resolve(outDir, "pdf-runtime");
+mkdirSync(pdfRuntime, { recursive: true });
+cpSync(
+  resolve(desktopDir, "../server/src/materials/pdf-runtime/extract.mjs"),
+  resolve(pdfRuntime, "extract.mjs"),
+);
+for (const file of ["pdf.min.mjs", "pdf.worker.min.mjs"])
+  cpSync(resolve(pdfRoot, "legacy/build", file), resolve(pdfRuntime, file));
+for (const file of ["cmaps", "standard_fonts", "LICENSE"])
+  cpSync(resolve(pdfRoot, file), resolve(pdfRuntime, file), { recursive: true });
 
 const external = ["electron", "node:sqlite", "bufferutil", "utf-8-validate"];
 
@@ -43,7 +59,9 @@ const workerOnlySqlitePlugin = {
   name: "hayzen-worker-only-sqlite",
   setup(b) {
     b.onResolve({ filter: /^\.\.\/db\/sqlite-engine\.js$/ }, (args) =>
-      args.importer.includes("sqlite-store") ? { path: "hayzen-sqlite-stub", namespace: "hayzen-stub" } : undefined,
+      args.importer.includes("sqlite-store")
+        ? { path: "hayzen-sqlite-stub", namespace: "hayzen-stub" }
+        : undefined,
     );
     b.onLoad({ filter: /.*/, namespace: "hayzen-stub" }, () => ({
       contents: `export class SqliteEngine { constructor() { throw new Error("SQLite must run in sqlite-worker.cjs in desktop builds."); } }`,
@@ -105,7 +123,15 @@ await Promise.all([
     sourcemap: true,
     minify: true,
     external,
-    plugins: [lazyAiExternalPlugin, lazyUpdaterExternalPlugin, workerOnlySqlitePlugin, sharedZodExternalPlugin, englishOnlyZodLocalesPlugin],
+    plugins: [
+      lazyAiExternalPlugin,
+      lazyUpdaterExternalPlugin,
+      workerOnlySqlitePlugin,
+      sharedZodExternalPlugin,
+      englishOnlyZodLocalesPlugin,
+    ],
+    // Give the Node ESM worker URL its corresponding bundled CJS directory.
+    define: { "import.meta.dirname": "__dirname" },
     entryPoints: [resolve(desktopDir, "src/main.ts")],
     outfile: resolve(outDir, "main.cjs"),
   }),
@@ -157,4 +183,6 @@ await Promise.all([
   }),
 ]);
 
-console.log("Built apps/desktop/dist-electron/{main,preload,sqlite-worker,ai-service,updater,zod}.cjs");
+console.log(
+  "Built apps/desktop/dist-electron/{main,preload,sqlite-worker,ai-service,updater,zod}.cjs",
+);

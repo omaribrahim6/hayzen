@@ -4,22 +4,23 @@ Hayzen is **model-agnostic**: students can switch freely between local CLI subsc
 
 ## Provider Layer (`apps/server/src/ai/`)
 
-| Provider ID | Mechanism | Key Required | Notes |
-| --- | --- | --- | --- |
-| `claude_cli` | Spawns local `claude` CLI (`stream-json`) | No | Uses student's existing Claude Code subscription; strips `CLAUDECODE` and `ELECTRON_RUN_AS_NODE`. |
-| `agy_cli` | Spawns local `agy` CLI (`--output-format text --print <prompt>`) | No | Uses student's existing Antigravity / Google subscription. |
-| `codex_cli` | Spawns local `codex exec --json -` | No | Uses student's existing Codex / ChatGPT CLI login. |
-| `chatgpt_oauth` | OpenAI dynamic-client OAuth (`PKCE S256` + loopback callback) | No | Access/refresh tokens encrypted in `SecretStore`. |
-| `ollama` | Local OpenAI-compatible HTTP (`127.0.0.1:11434/v1`) | No | 100% offline local inference. |
-| `openai_compat` | OpenAI / OpenRouter / Groq / LM Studio | Yes | Stored encrypted in `SecretStore`. |
-| `anthropic` | Anthropic API (`@ai-sdk/anthropic`) | Yes | Lazy-imported on first invocation. |
-| `gemini` | Google AI Studio (`@ai-sdk/google`) | Yes | Lazy-imported on first invocation. |
+| Provider ID     | Mechanism                                                        | Key Required | Notes                                                                                             |
+| --------------- | ---------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------- |
+| `claude_cli`    | Spawns local `claude` CLI (`stream-json`)                        | No           | Uses student's existing Claude Code subscription; strips `CLAUDECODE` and `ELECTRON_RUN_AS_NODE`. |
+| `agy_cli`       | Spawns local `agy` CLI (`--output-format text --print <prompt>`) | No           | Uses student's existing Antigravity / Google subscription.                                        |
+| `codex_cli`     | Spawns local `codex exec --json -`                               | No           | Uses student's existing Codex / ChatGPT CLI login.                                                |
+| `chatgpt_oauth` | OpenAI dynamic-client OAuth (`PKCE S256` + loopback callback)    | No           | Access/refresh tokens encrypted in `SecretStore`.                                                 |
+| `ollama`        | Local OpenAI-compatible HTTP (`127.0.0.1:11434/v1`)              | No           | 100% offline local inference.                                                                     |
+| `openai_compat` | OpenAI / OpenRouter / Groq / LM Studio                           | Yes          | Stored encrypted in `SecretStore`.                                                                |
+| `anthropic`     | Anthropic API (`@ai-sdk/anthropic`)                              | Yes          | Lazy-imported on first invocation.                                                                |
+| `gemini`        | Google AI Studio (`@ai-sdk/google`)                              | Yes          | Lazy-imported on first invocation.                                                                |
 
 ## Shared 13-Tool Registry (`apps/server/src/tools/registry.ts`)
 
 Both **Ask Hayzen** (`chat.send`) and the opt-in **local MCP server** (`/mcp`) share one tool catalog (`HAYZEN_TOOLS`). Read-only tools are exposed to MCP; `propose_change` (`readOnly: false`) is available only inside Hayzen chat and creates a pending Inbox `Change` rather than mutating directly.
 
 Key tools:
+
 - **Daily & Search:** `get_today`, `search_semester`, `get_course`, `get_assessment`, `get_source`
 - **Timetable & Study Planning:** `get_class_schedule`, `find_study_slots`
 - **Exams, Transcript & Degree Progress:** `get_exam_schedule` (includes tight/back-to-back crunch detection), `get_transcript_and_cgpa`, `get_degree_audit`

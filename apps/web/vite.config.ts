@@ -57,8 +57,10 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (!id.includes("node_modules")) return undefined;
-          if (/[\/]node_modules[\/](react|react-dom|scheduler)[\/]/.test(id)) return "react";
+          if (/\/node_modules\/(react|react-dom|scheduler)\//.test(id)) return "react";
           if (id.includes("@tanstack")) return "router";
+          if (id.includes("lucide-react")) return "icons";
+          if (id.includes("@base-ui")) return "ui-primitives";
           return undefined;
         },
       },

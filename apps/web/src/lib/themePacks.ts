@@ -1,6 +1,15 @@
 import type { AppSettings, AppSettingsPatch, ThemeId, ThemePack } from "@hayzen/contracts";
-import { THEME_PACK_FILE_SUFFIX, THEME_PACK_MAX_FILE_CHARS, THEME_PACK_MAX_INSTALLED } from "@hayzen/contracts/protocol";
-import { parseThemePackJson, serializeThemePack, validateThemePack, type ThemePackResult } from "@hayzen/core";
+import {
+  THEME_PACK_FILE_SUFFIX,
+  THEME_PACK_MAX_FILE_CHARS,
+  THEME_PACK_MAX_INSTALLED,
+} from "@hayzen/contracts/protocol";
+import {
+  parseThemePackJson,
+  serializeThemePack,
+  validateThemePack,
+  type ThemePackResult,
+} from "@hayzen/core";
 
 export {
   activeThemePack,
@@ -13,7 +22,10 @@ export {
 } from "./themeRuntime";
 
 // ── Gallery (bundled, read offline; kept out of main boot chunk via themeRuntime.ts) ──
-const BUNDLED = import.meta.glob<unknown>("../../../site/public/themes/*.hayzen-theme.json", { eager: true, import: "default" });
+const BUNDLED = import.meta.glob<unknown>("../../../site/public/themes/*.hayzen-theme.json", {
+  eager: true,
+  import: "default",
+});
 
 let galleryCache: ReadonlyArray<ThemePack> | null = null;
 
@@ -40,14 +52,24 @@ export interface GalleryEntry {
 type ThemeSettings = Pick<AppSettings, "installedThemes" | "themePackId">;
 
 /** Gallery themes first, then imported ones, each marked installed / active. */
-export function galleryEntries(settings: ThemeSettings | null | undefined, gallery: ReadonlyArray<ThemePack> = galleryThemes()): ReadonlyArray<GalleryEntry> {
+export function galleryEntries(
+  settings: ThemeSettings | null | undefined,
+  gallery: ReadonlyArray<ThemePack> = galleryThemes(),
+): ReadonlyArray<GalleryEntry> {
   const installed = settings?.installedThemes ?? [];
   const activeId = settings?.themePackId ?? null;
   const galleryIds = new Set(gallery.map((p) => p.id));
   const byId = new Map(installed.map((p) => [p.id, p]));
   return [
-    ...gallery.map((p) => ({ pack: byId.get(p.id) ?? p, installed: byId.has(p.id), active: activeId === p.id && byId.has(p.id), imported: false })),
-    ...installed.filter((p) => !galleryIds.has(p.id)).map((p) => ({ pack: p, installed: true, active: activeId === p.id, imported: true })),
+    ...gallery.map((p) => ({
+      pack: byId.get(p.id) ?? p,
+      installed: byId.has(p.id),
+      active: activeId === p.id && byId.has(p.id),
+      imported: false,
+    })),
+    ...installed
+      .filter((p) => !galleryIds.has(p.id))
+      .map((p) => ({ pack: p, installed: true, active: activeId === p.id, imported: true })),
   ];
 }
 
@@ -62,8 +84,11 @@ export function installThemePatch(settings: ThemeSettings, pack: ThemePack): App
   const res = validateThemePack(pack);
   if (!res.ok) throw new Error(res.errors[0] ?? "This theme can't be used");
   const exists = settings.installedThemes.some((p) => p.id === res.pack.id);
-  if (!exists && settings.installedThemes.length >= THEME_PACK_MAX_INSTALLED) throw new ThemeLimitError();
-  const installedThemes = exists ? settings.installedThemes.map((p) => (p.id === res.pack.id ? res.pack : p)) : [...settings.installedThemes, res.pack];
+  if (!exists && settings.installedThemes.length >= THEME_PACK_MAX_INSTALLED)
+    throw new ThemeLimitError();
+  const installedThemes = exists
+    ? settings.installedThemes.map((p) => (p.id === res.pack.id ? res.pack : p))
+    : [...settings.installedThemes, res.pack];
   return { installedThemes, themePackId: res.pack.id };
 }
 
@@ -89,9 +114,14 @@ export function themeFileName(pack: Pick<ThemePack, "id">): string {
 }
 
 /** Reads a dropped or picked file. The size cap is checked before the text is read. */
-export async function readThemeFile(file: Blob & { readonly name?: string }): Promise<ThemePackResult> {
+export async function readThemeFile(
+  file: Blob & { readonly name?: string },
+): Promise<ThemePackResult> {
   if (file.size > THEME_PACK_MAX_FILE_CHARS * 4) {
-    return { ok: false, errors: [`Theme files are at most ${Math.round(THEME_PACK_MAX_FILE_CHARS / 1024)} KB`] };
+    return {
+      ok: false,
+      errors: [`Theme files are at most ${Math.round(THEME_PACK_MAX_FILE_CHARS / 1024)} KB`],
+    };
   }
   return parseThemePackJson(await file.text());
 }

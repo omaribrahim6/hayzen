@@ -13,8 +13,17 @@ import {
   KeyedLock,
   sisEntryUrl,
 } from "@hayzen/core";
-import type { BrightspaceBridge, BrightspaceFetchResult, PortalFetchOptions, PortalFetchResult } from "@hayzen/server";
-import { pickSessionCookies, toCookieSetDetails, type SessionCookieVault } from "./session-cookie-vault.js";
+import type {
+  BrightspaceBridge,
+  BrightspaceFetchResult,
+  PortalFetchOptions,
+  PortalFetchResult,
+} from "@hayzen/server";
+import {
+  pickSessionCookies,
+  toCookieSetDetails,
+  type SessionCookieVault,
+} from "./session-cookie-vault.js";
 
 const PARTITION_PREFIX = "persist:hayzen-brightspace-";
 
@@ -25,7 +34,10 @@ const GREASE_VERSIONS = ["8", "99", "24"];
  * Low-entropy Sec-CH-UA client hints matching Chromium (adapted from t3code BrowserSession.ts:74-93).
  * Ensures Microsoft Entra / Duo / Brightspace SSO never sees an Electron UA mismatch.
  */
-function lowEntropyClientHints(chromeVersion: string, platform: NodeJS.Platform): Record<string, string> {
+function lowEntropyClientHints(
+  chromeVersion: string,
+  platform: NodeJS.Platform,
+): Record<string, string> {
   const major = Number.parseInt(chromeVersion, 10) || 136;
   const grease = `"Not${GREASE_CHARS[major % 11]}A${GREASE_CHARS[(major + 1) % 11]}Brand";v="${GREASE_VERSIONS[major % 3]}"`;
   const chromium = `"Chromium";v="${major}"`;
@@ -76,7 +88,8 @@ export function signInWindowTitle(baseTitle: string, pageUrl: string): string {
   try {
     const url = new URL(pageUrl);
     if (url.protocol === "https:" && url.hostname) return `${url.hostname} · ${baseTitle}`;
-    if (url.protocol === "http:" && url.hostname) return `Not secure: ${url.hostname} · ${baseTitle}`;
+    if (url.protocol === "http:" && url.hostname)
+      return `Not secure: ${url.hostname} · ${baseTitle}`;
   } catch {
     // Not a web page (blank, data: error page): the plain title is right.
   }
@@ -216,7 +229,8 @@ export function createElectronBrightspaceBridge(
   const slotLocks = new KeyedLock();
   let activeSignInWindow: BrowserWindow | null = null;
 
-  const partitionOf = (universityId: UniversityId) => `${PARTITION_PREFIX}${getUniversity(universityId).id}`;
+  const partitionOf = (universityId: UniversityId) =>
+    `${PARTITION_PREFIX}${getUniversity(universityId).id}`;
 
   const getPersistentSession = (universityId: UniversityId): Session => {
     const safeUniId = getUniversity(universityId).id;
@@ -258,12 +272,18 @@ export function createElectronBrightspaceBridge(
     return bsSession;
   };
 
-  const restoreSessionCookies = async (bsSession: Session, partition: string, key: string): Promise<void> => {
+  const restoreSessionCookies = async (
+    bsSession: Session,
+    partition: string,
+    key: string,
+  ): Promise<void> => {
     if (!cookieVault) return;
     const vault = cookieVault;
     try {
       const saved = vault.load(key);
-      await Promise.all(saved.map((c) => bsSession.cookies.set(toCookieSetDetails(c)).catch(() => undefined)));
+      await Promise.all(
+        saved.map((c) => bsSession.cookies.set(toCookieSetDetails(c)).catch(() => undefined)),
+      );
     } catch {
       // A broken snapshot only means signing in again.
     }
@@ -316,9 +336,14 @@ export function createElectronBrightspaceBridge(
   };
 
   const brightspaceSlotKey = (universityId: UniversityId) => `brightspace:${universityId}`;
-  const portalSlotKey = (universityId: UniversityId, origin: string) => `portal:${universityId}:${origin}`;
+  const portalSlotKey = (universityId: UniversityId, origin: string) =>
+    `portal:${universityId}:${origin}`;
 
-  const getOrCreateSlot = (key: string, universityId: UniversityId, origin: string): OriginWindowSlot => {
+  const getOrCreateSlot = (
+    key: string,
+    universityId: UniversityId,
+    origin: string,
+  ): OriginWindowSlot => {
     let slot = windowSlots.get(key);
     if (!slot) {
       slot = {
@@ -347,7 +372,7 @@ export function createElectronBrightspaceBridge(
   };
 
   const destroyAllSyncWindows = (onlyUniversityId?: UniversityId) => {
-    for (const [key, slot] of [...windowSlots.entries()]) {
+    for (const [key, slot] of Array.from(windowSlots.entries())) {
       if (onlyUniversityId && slot.universityId !== onlyUniversityId) continue;
       destroySlot(slot);
       windowSlots.delete(key);
@@ -540,7 +565,10 @@ export function createElectronBrightspaceBridge(
       readonly signal?: AbortSignal | undefined;
       readonly timeoutMs?: number | undefined;
     },
-  ): Promise<{ readonly outcome: "landed" | "needs_reauth" | "load_error" | "cancelled"; readonly landedUrl: string }> => {
+  ): Promise<{
+    readonly outcome: "landed" | "needs_reauth" | "load_error" | "cancelled";
+    readonly landedUrl: string;
+  }> => {
     return new Promise((resolve) => {
       let settled = false;
       let ssoButtonClicked = false;
@@ -555,7 +583,10 @@ export function createElectronBrightspaceBridge(
         }
       };
 
-      const finish = (outcome: "landed" | "needs_reauth" | "load_error" | "cancelled", landedUrl?: string) => {
+      const finish = (
+        outcome: "landed" | "needs_reauth" | "load_error" | "cancelled",
+        landedUrl?: string,
+      ) => {
         if (settled) return;
         settled = true;
         clearPendingTimer();
@@ -579,7 +610,12 @@ export function createElectronBrightspaceBridge(
       const onClosed = () => finish("cancelled", "");
       const onGone = () => finish("load_error", "");
 
-      const onStartNav = (_evt: Electron.Event, url: string, _isInPlace: boolean, isMainFrame: boolean) => {
+      const onStartNav = (
+        _evt: Electron.Event,
+        url: string,
+        _isInPlace: boolean,
+        isMainFrame: boolean,
+      ) => {
         if (!isMainFrame || settled) return;
         clearPendingTimer();
         // Never follow Banner's p_idm_logout / wsignout1.0 global sign-out bounce!
@@ -590,13 +626,23 @@ export function createElectronBrightspaceBridge(
       };
 
       // Main-frame navigations and redirects only; a logout target is refused here, before its request goes out.
-      const onWillNav = (evt: Electron.Event, url: string, _isInPlace?: boolean, isMainFrame = true) => {
+      const onWillNav = (
+        evt: Electron.Event,
+        url: string,
+        _isInPlace?: boolean,
+        isMainFrame = true,
+      ) => {
         if (!isMainFrame || settled || !isSsoLogoutUrl(url)) return;
         evt.preventDefault();
         finish("needs_reauth", url);
       };
 
-      const onRedirectNav = (_evt: Electron.Event, url: string, _isInPlace: boolean, isMainFrame: boolean) => {
+      const onRedirectNav = (
+        _evt: Electron.Event,
+        url: string,
+        _isInPlace: boolean,
+        isMainFrame: boolean,
+      ) => {
         if (!isMainFrame || settled) return;
         clearPendingTimer();
         if (isSsoLogoutUrl(url)) {
@@ -956,16 +1002,28 @@ export function createElectronBrightspaceBridge(
       if (signal?.aborted) {
         return { res: { status: 0, data: null, isJson: false, redirectedToSso: false }, win: null };
       }
-      const { win, redirectedToSso } = await acquireBrightspaceWindow(universityId, forceRecreate, failedWin, signal);
+      const { win, redirectedToSso } = await acquireBrightspaceWindow(
+        universityId,
+        forceRecreate,
+        failedWin,
+        signal,
+      );
       if (redirectedToSso) {
-        return { res: { status: 401, data: null, isJson: false, redirectedToSso: true }, win: null };
+        return {
+          res: { status: 401, data: null, isJson: false, redirectedToSso: true },
+          win: null,
+        };
       }
       if (!win || win.isDestroyed()) {
         return { res: { status: 0, data: null, isJson: false, redirectedToSso: false }, win: null };
       }
 
       const uni = getUniversity(universityId);
-      const slot = getOrCreateSlot(brightspaceSlotKey(universityId), universityId, uni.brightspaceOrigin);
+      const slot = getOrCreateSlot(
+        brightspaceSlotKey(universityId),
+        universityId,
+        uni.brightspaceOrigin,
+      );
       slot.inFlight += 1;
       clearTimeout(slot.idleTimer);
       slot.idleTimer = undefined;
@@ -1105,7 +1163,8 @@ export function createElectronBrightspaceBridge(
       // The page's own <title> is ignored: it is the one thing a look-alike page fully controls.
       const showSiteInTitle = (target: BrowserWindow) => {
         const refresh = () => {
-          if (!target.isDestroyed()) target.setTitle(signInWindowTitle(windowTitle, target.webContents.getURL()));
+          if (!target.isDestroyed())
+            target.setTitle(signInWindowTitle(windowTitle, target.webContents.getURL()));
         };
         target.on("page-title-updated", (evt) => {
           evt.preventDefault();
@@ -1115,7 +1174,9 @@ export function createElectronBrightspaceBridge(
         refresh();
       };
       // Allow Duo / Microsoft Entra / SSO popups in the same isolated persistent session.
-      const ssoPopupPolicy = ({ url }: Electron.HandlerDetails): Electron.WindowOpenHandlerResponse => {
+      const ssoPopupPolicy = ({
+        url,
+      }: Electron.HandlerDetails): Electron.WindowOpenHandlerResponse => {
         if (url === "about:blank" || /^https:\/\//i.test(url)) {
           return {
             action: "allow",
@@ -1198,18 +1259,25 @@ export function createElectronBrightspaceBridge(
             // PeopleSoft can serve its sign-in or timeout page from a component URL, and its markers
             // sit well past the page head, so read as much of the page as the expired check scans.
             const isPeopleSoft =
-              targetPlatform === "banner_sis" ? uni.sis?.driver === "peoplesoft_cs" : uni.audit?.driver === "peoplesoft_cs";
+              targetPlatform === "banner_sis"
+                ? uni.sis?.driver === "peoplesoft_cs"
+                : uni.audit?.driver === "peoplesoft_cs";
             // PeopleSoft markers sit deep in the body, so reading at commit would see a partial page;
             // did-finish-load follows. Banner keeps its original commit-time check: its expired test
             // reads a short logout stub, which a fully loaded Banner menu could resemble.
             if (isPeopleSoft && trigger === "commit") return;
             const length = isPeopleSoft ? 40_000 : 2_000;
             const snippet: unknown = await win.webContents
-              .executeJavaScript(`(document.documentElement?.innerHTML || "").slice(0, ${length})`, true)
+              .executeJavaScript(
+                `(document.documentElement?.innerHTML || "").slice(0, ${length})`,
+                true,
+              )
               .catch(() => (isPeopleSoft ? null : ""));
             if (typeof snippet !== "string" || (isPeopleSoft && snippet.length === 0)) return;
             const expired = isPeopleSoft ? isPeopleSoftSessionExpired : isBannerSessionExpired;
-            const samlHop = isPeopleSoft && /name\s*=\s*["']?(?:SAMLRequest|SAMLResponse|wresult)\b/i.test(snippet);
+            const samlHop =
+              isPeopleSoft &&
+              /name\s*=\s*["']?(?:SAMLRequest|SAMLResponse|wresult)\b/i.test(snippet);
             if (!expired(snippet) && !samlHop) {
               void finish();
             }
@@ -1240,11 +1308,18 @@ export function createElectronBrightspaceBridge(
       win.webContents.on("did-stop-loading", () => {
         if (!win.isDestroyed()) void checkLanded(win.webContents.getURL());
       });
-      win.webContents.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
-        // -3 is ERR_ABORTED, which Chromium emits normally during redirects.
-        if (!isMainFrame || errorCode === -3 || validatedURL.startsWith("data:")) return;
-        showErrorPage(`${errorDescription || "Load failed"} (${errorCode})`, validatedURL, errorCode);
-      });
+      win.webContents.on(
+        "did-fail-load",
+        (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+          // -3 is ERR_ABORTED, which Chromium emits normally during redirects.
+          if (!isMainFrame || errorCode === -3 || validatedURL.startsWith("data:")) return;
+          showErrorPage(
+            `${errorDescription || "Load failed"} (${errorCode})`,
+            validatedURL,
+            errorCode,
+          );
+        },
+      );
       win.webContents.on("render-process-gone", (_event, details) => {
         showErrorPage(`Browser renderer stopped unexpectedly (${details.reason}).`, startUrl);
       });
@@ -1342,7 +1417,11 @@ export function createElectronBrightspaceBridge(
     failedWin?: BrowserWindow,
     signal?: AbortSignal,
   ): Promise<AcquireWindowResult> => {
-    const slot = getOrCreateSlot(portalSlotKey(universityId, opts.expectedOrigin), universityId, opts.expectedOrigin);
+    const slot = getOrCreateSlot(
+      portalSlotKey(universityId, opts.expectedOrigin),
+      universityId,
+      opts.expectedOrigin,
+    );
     clearTimeout(slot.idleTimer);
     slot.idleTimer = undefined;
 
@@ -1491,13 +1570,20 @@ export function createElectronBrightspaceBridge(
         signal,
       );
       if (redirectedToSso) {
-        return { res: { status: 401, html: "", finalUrl: landedUrl, redirectedToSso: true }, win: null };
+        return {
+          res: { status: 401, html: "", finalUrl: landedUrl, redirectedToSso: true },
+          win: null,
+        };
       }
       if (!win || win.isDestroyed()) {
         return { res: { status: 0, html: "", finalUrl: "", redirectedToSso: false }, win: null };
       }
 
-      const slot = getOrCreateSlot(portalSlotKey(universityId, effectiveOpts.expectedOrigin), universityId, effectiveOpts.expectedOrigin);
+      const slot = getOrCreateSlot(
+        portalSlotKey(universityId, effectiveOpts.expectedOrigin),
+        universityId,
+        effectiveOpts.expectedOrigin,
+      );
       slot.inFlight += 1;
       clearTimeout(slot.idleTimer);
       slot.idleTimer = undefined;
@@ -1558,7 +1644,12 @@ export function createElectronBrightspaceBridge(
 
     let currentUrl = resolveSafeUrl(apiPath, `${expectedOrigin}/`);
     if (!currentUrl) {
-      return { status: 0, bytes: Buffer.alloc(0), contentType: "application/octet-stream", redirectedToSso: false };
+      return {
+        status: 0,
+        bytes: Buffer.alloc(0),
+        contentType: "application/octet-stream",
+        redirectedToSso: false,
+      };
     }
 
     try {
@@ -1573,12 +1664,22 @@ export function createElectronBrightspaceBridge(
         if (res.status >= 300 && res.status < 400) {
           const location = res.headers.get("location");
           if (!location) {
-            return { status: res.status, bytes: Buffer.alloc(0), contentType: "application/octet-stream", redirectedToSso: true };
+            return {
+              status: res.status,
+              bytes: Buffer.alloc(0),
+              contentType: "application/octet-stream",
+              redirectedToSso: true,
+            };
           }
           const nextUrl = resolveSafeUrl(location, currentUrl);
           if (!nextUrl) {
             // Cross-origin or login/logout redirect: never forward session cookies off-origin.
-            return { status: 401, bytes: Buffer.alloc(0), contentType: "application/octet-stream", redirectedToSso: true };
+            return {
+              status: 401,
+              bytes: Buffer.alloc(0),
+              contentType: "application/octet-stream",
+              redirectedToSso: true,
+            };
           }
           currentUrl = nextUrl;
           continue;
@@ -1587,7 +1688,12 @@ export function createElectronBrightspaceBridge(
       }
 
       if (!res) {
-        return { status: 0, bytes: Buffer.alloc(0), contentType: "application/octet-stream", redirectedToSso: false };
+        return {
+          status: 0,
+          bytes: Buffer.alloc(0),
+          contentType: "application/octet-stream",
+          redirectedToSso: false,
+        };
       }
       const contentType = res.headers.get("content-type") ?? "application/octet-stream";
       if (res.status === 401 || (res.status >= 300 && res.status < 400)) {
@@ -1617,7 +1723,12 @@ export function createElectronBrightspaceBridge(
             chunks.push(value);
           }
         }
-        return { status: res.status, bytes: Buffer.concat(chunks, total), contentType, redirectedToSso: false };
+        return {
+          status: res.status,
+          bytes: Buffer.concat(chunks, total),
+          contentType,
+          redirectedToSso: false,
+        };
       }
 
       const ab = await res.arrayBuffer();
@@ -1626,7 +1737,12 @@ export function createElectronBrightspaceBridge(
       }
       return { status: res.status, bytes: Buffer.from(ab), contentType, redirectedToSso: false };
     } catch {
-      return { status: 0, bytes: Buffer.alloc(0), contentType: "application/octet-stream", redirectedToSso: false };
+      return {
+        status: 0,
+        bytes: Buffer.alloc(0),
+        contentType: "application/octet-stream",
+        redirectedToSso: false,
+      };
     }
   };
 

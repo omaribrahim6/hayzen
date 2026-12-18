@@ -2,7 +2,16 @@ import type { AiProviderId, UniversityId, UniversityManifestSummary } from "@hay
 import { HayzenMark } from "~/components/HayzenMark";
 import { getUniversity } from "@hayzen/core";
 import { useNavigate } from "@tanstack/react-router";
-import { AlertCircle, ArrowLeft, Check, ChevronDown, GraduationCap, LogIn, Plus, RotateCw } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  GraduationCap,
+  LogIn,
+  Plus,
+  RotateCw,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useUniversities } from "~/components/ConnectSheet";
 import { isReady, PROVIDER_SHORT, useProviderList } from "~/components/chat/providers";
@@ -11,7 +20,13 @@ import { ProviderLogo } from "~/components/ProviderLogo";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { Input } from "~/components/ui/input";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
 import { PROVIDER_LABEL } from "~/lib/connections";
 import { cx, relativeTime } from "~/lib/format";
@@ -19,7 +34,8 @@ import { hasOwnSemester } from "~/lib/onboarding";
 import { errorMessage } from "~/rpc/client";
 import { useHayzen, useNow, useSyncProgress } from "~/state/store";
 
-const ADD_UNIVERSITY_URL = "https://github.com/omaribrahim6/hayzen/blob/main/CONTRIBUTING-UNIVERSITIES.md";
+const ADD_UNIVERSITY_URL =
+  "https://github.com/omaribrahim6/hayzen/blob/main/CONTRIBUTING-UNIVERSITIES.md";
 
 /** Keep setup optional. Only the explicit sample-data action may switch semester databases. */
 export default function WelcomeRoute() {
@@ -33,25 +49,31 @@ export default function WelcomeRoute() {
   const [reopened] = useState(() => Boolean(settings?.onboardingCompletedAt));
   const saving = finishing !== null;
 
-  const finish = useCallback(async (how: "skip" | "tour" | "demo") => {
-    if (saving) return;
-    setFinishing(how);
-    setError(null);
-    try {
-      if (how === "demo" && !own && semester?.origin !== "demo") await mutate("demo.load");
-      if (!reopened && !offline) await updateSettings({ onboardingCompletedAt: new Date().toISOString() });
-      await navigate({ to: "/", search: how === "tour" ? { tour: true } : {}, replace: true });
-    } catch (e) {
-      setError(errorMessage(e));
-      setFinishing(null);
-    }
-  }, [saving, own, semester?.origin, mutate, reopened, offline, updateSettings, navigate]);
+  const finish = useCallback(
+    async (how: "skip" | "tour" | "demo") => {
+      if (saving) return;
+      setFinishing(how);
+      setError(null);
+      try {
+        if (how === "demo" && !own && semester?.origin !== "demo") await mutate("demo.load");
+        if (!reopened && !offline)
+          await updateSettings({ onboardingCompletedAt: new Date().toISOString() });
+        await navigate({ to: "/", search: how === "tour" ? { tour: true } : {}, replace: true });
+      } catch (e) {
+        setError(errorMessage(e));
+        setFinishing(null);
+      }
+    },
+    [saving, own, semester?.origin, mutate, reopened, offline, updateSettings, navigate],
+  );
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // Let an open select or API-key editor handle its own Escape first.
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat) return;
-      if (document.querySelector('[role="listbox"], [role="dialog"], input[type="password"]')) return;
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat)
+        return;
+      if (document.querySelector('[role="listbox"], [role="dialog"], input[type="password"]'))
+        return;
       event.preventDefault();
       void finish("skip");
     };
@@ -63,13 +85,25 @@ export default function WelcomeRoute() {
     <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pb-8 pt-6 sm:pt-10">
       <div className="mb-7 flex flex-wrap items-center justify-between gap-3">
         {reopened ? (
-          <Button variant="ghost-muted" size="sm" className="-ml-2" onClick={() => (window.history.length > 1 ? window.history.back() : void navigate({ to: "/" }))}>
+          <Button
+            variant="ghost-muted"
+            size="sm"
+            className="-ml-2"
+            onClick={() =>
+              window.history.length > 1 ? window.history.back() : void navigate({ to: "/" })
+            }
+          >
             <ArrowLeft /> Back
           </Button>
         ) : (
           <HayzenMark className="h-7 w-8 text-foreground" />
         )}
-        <Button variant="ghost-muted" size="sm" disabled={saving} onClick={() => void finish("skip")}>
+        <Button
+          variant="ghost-muted"
+          size="sm"
+          disabled={saving}
+          onClick={() => void finish("skip")}
+        >
           {finishing === "skip" && <Spinner />}
           {reopened ? "Go to Today" : "Skip setup"}
         </Button>
@@ -78,7 +112,8 @@ export default function WelcomeRoute() {
         {reopened ? "Set up Hayzen" : "Welcome to Hayzen"}
       </h1>
       <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
-        Connect your university to bring in your semester, or take a quick tour first. No Hayzen account needed.
+        Connect your university to bring in your semester, or take a quick tour first. No Hayzen
+        account needed.
       </p>
 
       <div className="mt-8 border-t border-border/60">
@@ -86,19 +121,27 @@ export default function WelcomeRoute() {
         <Collapsible>
           <CollapsibleTrigger className="group flex w-full items-center gap-3 rounded-md py-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
             <span className="min-w-0 flex-1">
-              <span className="block text-sm font-medium">Connect an AI provider <span className="font-normal text-muted-foreground">(optional)</span></span>
-              <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">For Ask, use a separate AI account or a local model. You can decide later.</span>
+              <span className="block text-sm font-medium">
+                Connect an AI provider{" "}
+                <span className="font-normal text-muted-foreground">(optional)</span>
+              </span>
+              <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+                For Ask, use a separate AI account or a local model. You can decide later.
+              </span>
             </span>
             <ChevronDown className="size-4 flex-none text-muted-foreground motion-safe:transition-transform group-data-[panel-open]:rotate-180" />
           </CollapsibleTrigger>
-          <CollapsiblePanel><AssistantBand offline={offline} /></CollapsiblePanel>
+          <CollapsiblePanel>
+            <AssistantBand offline={offline} />
+          </CollapsiblePanel>
         </Collapsible>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-4 border-y border-border/60 py-5">
         <div className="min-w-44 flex-1">
           <h2 className="text-sm font-medium">Find your way around</h2>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            See where to plan, study and ask questions. {semester?.origin === "demo" && "You’ll see sample data until you connect."}
+            See where to plan, study and ask questions.{" "}
+            {semester?.origin === "demo" && "You’ll see sample data until you connect."}
           </p>
         </div>
         <Button disabled={saving} onClick={() => void finish("tour")}>
@@ -113,16 +156,28 @@ export default function WelcomeRoute() {
         </p>
       )}
       {own && (
-        <Button variant="outline" className="mt-5 self-end" disabled={saving} onClick={() => void finish("skip")}>
+        <Button
+          variant="outline"
+          className="mt-5 self-end"
+          disabled={saving}
+          onClick={() => void finish("skip")}
+        >
           Open my semester
         </Button>
       )}
       {!own && semester?.origin !== "demo" && (
-        <Button variant="outline" className="mt-5 self-start" disabled={saving || syncing} onClick={() => void finish("demo")}>
+        <Button
+          variant="outline"
+          className="mt-5 self-start"
+          disabled={saving || syncing}
+          onClick={() => void finish("demo")}
+        >
           {finishing === "demo" && <Spinner />} Explore sample data
         </Button>
       )}
-      <div className="mt-6"><Privacy notice /></div>
+      <div className="mt-6">
+        <Privacy notice />
+      </div>
       <p className="mt-auto pt-8 text-xs leading-relaxed text-muted-foreground">
         Your semester is stored on this computer. Return here from Settings → University.
       </p>
@@ -142,7 +197,11 @@ function Band({ title, children }: { readonly title: string; readonly children: 
 
 // Rows share one icon column, so names, checks and progress line up down the page.
 function RowIcon({ children }: { readonly children: ReactNode }) {
-  return <span className="flex size-5 flex-none items-center justify-center text-muted-foreground">{children}</span>;
+  return (
+    <span className="flex size-5 flex-none items-center justify-center text-muted-foreground">
+      {children}
+    </span>
+  );
 }
 
 function Row(props: {
@@ -157,7 +216,9 @@ function Row(props: {
       <RowIcon>{props.icon}</RowIcon>
       <div className="min-w-0 flex-1">
         <div className="text-sm text-foreground">{props.title}</div>
-        {props.detail && <div className="text-xs leading-normal text-muted-foreground">{props.detail}</div>}
+        {props.detail && (
+          <div className="text-xs leading-normal text-muted-foreground">{props.detail}</div>
+        )}
       </div>
       {props.action && <div className="flex flex-none items-center gap-2">{props.action}</div>}
     </div>
@@ -165,7 +226,9 @@ function Row(props: {
 }
 
 const ReadyDot = () => <Check className="size-4 text-success" aria-label="Ready" />;
-const EmptyDot = () => <span aria-hidden className="size-2 rounded-full border border-muted-foreground/60" />;
+const EmptyDot = () => (
+  <span aria-hidden className="size-2 rounded-full border border-muted-foreground/60" />
+);
 
 // ── University ───────────────────────────────────────────────────────────────
 
@@ -175,10 +238,14 @@ function whatSyncs(summary: UniversityManifestSummary | undefined): string | nul
   const c = summary.capabilities;
   const parts: string[] = [];
   if (c.lms) parts.push("courses and grades from Brightspace");
-  if (c.timetable) parts.push(`your timetable${c.exams ? " and exams" : ""} from ${summary.portalName}`);
+  if (c.timetable)
+    parts.push(`your timetable${c.exams ? " and exams" : ""} from ${summary.portalName}`);
   if (c.degreeAudit) parts.push("your degree audit");
   if (parts.length === 0) return null;
-  const sentence = parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(", ")}${parts.length > 2 ? "," : ""} and ${parts.at(-1)}`;
+  const sentence =
+    parts.length === 1
+      ? parts[0]!
+      : `${parts.slice(0, -1).join(", ")}${parts.length > 2 ? "," : ""} and ${parts.at(-1)}`;
   return `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}.`;
 }
 
@@ -210,7 +277,8 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
     setSigningIn(true);
     setError(null);
     try {
-      if (settings && settings.universityId !== university) await updateSettings({ universityId: university });
+      if (settings && settings.universityId !== university)
+        await updateSettings({ universityId: university });
       const result = await signInAndSync(university);
       if (result === null) setError(`Sign-in wasn't finished. Try again when you're ready.`);
     } catch (e) {
@@ -222,7 +290,9 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
 
   const busy = signingIn || syncing;
   const ratio =
-    syncing && syncProgress && syncProgress.total > 0 ? Math.min(1, syncProgress.done / syncProgress.total) : null;
+    syncing && syncProgress && syncProgress.total > 0
+      ? Math.min(1, syncProgress.done / syncProgress.total)
+      : null;
 
   let status: ReactNode;
   if (syncing) {
@@ -244,7 +314,10 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
           {ratio === null ? (
             <div className="h-full w-1/3 rounded-full bg-primary [animation:hz-indeterminate_1.2s_ease-in-out_infinite]" />
           ) : (
-            <div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${Math.max(4, ratio * 100)}%` }} />
+            <div
+              className="h-full rounded-full bg-primary transition-[width] duration-300"
+              style={{ width: `${Math.max(4, ratio * 100)}%` }}
+            />
           )}
         </div>
       </div>
@@ -297,7 +370,12 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
           </Select>
         </div>
         {!own && !busy && (
-          <Button size="sm" className="ml-8 sm:ml-auto" disabled={offline} onClick={() => void connect()}>
+          <Button
+            size="sm"
+            className="ml-8 sm:ml-auto"
+            disabled={offline}
+            onClick={() => void connect()}
+          >
             <LogIn />
             Sign in with {profile.shortName}
           </Button>
@@ -306,11 +384,16 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
 
       {!own && !busy && (
         <p className="ml-8 mt-1 max-w-xl text-xs leading-relaxed text-muted-foreground">
-          {whatSyncs(summary)} Sign in once on {profile.shortName}’s own page. Hayzen reuses that session until it expires and never sees your password.
+          {whatSyncs(summary)} Sign in once on {profile.shortName}’s own page. Hayzen reuses that
+          session until it expires and never sees your password.
         </p>
       )}
 
-      {status && <div className="mt-1" aria-live={syncing ? undefined : "polite"}>{status}</div>}
+      {status && (
+        <div className="mt-1" aria-live={syncing ? undefined : "polite"}>
+          {status}
+        </div>
+      )}
 
       {!busy &&
         problems.map((c) => (
@@ -328,11 +411,20 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
         ))}
 
       {error && !busy && (
-        <Row icon={<AlertCircle className="size-4 text-destructive-foreground" />} title={<span role="alert" className="text-destructive-foreground">{error}</span>} />
+        <Row
+          icon={<AlertCircle className="size-4 text-destructive-foreground" />}
+          title={
+            <span role="alert" className="text-destructive-foreground">
+              {error}
+            </span>
+          }
+        />
       )}
 
       {offline && (
-        <p className="ml-8 mt-1 text-xs text-muted-foreground">Connecting needs the Hayzen desktop app.</p>
+        <p className="ml-8 mt-1 text-xs text-muted-foreground">
+          Connecting needs the Hayzen desktop app.
+        </p>
       )}
 
       {!own && !busy && (
@@ -355,10 +447,19 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
 
 // ── AI ───────────────────────────────────────────────────────────────────────
 
-const LOCAL_CLIS = ["claude_cli", "codex_cli", "agy_cli"] as const satisfies readonly AiProviderId[];
+const LOCAL_CLIS = [
+  "claude_cli",
+  "codex_cli",
+  "agy_cli",
+] as const satisfies readonly AiProviderId[];
 type LocalCli = (typeof LOCAL_CLIS)[number];
-const isLocalCli = (id: AiProviderId): id is LocalCli => (LOCAL_CLIS as readonly string[]).includes(id);
-const KEY_PROVIDERS = ["anthropic", "gemini", "openai_compat"] as const satisfies readonly AiProviderId[];
+const isLocalCli = (id: AiProviderId): id is LocalCli =>
+  (LOCAL_CLIS as readonly string[]).includes(id);
+const KEY_PROVIDERS = [
+  "anthropic",
+  "gemini",
+  "openai_compat",
+] as const satisfies readonly AiProviderId[];
 
 const DETAIL: Partial<Record<AiProviderId, string>> = {
   claude_cli: "Found on this computer. Uses your Claude plan.",
@@ -418,7 +519,7 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
 
   /** Runs one provider action, then reloads the list so every row reflects the server. */
   const run = async (id: AiProviderId, action: () => Promise<string | null>) => {
-    setBusy(b => ({ ...b, [id]: true }));
+    setBusy((b) => ({ ...b, [id]: true }));
     setError(id, null);
     try {
       const problem = await action();
@@ -427,7 +528,7 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
       setError(id, errorMessage(e));
     } finally {
       void refresh();
-      if (alive.current) setBusy(b => ({ ...b, [id]: false }));
+      if (alive.current) setBusy((b) => ({ ...b, [id]: false }));
     }
   };
 
@@ -460,7 +561,9 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
   if (offline) {
     return (
       <Band title="AI">
-        <p className="text-sm leading-10 text-muted-foreground">AI is set up in the Hayzen desktop app.</p>
+        <p className="text-sm leading-10 text-muted-foreground">
+          AI is set up in the Hayzen desktop app.
+        </p>
       </Band>
     );
   }
@@ -479,12 +582,16 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
   ready.forEach((p) => add(p.id));
   found.forEach(add);
   add("chatgpt_oauth");
-  const moreIds: AiProviderId[] = (["ollama", ...KEY_PROVIDERS, ...missing] as AiProviderId[]).filter((id) => !primaryIds.includes(id));
+  const moreIds: AiProviderId[] = (
+    ["ollama", ...KEY_PROVIDERS, ...missing] as AiProviderId[]
+  ).filter((id) => !primaryIds.includes(id));
 
   const actionFor = (id: AiProviderId): ReactNode => {
     const p = byId.get(id);
     if (p && isReady(p)) {
-      return p.isDefault && ready.length > 1 ? <span className="text-xs text-muted-foreground">Default</span> : null;
+      return p.isDefault && ready.length > 1 ? (
+        <span className="text-xs text-muted-foreground">Default</span>
+      ) : null;
     }
     const pending = !!busy[id];
     if (id === "chatgpt_oauth") {
@@ -497,7 +604,12 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
     }
     if (isLocalCli(id) && detected[id] !== "found") {
       return (
-        <Button size="xs" variant="ghost-muted" disabled={detected[id] === "checking"} onClick={() => detect([id])}>
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          disabled={detected[id] === "checking"}
+          onClick={() => detect([id])}
+        >
           <RotateCw className={cx(detected[id] === "checking" && "animate-spin")} />
           Check again
         </Button>
@@ -529,8 +641,10 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
   const detailFor = (id: AiProviderId): ReactNode => {
     const p = byId.get(id);
     if (errors[id]) return <span className="text-destructive-foreground">{errors[id]}</span>;
-    if (id === "chatgpt_oauth" && p?.accountEmail && isReady(p)) return `Signed in as ${p.accountEmail}.`;
-    if (isLocalCli(id) && detected[id] === "missing") return "Not found on this computer. Install it and sign in, then check again.";
+    if (id === "chatgpt_oauth" && p?.accountEmail && isReady(p))
+      return `Signed in as ${p.accountEmail}.`;
+    if (isLocalCli(id) && detected[id] === "missing")
+      return "Not found on this computer. Install it and sign in, then check again.";
     if (p && isReady(p) && !isLocalCli(id)) return "Ready.";
     return DETAIL[id];
   };
@@ -583,7 +697,8 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
             </Button>
             <p className="w-full text-[0.6875rem] text-muted-foreground">
               Encrypted with your system keychain. Never shown again.
-              {id === "openai_compat" && " This connects to OpenAI. For OpenRouter, Groq or another service, set its address in Settings → AI providers."}
+              {id === "openai_compat" &&
+                " This connects to OpenAI. For OpenRouter, Groq or another service, set its address in Settings → AI providers."}
             </p>
           </form>
         )}
@@ -593,14 +708,31 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
 
   return (
     <Band title="AI">
-      {error && <p className="text-sm">{error} <button type="button" className="underline" onClick={() => void refresh()}>Retry</button></p>}
+      {error && (
+        <p className="text-sm">
+          {error}{" "}
+          <button type="button" className="underline" onClick={() => void refresh()}>
+            Retry
+          </button>
+        </p>
+      )}
       {providers === null ? (
-        <Row icon={<Spinner size="sm" />} title={<span className="text-muted-foreground">Looking for AI on this computer…</span>} />
+        <Row
+          icon={<Spinner size="sm" />}
+          title={<span className="text-muted-foreground">Looking for AI on this computer…</span>}
+        />
       ) : (
         <>
           {primaryIds.map(row)}
           {checking && found.length === 0 && (
-            <Row icon={<Spinner size="sm" />} title={<span className="text-muted-foreground">Checking for Claude Code, Codex and Antigravity…</span>} />
+            <Row
+              icon={<Spinner size="sm" />}
+              title={
+                <span className="text-muted-foreground">
+                  Checking for Claude Code, Codex and Antigravity…
+                </span>
+              }
+            />
           )}
           <Collapsible open={moreOpen} onOpenChange={setMoreOpen}>
             <CollapsibleTrigger className="group flex min-h-10 w-full items-center gap-3 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
@@ -621,7 +753,8 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
           </Collapsible>
           {!anyReady && (
             <p className="ml-8 mt-1 text-xs text-muted-foreground">
-              Optional. Today, Calendar and Grades work without AI; you can add one later in Settings.
+              Optional. Today, Calendar and Grades work without AI; you can add one later in
+              Settings.
             </p>
           )}
         </>

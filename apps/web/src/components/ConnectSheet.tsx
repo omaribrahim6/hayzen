@@ -1,6 +1,22 @@
-import type { Connection, ConnectionProvider, UniversityId, UniversityManifestSummary } from "@hayzen/contracts";
+import type {
+  Connection,
+  ConnectionProvider,
+  UniversityId,
+  UniversityManifestSummary,
+} from "@hayzen/contracts";
 import { getUniversity, listUniversitySummaries } from "@hayzen/core";
-import { AlertCircle, Check, CheckCircle2, GitPullRequest, KeyRound, LogIn, Minimize2, Minus, RefreshCw, Unplug } from "lucide-react";
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  GitPullRequest,
+  KeyRound,
+  LogIn,
+  Minimize2,
+  Minus,
+  RefreshCw,
+  Unplug,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
@@ -16,7 +32,13 @@ import {
 } from "~/components/ui/dialog";
 import { Separator } from "~/components/ui/separator";
 import { Spinner } from "~/components/ui/spinner";
-import { CONNECTION_WORD, connectionOf, PROVIDER_LABEL, PROVIDER_ORDER, stateDot } from "~/lib/connections";
+import {
+  CONNECTION_WORD,
+  connectionOf,
+  PROVIDER_LABEL,
+  PROVIDER_ORDER,
+  stateDot,
+} from "~/lib/connections";
 import { cx, relativeTime } from "~/lib/format";
 import { errorMessage } from "~/rpc/client";
 import { useHayzen, useNow, useSyncProgress, useUi } from "~/state/store";
@@ -27,7 +49,9 @@ import { FieldLabel, Select } from "./controls";
 /** University manifests from the server, falling back to the bundled list on older servers. */
 export function useUniversities(): ReadonlyArray<UniversityManifestSummary> {
   const { transport } = useHayzen();
-  const [list, setList] = useState<ReadonlyArray<UniversityManifestSummary>>(() => listUniversitySummaries());
+  const [list, setList] = useState<ReadonlyArray<UniversityManifestSummary>>(() =>
+    listUniversitySummaries(),
+  );
   useEffect(() => {
     let alive = true;
     transport.call("university.list").then(
@@ -41,7 +65,10 @@ export function useUniversities(): ReadonlyArray<UniversityManifestSummary> {
   return list;
 }
 
-const CAPABILITIES: ReadonlyArray<{ readonly key: keyof UniversityManifestSummary["capabilities"]; readonly label: string }> = [
+const CAPABILITIES: ReadonlyArray<{
+  readonly key: keyof UniversityManifestSummary["capabilities"];
+  readonly label: string;
+}> = [
   { key: "singleSso", label: "Single sign-on" },
   { key: "lms", label: "Brightspace LMS" },
   { key: "timetable", label: "SIS timetable" },
@@ -50,7 +77,11 @@ const CAPABILITIES: ReadonlyArray<{ readonly key: keyof UniversityManifestSummar
   { key: "degreeAudit", label: "Degree audit" },
 ];
 
-export function CapabilityChips({ summary }: { readonly summary: UniversityManifestSummary | undefined }) {
+export function CapabilityChips({
+  summary,
+}: {
+  readonly summary: UniversityManifestSummary | undefined;
+}) {
   if (!summary) return null;
   return (
     <ul className="flex flex-wrap gap-1.5">
@@ -94,7 +125,9 @@ function PlatformRow(props: {
     supported &&
     !isActivelySyncing &&
     !isSigningIn &&
-    (effectiveState === "needs_reauth" || effectiveState === "disconnected" || effectiveState === "error");
+    (effectiveState === "needs_reauth" ||
+      effectiveState === "disconnected" ||
+      effectiveState === "error");
 
   const statusTone =
     effectiveState === "connected"
@@ -109,7 +142,10 @@ function PlatformRow(props: {
     <li className="flex items-start gap-3 px-3.5 py-3">
       <span
         aria-hidden
-        className={cx("mt-1.5 size-2 flex-none rounded-full", supported ? stateDot(effectiveState) : "bg-muted")}
+        className={cx(
+          "mt-1.5 size-2 flex-none rounded-full",
+          supported ? stateDot(effectiveState) : "bg-muted",
+        )}
       />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
@@ -120,15 +156,20 @@ function PlatformRow(props: {
             </span>
           )}
           {supported && conn?.lastSuccessAt && effectiveState === "connected" && (
-            <span className="text-xs tabular-nums text-muted-foreground">· {relativeTime(conn.lastSuccessAt, now)}</span>
+            <span className="text-xs tabular-nums text-muted-foreground">
+              · {relativeTime(conn.lastSuccessAt, now)}
+            </span>
           )}
         </div>
         <p className="mt-0.5 text-xs text-muted-foreground">
           {supported ? meta.what : "Not configured for this university yet"}
         </p>
-        {supported && conn?.error && !isActivelySyncing && (effectiveState === "error" || effectiveState === "needs_reauth") && (
-          <p className="mt-1 text-xs leading-relaxed text-destructive-foreground">{conn.error}</p>
-        )}
+        {supported &&
+          conn?.error &&
+          !isActivelySyncing &&
+          (effectiveState === "error" || effectiveState === "needs_reauth") && (
+            <p className="mt-1 text-xs leading-relaxed text-destructive-foreground">{conn.error}</p>
+          )}
       </div>
       {canSignInDirectly && (
         <Button
@@ -148,7 +189,8 @@ function PlatformRow(props: {
 
 export function ConnectSheet() {
   const { connectOpen, setConnectOpen } = useUi();
-  const { semester, settings, transport, refresh, mode, syncAll, syncing, updateSettings } = useHayzen();
+  const { semester, settings, transport, refresh, mode, syncAll, syncing, updateSettings } =
+    useHayzen();
   const { syncProgress, syncLog } = useSyncProgress();
   const logEndRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -156,10 +198,16 @@ export function ConnectSheet() {
   }, [syncLog.length]);
   const universities = useUniversities();
   const [university, setUniversity] = useState<UniversityId>(settings?.universityId ?? "carleton");
-  const [signingInPlatform, setSigningInPlatform] = useState<ConnectionProvider | "all" | null>(null);
+  const [signingInPlatform, setSigningInPlatform] = useState<ConnectionProvider | "all" | null>(
+    null,
+  );
   const [disconnecting, setDisconnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [outcome, setOutcome] = useState<{ variant: "success" | "warning"; title: string; detail: string } | null>(null);
+  const [outcome, setOutcome] = useState<{
+    variant: "success" | "warning";
+    title: string;
+    detail: string;
+  } | null>(null);
   const [freshBs, setFreshBs] = useState<Connection | null>(null);
 
   useEffect(() => {
@@ -208,7 +256,10 @@ export function ConnectSheet() {
 
   const busy = signingInPlatform !== null || disconnecting;
   const activeProgress = syncing && syncProgress ? syncProgress : null;
-  const ratio = activeProgress && activeProgress.total > 0 ? Math.min(1, activeProgress.done / activeProgress.total) : null;
+  const ratio =
+    activeProgress && activeProgress.total > 0
+      ? Math.min(1, activeProgress.done / activeProgress.total)
+      : null;
 
   const connect = async (platform?: ConnectionProvider) => {
     setSigningInPlatform(platform ?? "all");
@@ -267,17 +318,25 @@ export function ConnectSheet() {
         .filter(({ conn }) => conn?.state === "connected");
 
       const counts: string[] = [];
-      if (s.coursesSynced > 0) counts.push(`${s.coursesSynced} course${s.coursesSynced === 1 ? "" : "s"}`);
-      if (s.meetingsSynced && s.meetingsSynced > 0) counts.push(`${s.meetingsSynced} class meetings`);
+      if (s.coursesSynced > 0)
+        counts.push(`${s.coursesSynced} course${s.coursesSynced === 1 ? "" : "s"}`);
+      if (s.meetingsSynced && s.meetingsSynced > 0)
+        counts.push(`${s.meetingsSynced} class meetings`);
       if (s.examsSynced && s.examsSynced > 0) counts.push(`${s.examsSynced} exams`);
       const countLine = counts.length > 0 ? `Synced ${counts.join(" · ")}` : "Sync finished";
-      const inboxNote = s.changesProposed > 0 ? ` — ${s.changesProposed} update${s.changesProposed === 1 ? "" : "s"} waiting in Inbox` : "";
+      const inboxNote =
+        s.changesProposed > 0
+          ? ` — ${s.changesProposed} update${s.changesProposed === 1 ? "" : "s"} waiting in Inbox`
+          : "";
 
       if (problemPlatforms.length === 0) {
         setOutcome({
           variant: "success",
           title: `${countLine}${inboxNote}.`,
-          detail: okPlatforms.length > 0 ? `Connected: ${okPlatforms.map((x) => PROVIDER_LABEL[x.p].name).join(", ")}.` : "Everything is up to date.",
+          detail:
+            okPlatforms.length > 0
+              ? `Connected: ${okPlatforms.map((x) => PROVIDER_LABEL[x.p].name).join(", ")}.`
+              : "Everything is up to date.",
         });
       } else if (okPlatforms.length > 0) {
         setOutcome({
@@ -286,7 +345,10 @@ export function ConnectSheet() {
           detail: `${problemPlatforms.map((x) => PROVIDER_LABEL[x.p].name).join(" and ")} couldn't finish — click Sign in on the row above to refresh.`,
         });
       } else {
-        setError(problemPlatforms[0]?.conn?.error ?? "Couldn't sync right now. Click Sign in on a platform row above and try again.");
+        setError(
+          problemPlatforms[0]?.conn?.error ??
+            "Couldn't sync right now. Click Sign in on a platform row above and try again.",
+        );
       }
     } catch (e) {
       setError(errorMessage(e));
@@ -299,7 +361,8 @@ export function ConnectSheet() {
         <DialogHeader>
           <DialogTitle>Connect your university</DialogTitle>
           <DialogDescription>
-            Sign in once through your university's official login page. Hayzen syncs your courses, timetable, exams, and degree audit locally — your password never touches Hayzen.
+            Sign in once through your university's official login page. Hayzen syncs your courses,
+            timetable, exams, and degree audit locally — your password never touches Hayzen.
           </DialogDescription>
         </DialogHeader>
 
@@ -331,7 +394,8 @@ export function ConnectSheet() {
               <KeyRound />
               <AlertTitle>One sign-in, every platform</AlertTitle>
               <AlertDescription>
-                {profile.shortName}'s SSO session unlocks Brightspace, {summary.portalName}, and degree audit together inside an isolated, encrypted browser profile.
+                {profile.shortName}'s SSO session unlocks Brightspace, {summary.portalName}, and
+                degree audit together inside an isolated, encrypted browser profile.
               </AlertDescription>
             </Alert>
           )}
@@ -348,7 +412,9 @@ export function ConnectSheet() {
                 conn={connFor(p)}
                 supported={supported[p]}
                 isActivelySyncing={syncing && activeProgress?.platform === p}
-                isSigningIn={signingInPlatform === p || (signingInPlatform === "all" && p === "brightspace")}
+                isSigningIn={
+                  signingInPlatform === p || (signingInPlatform === "all" && p === "brightspace")
+                }
                 disabled={busy || syncing || mode === "offline"}
                 onSignIn={(prov) => void connect(prov)}
               />
@@ -359,7 +425,11 @@ export function ConnectSheet() {
             <div className="space-y-2 rounded-xl border border-border bg-card px-3.5 py-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-2 text-xs font-medium text-foreground">
-                  {syncing ? <Mascot pose="sync" className="-my-3 size-12" /> : <CheckCircle2 className="size-3.5 text-success" />}
+                  {syncing ? (
+                    <Mascot pose="sync" className="-my-3 size-12" />
+                  ) : (
+                    <CheckCircle2 className="size-3.5 text-success" />
+                  )}
                   {syncing
                     ? (activeProgress?.message ?? `Syncing ${profile.shortName}…`)
                     : "Sync activity"}
@@ -370,15 +440,14 @@ export function ConnectSheet() {
                   </span>
                 )}
               </div>
-              {syncing && (
-                ratio === null ? (
+              {syncing &&
+                (ratio === null ? (
                   <div className="h-1.5 overflow-hidden rounded-full bg-muted">
                     <div className="h-full w-2/5 rounded-full bg-primary [animation:hz-indeterminate_1.2s_ease-in-out_infinite]" />
                   </div>
                 ) : (
                   <Progress value={ratio} />
-                )
-              )}
+                ))}
               {syncLog.length > 0 && (
                 <ul className="max-h-36 space-y-1 overflow-y-auto border-t border-border/60 pt-2 text-xs">
                   {syncLog.map((entry, idx) => {
@@ -398,7 +467,16 @@ export function ConnectSheet() {
                             {PROVIDER_LABEL[entry.platform].name}
                           </span>
                         )}
-                        <span className={cx("min-w-0 flex-1", isLatest ? "text-foreground" : isErr ? "text-destructive-foreground" : "text-muted-foreground")}>
+                        <span
+                          className={cx(
+                            "min-w-0 flex-1",
+                            isLatest
+                              ? "text-foreground"
+                              : isErr
+                                ? "text-destructive-foreground"
+                                : "text-muted-foreground",
+                          )}
+                        >
                           {entry.message}
                         </span>
                       </li>
@@ -415,7 +493,10 @@ export function ConnectSheet() {
               <Spinner size="xs" />
               <AlertDescription>
                 Finish signing in to{" "}
-                {signingInPlatform === "all" ? profile.shortName : PROVIDER_LABEL[signingInPlatform].name} in the browser window that opened.
+                {signingInPlatform === "all"
+                  ? profile.shortName
+                  : PROVIDER_LABEL[signingInPlatform].name}{" "}
+                in the browser window that opened.
               </AlertDescription>
             </Alert>
           )}
@@ -437,7 +518,8 @@ export function ConnectSheet() {
 
           {mode === "offline" && (
             <p className="text-xs text-muted-foreground">
-              Connecting requires the Hayzen desktop app. This window is running in offline preview mode.
+              Connecting requires the Hayzen desktop app. This window is running in offline preview
+              mode.
             </p>
           )}
 
@@ -455,7 +537,8 @@ export function ConnectSheet() {
               >
                 Add your university
               </a>
-              . Each one is a small file any student can contribute, and every student there benefits.
+              . Each one is a small file any student can contribute, and every student there
+              benefits.
             </p>
           </div>
         </DialogPanel>

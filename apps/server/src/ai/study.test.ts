@@ -50,7 +50,11 @@ it("persists progress with the thread and supplies bounded context across provid
   try {
     const thread = await store.createThread("Study");
     const parsed = parseLesson(
-      fence({ type: "quiz", title: "Review", questions: [{ skill: "fractions", prompt: "Half?", answer: "0.5" }] }),
+      fence({
+        type: "quiz",
+        title: "Review",
+        questions: [{ skill: "fractions", prompt: "Half?", answer: "0.5" }],
+      }),
       new Set(),
     );
     const message = ChatMessageSchema.parse({
@@ -103,34 +107,89 @@ it("keeps completed sections across a reordered study plan", () => {
     verifiedSourceIds: [],
     ...parseLesson(fence(block), new Set()),
   });
-  first.study!.records.push({ block: 0, item: 0, attempts: 1, value: 2, at: new Date().toISOString() });
-  const revised = parseLesson(fence({ ...block, modules: [...block.modules].reverse() }), new Set(), [first]);
+  first.study!.records.push({
+    block: 0,
+    item: 0,
+    attempts: 1,
+    value: 2,
+    at: new Date().toISOString(),
+  });
+  const revised = parseLesson(
+    fence({ ...block, modules: [...block.modules].reverse() }),
+    new Set(),
+    [first],
+  );
   expect(revised.study?.records).toMatchObject([{ item: 1, value: 2 }]);
 });
 
 it("replays study questions, attachment text and page references without raw tool inputs or answer keys", () => {
   const message = ChatMessageSchema.parse({
-    id: "msg_a", threadId: "thread", role: "assistant", createdAt: new Date().toISOString(),
+    id: "msg_a",
+    threadId: "thread",
+    role: "assistant",
+    createdAt: new Date().toISOString(),
     verifiedSourceIds: [],
-    ...parseLesson(fence({
-      type: "quiz", title: "Review",
-      questions: [{ skill: "logic", prompt: "Identify the gate", answer: "hidden-key" }],
-    }), new Set()),
+    ...parseLesson(
+      fence({
+        type: "quiz",
+        title: "Review",
+        questions: [{ skill: "logic", prompt: "Identify the gate", answer: "hidden-key" }],
+      }),
+      new Set(),
+    ),
     toolCalls: [
-      { id: "1", name: "tool_call", input: { name: "material_read_pages", arguments: { materialId: "mat_a" } }, outputSummary: "Read slides p.1-5" },
-      { id: "2", name: "material_read_pages", input: { materialId: "mat_b" }, outputSummary: "Read notes p.2" },
-      { id: "3", name: "get_course", input: { courseCode: "bad-guess" }, outputSummary: "Course not found" },
-      { id: "4", name: "browser", input: { text: "browser-query" }, outputSummary: "Browser search" },
+      {
+        id: "1",
+        name: "tool_call",
+        input: { name: "material_read_pages", arguments: { materialId: "mat_a" } },
+        outputSummary: "Read slides p.1-5",
+      },
+      {
+        id: "2",
+        name: "material_read_pages",
+        input: { materialId: "mat_b" },
+        outputSummary: "Read notes p.2",
+      },
+      {
+        id: "3",
+        name: "get_course",
+        input: { courseCode: "bad-guess" },
+        outputSummary: "Course not found",
+      },
+      {
+        id: "4",
+        name: "browser",
+        input: { text: "browser-query" },
+        outputSummary: "Browser search",
+      },
     ],
   });
   const [answer] = conversationHistory([message]);
-  for (const text of ["Identify the gate", "mat_a", "mat_b", "Read slides p.1-5"]) expect(answer?.content).toContain(text);
+  for (const text of ["Identify the gate", "mat_a", "mat_b", "Read slides p.1-5"])
+    expect(answer?.content).toContain(text);
   expect(answer?.content).not.toMatch(/hidden-key|bad-guess|browser-query/);
-  expect(lessonContext([], "find me a youtube video to learn the first concepts", new Date())).toBeNull();
-  const [question] = conversationHistory([{
-    ...message, role: "user", study: undefined, content: "Explain this", toolCalls: [],
-    contextItems: [{ kind: "selection", label: "Week 1", id: "s", courseCode: "SYSC 2310", excerpt: "Timing diagram", image: "private-pixels" }],
-  }]);
+  expect(
+    lessonContext([], "find me a youtube video to learn the first concepts", new Date()),
+  ).toBeNull();
+  const [question] = conversationHistory([
+    {
+      ...message,
+      role: "user",
+      study: undefined,
+      content: "Explain this",
+      toolCalls: [],
+      contextItems: [
+        {
+          kind: "selection",
+          label: "Week 1",
+          id: "s",
+          courseCode: "SYSC 2310",
+          excerpt: "Timing diagram",
+          image: "private-pixels",
+        },
+      ],
+    },
+  ]);
   expect(question?.content).toContain("SYSC 2310");
   expect(question?.content).toContain("Timing diagram");
   expect(question?.content).not.toContain("private-pixels");

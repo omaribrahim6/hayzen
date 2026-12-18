@@ -11,7 +11,13 @@ export function NotFound() {
   return (
     <div className="enter">
       <PageHeader title="This page doesn't exist" />
-      <EmptyNote action={<Link to="/" className={buttonVariants({ size: "sm", variant: "outline" })}>Back to Today</Link>}>
+      <EmptyNote
+        action={
+          <Link to="/" className={buttonVariants({ size: "sm", variant: "outline" })}>
+            Back to Today
+          </Link>
+        }
+      >
         The link may be old, or a course or chat it pointed to was removed.
       </EmptyNote>
     </div>

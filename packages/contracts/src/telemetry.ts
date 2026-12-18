@@ -31,12 +31,30 @@ export const AnalyticsReport = z.discriminatedUnion("kind", [
     kind: z.literal("active"),
     id,
     platform: z.enum(["win32", "darwin", "linux", "other"]),
-    version: z.string().regex(/^\d{1,3}\.\d{1,3}\.\d{1,4}(?:-(?:alpha|beta|rc)\.\d{1,4}|-nightly\.\d{8}\.\d{1,8})?$/),
+    version: z
+      .string()
+      .regex(
+        /^\d{1,3}\.\d{1,3}\.\d{1,4}(?:-(?:alpha|beta|rc)\.\d{1,4}|-nightly\.\d{8}\.\d{1,8})?$/,
+      ),
     companion: z.boolean(),
   }),
   z.strictObject({ kind: z.literal("campus"), id, school }),
-  z.strictObject({ kind: z.literal("sync"), id, school, ok: count, failed: count, reauth: count, ms: total }),
-  z.strictObject({ kind: z.literal("runtime"), id, startupMs: total.optional(), rssMiB: count.optional(), errors: count }),
+  z.strictObject({
+    kind: z.literal("sync"),
+    id,
+    school,
+    ok: count,
+    failed: count,
+    reauth: count,
+    ms: total,
+  }),
+  z.strictObject({
+    kind: z.literal("runtime"),
+    id,
+    startupMs: total.optional(),
+    rssMiB: count.optional(),
+    errors: count,
+  }),
   z.strictObject({
     kind: z.literal("ai"),
     id,
@@ -77,7 +95,10 @@ export const AnalyticsReport = z.discriminatedUnion("kind", [
   }),
 ]);
 export type AnalyticsReport = z.infer<typeof AnalyticsReport>;
-export type AnalyticsKind<K extends AnalyticsReport["kind"]> = Extract<AnalyticsReport, { kind: K }>;
+export type AnalyticsKind<K extends AnalyticsReport["kind"]> = Extract<
+  AnalyticsReport,
+  { kind: K }
+>;
 export const AnalyticsPreview = z.object({
   available: z.boolean(),
   enabled: z.boolean(),

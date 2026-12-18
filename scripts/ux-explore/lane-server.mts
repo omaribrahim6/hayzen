@@ -6,7 +6,8 @@ import { createServer } from "../../apps/server/src/server.ts";
 const lane = Number(process.env.LANE);
 const dataDir = process.env.LANE_DATA;
 const webDir = process.env.LANE_WEB;
-if (!Number.isInteger(lane) || !dataDir || !webDir) throw new Error("LANE, LANE_DATA and LANE_WEB are required (use lane.sh).");
+if (!Number.isInteger(lane) || !dataDir || !webDir)
+  throw new Error("LANE, LANE_DATA and LANE_WEB are required (use lane.sh).");
 
 const server = await createServer({
   dataDir,
@@ -15,7 +16,9 @@ const server = await createServer({
   allowedOrigins: [`http://127.0.0.1:${5180 + lane}`, `http://localhost:${5180 + lane}`],
   companionAppDir: resolve(webDir),
 });
-console.log(`lane ${lane} server ${server.wsUrl} data ${dataDir} (repo ${fileURLToPath(new URL("../..", import.meta.url))})`);
+console.log(
+  `lane ${lane} server ${server.wsUrl} data ${dataDir} (repo ${fileURLToPath(new URL("../..", import.meta.url))})`,
+);
 const stop = async () => {
   await server.close();
   process.exit(0);

@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import {
@@ -31,7 +31,14 @@ import type { BrightspaceService } from "../brightspace/sync.js";
 import { handleMcpHttpRequest } from "../mcp/mcp-http.js";
 import { getMcpToolDescriptors } from "../tools/registry.js";
 import { resolveBlobPath, serveBlobHttpRange } from "../materials/blob-store.js";
-import { createNotebook, deleteFolder, deleteNotebook, saveFolder, updateNotebook } from "../materials/notebooks.js";
+import { searchMaterialsByMeaning } from "../materials/meaning-search.js";
+import {
+  createNotebook,
+  deleteFolder,
+  deleteNotebook,
+  saveFolder,
+  updateNotebook,
+} from "../materials/notebooks.js";
 import {
   downloadBrightspaceMaterial,
   importLocalMaterial,
@@ -58,7 +65,9 @@ function safeEquals(a: string, b: string): boolean {
 }
 
 /** Who is calling: the desktop renderer (launch token) or a paired companion device (device token). */
-type Principal = { readonly kind: "desktop" } | { readonly kind: "device"; readonly device: PairedDevice };
+type Principal =
+  | { readonly kind: "desktop" }
+  | { readonly kind: "device"; readonly device: PairedDevice };
 
 /**
  * Least privilege for paired companions: study surfaces only (materials, notebooks and folders, annotations, flashcards, live semester).
@@ -173,11 +182,7 @@ export interface StartedRpcServer {
   readonly close: () => Promise<void>;
 }
 
-const DEFAULT_ALLOWED_ORIGINS = [
-  "app://hayzen",
-  "http://localhost:5173",
-  "http://127.0.0.1:5173",
-];
+const DEFAULT_ALLOWED_ORIGINS = ["app://hayzen", "http://localhost:5173", "http://127.0.0.1:5173"];
 
 const MCP_TOKEN_KEY = "hayzen:mcp_token";
 
@@ -234,12 +239,21 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     readonly url: string;
   }
 
+  let cachedLanAddrs: { at: number; list: ReturnType<typeof listRankedLanAddresses> } | null = null;
+  const getLanAddresses = () => {
+    const now = Date.now();
+    if (cachedLanAddrs && now - cachedLanAddrs.at < 5_000) return cachedLanAddrs.list;
+    const list = listRankedLanAddresses();
+    cachedLanAddrs = { at: now, list };
+    return list;
+  };
+
   const rankedLanTargets = (): LanTarget[] => {
     if (!lanActive()) return [];
     const port = activeLanPort();
     if (!port) return [];
     if (lanServer || listenHost === "0.0.0.0" || listenHost === "::") {
-      return listRankedLanAddresses().map((entry) => ({
+      return getLanAddresses().map((entry) => ({
         ...entry,
         url: `http://${entry.address}:${port}`,
       }));
@@ -248,14 +262,24 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     return [{ address: listenHost, label: "LAN", kind: "other", url: `http://${hostFmt}:${port}` }];
   };
 
+  type CachedBlobMeta = {
+    readonly blobPath: string;
+    readonly mimeType: string;
+    readonly size: number;
+  };
+  const blobMetaCache = new Map<string, CachedBlobMeta>();
+  const wireSemesterCache: { key: string; value: unknown } = { key: "", value: null };
+  let cacheEpoch = 0;
+  const unsubCache = deps.store.subscribe(() => {
+    cacheEpoch += 1;
+    blobMetaCache.clear();
+    wireSemesterCache.key = "";
+    wireSemesterCache.value = null;
+  });
+
   const lanUrls = (): string[] => rankedLanTargets().map((t) => t.url);
 
-  const sendJson = (
-    req: IncomingMessage,
-    res: ServerResponse,
-    status: number,
-    body: unknown,
-  ) => {
+  const sendJson = (req: IncomingMessage, res: ServerResponse, status: number, body: unknown) => {
     const headers: OutgoingHttpHeaders = {
       "content-type": "application/json",
       "cache-control": "no-store",
@@ -271,7 +295,10 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     if (!host) return false;
     if (origin !== `http://${host}` && origin !== `https://${host}`) return false;
     if (host === `127.0.0.1:${boundPort}` || host === `localhost:${boundPort}`) return true;
-    if (lanBoundPort && (host === `127.0.0.1:${lanBoundPort}` || host === `localhost:${lanBoundPort}`)) {
+    if (
+      lanBoundPort &&
+      (host === `127.0.0.1:${lanBoundPort}` || host === `localhost:${lanBoundPort}`)
+    ) {
       return true;
     }
     return lanUrls().some((u) => u === `http://${host}`);
@@ -282,7 +309,9 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
 
   const corsHeadersFor = (req: IncomingMessage): OutgoingHttpHeaders => {
     const origin = req.headers.origin;
-    return origin && isTrustedBrowserOrigin(origin, req) ? { "access-control-allow-origin": origin, vary: "Origin" } : {};
+    return origin && isTrustedBrowserOrigin(origin, req)
+      ? { "access-control-allow-origin": origin, vary: "Origin" }
+      : {};
   };
 
   const listenOn = (srv: Server, port: number, host: string): Promise<number> =>
@@ -345,7 +374,10 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
         }
       } else {
         if (!LOOPBACK_HOSTS.has(listenHost)) {
-          throw new HayzenRpcError("Conflict", "Server was started with an explicit non-loopback host.");
+          throw new HayzenRpcError(
+            "Conflict",
+            "Server was started with an explicit non-loopback host.",
+          );
         }
         await stopLanListener(true);
         if (deps.dataDir) {
@@ -377,7 +409,14 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     const path = url.pathname;
     const isDeviceItem = path.startsWith("/devices/");
     if (
-      !["/pair/grant", "/pair/redeem", "/pair/install", "/pair/status", "/pair/lan", "/devices"].includes(path) &&
+      ![
+        "/pair/grant",
+        "/pair/redeem",
+        "/pair/install",
+        "/pair/status",
+        "/pair/lan",
+        "/devices",
+      ].includes(path) &&
       !isDeviceItem
     ) {
       return false;
@@ -414,7 +453,8 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     }
 
     const route = `${req.method ?? "GET"} ${isDeviceItem ? "/devices/:id" : path}`;
-    const principal = route === "POST /pair/redeem" ? null : authenticateFor(surface, presentedTokenOf(req, url));
+    const principal =
+      route === "POST /pair/redeem" ? null : authenticateFor(surface, presentedTokenOf(req, url));
     const requireDesktop = () => {
       if (principal?.kind !== "desktop") throw new HayzenRpcError("Unauthorized", "Unauthorized");
     };
@@ -455,7 +495,11 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           };
         }
         case "POST /pair/install": {
-          if (principal?.kind !== "device") throw new HayzenRpcError("Unauthorized", "Only a paired device can ask for an install link.");
+          if (principal?.kind !== "device")
+            throw new HayzenRpcError(
+              "Unauthorized",
+              "Only a paired device can ask for an install link.",
+            );
           const ticket = pairing.createInstallTicket(principal.device.deviceId);
           return { ticket: ticket.code, expiresAt: ticket.expiresAt };
         }
@@ -464,7 +508,8 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           if (typeof body.installTicket === "string") {
             const redeemed = pairing.redeemInstallTicket(body.installTicket);
             // The Safari copy's token just stopped working; drop its sockets with it.
-            for (const ws of deviceSockets.get(redeemed.deviceId) ?? []) dropSocket(ws, 4401, "Moved to the Home Screen app");
+            for (const ws of deviceSockets.get(redeemed.deviceId) ?? [])
+              dropSocket(ws, 4401, "Moved to the Home Screen app");
             deviceSockets.delete(redeemed.deviceId);
             return { ...redeemed, wsPath: "/rpc", filesPath: "/files" };
           }
@@ -487,7 +532,8 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           }
           const revoked = pairing.revokeDevice(deviceId);
           if (!revoked) throw new HayzenRpcError("NotFound", `Device ${deviceId} not found.`);
-          for (const ws of deviceSockets.get(deviceId) ?? []) dropSocket(ws, 4401, "Device revoked");
+          for (const ws of deviceSockets.get(deviceId) ?? [])
+            dropSocket(ws, 4401, "Device revoked");
           deviceSockets.delete(deviceId);
           deviceThreads.delete(deviceId);
           return { revoked: true };
@@ -509,7 +555,11 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     return true;
   };
 
-  const handleHttpRequest = (req: IncomingMessage, res: ServerResponse, surface: ListenerSurface) => {
+  const handleHttpRequest = (
+    req: IncomingMessage,
+    res: ServerResponse,
+    surface: ListenerSurface,
+  ) => {
     let url: URL;
     try {
       url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -550,43 +600,79 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     }
     if (url.pathname.startsWith("/files/") && (req.method === "GET" || req.method === "HEAD")) {
       const origin = req.headers.origin;
-      if (origin && !isTrustedBrowserOrigin(origin, req)) {
+      const trustedOrigin = origin ? isTrustedBrowserOrigin(origin, req) : false;
+      if (origin && !trustedOrigin) {
         res.writeHead(403, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: "Forbidden origin" }));
         return;
       }
-      if (!authenticateFor(surface, presentedTokenOf(req, url))) {
+      const filePrincipal = authenticateFor(surface, presentedTokenOf(req, url));
+      if (!filePrincipal) {
         res.writeHead(401, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: "Unauthorized" }));
         return;
       }
       const sha256 = url.pathname.slice("/files/".length).trim();
+      const corsOrigin = trustedOrigin ? origin : undefined;
+      const cacheKey = filePrincipal.kind + ":" + sha256;
+      const cached = blobMetaCache.get(cacheKey);
+      if (cached) {
+        serveBlobHttpRange(req, res, cached.blobPath, cached.mimeType, corsOrigin, cached.size);
+        return;
+      }
       const blobPath = deps.dataDir ? resolveBlobPath(deps.dataDir, sha256) : null;
       if (!blobPath) {
         res.writeHead(404);
         res.end();
         return;
       }
-      const corsOrigin = origin && isTrustedBrowserOrigin(origin, req) ? origin : undefined;
-      void deps.store.getMaterialBySha256(sha256).then((mat) => {
-        if (!mat) {
-          res.writeHead(404);
-          res.end();
-          return;
-        }
-        serveBlobHttpRange(req, res, blobPath, mat.mimeType, corsOrigin);
-      }).catch(() => {
-        if (!res.headersSent) { res.writeHead(500); res.end(); }
-      });
+      const reqEpoch = cacheEpoch;
+      void deps.store
+        .getMaterialBySha256(sha256)
+        .then(
+          (mat) =>
+            mat ??
+            (filePrincipal.kind === "desktop" ? deps.store.archivedBlobReference(sha256) : null),
+        )
+        .then((mat) => {
+          if (!mat) {
+            res.writeHead(404);
+            res.end();
+            return;
+          }
+          let size: number | undefined;
+          try {
+            size = statSync(blobPath).size;
+            if (reqEpoch === cacheEpoch) {
+              if (blobMetaCache.size >= 128) blobMetaCache.clear();
+              blobMetaCache.set(cacheKey, { blobPath, mimeType: mat.mimeType, size });
+            }
+          } catch {
+            // Serve path will return 404 if file disappeared
+          }
+          serveBlobHttpRange(req, res, blobPath, mat.mimeType, corsOrigin, size);
+        })
+        .catch(() => {
+          if (!res.headersSent) {
+            res.writeHead(500);
+            res.end();
+          }
+        });
       return;
     }
     res.writeHead(404);
     res.end();
   };
 
-  const httpServer: Server = createHttpServer((req, res) => handleHttpRequest(req, res, "loopback"));
+  const httpServer: Server = createHttpServer((req, res) =>
+    handleHttpRequest(req, res, "loopback"),
+  );
 
-  const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 28 * 1024 * 1024 });
+  const wss = new WebSocketServer({
+    noServer: true,
+    perMessageDeflate: false,
+    maxPayload: 28 * 1024 * 1024,
+  });
 
   // One cancellable background PDF prefetch per server instance; stopped on disconnect, demo load, wipe, close, or re-sync.
   let activePrefetch: { controller: AbortController; done: Promise<void> } | null = null;
@@ -733,7 +819,10 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           type: "response",
           id: frame.id,
           ok: false,
-          error: { code: "Unauthorized", message: `${methodName} is only available on the Hayzen desktop app.` },
+          error: {
+            code: "Unauthorized",
+            message: `${methodName} is only available on the Hayzen desktop app.`,
+          },
         });
         return;
       }
@@ -754,7 +843,10 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       }
 
       const input = parsedInput.data as Record<string, unknown>;
-      if (principal.kind === "device" && (methodName === "annotations.upsert" || methodName === "annotations.delete")) {
+      if (
+        principal.kind === "device" &&
+        (methodName === "annotations.upsert" || methodName === "annotations.delete")
+      ) {
         // Attribute every annotation op to the verified device, never a client-claimed id.
         input.deviceId = principal.device.deviceId;
         if (methodName === "annotations.upsert") {
@@ -763,14 +855,22 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           if (input.kind === "ai_note") input.kind = "note";
         }
       }
-      if (principal.kind === "device" && (methodName === "chat.send" || methodName === "chat.cancel" || methodName === "study.record")) {
+      if (
+        principal.kind === "device" &&
+        (methodName === "chat.send" ||
+          methodName === "chat.cancel" ||
+          methodName === "study.record")
+      ) {
         const own = deviceThreads.get(principal.device.deviceId);
         if (input.threadId !== undefined && !own?.has(String(input.threadId))) {
           sendFrame(ws, {
             type: "response",
             id: frame.id,
             ok: false,
-            error: { code: "Unauthorized", message: "A paired device can only continue conversations it started." },
+            error: {
+              code: "Unauthorized",
+              message: "A paired device can only continue conversations it started.",
+            },
           });
           return;
         }
@@ -913,7 +1013,9 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           activeStreams.set(frame.id, cancel);
           sendFrame(ws, { type: "response", id: frame.id, ok: true, result: { started: true } });
           try {
-            const stream = deps.ai.streamChat(input as never, ac.signal, { browser: principal.kind === "desktop" });
+            const stream = deps.ai.streamChat(input as never, ac.signal, {
+              browser: principal.kind === "desktop",
+            });
             for await (const event of stream) {
               if (ac.signal.aborted) break;
               if (principal.kind === "device" && !event.threadId.startsWith("thr_unsaved_")) {
@@ -969,12 +1071,23 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           dropSocket,
           cancelPrefetch,
           schedulePrefetch,
+          wireSemesterCache,
         });
-        if (deps.analytics?.enabled && (methodName === "university.syncAll" || methodName === "brightspace.syncNow")) {
-          const outcome = result as { connection?: import("@hayzen/contracts").Connection; connections?: import("@hayzen/contracts").Connection[] };
-          const links = outcome.connection ? [outcome.connection] : outcome.connections ?? [];
+        if (
+          deps.analytics?.enabled &&
+          (methodName === "university.syncAll" || methodName === "brightspace.syncNow")
+        ) {
+          const outcome = result as {
+            connection?: import("@hayzen/contracts").Connection;
+            connections?: import("@hayzen/contracts").Connection[];
+          };
+          const links = outcome.connection ? [outcome.connection] : (outcome.connections ?? []);
           const id = input.universityId ?? links[0]?.universityId;
-          deps.analytics.sync(id, links.filter(link => link.universityId === id), performance.now() - started);
+          deps.analytics.sync(
+            id,
+            links.filter((link) => link.universityId === id),
+            performance.now() - started,
+          );
         }
         sendFrame(ws, { type: "response", id: frame.id, ok: true, result });
       } catch (err) {
@@ -1013,6 +1126,8 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     getLanPort: () => activeLanPort() || null,
     isLanEnabled: lanActive,
     async close() {
+      unsubCache();
+      blobMetaCache.clear();
       await cancelPrefetch();
       await lanTransition;
       // Upgraded sockets keep http.Server.close() waiting, so end them before closing either listener.
@@ -1037,6 +1152,7 @@ async function dispatchUnary(
     readonly dropSocket: (ws: WebSocket, code: number, reason: string) => void;
     readonly cancelPrefetch: () => Promise<void>;
     readonly schedulePrefetch: (requested: UniversityId | undefined) => void;
+    readonly wireSemesterCache: { key: string; value: unknown };
   },
 ): Promise<unknown> {
   const { store, secrets, brightspace, bridge, ai, version } = ctx.deps;
@@ -1054,10 +1170,33 @@ async function dispatchUnary(
         },
       };
 
+    case "terms.list":
+      return store.listArchivedTerms();
+    case "terms.study":
+      return store.getArchivedStudy(input.termId as string);
+    case "terms.page":
+      return store.getArchivedPage(input as never);
+    case "terms.read": {
+      const sem = await store.getArchivedSemester(input.termId as string);
+      return { ...sem, sources: sem.sources.map(({ fullText: _unused, ...rest }) => rest) };
+    }
     case "semester.get": {
       const semester = await store.getSemester();
       ctx.deps.analytics?.campuses(semester.origin, semester.connections);
-      return semester;
+      const key = `${semester.origin}:${semester.revision}:${semester.universityId}`;
+      if (ctx.wireSemesterCache.key === key && ctx.wireSemesterCache.value) {
+        return ctx.wireSemesterCache.value;
+      }
+      // Strip multi-KB `fullText` from sources over the wire; `EvidencePanel` lazy-loads it via `source.get`.
+      const slimSources = semester.sources.map((s) => {
+        if (s.fullText === undefined) return s;
+        const { fullText: _ft, ...rest } = s;
+        return rest;
+      });
+      const wireSemester = { ...semester, sources: slimSources };
+      ctx.wireSemesterCache.key = key;
+      ctx.wireSemesterCache.value = wireSemester;
+      return wireSemester;
     }
 
     case "course.update":
@@ -1150,7 +1289,8 @@ async function dispatchUnary(
       return store.recordStudy(input as never);
     case "chat.thread.get": {
       const detail = await store.getThread(input.threadId as never);
-      if (!detail) throw new HayzenRpcError("NotFound", `Thread ${String(input.threadId)} not found.`);
+      if (!detail)
+        throw new HayzenRpcError("NotFound", `Thread ${String(input.threadId)} not found.`);
       return detail;
     }
     case "chat.cancel":
@@ -1168,11 +1308,16 @@ async function dispatchUnary(
       return ctx.deps.analytics?.preview() ?? { available: false, enabled: false, pending: [] };
     case "settings.update": {
       const updated = await store.updateSettings(input as never);
+      ctx.wireSemesterCache.key = "";
+      ctx.wireSemesterCache.value = null;
       if (input.shareUsage !== undefined) {
         ctx.deps.analytics?.configure(updated.shareUsage);
         if (ctx.deps.analytics?.enabled) {
           const analytics = ctx.deps.analytics;
-          void store.getSemester().then(s => analytics.campuses(s.origin, s.connections)).catch(() => undefined);
+          void store
+            .getSemester()
+            .then((s) => analytics.campuses(s.origin, s.connections))
+            .catch(() => undefined);
         }
       }
       return updated;
@@ -1187,7 +1332,10 @@ async function dispatchUnary(
     case "data.wipeAll": {
       await ctx.cancelPrefetch();
       // Sign out of every connected/configured university too: wiping data must not leave a saved session behind.
-      const [{ universityId }, semester] = await Promise.all([store.getSettings(), store.getSemester()]);
+      const [{ universityId }, semester] = await Promise.all([
+        store.getSettings(),
+        store.getSemester(),
+      ]);
       const universityIds = new Set<UniversityId>([
         universityId,
         ...semester.connections.map((c) => c.universityId),
@@ -1211,7 +1359,9 @@ async function dispatchUnary(
         secrets.delete(MCP_TOKEN_KEY).catch(() => undefined),
         secrets.delete("ai:chatgpt_oauth").catch(() => undefined),
         secrets.delete("ai:chatgpt_registration").catch(() => undefined),
-        ...AiProviderIdSchema.options.map((pid) => secrets.delete(`ai:key:${pid}`).catch(() => undefined)),
+        ...AiProviderIdSchema.options.map((pid) =>
+          secrets.delete(`ai:key:${pid}`).catch(() => undefined),
+        ),
       ]);
       return { wiped: true };
     }
@@ -1270,24 +1420,38 @@ async function dispatchUnary(
       return mat;
     }
     case "materials.import": {
-      if (!ctx.deps.dataDir) throw new HayzenRpcError("Unavailable", "Blob storage directory not configured.");
+      if (!ctx.deps.dataDir)
+        throw new HayzenRpcError("Unavailable", "Blob storage directory not configured.");
       return importLocalMaterial(ctx.deps.dataDir, store, input as never);
     }
     case "materials.download": {
-      if (!ctx.deps.dataDir) throw new HayzenRpcError("Unavailable", "Blob storage directory not configured.");
+      if (!ctx.deps.dataDir)
+        throw new HayzenRpcError("Unavailable", "Blob storage directory not configured.");
       const settings = await store.getSettings();
-      return downloadBrightspaceMaterial(ctx.deps.dataDir, store, bridge, settings.universityId, input.id as never);
+      return downloadBrightspaceMaterial(
+        ctx.deps.dataDir,
+        store,
+        bridge,
+        settings.universityId,
+        input.id as never,
+      );
     }
     case "materials.readPages":
-      return store.readMaterialPages(input.materialId as never, input.startPage as number | undefined, input.endPage as number | undefined);
+      return store.readMaterialPages(
+        input.materialId as never,
+        input.startPage as number | undefined,
+        input.endPage as number | undefined,
+      );
     case "materials.search":
       return store.searchMaterials(input as never);
+    case "materials.searchByMeaning":
+      return searchMaterialsByMeaning(store, input as never);
     case "materials.delete": {
       const existing = await store.getMaterial(input.id as never);
       const deleted = await store.deleteMaterial(input.id as never);
       if (deleted && existing?.sha256 && ctx.deps.dataDir) {
         const stillReferenced = await store.getMaterialBySha256(existing.sha256);
-        if (!stillReferenced) {
+        if (!stillReferenced && !(await store.archivedBlobReference(existing.sha256))) {
           const blobPath = resolveBlobPath(ctx.deps.dataDir, existing.sha256);
           if (blobPath) {
             try {

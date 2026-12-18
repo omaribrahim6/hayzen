@@ -32,10 +32,17 @@ To connect later, or to sign in again:
    - **My Academic Requirements** (uoCampus) — degree requirements, units still needed, and the courses that would satisfy them
 
 **How Hayzen keeps your course list honest and clean:**
+
 - **Honest session checks:** Hayzen checks whether a live session cookie exists in its isolated browser partition without spawning hidden windows or exposing cookies. If your university SSO expires, Hayzen marks the connection as needing sign-in rather than faking a successful sync.
 - **Automatic Lab / Tutorial merging:** Companion Brightspace shells (such as separate Lab or Tutorial sections) are automatically merged into their parent course so deadlines, files, and grades stay in one place.
 
 Don't see your university yet? Anyone can add a school in under 40 lines — see [CONTRIBUTING-UNIVERSITIES.md](../../CONTRIBUTING-UNIVERSITIES.md) or file a [University integration request](../../.github/ISSUE_TEMPLATE/university_request.yml).
+
+### Browse an earlier semester
+
+After a sync identifies a later semester, open **Courses → Viewing term** and select the earlier term. Expand a course to see its grades, saved outline, materials, annotations and flashcards. The archive is read-only: returning to Today, checking notifications or syncing still uses the current semester. Chat history and unfiled personal notebooks stay on your desk. You can also ask “How did I do in COMP 1001 in Fall 2026?”; include the term when asking about a retake.
+
+A transcript update or an empty enrollment list alone does not trigger rollover. If the previous and incoming terms cannot be distinguished reliably, Hayzen will not automatically move your data. Archives begin with semesters stored when you upgrade; a previously deleted semester cannot be recovered by this feature.
 
 ## 2. Study with Side View, Drag-and-Drop Materials & FSRS Flashcards
 
@@ -67,6 +74,7 @@ Paired devices only receive scoped study access (materials, notebooks, annotatio
 ## 4. Choose Any AI Provider (Zero API Key Needed)
 
 Open **Settings → AI providers** and pick whichever option you prefer—you can also switch models right inside the chat composer:
+
 - **Local subscriptions (no API key):** Use your existing **Claude Code (`claude`)**, **Antigravity / Gemini (`agy`)**, or **Codex (`codex`)** CLI login on your laptop.
 - **Sign in with ChatGPT:** Connect your ChatGPT plan via browser sign-in.
 - **Ollama (100% offline & free):** Run local models on your own machine (`http://127.0.0.1:11434`).
@@ -74,12 +82,12 @@ Open **Settings → AI providers** and pick whichever option you prefer—you ca
 
 ## 5. What You Can Ask Hayzen
 
-- *"What's my exam schedule and where are my seat rows? Build a study plan around my classes."*
-- *"What do I need on the COMP 3005 final to finish with an A?"*
-- *"If I get two A's and two B+'s this term, what happens to my CGPA?"*
-- *"Check my degree audit — what requirements and electives do I still need?"*
-- *"Quiz me from the Lecture 7 PDF I just dropped in and create FSRS flashcards for the topics I miss."*
-- *"Summarize the latest Brightspace announcements and propose any deadline updates to my Inbox."*
+- _"What's my exam schedule and where are my seat rows? Build a study plan around my classes."_
+- _"What do I need on the COMP 3005 final to finish with an A?"_
+- _"If I get two A's and two B+'s this term, what happens to my CGPA?"_
+- _"Check my degree audit — what requirements and electives do I still need?"_
+- _"Quiz me from the Lecture 7 PDF I just dropped in and create FSRS flashcards for the topics I miss."_
+- _"Summarize the latest Brightspace announcements and propose any deadline updates to my Inbox."_
 
 Every grade and CGPA number is calculated deterministically by code, every citation `[S:...]` links straight to the archived source, and every proposed edit lands in your **Inbox** for one-click Approve, Dismiss, or Undo.
 
@@ -98,3 +106,7 @@ Every grade and CGPA number is calculated deterministically by code, every citat
 - Everything is stored locally on your computer (`hayzen-data/`).
 - Demo mode runs in a separate `demo.db` file and never touches your real semester.
 - Open **Settings → Your data** at any time to **Export JSON** or **Wipe all data**.
+
+## Something not working?
+
+See [Troubleshooting](./troubleshooting.md), which also shows how your coding agent can investigate and draft a bug report for you.
