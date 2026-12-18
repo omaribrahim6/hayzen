@@ -695,6 +695,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
     let firstMs: number | undefined;
     let status: "ok" | "failed" | "limit" = "ok";
     const pages = new Set<string>();
+    const annotations = new Set<string>();
     const usage: NonNullable<ChatMessage["usage"]> = {
       images: 0,
       toolErrors: 0,
@@ -712,7 +713,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
             invalid.has(id) ? "" : m,
           )
         : text;
-      const checkedPages = validateMaterialCitations(content, pages);
+      const checkedPages = validateMaterialCitations(content, pages, annotations);
       for (const sourceId of verifiedSourceIds) {
         yield { type: "citation", threadId, sourceId };
       }
@@ -828,6 +829,16 @@ export function createAiService(deps: AiServiceDeps): AiService {
               summary: "Invalid tool input",
             };
         rememberPages(pages, def.name, args, result.data);
+        const notes = (result.data as { annotations?: unknown } | null)?.annotations;
+        // Bare ink says nothing in text; only returned quotes, comments and OCR can be cited.
+        if (Array.isArray(notes))
+          for (const a of notes as {
+            id: string;
+            quote?: string;
+            comment?: string;
+            ocrText?: string;
+          }[])
+            if (a.quote || a.comment || a.ocrText) annotations.add(a.id);
         if (result.data && typeof result.data === "object" && "error" in result.data)
           usage.toolErrors++;
         if (def.name === "browser" && (result.data as { image?: string })?.image) usage.images++;

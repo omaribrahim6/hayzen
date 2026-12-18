@@ -35,7 +35,7 @@ Older or shell-wrapped Codex installs, Claude Code, and Antigravity continue to 
 
 ## Citation Verification
 
-Every assistant message passes through `verifyCitations()` (`packages/core/src/citations.ts`) against the exact set of `SourceId`s returned by tools (or included in context) during that turn. Unknown `[S:...]` references are stripped and recorded as `unverifiedClaims: true`.
+Every assistant message passes through `verifyCitations()` (`packages/core/src/citations.ts`) against the exact set of `SourceId`s returned by tools (or included in context) during that turn. Unknown `[S:...]` references are stripped and recorded as `unverifiedClaims: true`. `validateMaterialCitations()` (`apps/server/src/ai/material-citations.ts`) does the same for `[M:id:pN]` pages and `[A:id]` annotations: an annotation counts only if a tool returned its quote, comment or OCR text that turn, so bare ink, attachment labels and earlier turns are replaced with a "not verified" note.
 
 ## Adding a New Tool or Provider
 

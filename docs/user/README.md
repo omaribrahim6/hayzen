@@ -73,7 +73,7 @@ Use your iPad as a fullscreen **Apple Pencil** companion synced live over your l
 
 For security, Hayzen stays loopback-only (`127.0.0.1`) until you turn on iPad pairing. To connect your iPad:
 
-1. Make sure your computer and iPad are on the same local Wi-Fi (or Tailscale) network. Hayzen does not encrypt the link between them, so pair on a network you trust, such as your home Wi-Fi, or over Tailscale (which encrypts it), and not on public Wi-Fi.
+1. Make sure your computer and iPad are on the same local Wi-Fi (or Tailscale) network. The default Hayzen link is unencrypted HTTP, so use a trusted private network or an encrypted overlay, not public Wi-Fi. Advanced setups can [configure verified HTTPS](../operations/02_companion-tls.md).
 2. On your computer, open **Settings → iPad & Tablets** and click **Show QR code** (this automatically enables local Wi-Fi access for paired tablets; if your OS firewall prompts, allow Hayzen on private networks).
 3. Point your iPad's **Camera** app at the QR code and tap the **Safari** banner — it pairs automatically with a 5-minute single-use code.
 4. Safari then asks you to tap **Share → Add to Home Screen**. Open Hayzen from your Home Screen: it runs full screen and is already paired (the Home Screen app takes over the pairing from Safari).
@@ -126,6 +126,10 @@ Every grade and CGPA number is calculated deterministically by code, every citat
 - Everything is stored locally on your computer (`hayzen-data/`).
 - Demo mode runs in a separate `demo.db` file and never touches your real semester.
 - Open **Settings → Your data** at any time to **Export JSON** or **Wipe all data**.
+
+### Keep an encrypted copy of academic records
+
+The [academic snapshot CLI](academic-backups.md) encrypts a Hayzen JSON export and can check what is inside without modifying a workspace. This is not a full backup or a restore command.
 
 ## Something not working?
 
