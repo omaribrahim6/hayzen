@@ -419,7 +419,7 @@ export class OfflinePreviewTransport implements RpcTransport {
       case "brightspace.connect":
       case "brightspace.syncNow":
       case "brightspace.disconnect":
-        return this.unavailable("Connecting Brightspace");
+        return this.unavailable("Connecting your LMS");
       case "ai.providers.list":
       case "ai.provider.save":
       case "ai.provider.test":

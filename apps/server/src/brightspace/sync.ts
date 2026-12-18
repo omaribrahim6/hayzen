@@ -889,8 +889,8 @@ export function createBrightspaceService(deps: {
                   current,
                   new Date().toISOString(),
                   signal?.aborted
-                    ? "Brightspace sync cancelled."
-                    : "Brightspace sync did not complete.",
+                    ? `${lmsName(uni)} sync cancelled.`
+                    : `${lmsName(uni)} sync did not complete.`,
                 ),
               )
               .catch(() => undefined);

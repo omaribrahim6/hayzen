@@ -420,15 +420,20 @@ export function createElectronBrightspaceBridge(
     return win;
   };
 
+  const EMPTY_FETCH_RESULT: BrightspaceFetchResult = {
+    status: 0,
+    data: null,
+    isJson: false,
+    redirectedToSso: false,
+  };
+
   const executeSameOriginFetch = async (
     win: BrowserWindow,
     apiPath: string,
   ): Promise<BrightspaceFetchResult> => {
-    if (win.isDestroyed()) {
-      return { status: 0, data: null, isJson: false, redirectedToSso: false };
-    }
+    if (win.isDestroyed()) return EMPTY_FETCH_RESULT;
     if (!apiPath.startsWith("/") || apiPath.startsWith("//") || apiPath.startsWith("/\\")) {
-      return { status: 0, data: null, isJson: false, redirectedToSso: false };
+      return EMPTY_FETCH_RESULT;
     }
     const script = `(async () => {
       try {
@@ -463,7 +468,7 @@ export function createElectronBrightspaceBridge(
     try {
       return (await win.webContents.executeJavaScript(script, true)) as BrightspaceFetchResult;
     } catch {
-      return { status: 0, data: null, isJson: false, redirectedToSso: false };
+      return EMPTY_FETCH_RESULT;
     }
   };
 
@@ -472,17 +477,16 @@ export function createElectronBrightspaceBridge(
     origin: string,
     apiPath: string,
   ): Promise<BrightspaceFetchResult> => {
-    const empty = { status: 0, data: null, isJson: false, redirectedToSso: false };
-    if (win.isDestroyed()) return empty;
+    if (win.isDestroyed()) return EMPTY_FETCH_RESULT;
     const script = buildCanvasApiScript(origin, apiPath);
-    if (!script) return empty;
+    if (!script) return EMPTY_FETCH_RESULT;
     try {
-      // Use a separate world, so even same-origin page scripts cannot replace this fetch.
+      // Separate world so same-origin page scripts cannot tamper with this fetch.
       return (await win.webContents.executeJavaScriptInIsolatedWorld(1001, [
         { code: script },
       ])) as BrightspaceFetchResult;
     } catch {
-      return empty;
+      return EMPTY_FETCH_RESULT;
     }
   };
 
@@ -639,18 +643,17 @@ export function createElectronBrightspaceBridge(
         resolve({ outcome, landedUrl: finalUrl });
       };
 
-      const isOutsideOrigin = (url: string): boolean => {
+      const shouldBlock = (url: string): boolean => {
+        if (isSsoLogoutUrl(url)) return true;
+        if (!opts.canvasSessionOnly) return false;
         try {
-          return new URL(url).origin !== opts.expectedOrigin;
+          const parsed = new URL(url);
+          return (
+            parsed.origin !== opts.expectedOrigin || /^\/logout(?:\/|$)/i.test(parsed.pathname)
+          );
         } catch {
           return true;
         }
-      };
-      const shouldBlock = (url: string) => {
-        if (isSsoLogoutUrl(url)) return true;
-        if (!opts.canvasSessionOnly) return false;
-        if (isOutsideOrigin(url)) return true;
-        return /^\/logout(?:\/|$)/i.test(new URL(url).pathname);
       };
 
       const onAbort = () => finish("cancelled", "");
@@ -1062,9 +1065,7 @@ export function createElectronBrightspaceBridge(
       forceRecreate: boolean,
       failedWin?: BrowserWindow,
     ): Promise<{ res: BrightspaceFetchResult; win: BrowserWindow | null }> => {
-      if (signal?.aborted) {
-        return { res: { status: 0, data: null, isJson: false, redirectedToSso: false }, win: null };
-      }
+      if (signal?.aborted) return { res: EMPTY_FETCH_RESULT, win: null };
       const { win, redirectedToSso } = await acquireLmsWindow(
         universityId,
         forceRecreate,
@@ -1073,13 +1074,11 @@ export function createElectronBrightspaceBridge(
       );
       if (redirectedToSso) {
         return {
-          res: { status: 401, data: null, isJson: false, redirectedToSso: true },
+          res: { ...EMPTY_FETCH_RESULT, status: 401, redirectedToSso: true },
           win: null,
         };
       }
-      if (!win || win.isDestroyed()) {
-        return { res: { status: 0, data: null, isJson: false, redirectedToSso: false }, win: null };
-      }
+      if (!win || win.isDestroyed()) return { res: EMPTY_FETCH_RESULT, win: null };
 
       const uni = getUniversity(universityId);
       const origin = lmsOrigin(uni);
@@ -1118,12 +1117,11 @@ export function createElectronBrightspaceBridge(
 
     try {
       if (uni.lms?.driver === "canvas_lms") {
-        // Presence only; the read-only API verifies auth, and Canvas cookies are not added to the vault.
         const cookies = await bsSession.cookies.get({
           url: uni.lms.origin,
           name: "canvas_session",
         });
-        return cookies.some(isLive);
+        return cookies.some((c) => isLive(c) && c.value.length > 0);
       }
       const bsCookies = await bsSession.cookies.get({ url: lmsOrigin(uni) });
       const hasBsSession = bsCookies.some(

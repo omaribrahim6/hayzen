@@ -396,6 +396,7 @@ export function isCanvasHomeUrl(url: string, uni: UniversityProfile): boolean {
     const parsed = new URL(url);
     return (
       uni.lms?.driver === "canvas_lms" &&
+      parsed.protocol === "https:" &&
       parsed.origin === uni.lms.origin &&
       /^\/(?:courses(?:\/\d+)?\/?|dashboard\/?)?$/.test(parsed.pathname)
     );
