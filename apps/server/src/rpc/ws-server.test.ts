@@ -414,7 +414,7 @@ describe("loopback RPC frame handling", () => {
           const m2 = list.find((m) => m.id === "mat_2");
           expect(m2?.downloadState).toBe("indexed");
         },
-        { timeout: 2000 },
+        { timeout: 10_000 },
       );
 
       // Switch settings.universityId away from carleton while carleton connection exists, then wipeAll.

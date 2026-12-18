@@ -1325,7 +1325,7 @@ export class SqliteEngine {
               JSON.stringify(updated),
             );
           } else {
-            if (existing?.downloadState === "indexed") {
+            if (existing?.downloadState === "indexed" || existing?.downloadState === "cached") {
               delMatFts.run(mat.id);
               delMatPages.run(mat.id);
             }

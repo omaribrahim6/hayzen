@@ -79,8 +79,8 @@ function materialWriteGate(store: SemesterStore): MaterialWriteGate {
   return gate;
 }
 
-/** Runs a blob-writing material job that a wipe can cancel and wait for. Refused while a wipe is running. */
-function startMaterialWrite<T>(
+/** Runs a material job that a wipe can cancel and wait for. Refused while a wipe is running. */
+export function startMaterialWrite<T>(
   store: SemesterStore,
   controller: AbortController,
   run: (signal: AbortSignal) => Promise<T>,
@@ -199,6 +199,7 @@ async function runImportLocalMaterial(
   if (signal.aborted) throw new HayzenRpcError("Unavailable", "Import cancelled.");
   const cleanTitle = (input.title?.trim() || safeFileName.replace(/\.[^.]+$/, "")).slice(0, 300);
 
+  const isPdf = isPdfDocument(mimeType, safeFileName);
   const material: CourseMaterial = {
     id: `mat_${randomUUID().slice(0, 12)}` as MaterialId,
     ...(input.courseId ? { courseId: input.courseId } : {}),
@@ -207,14 +208,12 @@ async function runImportLocalMaterial(
     title: cleanTitle || safeFileName,
     fileName: safeFileName.slice(0, 300),
     mimeType,
-    ...(isPdfDocument(mimeType, safeFileName) && pageCount > 0
-      ? { pdfTextVersion: PDF_TEXT_VERSION }
-      : {}),
+    ...(isPdf && pageCount > 0 ? { pdfTextVersion: PDF_TEXT_VERSION } : {}),
     ...(mimeType === "text/html" ? { htmlIndexed: true } : {}),
     sha256,
     byteSize,
     pageCount,
-    downloadState: isPdfDocument(mimeType, safeFileName) && !pageCount ? "cached" : "indexed",
+    downloadState: isPdf && !pageCount ? "cached" : "indexed",
     createdAt: now,
     updatedAt: now,
   };
@@ -437,17 +436,16 @@ async function runDownloadBrightspaceMaterial(
 
   const { sha256, byteSize } = await writeBlob(dataDir, res.bytes);
   if (signal.aborted) throw new HayzenRpcError("Unavailable", "Download cancelled.");
+  const isPdf = isPdfDocument(mimeType, current.fileName);
   const indexed: CourseMaterial = {
     ...current,
     mimeType,
-    ...(isPdfDocument(mimeType, current.fileName) && pageCount > 0
-      ? { pdfTextVersion: PDF_TEXT_VERSION }
-      : {}),
+    ...(isPdf && pageCount > 0 ? { pdfTextVersion: PDF_TEXT_VERSION } : {}),
     ...(mimeType === "text/html" ? { htmlIndexed: true } : {}),
     sha256,
     byteSize,
     pageCount,
-    downloadState: isPdfDocument(mimeType, current.fileName) && !pageCount ? "cached" : "indexed",
+    downloadState: isPdf && !pageCount ? "cached" : "indexed",
     updatedAt: now,
   };
   delete (indexed as { error?: string }).error;

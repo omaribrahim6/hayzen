@@ -375,7 +375,7 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
     listMaterials: (courseId) => call("listMaterials", courseId),
     getMaterial: (id) => call("getMaterial", id),
     getMaterialBySha256: (sha256, courseId) => call("getMaterialBySha256", sha256, courseId),
-    async replacePdfIndex(origin, id, sha256, version, pages) {
+    async replacePdfIndex(origin, id, sha256, version, pages, options) {
       const revision = await call<number | null>(
         "replacePdfIndex",
         origin,
@@ -385,7 +385,12 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
         pages,
       );
       if (revision === null) return false;
-      void notify(revision);
+      if (options?.notify === false) {
+        deferredRevision = Math.max(deferredRevision ?? 0, revision);
+      } else {
+        deferredRevision = null;
+        void notify(revision);
+      }
       return true;
     },
     async upsertMaterial(material, pages, options) {

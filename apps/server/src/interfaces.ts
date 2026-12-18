@@ -311,6 +311,7 @@ export interface SemesterStore {
     sha256: string,
     version: number,
     pages: ReadonlyArray<import("@hayzen/core").ExtractedPageDraft>,
+    options?: { readonly notify?: boolean | undefined },
   ) => Promise<boolean>;
   readonly getMaterialBySha256: (
     sha256: string,

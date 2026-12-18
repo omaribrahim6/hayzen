@@ -2,7 +2,7 @@
 // Only the local PDF bytes and the pinned character maps/font resources enter PDF.js.
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, sep } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parentPort, workerData } from "node:worker_threads";
 
@@ -11,6 +11,8 @@ const root = packed
   ? import.meta.dirname
   : dirname(createRequire(import.meta.url).resolve("pdfjs-dist/package.json"));
 const build = packed ? root : join(root, "legacy", "build");
+// PDF.js requires a literal trailing "/" while its Node reader passes the string directly to fs.readFile.
+const dirUrl = (dir) => dir.replaceAll("\\", "/").replace(/\/?$/, "/");
 
 async function extract(data) {
   const { getDocument, GlobalWorkerOptions } = await import(
@@ -19,9 +21,9 @@ async function extract(data) {
   GlobalWorkerOptions.workerSrc = pathToFileURL(join(build, "pdf.worker.min.mjs")).href;
   const task = getDocument({
     data,
-    cMapUrl: join(root, "cmaps") + sep,
+    cMapUrl: dirUrl(join(root, "cmaps")),
     cMapPacked: true,
-    standardFontDataUrl: join(root, "standard_fonts") + sep,
+    standardFontDataUrl: dirUrl(join(root, "standard_fonts")),
     useWorkerFetch: false,
     useSystemFonts: false,
     disableFontFace: true,
@@ -53,9 +55,10 @@ async function extract(data) {
         }
       }
       text = text.trim();
+      const heading = text.split("\n", 1)[0].trim().slice(0, 90);
       pages.push({
         pageNumber: n,
-        heading: text.split("\n", 1)[0].slice(0, 90) || `Page ${n}`,
+        ...(heading ? { heading } : {}),
         textContent: text,
       });
       page.cleanup();
