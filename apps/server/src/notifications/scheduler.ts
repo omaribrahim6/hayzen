@@ -108,11 +108,7 @@ export function createNotificationScheduler(opts: {
     const semester = cachedSemester;
     const { notices, ledger: next } = planNotifications({
       semester,
-      // The opted-in sync lane aggregates its own grade and feedback updates without
-      // course names, grades, or other identifiers crossing the lock-screen boundary.
-      prefs: settings.backgroundSync
-        ? { ...settings.notifications, grades: false, feedback: false }
-        : settings.notifications,
+      prefs: settings.notifications,
       now: now(),
       tz: settings.timezone,
       ledger: current,

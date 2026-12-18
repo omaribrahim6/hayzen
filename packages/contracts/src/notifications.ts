@@ -52,7 +52,6 @@ export type NotificationKind =
   | "grade"
   | "feedback"
   | "summary"
-  | "sync"
   | "test";
 
 /** One notification the desktop shows. Text is lock-screen safe unless `showGrades` is on. */

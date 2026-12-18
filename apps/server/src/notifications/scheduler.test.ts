@@ -162,43 +162,6 @@ describe("notification scheduler", () => {
     expect(shown).toEqual([]);
   });
 
-  it("does not emit detailed grade or feedback toasts while background refresh handles private summaries", async () => {
-    const { store, state } = fakeStore({
-      settings: {
-        backgroundSync: true,
-        notifications: AppSettingsSchema.parse({ notifications: { showGrades: true } })
-          .notifications,
-      },
-      semester: { assessments: [] },
-    });
-    const { shown, notifier } = recorder();
-    const scheduler = createNotificationScheduler({
-      store,
-      notifier,
-      now: () => NOW,
-      autoStart: false,
-    });
-    await scheduler.check();
-    state.semester = {
-      ...state.semester,
-      assessments: [
-        {
-          id: "g1" as AssessmentId,
-          courseId: "c1" as CourseId,
-          title: "Synthetic quiz",
-          kind: "Quiz",
-          weight: 5,
-          score: 90,
-          feedback: "Synthetic feedback",
-          state: "graded",
-          sourceIds: [],
-        },
-      ],
-    };
-    expect(await scheduler.check()).toBe(0);
-    expect(shown).toEqual([]);
-  });
-
   it("sends a test notification through the notifier", () => {
     const { store } = fakeStore();
     const { shown, notifier } = recorder();

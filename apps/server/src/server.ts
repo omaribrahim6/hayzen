@@ -122,7 +122,6 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
     lanPort: options.lanPort,
     companionAppDir: options.companionAppDir,
     notifications,
-    backgroundSyncNotice: options.notifier?.show,
   });
 
   const stopPdfReindex = watchPdfIndexes(options.dataDir, store);

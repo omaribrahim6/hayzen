@@ -947,11 +947,11 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
 
         {mode === "live" && Boolean(window.hayzen) && (
           <SettingsRow
-            title="Background Brightspace refresh"
-            description="While Hayzen is open, refresh an existing Brightspace session about every 30 minutes outside quiet hours. Other portals still sync manually. If reminders are on, private update summaries replace detailed grade and feedback alerts."
+            title="Refresh Brightspace courses in the background"
+            description="While Hayzen is open, re-sync your courses about every 30 minutes with your current sign-in, outside quiet hours. It never asks you to sign in. SIS and degree audit still sync manually."
             control={
               <Switch
-                aria-label="Background Brightspace refresh"
+                aria-label="Refresh Brightspace courses in the background"
                 checked={settings?.backgroundSync ?? false}
                 disabled={!settings}
                 onCheckedChange={(checked) => {
