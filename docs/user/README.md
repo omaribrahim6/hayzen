@@ -105,6 +105,10 @@ Every grade and CGPA number is calculated deterministically by code, every citat
 - Demo mode runs in a separate `demo.db` file and never touches your real semester.
 - Open **Settings → Your data** at any time to **Export JSON** or **Wipe all data**.
 
+### Keep an encrypted copy of academic records
+
+The [academic snapshot CLI](academic-backups.md) encrypts a Hayzen JSON export and can check what is inside without modifying a workspace. This is not a full backup or a restore command.
+
 ## Something not working?
 
 See [Troubleshooting](./troubleshooting.md), which also shows how your coding agent can investigate and draft a bug report for you.
