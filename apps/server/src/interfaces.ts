@@ -49,6 +49,7 @@ import type {
   NormalizedRect,
   ProviderConfig,
   RpcOutput,
+  RpcInput,
   Receipt,
   SaveProviderInput,
   SemesterOrigin,
@@ -311,6 +312,21 @@ export interface SemesterStore {
   readonly appendMessage: (message: ChatMessage) => Promise<ChatMessage>;
   /** Removes `fromMessageId` and every later message in the thread; returns how many went. */
   readonly truncateThread: (threadId: ThreadId, fromMessageId: MessageId) => Promise<number>;
+
+  readonly getLectureAudioStatus: (
+    materialId: MaterialId,
+  ) => Promise<RpcOutput<"lectureAudio.status">>;
+  readonly saveLectureAudio: (
+    input: RpcInput<"lectureAudio.save">,
+  ) => Promise<RpcOutput<"lectureAudio.save">>;
+  readonly getLectureAudioPlayback: (
+    materialId: MaterialId,
+    id: string,
+  ) => Promise<RpcOutput<"lectureAudio.playback">>;
+  readonly deleteLectureAudio: (
+    materialId: MaterialId,
+    id: string,
+  ) => Promise<RpcOutput<"lectureAudio.delete">>;
 
   // Course Materials, Live Annotations & Flashcards
   readonly listMaterials: (courseId?: CourseId) => Promise<ReadonlyArray<CourseMaterial>>;

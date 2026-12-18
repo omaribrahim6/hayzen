@@ -36,6 +36,7 @@ import type {
   DueAt,
   ExamEvent,
   MaterialId,
+  LectureAudioSave,
   MessageId,
   Receipt,
   ReceiptId,
@@ -65,6 +66,13 @@ import {
   readArchivePage,
   readArchiveStudy,
 } from "./term-archive.js";
+import {
+  readLectureAudioInfo,
+  readLectureAudioPlayback,
+  removeLectureAudio,
+  removeMaterialLectureAudio,
+  writeLectureAudio,
+} from "./lecture-audio.js";
 import * as matOps from "./materials-ops.js";
 
 interface ProviderMetaRow {
@@ -99,6 +107,7 @@ export class SqliteEngine {
   private configDb: DatabaseSync;
   private activeDb: DatabaseSync;
   private origin: SemesterOrigin;
+  private lectureAudioGeneration = randomUUID();
   private readonly stmtCache = new WeakMap<DatabaseSync, Map<string, StatementSync>>();
   private cachedSettings: AppSettings | null = null;
   private cachedSemester: SemesterView | null = null;
@@ -155,6 +164,7 @@ export class SqliteEngine {
 
   private switchOrigin(next: SemesterOrigin, persistMeta = true): void {
     if (this.origin === next) return;
+    this.lectureAudioGeneration = randomUUID();
     this.cachedSemester = null;
     this.cachedRevision = null;
     this.stmtCache.delete(this.activeDb);
@@ -1655,6 +1665,7 @@ export class SqliteEngine {
   }
 
   wipeAll(): void {
+    this.lectureAudioGeneration = randomUUID();
     this.cachedSettings = null;
     this.cachedSemester = null;
     this.cachedRevision = null;
@@ -1932,7 +1943,58 @@ export class SqliteEngine {
       pages,
     ).revision;
   }
+  private assertLectureAudioMaterial(materialId: MaterialId): void {
+    if (this.origin !== "real")
+      throw new HayzenRpcError("Unavailable", "Lecture recording is not available in Sample Data.");
+    if (!this.getMaterial(materialId))
+      throw new HayzenRpcError("NotFound", "This document is no longer in the active workspace.");
+  }
+
+  getLectureAudioStatus(materialId: MaterialId) {
+    this.assertLectureAudioMaterial(materialId);
+    return {
+      generation: this.lectureAudioGeneration,
+      clip: readLectureAudioInfo(this.dataDir, materialId),
+    };
+  }
+
+  saveLectureAudio(input: LectureAudioSave) {
+    this.assertLectureAudioMaterial(input.materialId);
+    if (input.generation !== this.lectureAudioGeneration)
+      throw new HayzenRpcError(
+        "Conflict",
+        "The workspace changed before the recording could save.",
+      );
+    const validIds = new Set(
+      this.listAnnotations({ materialId: input.materialId, layer: "student" })
+        .filter((annotation) => annotation.kind === "note" || annotation.kind === "highlight")
+        .map((annotation) => annotation.id),
+    );
+    const seen = new Set<string>();
+    const cues = input.cues
+      .filter(({ annotationId, offsetMs }) => {
+        if (offsetMs >= input.durationMs || !validIds.has(annotationId) || seen.has(annotationId))
+          return false;
+        seen.add(annotationId);
+        return true;
+      })
+      .sort((a, b) => a.offsetMs - b.offsetMs);
+    return writeLectureAudio(this.dataDir, { ...input, cues });
+  }
+
+  getLectureAudioPlayback(materialId: MaterialId, id: string) {
+    this.assertLectureAudioMaterial(materialId);
+    return readLectureAudioPlayback(this.dataDir, materialId, id);
+  }
+
+  deleteLectureAudio(materialId: MaterialId, id: string) {
+    this.assertLectureAudioMaterial(materialId);
+    return { deleted: removeLectureAudio(this.dataDir, materialId, id) };
+  }
+
   deleteMaterial(id: Parameters<typeof matOps.deleteMaterialDb>[3]) {
+    if (this.origin === "real" && this.getMaterial(id))
+      removeMaterialLectureAudio(this.dataDir, id);
     return matOps.deleteMaterialDb(
       this.activeDb,
       () => this.bumpRevision(),

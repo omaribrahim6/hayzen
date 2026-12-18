@@ -135,6 +135,42 @@ describe("loopback RPC frame handling", () => {
     await ipad.closed;
   }, 15_000);
 
+  it("does not expose any recording route to a paired tablet", async () => {
+    const server = await startTestServer();
+    const { rpc } = server;
+    try {
+      const grant = (await (
+        await fetch(`${rpc.httpUrl}/pair/grant`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${rpc.token}` },
+        })
+      ).json()) as { code: string };
+      const paired = (await (
+        await fetch(`${rpc.httpUrl}/pair/redeem`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            code: grant.code,
+            deviceName: "Synthetic iPad",
+            platform: "ipados",
+          }),
+        })
+      ).json()) as { deviceToken: string };
+      const ipad = await connectRpc(rpc.wsUrl, paired.deviceToken);
+      try {
+        expect((await ipad.call("server.hello", {})).ok).toBe(true);
+        for (const method of ["status", "save", "playback", "delete"]) {
+          const response = await ipad.call(`lectureAudio.${method}`, {});
+          expect(response.ok ? null : response.error.code).toBe("Unauthorized");
+        }
+      } finally {
+        ipad.close();
+      }
+    } finally {
+      await server.close();
+    }
+  });
+
   it("offers the research browser tool to desktop chats only, never to paired devices", async () => {
     const dir = makeTempDir("hayzen-browser-gate-");
     const store = createSqliteSemesterStore({ dataDir: dir });

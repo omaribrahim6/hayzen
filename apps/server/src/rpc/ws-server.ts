@@ -1465,6 +1465,15 @@ async function dispatchUnary(
       return { deleted };
     }
 
+    case "lectureAudio.status":
+      return store.getLectureAudioStatus(input.materialId as never);
+    case "lectureAudio.save":
+      return store.saveLectureAudio(input as never);
+    case "lectureAudio.playback":
+      return store.getLectureAudioPlayback(input.materialId as never, input.id as string);
+    case "lectureAudio.delete":
+      return store.deleteLectureAudio(input.materialId as never, input.id as string);
+
     case "notebooks.create":
       return createNotebook(store, input as never);
     case "notebooks.update":
