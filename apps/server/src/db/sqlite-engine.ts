@@ -39,6 +39,7 @@ import type {
   MessageId,
   Receipt,
   ReceiptId,
+  RpcParsedInput,
   SemesterOrigin,
   SemesterView,
   Source,
@@ -61,6 +62,7 @@ import {
   archiveBeforeSisSync,
   archiveList,
   archivedMaterialByHash,
+  incomingCourseTerm,
   readArchive,
   readArchivePage,
   readArchiveStudy,
@@ -1130,6 +1132,7 @@ export class SqliteEngine {
 
   applyBrightspaceSync(payload: {
     universityId: UniversityId;
+    lmsDriver?: "canvas_lms";
     courses: ReadonlyArray<Course>;
     assessments: ReadonlyArray<Assessment>;
     announcements?: ReadonlyArray<Announcement> | undefined;
@@ -1142,18 +1145,21 @@ export class SqliteEngine {
     syncedAt: string;
   }): { coursesSynced: number; changesProposed: number; revision: number } {
     return this.runRealDbTransaction(() => {
-      const detectedTerm = archiveBeforeBrightspaceSync(
-        this.activeDb,
-        payload.courses,
-        payload.universityId,
-        payload.syncedAt,
-        this.getRevision(),
-      );
+      const shouldPruneBrightspace = payload.lmsDriver !== "canvas_lms";
+      const detectedTerm = shouldPruneBrightspace
+        ? archiveBeforeBrightspaceSync(
+            this.activeDb,
+            payload.courses,
+            payload.universityId,
+            payload.syncedAt,
+            this.getRevision(),
+          )
+        : incomingCourseTerm(payload.courses);
       const existingCourses = new Map(this.readAllJson<Course>("courses").map((c) => [c.id, c]));
 
       // Prune stale Brightspace-synced courses (old terms, clubs, previous retake attempts)
       // when a non-empty current-term course set arrives from Brightspace.
-      if (payload.courses.length > 0 && detectedTerm) {
+      if (shouldPruneBrightspace && payload.courses.length > 0 && detectedTerm) {
         const keepIds = new Set<string>(payload.courses.map((c) => c.id));
         const delCourse = this.activeDb.prepare("DELETE FROM courses WHERE id = ?");
         const delCourseAsmts = this.activeDb.prepare(
@@ -1931,6 +1937,28 @@ export class SqliteEngine {
       { ...current, downloadState: "indexed", pdfTextVersion: version, pageCount: pages.length },
       pages,
     ).revision;
+  }
+  snapshotNotebook(input: RpcParsedInput<"notebooks.pages.snapshot">) {
+    const material = this.getMaterial(input.id);
+    if (!material?.notebook || material.sourceKind !== "notebook")
+      throw new HayzenRpcError("NotFound", "Notebook not found.");
+    if ((material.notebook.pageRevision ?? 0) !== input.expectedRevision)
+      throw new HayzenRpcError(
+        "Conflict",
+        "The notebook layout changed. Refresh before exporting.",
+      );
+    return {
+      material,
+      annotations: matOps.listAnnotationsDb(this.activeDb, { materialId: material.id }),
+    };
+  }
+  editNotebookPage(input: Parameters<typeof matOps.editNotebookPageDb>[3]) {
+    return matOps.editNotebookPageDb(
+      this.activeDb,
+      () => this.bumpRevision(),
+      () => this.getRevision(),
+      input,
+    );
   }
   deleteMaterial(id: Parameters<typeof matOps.deleteMaterialDb>[3]) {
     return matOps.deleteMaterialDb(

@@ -1,3 +1,5 @@
+import { pageIdentityAt, visibleNotebookAnnotations } from "@hayzen/core";
+import { NotebookPageControls } from "~/components/NotebookPageControls";
 import type {
   AnnotationTag,
   Course,
@@ -5,6 +7,7 @@ import type {
   InkStroke,
   MaterialAnnotation,
   MaterialPage,
+  NotebookPageId,
   NormalizedRect,
 } from "@hayzen/contracts";
 import {
@@ -14,7 +17,6 @@ import {
   ChevronRight,
   CloudDownload,
   FileText,
-  ImagePlus,
   LassoSelect,
   Layers,
   Loader2,
@@ -42,14 +44,23 @@ import {
   ANNOTATION_TONE,
   annotationContextItem,
   materialPageContextItem,
+  MAX_CONTEXT_ITEMS,
   setDragContext,
   TAG_COLOR,
   TAG_LABEL,
 } from "~/lib/studyContext";
-import { isLassoSelection, lassoBounds, selectionContextItem, type LassoPoint } from "~/lib/lasso";
+import {
+  isLassoSelection,
+  lassoBounds,
+  MAX_SELECTION_CHARS,
+  renderLassoImage,
+  selectionContextItem,
+  textInLasso,
+  type LassoPoint,
+} from "~/lib/lasso";
 import { NOTEBOOK_ASPECT, paperBackground } from "~/lib/paper";
 import { pageAspect, PdfPage, usePdfPage } from "~/pdf/PdfPage";
-import { renderPageRegion, WHOLE_PAGE } from "~/lib/page-region";
+import { pageTextRuns } from "~/pdf/pdfjs";
 import { usePdfDocument } from "~/pdf/usePdfDocument";
 import { errorMessage } from "~/rpc/client";
 import { useHayzen, useNow, useStudy, type SideTab } from "~/state/store";
@@ -486,7 +497,10 @@ export function MaterialViewer({
   const material = listed ?? (fetched?.id === materialId ? fetched : null);
   const course = semester?.courses.find((c) => c.id === material?.courseId);
 
-  const page = Math.max(1, tab.pageNumber ?? 1);
+  const page = Math.max(
+    1,
+    Math.min(tab.pageNumber ?? 1, material?.notebook ? material.pageCount : Infinity),
+  );
 
   const isPdf = material?.mimeType === "application/pdf";
   const isImage = material?.mimeType.startsWith("image/") ?? false;
@@ -580,8 +594,11 @@ export function MaterialViewer({
     }
   };
   const visible = useMemo(
-    () => annotations.filter((a) => showAi || a.layer !== "ai"),
-    [annotations, showAi],
+    () =>
+      (material?.notebook ? visibleNotebookAnnotations(material, annotations) : annotations).filter(
+        (a) => showAi || a.layer !== "ai",
+      ),
+    [annotations, showAi, material],
   );
   const onPage = useMemo(() => visible.filter((a) => a.pageNumber === page), [visible, page]);
   const aiCount = annotations.filter((a) => a.layer === "ai").length;
@@ -595,6 +612,7 @@ export function MaterialViewer({
     readonly text: string;
     readonly tag: AnnotationTag;
     readonly quote?: string;
+    readonly pageId?: NotebookPageId | undefined;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [card, setCard] = useState<CardDraft | null>(null);
@@ -603,17 +621,6 @@ export function MaterialViewer({
   const [attachedPage, setAttachedPage] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [lassoOn, setLassoOn] = useState(false);
-  const regionCapture = useRef<AbortController | null>(null);
-  const [capturingRegion, setCapturingRegion] = useState(false);
-  useEffect(() => {
-    setCapturingRegion(false);
-    setLassoOn(false);
-    return () => {
-      regionCapture.current?.abort();
-      regionCapture.current = null;
-    };
-  }, [materialId, material?.sha256, material?.updatedAt, page, semester?.origin]);
-
   const docScroller = useRef<HTMLDivElement | null>(null);
   const pageCard = useRef<HTMLDivElement | null>(null);
   const [pageWidthRef, pageWidth] = useElementSize<HTMLDivElement>();
@@ -721,6 +728,7 @@ export function MaterialViewer({
     readonly quote?: string;
     readonly comment?: string;
     readonly rects?: ReadonlyArray<NormalizedRect>;
+    readonly pageId?: NotebookPageId | undefined;
   }) => {
     if (!material) return;
     setBusy(true);
@@ -729,6 +737,7 @@ export function MaterialViewer({
       const res = await transport.call("annotations.upsert", {
         materialId: material.id,
         pageNumber: page,
+        pageId: input.pageId ?? pageIdentityAt(material, page),
         kind: input.kind,
         tag: input.tag,
         color: TAG_COLOR[input.tag],
@@ -842,11 +851,12 @@ export function MaterialViewer({
     }
   };
 
+  const fullMessage = `A message can carry up to ${MAX_CONTEXT_ITEMS} attachments. Remove one first.`;
   const attachPage = () => {
     if (!material) return;
     const ok = attach(materialPageContextItem(material, page, course, pageText || undefined));
     if (ok) setAttachedPage(true);
-    else setActionError("A message can carry up to 12 attachments. Remove one first.");
+    setActionError(ok ? null : fullMessage);
   };
 
   if (!materialId) return null;
@@ -869,6 +879,23 @@ export function MaterialViewer({
   const needsDownload =
     !material.sha256 &&
     (material.downloadState === "metadata" || material.downloadState === "error");
+  // Page chips ask for the page; a selection must keep the exact words even if that page is already attached.
+  const attachSelection = (text: string, image?: string) => {
+    if (!text && !image) {
+      setActionError("Couldn't capture that area. Try again or attach the page.");
+      return;
+    }
+    if (text.length > MAX_SELECTION_CHARS) {
+      setActionError(`Select up to ${MAX_SELECTION_CHARS} characters or attach the whole page.`);
+      return;
+    }
+    if (!attach(selectionContextItem({ material, course, pageNumber: page, text, image }))) {
+      setActionError(fullMessage);
+      return;
+    }
+    setActionError(null);
+    setSelection(null);
+  };
   // Handwriting shows on the page itself; a card per pen stroke would bury the real notes.
   const listItems = (scope === "page" ? onPage : visible).filter(
     (a) => !isBareInk(a) && (!tagFilter || a.tag === tagFilter),
@@ -932,11 +959,7 @@ export function MaterialViewer({
       </button>
       <button
         type="button"
-        onClick={() => {
-          if (!attach(materialPageContextItem(material, page, course, selection.text)))
-            setActionError("A message can carry up to 12 attachments.");
-          setSelection(null);
-        }}
+        onClick={() => attachSelection(selection.text)}
         className="flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
         title="Ask AI about this"
         aria-label="Ask AI about this selection"
@@ -946,64 +969,29 @@ export function MaterialViewer({
     </div>
   );
 
-  const canLasso = mode === "live" && (Boolean(notebook) || (showDocument && isPdf));
-  const pageImageReady =
-    canLasso &&
-    Boolean(semester) &&
-    (notebook
-      ? true
-      : pdfPage?.pageNumber === page &&
-        Boolean(material?.sha256) &&
-        page <= (material?.pageCount ?? 0));
-  const askAbout = async (points?: ReadonlyArray<LassoPoint>) => {
+  // ── Lasso: draw around part of the page and ask Hayzen about it ──
+  const canLasso = Boolean(notebook) || (showDocument && isPdf);
+  const askAbout = async (points: ReadonlyArray<LassoPoint>) => {
     setLassoOn(false);
     const card = pageCard.current;
-    if (!card || !material || !semester || !pageImageReady || regionCapture.current) return;
+    if (!card || !material) return;
     const aspect = card.offsetHeight / Math.max(1, card.offsetWidth);
-    if (points && !isLassoSelection(points, aspect)) return;
-    const box = points ? lassoBounds(points) : WHOLE_PAGE;
-    const revision = notebook ? material.updatedAt : material.sha256;
-    if (!revision) return;
-    const controller = new AbortController();
-    regionCapture.current = controller;
-    setCapturingRegion(true);
-    setActionError(null);
-    try {
-      const image = await renderPageRegion({
-        page: notebook ? null : pdfPage,
-        notebookAspect: notebook ? NOTEBOOK_ASPECT : undefined,
-        annotations: onPage.filter((a) => a.materialId === material.id && a.pageNumber === page),
-        box,
-        polygon: points,
-        signal: controller.signal,
-      });
-      if (controller.signal.aborted || regionCapture.current !== controller) return;
-      if (!image) {
-        setActionError(
-          "Couldn’t prepare this crop. Wait for the page to load or select a smaller area.",
-        );
-        return;
-      }
-      const item = selectionContextItem({ material, course, pageNumber: page, text: "", image });
-      if (
-        !attach({
-          ...item,
-          ...(material.courseId ? { courseId: material.courseId } : {}),
-          visualRegion: { box, revision, origin: semester.origin },
-        })
-      ) {
-        setActionError("A message can carry up to 12 attachments.");
-      }
-    } catch {
-      if (!controller.signal.aborted && regionCapture.current === controller) {
-        setActionError("Couldn’t prepare a picture of this page.");
-      }
-    } finally {
-      if (regionCapture.current === controller) {
-        regionCapture.current = null;
-        setCapturingRegion(false);
+    if (!isLassoSelection(points, aspect)) return;
+    const image = renderLassoImage({
+      source: card.querySelector<HTMLCanvasElement>("canvas[data-pdf-canvas]"),
+      annotations: onPage,
+      box: lassoBounds(points),
+      aspect,
+    });
+    let text = "";
+    if (pdfPage && !notebook) {
+      try {
+        text = textInLasso(await pageTextRuns(pdfPage), points);
+      } catch {
+        // The picture still carries it.
       }
     }
+    attachSelection(text, image);
   };
 
   const pageCardHandlers = {
@@ -1274,24 +1262,11 @@ export function MaterialViewer({
               size="icon-xs"
               variant={lassoOn ? "secondary" : "ghost-muted"}
               aria-pressed={lassoOn}
-              aria-label="Select an area to attach to Ask"
-              disabled={!pageImageReady || capturingRegion}
+              aria-label="Ask about an area"
               onClick={() => setLassoOn(!lassoOn)}
-              title="Draw around an area to attach a picture to Ask. It stays local until you send."
+              title="Ask about an area: draw around part of the page"
             >
               <LassoSelect />
-            </Button>
-          )}
-          {canLasso && (
-            <Button
-              size="icon-xs"
-              variant="ghost-muted"
-              disabled={!pageImageReady || capturingRegion}
-              aria-label="Attach this page image to Ask"
-              onClick={() => void askAbout()}
-              title="Attach this page and its ink. The image stays local until you send."
-            >
-              {capturingRegion ? <Loader2 className="animate-spin" /> : <ImagePlus />}
             </Button>
           )}
           <Button
@@ -1348,8 +1323,25 @@ export function MaterialViewer({
         </div>
       </div>
 
+      {material?.notebook && (
+        <NotebookPageControls
+          key={material.id}
+          material={material}
+          page={page}
+          transport={transport}
+          onLayout={(next, p) => {
+            setFetched(next);
+            setTabPage(tab.id, Math.max(1, Math.min(next.pageCount, p)));
+            void reloadMaterials();
+          }}
+        />
+      )}
+
       {(actionError || annError) && (
-        <p className="flex flex-none items-center gap-1.5 border-b border-border/70 bg-error-surface px-3 py-1.5 text-xs text-destructive-foreground">
+        <p
+          role="alert"
+          className="flex flex-none items-center gap-1.5 border-b border-border/70 bg-error-surface px-3 py-1.5 text-xs text-destructive-foreground"
+        >
           <AlertCircle className="size-3.5 shrink-0" /> {actionError ?? annError}
           <button
             type="button"
@@ -1432,7 +1424,9 @@ export function MaterialViewer({
                 size="xs"
                 variant="ghost-muted"
                 className="ml-auto"
-                onClick={() => setNote({ text: "", tag: "note" })}
+                onClick={() =>
+                  setNote({ text: "", tag: "note", pageId: pageIdentityAt(material, page) })
+                }
                 disabled={needsDownload}
               >
                 <MessageSquarePlus /> Note
@@ -1448,6 +1442,7 @@ export function MaterialViewer({
                   void save({
                     kind: note.quote ? "highlight" : "note",
                     tag: note.tag,
+                    pageId: note.pageId,
                     ...(note.quote ? { quote: note.quote } : {}),
                     ...(note.text.trim() ? { comment: note.text.trim() } : {}),
                   });

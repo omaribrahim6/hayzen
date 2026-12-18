@@ -5,6 +5,7 @@ import type {
   MaterialAnnotation,
   NormalizedRect,
 } from "@hayzen/contracts";
+import { CONTEXT_EXCERPT_MAX_CHARS } from "@hayzen/contracts/protocol";
 import { drawAnnotations } from "~/ipad/ink";
 import type { PdfTextRun } from "~/pdf/pdfjs";
 
@@ -12,6 +13,8 @@ export type LassoPoint = readonly [number, number];
 
 /** Small enough for a vision model and the socket, sharp enough to read handwriting. */
 const IMAGE_MAX_SIDE = 1100;
+/** Don't silently shorten a student's selected text. */
+export const MAX_SELECTION_CHARS = CONTEXT_EXCERPT_MAX_CHARS;
 
 /** The lasso's bounding box on the page, padded a hair so strokes on the edge stay in. */
 export function lassoBounds(points: ReadonlyArray<LassoPoint>): NormalizedRect {
@@ -64,7 +67,7 @@ export function textInLasso(
     .join(" ")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 1000);
+    .slice(0, MAX_SELECTION_CHARS);
 }
 
 /**
@@ -116,7 +119,7 @@ export function renderLassoImage({
   }
 }
 
-/** The lasso as something to ask Hayzen about: where it is, the words in it, and its picture. */
+/** Selected text or a lasso: where it is, the words in it, and its optional picture. */
 export function selectionContextItem({
   material,
   course,
@@ -124,7 +127,7 @@ export function selectionContextItem({
   text,
   image,
 }: {
-  readonly material: CourseMaterial;
+  readonly material: Pick<CourseMaterial, "id" | "title">;
   readonly course?: Pick<Course, "id" | "code"> | undefined;
   readonly pageNumber: number;
   readonly text: string;

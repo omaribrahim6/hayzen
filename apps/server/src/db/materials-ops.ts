@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
-import { HayzenRpcError } from "@hayzen/contracts/protocol";
+import { HayzenRpcError, MAX_NOTEBOOK_PAGES } from "@hayzen/contracts/protocol";
 import type {
   AnnotationColor,
   AnnotationId,
@@ -22,11 +22,20 @@ import type {
   MaterialSearchHit,
   MaterialsSearchInput,
   NormalizedRect,
+  NotebookPageId,
+  NotebookPageEditInput,
   NoteFolder,
   SemesterView,
 } from "@hayzen/contracts";
 import { scheduleFlashcardReview } from "@hayzen/core/fsrs";
 import { segmentTextDocument } from "@hayzen/core/materials";
+import {
+  editNotebookPages,
+  identifyNotebookMaterial,
+  legacyNotebookPageId,
+  notebookPageRelocator,
+  pageIdentityAt,
+} from "@hayzen/core";
 
 import {
   MAX_PAGE_LENGTH,
@@ -297,14 +306,14 @@ export function listMaterialsDb(db: DatabaseSync, courseId?: CourseId): CourseMa
     : (stmt(db, "SELECT json FROM materials ORDER BY updated_at DESC").all() as {
         json: string;
       }[]);
-  return rows.map((r) => JSON.parse(r.json) as CourseMaterial);
+  return rows.map((r) => identifyNotebookMaterial(JSON.parse(r.json) as CourseMaterial));
 }
 
 export function getMaterialDb(db: DatabaseSync, id: MaterialId): CourseMaterial | null {
   const row = stmt(db, "SELECT json FROM materials WHERE id = ?").get(id) as
     | { json: string }
     | undefined;
-  return row ? (JSON.parse(row.json) as CourseMaterial) : null;
+  return row ? identifyNotebookMaterial(JSON.parse(row.json) as CourseMaterial) : null;
 }
 
 export function getMaterialBySha256Db(
@@ -331,9 +340,59 @@ export function upsertMaterialDb(
 ): { material: CourseMaterial; revision: number } {
   db.exec("BEGIN IMMEDIATE;");
   try {
-    const prevRow = stmt(db, "SELECT course_id FROM materials WHERE id = ?").get(material.id) as
-      | { course_id: string | null }
-      | undefined;
+    const prev = getMaterialDb(db, material.id);
+    if (material.sourceKind === "notebook" && material.notebook) {
+      const old = prev?.notebook;
+      const incoming = material.notebook;
+      if (old) {
+        if ((old.pageRevision ?? 0) !== (incoming.pageRevision ?? 0))
+          throw new HayzenRpcError(
+            "Conflict",
+            "The notebook layout changed. Refresh and try again.",
+          );
+        if (
+          incoming.pages.length < old.pages.length ||
+          incoming.pages.length + (old.removedPages?.length ?? 0) > MAX_NOTEBOOK_PAGES
+        )
+          throw new HayzenRpcError(
+            "Invalid",
+            "Use the page controls to remove pages or restore them.",
+          );
+        const layout = incoming.pages.map((p, i) => {
+          const before = old.pages[i];
+          if (before && (p.id ? p.id !== before.id : old.positionsChanged))
+            throw new HayzenRpcError(
+              "Conflict",
+              "Use stable page IDs to edit a notebook after reordering.",
+            );
+          return { ...p, id: before?.id ?? (`pg_${randomUUID()}` as NotebookPageId) };
+        });
+        const changed =
+          layout.length !== old.pages.length ||
+          layout.some((p, i) => p.paper !== old.pages[i]?.paper);
+        material = {
+          ...material,
+          pageCount: layout.length,
+          notebook: {
+            ...old,
+            pages: layout,
+            pageRevision: (old.pageRevision ?? 0) + Number(changed),
+          },
+        };
+      } else {
+        material = {
+          ...material,
+          pageCount: incoming.pages.length,
+          notebook: {
+            ...incoming,
+            pages: incoming.pages.map((p) => ({
+              ...p,
+              id: p.id ?? (`pg_${randomUUID()}` as NotebookPageId),
+            })),
+          },
+        };
+      }
+    }
     stmt(
       db,
       `INSERT INTO materials (id, course_id, sha256, updated_at, json)
@@ -376,7 +435,7 @@ export function upsertMaterialDb(
           p.textContent,
         );
       }
-    } else if (prevRow && (prevRow.course_id ?? "") !== (material.courseId ?? "")) {
+    } else if (prev && (prev.courseId ?? "") !== (material.courseId ?? "")) {
       // Keep FTS course_id in sync when a material moves between courses without re-extracting pages.
       const existingPages = stmt(
         db,
@@ -610,6 +669,112 @@ export function listMaterialSearchPagesDb(db: DatabaseSync, input: MaterialsSear
   };
 }
 
+/** One SQLite transaction for the layout, linked notebook content, and the live/replay journal. */
+export function editNotebookPageDb(
+  db: DatabaseSync,
+  bumpRevision: () => number,
+  getRevision: () => number,
+  input: NotebookPageEditInput,
+) {
+  db.exec("BEGIN IMMEDIATE;");
+  try {
+    const material = getMaterialDb(db, input.id);
+    if (!material?.notebook || material.sourceKind !== "notebook")
+      throw new HayzenRpcError("NotFound", "Notebook not found.");
+    const layout = editNotebookPages(
+      material.notebook,
+      input.expectedRevision,
+      input.edit,
+      () => `pg_${randomUUID()}` as NotebookPageId,
+    );
+    if ((layout.pageRevision ?? 0) === (material.notebook.pageRevision ?? 0)) {
+      db.exec("COMMIT;");
+      return { material, revision: getRevision(), ops: [] as AnnotationOp[] };
+    }
+    const time = new Date().toISOString();
+    const updated = {
+      ...material,
+      notebook: layout,
+      pageCount: layout.pages.length,
+      updatedAt: time,
+    };
+    const linked = notebookPageRelocator(material, layout);
+    const ops: AnnotationOp[] = [];
+    const rows = stmt(db, "SELECT json FROM annotations WHERE material_id=?").all(material.id);
+    for (const row of rows) {
+      const previous = JSON.parse(row.json as string) as MaterialAnnotation;
+      const { pageHidden: _oldHidden, ...annotation } = previous;
+      const location = linked(annotation.pageNumber, annotation.pageId);
+      if (
+        location.pageId === previous.pageId &&
+        location.pageNumber === previous.pageNumber &&
+        Boolean(location.pageHidden) === Boolean(previous.pageHidden)
+      )
+        continue;
+      const next = { ...annotation, ...location };
+      stmt(db, "UPDATE annotations SET page_number=?,json=? WHERE id=?").run(
+        next.pageNumber,
+        JSON.stringify(next),
+        next.id,
+      );
+      ops.push(appendAnnotationOp(db, next, "notebook-layout", Boolean(next.pageHidden), time));
+    }
+    const cards = stmt(db, "SELECT json FROM flashcards WHERE material_id=?").all(material.id);
+    for (const row of cards) {
+      const card = JSON.parse(row.json as string) as Flashcard;
+      if (card.pageNumber === undefined) continue;
+      const { pageHidden: _oldHidden, ...before } = card;
+      const location = linked(card.pageNumber, card.pageId);
+      if (
+        location.pageId === card.pageId &&
+        location.pageNumber === card.pageNumber &&
+        Boolean(location.pageHidden) === Boolean(card.pageHidden)
+      )
+        continue;
+      stmt(db, "UPDATE flashcards SET json=? WHERE id=?").run(
+        JSON.stringify({ ...before, ...location }),
+        card.id,
+      );
+    }
+    stmt(db, "UPDATE materials SET updated_at=?,json=? WHERE id=?").run(
+      time,
+      JSON.stringify(updated),
+      material.id,
+    );
+    const revision = bumpRevision();
+    db.exec("COMMIT;");
+    return { material: updated, revision, ops };
+  } catch (error) {
+    db.exec("ROLLBACK;");
+    throw error;
+  }
+}
+
+function appendAnnotationOp(
+  db: DatabaseSync,
+  annotation: MaterialAnnotation,
+  deviceId: string,
+  hidden: boolean,
+  time: string,
+): AnnotationOp {
+  const opId = `op_${randomUUID().slice(0, 12)}`;
+  const base = {
+    opId,
+    deviceId,
+    materialId: annotation.materialId,
+    annotationId: annotation.id,
+    ...(annotation.pageId ? { pageId: annotation.pageId } : {}),
+    opType: hidden ? ("delete" as const) : ("upsert" as const),
+    ...(hidden ? {} : { annotation }),
+    createdAt: time,
+  };
+  const insert = stmt(
+    db,
+    "INSERT INTO annotation_ops (op_id,material_id,annotation_id,json) VALUES (?,?,?,?)",
+  ).run(opId, annotation.materialId, annotation.id, JSON.stringify(base));
+  return { ...base, seq: Number(insert.lastInsertRowid) };
+}
+
 export function listAnnotationsDb(
   db: DatabaseSync,
   filter?: {
@@ -619,7 +784,7 @@ export function listAnnotationsDb(
     layer?: AnnotationLayer | undefined;
   },
 ): MaterialAnnotation[] {
-  const clauses: string[] = [];
+  const clauses = ["COALESCE(json_extract(json,'$.pageHidden'),0)=0"];
   const params: string[] = [];
   if (filter?.materialId) {
     clauses.push("material_id = ?");
@@ -653,6 +818,7 @@ export function upsertAnnotationDb(
     materialId: MaterialId;
     courseId?: CourseId | undefined;
     pageNumber: number;
+    pageId?: NotebookPageId | undefined;
     kind: AnnotationKind;
     layer?: AnnotationLayer | undefined;
     color?: AnnotationColor | undefined;
@@ -667,75 +833,90 @@ export function upsertAnnotationDb(
     deviceId?: string | undefined;
   },
 ): { annotation: MaterialAnnotation; op: AnnotationOp; revision: number } {
-  const mat = getMaterialDb(db, input.materialId);
-  if (!mat) throw new HayzenRpcError("NotFound", `Material ${input.materialId} not found.`);
-  const now = new Date().toISOString();
-  const id = input.id ?? (`ann_${randomUUID().slice(0, 12)}` as AnnotationId);
-  const existingRow = stmt(db, "SELECT json FROM annotations WHERE id = ?").get(id) as
-    | { json: string }
-    | undefined;
-  const existing = existingRow ? (JSON.parse(existingRow.json) as MaterialAnnotation) : null;
-  if (existing && existing.materialId !== input.materialId) {
-    throw new HayzenRpcError("Conflict", `Annotation ${id} belongs to a different material.`);
-  }
-
-  const annotation: MaterialAnnotation = {
-    id,
-    materialId: input.materialId,
-    ...((input.courseId ?? mat.courseId) ? { courseId: (input.courseId ?? mat.courseId)! } : {}),
-    pageNumber: Math.max(1, input.pageNumber),
-    kind: input.kind,
-    layer: input.layer ?? existing?.layer ?? (input.kind === "ai_note" ? "ai" : "student"),
-    color: input.color ?? existing?.color ?? "yellow",
-    tag: input.tag ?? existing?.tag ?? "key",
-    ...(input.quote !== undefined
-      ? { quote: input.quote }
-      : existing?.quote !== undefined
-        ? { quote: existing.quote }
-        : {}),
-    ...(input.comment !== undefined
-      ? { comment: input.comment }
-      : existing?.comment !== undefined
-        ? { comment: existing.comment }
-        : {}),
-    ...(input.ocrText !== undefined
-      ? { ocrText: input.ocrText }
-      : existing?.ocrText !== undefined
-        ? { ocrText: existing.ocrText }
-        : {}),
-    rects: [...(input.rects ?? existing?.rects ?? [])],
-    strokes: [...(input.strokes ?? existing?.strokes ?? [])],
-    ...(input.audioOffsetMs !== undefined
-      ? { audioOffsetMs: input.audioOffsetMs }
-      : existing?.audioOffsetMs !== undefined
-        ? { audioOffsetMs: existing.audioOffsetMs }
-        : {}),
-    ...(input.linkedAssessmentId !== undefined
-      ? { linkedAssessmentId: input.linkedAssessmentId }
-      : existing?.linkedAssessmentId !== undefined
-        ? { linkedAssessmentId: existing.linkedAssessmentId }
-        : {}),
-    createdAt: existing?.createdAt ?? now,
-    updatedAt: now,
-  };
-
-  const annJson = JSON.stringify(annotation);
-  const opId = `op_${randomUUID().slice(0, 12)}`;
-  const deviceId = input.deviceId ?? "desktop";
-  const opBase = {
-    opId,
-    deviceId,
-    materialId: annotation.materialId,
-    annotationId: annotation.id,
-    opType: "upsert" as const,
-    annotation,
-    createdAt: now,
-  };
-  // Embed the already-serialized annotation JSON once; seq is stored in the PK column and attached on read.
-  const opJson = `{"opId":${JSON.stringify(opId)},"deviceId":${JSON.stringify(deviceId)},"materialId":${JSON.stringify(annotation.materialId)},"annotationId":${JSON.stringify(annotation.id)},"opType":"upsert","annotation":${annJson},"createdAt":${JSON.stringify(now)}}`;
-
   db.exec("BEGIN IMMEDIATE;");
   try {
+    const mat = getMaterialDb(db, input.materialId);
+    if (!mat) throw new HayzenRpcError("NotFound", `Material ${input.materialId} not found.`);
+    const now = new Date().toISOString();
+    const id = input.id ?? (`ann_${randomUUID().slice(0, 12)}` as AnnotationId);
+    const existingRow = stmt(db, "SELECT json FROM annotations WHERE id = ?").get(id) as
+      | { json: string }
+      | undefined;
+    const existing = existingRow ? (JSON.parse(existingRow.json) as MaterialAnnotation) : null;
+    if (existing && existing.materialId !== input.materialId) {
+      throw new HayzenRpcError("Conflict", `Annotation ${id} belongs to a different material.`);
+    }
+
+    const notebook = mat.notebook;
+    let pageId: NotebookPageId | undefined;
+    let pageNumber = Math.max(1, input.pageNumber);
+    let pageHidden = false;
+    if (notebook) {
+      if (input.pageId && existing?.pageId && input.pageId !== existing.pageId)
+        throw new HayzenRpcError(
+          "Conflict",
+          "This annotation is already attached to another notebook page.",
+        );
+      const priorPageId =
+        existing?.pageId ?? (existing ? pageIdentityAt(mat, existing.pageNumber) : undefined);
+      if (notebook.positionsChanged && !input.pageId && !priorPageId)
+        throw new HayzenRpcError(
+          "Conflict",
+          "This old ink write has no stable page ID. It must not be moved to the wrong page.",
+        );
+      pageId = priorPageId ?? input.pageId ?? pageIdentityAt(mat, pageNumber);
+      const at = notebook.pages.findIndex((p) => pageId !== undefined && p.id === pageId);
+      if (at >= 0) pageNumber = at + 1;
+      else {
+        const removed = notebook.removedPages?.find((p) => p.page.id === pageId);
+        if (!removed)
+          throw new HayzenRpcError("Conflict", "Notebook page not found; ink was not moved.");
+        pageNumber = removed.position;
+        pageHidden = true;
+      }
+    }
+    const annotation: MaterialAnnotation = {
+      id,
+      materialId: input.materialId,
+      ...((input.courseId ?? mat.courseId) ? { courseId: (input.courseId ?? mat.courseId)! } : {}),
+      pageNumber,
+      ...(pageId ? { pageId } : {}),
+      ...(pageHidden ? { pageHidden: true } : {}),
+      kind: input.kind,
+      layer: input.layer ?? existing?.layer ?? (input.kind === "ai_note" ? "ai" : "student"),
+      color: input.color ?? existing?.color ?? "yellow",
+      tag: input.tag ?? existing?.tag ?? "key",
+      ...(input.quote !== undefined
+        ? { quote: input.quote }
+        : existing?.quote !== undefined
+          ? { quote: existing.quote }
+          : {}),
+      ...(input.comment !== undefined
+        ? { comment: input.comment }
+        : existing?.comment !== undefined
+          ? { comment: existing.comment }
+          : {}),
+      ...(input.ocrText !== undefined
+        ? { ocrText: input.ocrText }
+        : existing?.ocrText !== undefined
+          ? { ocrText: existing.ocrText }
+          : {}),
+      rects: [...(input.rects ?? existing?.rects ?? [])],
+      strokes: [...(input.strokes ?? existing?.strokes ?? [])],
+      ...(input.audioOffsetMs !== undefined
+        ? { audioOffsetMs: input.audioOffsetMs }
+        : existing?.audioOffsetMs !== undefined
+          ? { audioOffsetMs: existing.audioOffsetMs }
+          : {}),
+      ...(input.linkedAssessmentId !== undefined
+        ? { linkedAssessmentId: input.linkedAssessmentId }
+        : existing?.linkedAssessmentId !== undefined
+          ? { linkedAssessmentId: existing.linkedAssessmentId }
+          : {}),
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
+
     stmt(
       db,
       `INSERT INTO annotations (id, material_id, course_id, page_number, layer, tag, updated_at, json)
@@ -755,16 +936,10 @@ export function upsertAnnotationDb(
       annotation.layer,
       annotation.tag,
       annotation.updatedAt,
-      annJson,
+      JSON.stringify(annotation),
     );
 
-    const ins = stmt(
-      db,
-      "INSERT INTO annotation_ops (op_id, material_id, annotation_id, json) VALUES (?, ?, ?, ?)",
-    ).run(opId, annotation.materialId, annotation.id, opJson);
-    const seq = Number(ins.lastInsertRowid);
-    const op: AnnotationOp = { ...opBase, seq };
-
+    const op = appendAnnotationOp(db, annotation, input.deviceId ?? "desktop", pageHidden, now);
     db.exec("COMMIT;");
     return { annotation, op, revision: getRevision() };
   } catch (err) {
@@ -779,32 +954,18 @@ export function deleteAnnotationDb(
   id: AnnotationId,
   deviceId = "desktop",
 ): { deleted: boolean; op?: AnnotationOp | undefined; revision: number } {
-  const existingRow = stmt(db, "SELECT json FROM annotations WHERE id = ?").get(id) as
-    | { json: string }
-    | undefined;
-  if (!existingRow) return { deleted: false, revision: getRevision() };
-  const existing = JSON.parse(existingRow.json) as MaterialAnnotation;
-  const now = new Date().toISOString();
-
   db.exec("BEGIN IMMEDIATE;");
   try {
+    const existingRow = stmt(db, "SELECT json FROM annotations WHERE id = ?").get(id) as
+      | { json: string }
+      | undefined;
+    if (!existingRow) {
+      db.exec("COMMIT;");
+      return { deleted: false, revision: getRevision() };
+    }
+    const existing = JSON.parse(existingRow.json) as MaterialAnnotation;
     stmt(db, "DELETE FROM annotations WHERE id = ?").run(id);
-    const opId = `op_${randomUUID().slice(0, 12)}`;
-    const opBase = {
-      opId,
-      deviceId,
-      materialId: existing.materialId,
-      annotationId: id,
-      opType: "delete" as const,
-      createdAt: now,
-    };
-    const ins = stmt(
-      db,
-      "INSERT INTO annotation_ops (op_id, material_id, annotation_id, json) VALUES (?, ?, ?, ?)",
-    ).run(opId, existing.materialId, id, JSON.stringify(opBase));
-    const seq = Number(ins.lastInsertRowid);
-    const op: AnnotationOp = { ...opBase, seq };
-
+    const op = appendAnnotationOp(db, existing, deviceId, true, new Date().toISOString());
     db.exec("COMMIT;");
     return { deleted: true, op, revision: getRevision() };
   } catch (err) {
@@ -827,7 +988,16 @@ export function listAnnotationOpsDb(
         db,
         "SELECT seq, json FROM annotation_ops WHERE seq > ? ORDER BY seq ASC LIMIT 500",
       ).all(sinceSeq) as { seq: number; json: string }[]);
-  return rows.map((r) => ({ ...(JSON.parse(r.json) as AnnotationOp), seq: Number(r.seq) }));
+  const notebooks = new Map<MaterialId, boolean>();
+  return rows.map((r) => {
+    const op = { ...(JSON.parse(r.json) as AnnotationOp), seq: Number(r.seq) };
+    if (!op.annotation || op.annotation.pageId) return op;
+    if (!notebooks.has(op.materialId))
+      notebooks.set(op.materialId, Boolean(getMaterialDb(db, op.materialId)?.notebook));
+    if (!notebooks.get(op.materialId)) return op;
+    const pageId = legacyNotebookPageId(op.annotation.pageNumber);
+    return { ...op, pageId, annotation: { ...op.annotation, pageId } };
+  });
 }
 
 export function listFlashcardsDb(
@@ -838,7 +1008,7 @@ export function listFlashcardsDb(
     dueOnly?: boolean | undefined;
   },
 ): Flashcard[] {
-  const clauses: string[] = [];
+  const clauses = ["COALESCE(json_extract(json,'$.pageHidden'),0)=0"];
   const params: string[] = [];
   if (filter?.courseId) {
     clauses.push("course_id = ?");
@@ -883,11 +1053,14 @@ export function createFlashcardsDb(
       "INSERT INTO flashcards (id, course_id, material_id, due_at, json) VALUES (?, ?, ?, ?, ?)",
     );
     for (const c of cards) {
+      const mat = c.materialId ? getMaterialDb(db, c.materialId) : null;
+      const pageId = mat?.notebook && c.pageNumber ? pageIdentityAt(mat, c.pageNumber) : undefined;
       const card: Flashcard = {
         id: `fc_${randomUUID().slice(0, 12)}` as FlashcardId,
         ...(c.courseId ? { courseId: c.courseId } : {}),
         ...(c.materialId ? { materialId: c.materialId } : {}),
         ...(c.pageNumber ? { pageNumber: c.pageNumber } : {}),
+        ...(pageId ? { pageId } : {}),
         ...(c.annotationId ? { annotationId: c.annotationId } : {}),
         front: c.front.trim(),
         back: c.back.trim(),
@@ -931,6 +1104,8 @@ export function reviewFlashcardDb(
       | undefined;
     if (!row) throw new HayzenRpcError("NotFound", `Flashcard ${id} not found.`);
     const existing = JSON.parse(row.json) as Flashcard;
+    if (existing.pageHidden)
+      throw new HayzenRpcError("Conflict", "Restore the notebook page to review its flashcards.");
     const next = scheduleFlashcardReview(existing, rating, new Date());
     const updated: Flashcard = {
       ...existing,

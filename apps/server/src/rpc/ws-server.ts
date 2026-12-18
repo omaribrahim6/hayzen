@@ -25,7 +25,7 @@ import {
   type UniversityId,
 } from "@hayzen/contracts";
 import type { AiService, BrightspaceBridge, SemesterStore, SecretStore } from "../interfaces.js";
-import { listUniversitySummaries, semesterCalendarFile } from "@hayzen/core";
+import { getUniversity, listUniversitySummaries, semesterCalendarFile } from "@hayzen/core";
 import { syncUniversityAll } from "../connectors/university-sync.js";
 import type { BrightspaceService } from "../brightspace/sync.js";
 import { handleMcpHttpRequest } from "../mcp/mcp-http.js";
@@ -84,6 +84,8 @@ const PAIRED_DEVICE_RPC_METHODS: ReadonlySet<RpcMethodName> = new Set<RpcMethodN
   "materials.search",
   "notebooks.create",
   "notebooks.update",
+  "notebooks.pages.edit",
+  "notebooks.pages.snapshot",
   "notebooks.delete",
   "folders.list",
   "folders.save",
@@ -697,7 +699,9 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       try {
         const universityId = requested ?? (await store.getSettings()).universityId;
         if (controller.signal.aborted) return;
-        await prefetchBrightspacePdfs(dataDir, store, bridge, universityId, controller.signal);
+        if (getUniversity(universityId).lms?.driver !== "canvas_lms") {
+          await prefetchBrightspacePdfs(dataDir, store, bridge, universityId, controller.signal);
+        }
       } catch {
         // Prefetch is a bonus; any file can still be downloaded on open.
       } finally {
@@ -1469,6 +1473,10 @@ async function dispatchUnary(
       return createNotebook(store, input as never);
     case "notebooks.update":
       return updateNotebook(store, input as never);
+    case "notebooks.pages.snapshot":
+      return store.snapshotNotebook(input as never);
+    case "notebooks.pages.edit":
+      return store.editNotebookPage(input as never);
     case "notebooks.delete":
       return { deleted: await deleteNotebook(store, input.id as never) };
     case "folders.list":
