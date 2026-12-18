@@ -13,6 +13,7 @@ function runWorker() {
   const fetch = vi.fn(async (url: unknown) => ({ ok: true, url, redirected: false }));
   const cacheApi = {
     open: vi.fn(async () => fileCache),
+    match: vi.fn(async () => undefined),
     delete: vi.fn(),
     keys: vi.fn(async () => []),
   };
@@ -68,5 +69,19 @@ it("never intercepts pairing/install URLs, authenticated requests, PDFs, RPC, qu
     });
   }
   expect(respondWith).not.toHaveBeenCalled();
+  expect(test.cacheApi.open).not.toHaveBeenCalled();
+});
+
+it("does not recreate a previously deleted cache when an already-open client requests the shell assets", async () => {
+  const test = runWorker();
+  const respondWith = vi.fn();
+  test.handlers.get("fetch")!({
+    request: { url: publicAsset, method: "GET", mode: "cors", headers: { has: () => false } },
+    respondWith,
+  });
+  await respondWith.mock.calls[0]![0];
+  expect(test.cacheApi.match).toHaveBeenCalledWith(publicAsset, {
+    cacheName: "hayzen-ipad-public-version",
+  });
   expect(test.cacheApi.open).not.toHaveBeenCalled();
 });

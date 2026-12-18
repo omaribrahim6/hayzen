@@ -44,14 +44,12 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || request.headers.has("authorization")) return;
   if (allowed.has(request.url) && request.mode !== "navigate") {
     event.respondWith(
-      caches
-        .open(cacheName)
-        .then(async (cache) => (await cache.match(request.url)) ?? fetch(request)),
+      caches.match(request.url, { cacheName }).then((cached) => cached ?? fetch(request)),
     );
   } else if (request.mode === "navigate" && request.url === home) {
     event.respondWith(
       fetch(request).catch(async () => {
-        const cached = await (await caches.open(cacheName)).match(shell.href);
+        const cached = await caches.match(shell.href, { cacheName });
         return cached ?? Response.error();
       }),
     );
