@@ -220,7 +220,7 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
     "",
     ...(archived.length
       ? [
-          "Past terms (read-only; use list_terms and explicitly request a term ID for historical queries): " +
+          "Archived past terms (read-only snapshots; the courses and grades below are for the live term only): " +
             archived.map((a) => a.label).join(", "),
           "",
         ]

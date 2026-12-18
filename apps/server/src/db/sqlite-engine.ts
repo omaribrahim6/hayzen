@@ -57,14 +57,13 @@ import { recordStudyAnswer } from "@hayzen/core/study";
 import type { ProposeChangeInput } from "../interfaces.js";
 import { configureSqliteDatabase, migrateSqliteDatabase } from "./schema.js";
 import {
-  archiveBeforeSync,
+  archiveBeforeBrightspaceSync,
+  archiveBeforeSisSync,
   archiveList,
   archivedMaterialByHash,
-  incomingCourseTerm,
-  liveAcademicTerm,
   readArchive,
-  readArchiveRows,
-  singleAcademicTerm,
+  readArchivePage,
+  readArchiveStudy,
 } from "./term-archive.js";
 import * as matOps from "./materials-ops.js";
 
@@ -431,44 +430,10 @@ export class SqliteEngine {
     return readArchive(this.activeDb, id);
   }
   getArchivedStudy(id: string) {
-    if (!this.activeDb.prepare("SELECT 1 FROM archived_terms WHERE id=?").get(id))
-      throw new HayzenRpcError("NotFound", "Archived term not found.");
-    return {
-      materials: readArchiveRows<CourseMaterial>(this.activeDb, id, "materials"),
-      flashcards: readArchiveRows<import("@hayzen/contracts").Flashcard>(
-        this.activeDb,
-        id,
-        "flashcards",
-      ),
-      folders: readArchiveRows<import("@hayzen/contracts").NoteFolder>(
-        this.activeDb,
-        id,
-        "note_folders",
-      ),
-    };
+    return readArchiveStudy(this.activeDb, id);
   }
   getArchivedPage(input: { termId: string; materialId: MaterialId; pageNumber: number }) {
-    const page = this.activeDb
-      .prepare(`SELECT page_number AS pageNumber, heading, text_content AS text
-      FROM term_archive_pages WHERE term_id=? AND material_id=? AND page_number=?`)
-      .get(input.termId, input.materialId, input.pageNumber);
-    const annotations = this.activeDb
-      .prepare(`SELECT json FROM term_archive_rows WHERE term_id=?
-      AND kind='annotations' AND json_extract(json,'$.materialId')=? AND json_extract(json,'$.pageNumber')=?`)
-      .all(input.termId, input.materialId, input.pageNumber)
-      .map((r) => JSON.parse(r.json as string) as import("@hayzen/contracts").MaterialAnnotation);
-    if (
-      !page &&
-      !annotations.length &&
-      !this.activeDb
-        .prepare(
-          "SELECT 1 FROM term_archive_rows WHERE term_id=? AND kind='materials' AND entity_id=?",
-        )
-        .get(input.termId, input.materialId)
-    ) {
-      throw new HayzenRpcError("NotFound", "Archived material not found in this term.");
-    }
-    return { text: String(page?.text ?? ""), annotations };
+    return readArchivePage(this.activeDb, input);
   }
   archivedBlobReference(hash: string) {
     return archivedMaterialByHash(this.activeDb, hash);
@@ -1177,34 +1142,9 @@ export class SqliteEngine {
     syncedAt: string;
   }): { coursesSynced: number; changesProposed: number; revision: number } {
     return this.runRealDbTransaction(() => {
-      const detectedTerm = incomingCourseTerm(payload.courses);
-      // A partial or ambiguous enrollment feed must not retire an existing term.
-      const knownTerms = new Set(
-        payload.courses.map((c) => singleAcademicTerm(c.term)?.label).filter(Boolean),
-      );
-      const priorTerm = liveAcademicTerm(this.activeDb);
-      const hasPriorCourses = this.countRows(this.activeDb, "courses") > 0;
-      // Do not overwrite or prune existing IDs when the workspace cannot be dated.
-      if (!priorTerm && hasPriorCourses && detectedTerm) {
-        throw new HayzenRpcError(
-          "Conflict",
-          "Existing course terms could not be dated. No courses were replaced.",
-        );
-      }
-      if (priorTerm && !detectedTerm && payload.courses.length > 0 && knownTerms.size === 0) {
-        throw new HayzenRpcError(
-          "Conflict",
-          "The enrollment feed did not identify a semester. Existing courses were left untouched.",
-        );
-      }
-      if (!detectedTerm && priorTerm && [...knownTerms].some((t) => t !== priorTerm.label))
-        throw new HayzenRpcError(
-          "Conflict",
-          "Sync returned courses from multiple terms. No rollover was applied.",
-        );
-      archiveBeforeSync(
+      const detectedTerm = archiveBeforeBrightspaceSync(
         this.activeDb,
-        detectedTerm ?? undefined,
+        payload.courses,
         payload.universityId,
         payload.syncedAt,
         this.getRevision(),
@@ -1514,28 +1454,14 @@ export class SqliteEngine {
     revision: number;
   } {
     return this.runRealDbTransaction(() => {
-      // The SIS can return a historical transcript without an active timetable. It is
-      // not a rollover signal unless independently accompanied by actual term work.
-      const sisTerm =
-        payload.meetings.length || payload.exams.length
-          ? singleAcademicTerm(payload.termLabel)
-          : null;
-      if (
-        sisTerm &&
-        !liveAcademicTerm(this.activeDb) &&
-        this.countRows(this.activeDb, "courses") > 0
-      )
-        throw new HayzenRpcError(
-          "Conflict",
-          "Existing course terms could not be dated. No timetable was replaced.",
-        );
-      archiveBeforeSync(
-        this.activeDb,
-        sisTerm?.label,
-        payload.universityId,
-        payload.syncedAt,
-        this.getRevision(),
-      );
+      const sisTerm = archiveBeforeSisSync(this.activeDb, {
+        termLabel: payload.termLabel,
+        meetingsCount: payload.meetings.length,
+        examsCount: payload.exams.length,
+        universityId: payload.universityId,
+        syncedAt: payload.syncedAt,
+        revision: this.getRevision(),
+      });
       if (payload.meetings.length > 0) {
         this.activeDb.exec("DELETE FROM meetings;");
         const insMtg = this.activeDb.prepare(
@@ -1618,7 +1544,7 @@ export class SqliteEngine {
         this.setMeta(this.activeDb, "student_profile_json", JSON.stringify(payload.profile));
       }
       if (sisTerm) {
-        this.setMeta(this.activeDb, "term_label", sisTerm.label);
+        this.setMeta(this.activeDb, "term_label", sisTerm);
       }
 
       const insSrc = this.activeDb.prepare(

@@ -10,6 +10,7 @@ import type { Course, MaterialSearchHit } from "@hayzen/contracts";
 import { Loader2, MapPin, MessageSquareText, Plus, Search, Timer, X } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CourseTag, EmptyNote, PageHeader, Progress, UrgencyTag } from "~/components/bits";
+import { TermBrowser } from "~/components/TermBrowser";
 import { Button } from "~/components/ui/button";
 import {
   COURSE_COLOR,
@@ -204,12 +205,10 @@ function MaterialsSearch() {
   );
 }
 
-import { TermBrowser } from "~/components/TermBrowser";
-
 export default function CoursesPage() {
   const semester = useSemester();
   return (
-    <TermBrowser key={semester.origin + ":" + semester.universityId} revision={semester.revision}>
+    <TermBrowser key={`${semester.origin}:${semester.universityId}`} revision={semester.revision}>
       <LiveCourses />
     </TermBrowser>
   );

@@ -7,6 +7,7 @@ import type { AssessmentId, CourseId, CourseMaterial, MaterialId } from "@hayzen
 import { cleanupTempDirs, makeTempDir } from "../test-support.js";
 import { SqliteEngine } from "./sqlite-engine.js";
 import { createSqliteSemesterStore } from "../store/sqlite-store.js";
+import { searchToolCatalog } from "../tools/exposure.js";
 import { HAYZEN_TOOLS } from "../tools/registry.js";
 
 afterEach(cleanupTempDirs);
@@ -61,6 +62,7 @@ describe("term archive", () => {
       engine.applyBrightspaceSync(feed("Fall 2026", "Old test"));
       engine.updateAssessment({ id: assessmentId, score: 83, notes: "keep my work" });
       engine.createTask({ title: "Fall deadline", assessmentId });
+      engine.createTask({ title: "Personal reminder" });
       const chat = engine.createThread("Long-running study chat");
       engine.upsertMaterial(notebook, [{ pageNumber: 1, textContent: "Original worksheet" }]);
       engine.upsertAnnotation({ materialId, pageNumber: 1, kind: "highlight", quote: "Original" });
@@ -76,9 +78,10 @@ describe("term archive", () => {
       expect(engine.getArchivedSemester(termId).assessments).toMatchObject([
         { id: assessmentId, score: 83, notes: "keep my work", title: "Old test" },
       ]);
-      expect(engine.getArchivedSemester(termId).tasks.map((t) => t.title)).toContain(
+      expect(engine.getArchivedSemester(termId).tasks.map((t) => t.title)).toEqual([
         "Fall deadline",
-      );
+      ]);
+      expect(engine.searchMaterials({ query: "Original worksheet" })).toEqual([]);
       expect(engine.getArchivedStudy(termId).materials.map((m) => m.id)).toEqual([materialId]);
       expect(engine.getArchivedPage({ termId, materialId, pageNumber: 1 })).toMatchObject({
         text: "Original worksheet",
@@ -96,7 +99,7 @@ describe("term archive", () => {
       expect(current.termLabel).toBe("Winter 2027");
       expect(current.assessments).toMatchObject([{ title: "New test", score: null }]);
       const today = selectToday(current, new Date(timestamp), "UTC");
-      expect(today.openTasks.map((t) => t.title)).not.toContain("Fall deadline");
+      expect(today.openTasks.map((t) => t.title)).toEqual(["Personal reminder"]);
       expect(today.urgentAssessments.map((x) => x.assessment.title)).toEqual(["New test"]);
       engine.applyBrightspaceSync(feed("Winter 2027", "New test"));
       engine.close();
@@ -215,12 +218,31 @@ describe("term archive", () => {
       engine.close();
     }
   });
+  it("rolls over cleanly with a full-year course alongside single-term courses and keeps demo isolated", () => {
+    const engine = new SqliteEngine(makeTempDir());
+    try {
+      const fullYearCourse = feed("2026-2027", "Capstone", "course_bs_fy" as CourseId).courses[0]!;
+      const fall = feed("Fall 2026", "Fall Course");
+      engine.applyBrightspaceSync({ ...fall, courses: [...fall.courses, fullYearCourse] });
+      const winter = feed("Winter 2027", "Winter Course");
+      engine.applyBrightspaceSync({ ...winter, courses: [...winter.courses, fullYearCourse] });
+      expect(engine.listArchivedTerms().map((t) => t.label)).toEqual(["Fall 2026"]);
+      expect(engine.getSemester().termLabel).toBe("Winter 2027");
+      engine.loadDemo();
+      expect(engine.listArchivedTerms()).toEqual([]);
+    } finally {
+      engine.close();
+    }
+  });
   it("scopes AI lookup and search to current data unless the archive ID is explicit", async () => {
     const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
     try {
       await store.applyBrightspaceSync(feed("Fall 2026", "Archive-only fiction"));
       await store.applyBrightspaceSync(feed("Winter 2027", "Current fiction"));
       const termId = (await store.listArchivedTerms())[0]!.id;
+      expect(searchToolCatalog(HAYZEN_TOOLS, "past semester archive").map((t) => t.name)).toContain(
+        "list_terms",
+      );
       const dispatcher = HAYZEN_TOOLS.find((t) => t.name === "tool_call")!;
       const call = (name: string, args: Record<string, unknown>) =>
         dispatcher.execute({ name, arguments: args }, store);

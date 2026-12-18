@@ -65,31 +65,40 @@ function truncateChars(text: string | undefined, maxChars: number): string {
   return `${text.slice(0, Math.max(0, maxChars - 1))}…`;
 }
 
-/** An archived LMS ID can be reused by the live term. Do not pass it to a
- * live mutation, citation resolver or file opener via an archived tool result. */
+const ARCHIVE_OMIT_KEYS = new Set([
+  "id",
+  "courseId",
+  "materialId",
+  "sourceId",
+  "sourceIds",
+  "assessmentId",
+  "assessmentIds",
+  "categoryId",
+  "categoryIds",
+  "droppedAssessmentIds",
+  "effectiveWeights",
+]);
+
+const ArchiveTermIdSchema = z
+  .string()
+  .uuid()
+  .optional()
+  .describe("Explicit read-only archive ID from list_terms; omitted reads the live term");
+
+/** Strip archived LMS IDs so a reused ID is never passed to live mutations or citation resolvers. */
 function scopedToolData(termId: string | undefined, data: Record<string, unknown>): unknown {
   if (!termId) return data;
-  const omit = new Set([
-    "id",
-    "courseId",
-    "materialId",
-    "sourceId",
-    "sourceIds",
-    "assessmentId",
-    "droppedAssessmentIds",
-    "effectiveWeights",
-  ]);
-  const portable = (v: unknown): unknown =>
+  const strip = (v: unknown): unknown =>
     Array.isArray(v)
-      ? v.map(portable)
+      ? v.map(strip)
       : v && typeof v === "object"
         ? Object.fromEntries(
             Object.entries(v)
-              .filter(([key]) => !omit.has(key))
-              .map(([k, x]) => [k, portable(x)]),
+              .filter(([key]) => !ARCHIVE_OMIT_KEYS.has(key))
+              .map(([k, x]) => [k, strip(x)]),
           )
         : v;
-  return portable(data);
+  return strip(data);
 }
 
 function compactSourceSummary(s: Source) {
@@ -216,11 +225,7 @@ const BASE_TOOLS = [
     readOnly: true,
     inputSchema: z.object({
       query: z.string().min(1).max(200).describe("Keyword, course code, assessment name, or topic"),
-      termId: z
-        .string()
-        .uuid()
-        .optional()
-        .describe("Explicit read-only archive ID from list_terms; omitted searches the live term"),
+      termId: ArchiveTermIdSchema,
     }),
     async execute({ query, termId }, store) {
       const semester = termId ? await store.getArchivedSemester(termId) : await store.getSemester();
@@ -319,11 +324,7 @@ const BASE_TOOLS = [
       courseId: CourseIdSchema.optional(),
       courseCode: z.string().min(2).max(40).optional(),
       view: z.enum(["overview", "full"]).optional(),
-      termId: z
-        .string()
-        .uuid()
-        .optional()
-        .describe("Explicit read-only archive ID from list_terms; omitted reads the live term"),
+      termId: ArchiveTermIdSchema,
     }),
     async execute({ courseId, courseCode, view, termId }, store) {
       const semester = termId ? await store.getArchivedSemester(termId) : await store.getSemester();
