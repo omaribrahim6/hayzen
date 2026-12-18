@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { PageHeader } from "~/components/bits";
+import { CampusExportPreview } from "~/components/CampusExportPreview";
 import { CapabilityChips, useUniversities } from "~/components/ConnectSheet";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
@@ -2305,6 +2306,7 @@ export default function SettingsPage() {
 
       <SettingsSection id="data" title="Your data" note="Stored locally on this computer.">
         <DataGroup />
+        <CampusExportPreview />
       </SettingsSection>
 
       {HAS_UPDATER && (
