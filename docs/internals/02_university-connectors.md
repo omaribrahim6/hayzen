@@ -9,8 +9,14 @@ Most universities authenticate their LMS (Brightspace / Canvas), Student Informa
 Hayzen gives each university one isolated persistent Electron session partition (`persist:hayzen-brightspace-<universityId>`) in [`apps/desktop/src/browser-session.ts`](../../apps/desktop/src/browser-session.ts):
 
 1. The student signs in **once** through their university's real login & MFA page inside an on-demand Electron `BrowserWindow` (destroyed immediately on close). Hayzen never sees or stores their university password.
-2. During background sync (`university.syncAll`), Hayzen opens a **single hidden `BrowserWindow`** in that same partition, performs same-origin `fetch(..., { credentials: "include" })` calls so `SameSite=Lax/Strict` session cookies are always sent honestly, and destroys the hidden window in `endSync()` (`0 MB` idle RAM).
+2. During a manual multi-portal sync (`university.syncAll`), Hayzen opens a **single hidden `BrowserWindow`** in that same partition, performs same-origin `fetch(..., { credentials: "include" })` calls so `SameSite=Lax/Strict` session cookies are always sent honestly, and destroys the hidden window in `endSync()` (`0 MB` idle RAM).
 3. **Staying signed in across restarts (2026-12-07):** Brightspace (`d2lSessionVal`) and the IdP (e.g. `cufed.carleton.ca`) use expiry-less session cookies, and Chromium never writes those to the partition's on-disk store, even with `persist:`. So the bridge saves an OS-encrypted snapshot of the partition's session cookies a second after any of them change, and puts them back before the first request of the next launch (every cookie-touching call awaits `getReadySession`). Snapshots older than 12 hours are dropped; the university still decides whether the session is alive.
+
+### Optional Brightspace refresh
+
+Background refresh is desktop-only and defaults off. The RPC server schedules one refresh at a time for the current, previously synced real desk. It checks wake and roughly 30-minute intervals outside the configured quiet hours. It waits for manual sync, sign-in, downloads, or prefetch and aborts its own work before a foreground operation can change the campus or replace data. Missing Brightspace cookies, auth expiry, or three failed attempts suspend automatic refresh until another successful manual sync; transient failures back off. It does not run SIS, audit, or other LMS connectors.
+
+The background bridge reuses the current Brightspace partition through Electron `Session.fetch`, never opening a window or running the interactive SSO chain. It reads only same-origin HTTPS D2L JSON with redirects disabled, bounded bodies and timeouts. The existing Brightspace reconciliation owns all writes and Inbox proposals. Comparing committed snapshots detects meaningful changes; automatic notifications carry no course names, scores, or feedback.
 
 ## Platform Drivers & Hard-Won Implementation Traps
 
