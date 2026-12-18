@@ -704,3 +704,61 @@ it("looks up a course and finds files without sending the gradebook or the entir
   }
   expect(ids).toEqual(files.map((m) => m.id));
 });
+
+it("solves an alternative syllabus through the grade tool without recording what-if scores", async () => {
+  const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+  try {
+    const { courses, assessments } = await store.getSemester();
+    const courseId = courses[0]!.id;
+    const tool = HAYZEN_TOOLS.find((t) => t.name === "simulate_grade")!;
+    const input = tool.inputSchema.parse({
+      courseId,
+      targetPercent: 85,
+      solveFor: "Final",
+      plan: {
+        components: [
+          { name: "Midterm", weight: 40, items: [{ title: "Midterm" }] },
+          { name: "Final", weight: 60, items: [{ title: "Final" }] },
+        ],
+        alternatives: [
+          {
+            name: "Final only",
+            weights: [
+              { component: "Midterm", weight: 0 },
+              { component: "Final", weight: 100 },
+            ],
+          },
+        ],
+        latePolicy: { components: ["Final"], graceDays: 1, penaltyPerDay: 10 },
+      },
+      scenarioScores: { Midterm: 90 },
+      lateWork: [{ title: "Final", daysLate: 2, graceDays: 1 }],
+    });
+    const result = await tool.execute(input, store);
+    expect(result.data).toMatchObject({
+      estimate: true,
+      openItems: ["Final"],
+      simulation: { projectedFinal: null, requiredOnOpen: 91.67 },
+      bounds: { otherAtZero: { needed: 91.67 } },
+    });
+    const replacement = await tool.execute({ ...input, scenarioScores: { Midterm: 20 } }, store);
+    expect(replacement.data).toMatchObject({
+      simulation: { requiredOnOpen: 95 },
+      winningSchemes: { atHigh: "Final only" },
+    });
+    const noPlan = await tool.execute({ courseId, targetPercent: 85, solveFor: "Final" }, store);
+    expect(noPlan.data).toMatchObject({ error: expect.stringMatching(/plan/) });
+    const invalid = await tool.execute(
+      { ...input, lateWork: [{ title: "Final", daysLate: 2, graceDays: 2 }] },
+      store,
+    );
+    expect(invalid.data).toEqual({
+      error: "The requested grace days exceed the shared syllabus budget.",
+    });
+    const after = await store.getSemester();
+    expect(after.assessments).toEqual(assessments);
+    expect(after.courses).toEqual(courses);
+  } finally {
+    await store.close();
+  }
+});
