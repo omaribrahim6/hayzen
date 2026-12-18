@@ -28,11 +28,14 @@ const normalize = (s: string) =>
     .trim();
 
 function headingText(text: string): string {
-  return text
+  let s = text
+    .trim()
     .replace(/^#{1,6}\s*/, "")
-    .replace(/^\|\s*|\s*\|$/g, "")
-    .replace(/[:\s]+$/, "")
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
     .trim();
+  while (s.endsWith(":")) s = s.slice(0, -1).trimEnd();
+  return s;
 }
 
 export function isNamedSyllabus(material: Pick<CourseMaterial, "fileName" | "title">): boolean {

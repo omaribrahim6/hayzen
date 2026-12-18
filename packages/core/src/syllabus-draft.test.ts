@@ -79,6 +79,18 @@ describe("syllabus draft detection and extraction", () => {
     ).toBe(true);
   });
 
+  it("strips heading markup in linear time on long whitespace runs", () => {
+    const heading = `| Grading${"\t".repeat(200_000)}x`;
+    expect(extractSyllabusDraft([{ pageNumber: 1, heading, textContent: "" }], []).facts).toEqual(
+      [],
+    );
+    expect(
+      isOutlineCandidate({ title: "notes", fileName: "notes.pdf" }, [
+        { pageNumber: 1, heading: "## | Course Outline : |", textContent: "" },
+      ]),
+    ).toBe(true);
+  });
+
   it("extracts exact quotes and proposes a valid GradePlan only on clean 100% unique matches", () => {
     const assessments = [assessment("a1", "Midterm Exam"), assessment("a2", "Final Exam")];
     const markdown =
