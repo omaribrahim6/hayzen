@@ -52,7 +52,6 @@ import type {
   ProviderConfig,
   RpcInput,
   RpcOutput,
-  RpcInput,
   Receipt,
   SaveProviderInput,
   SemesterOrigin,
