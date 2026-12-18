@@ -25,6 +25,8 @@ import {
   type SessionCookieVault,
 } from "./session-cookie-vault.js";
 
+import { readBackgroundBrightspaceJson } from "./background-brightspace-fetch.js";
+
 const PARTITION_PREFIX = "persist:hayzen-brightspace-";
 
 const GREASE_CHARS = [" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_"];
@@ -1046,25 +1048,59 @@ export function createElectronBrightspaceBridge(
     return first.res;
   };
 
+  const isLiveCookie = (c: Electron.Cookie) =>
+    c.expirationDate === undefined || c.expirationDate > Date.now() / 1000 + 30;
+
+  const hasBrightspaceSiteSession = async (bsSession: Session, origin: string) =>
+    (await bsSession.cookies.get({ url: origin })).some(
+      (c) => isLiveCookie(c) && /^d2l(?:Secure)?SessionVal$/i.test(c.name) && c.value.length > 0,
+    );
+
+  const hasBackgroundSession = async (universityId: UniversityId): Promise<boolean> => {
+    const uni = getUniversity(universityId);
+    if (uni.lms?.driver !== "brightspace_d2l") return false;
+    try {
+      return await hasBrightspaceSiteSession(
+        await getReadySession(universityId),
+        uni.brightspaceOrigin,
+      );
+    } catch {
+      return false;
+    }
+  };
+
+  const fetchBackgroundJson = async (
+    universityId: UniversityId,
+    apiPath: string,
+    signal?: AbortSignal,
+  ): Promise<BrightspaceFetchResult> => {
+    const uni = getUniversity(universityId);
+    if (signal?.aborted || uni.lms?.driver !== "brightspace_d2l") {
+      return { status: 0, data: null, isJson: false, redirectedToSso: false };
+    }
+    const bsSession = await getReadySession(universityId);
+    if (!(await hasBrightspaceSiteSession(bsSession, uni.brightspaceOrigin))) {
+      return { status: 401, data: null, isJson: false, redirectedToSso: true };
+    }
+    return readBackgroundBrightspaceJson(
+      uni.brightspaceOrigin,
+      apiPath,
+      (url, options) => bsSession.fetch(url, options),
+      signal,
+    );
+  };
+
   const hasSessionCookies = async (universityId: UniversityId): Promise<boolean> => {
     const uni = getUniversity(universityId);
     const bsSession = await getReadySession(universityId);
-    const nowSec = Date.now() / 1000;
-    const isLive = (c: Electron.Cookie) =>
-      c.expirationDate === undefined || c.expirationDate > nowSec + 30;
-
     try {
-      const bsCookies = await bsSession.cookies.get({ url: uni.brightspaceOrigin });
-      const hasBsSession = bsCookies.some(
-        (c) => isLive(c) && /^d2l(?:Secure)?SessionVal$/i.test(c.name) && c.value.length > 0,
-      );
-      if (hasBsSession) return true;
+      if (await hasBrightspaceSiteSession(bsSession, uni.brightspaceOrigin)) return true;
 
       if (uni.ssoIdpHost) {
         const idpCookies = await bsSession.cookies.get({ url: `https://${uni.ssoIdpHost}/` });
         const hasIdpSession = idpCookies.some(
           (c) =>
-            isLive(c) &&
+            isLiveCookie(c) &&
             c.value.length > 0 &&
             /^(?:MSISAuth|ESTSAUTH|Saml|JSESSIONID|CASTGC|_shibsession_|ADFS)/i.test(c.name),
         );
@@ -1751,6 +1787,8 @@ export function createElectronBrightspaceBridge(
     openSignInWindow,
     checkSession,
     hasSessionCookies,
+    hasBackgroundSession,
+    fetchBackgroundJson,
     beginSync,
     endSync,
     fetchJson,

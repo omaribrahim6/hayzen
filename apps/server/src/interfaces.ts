@@ -113,6 +113,14 @@ export interface BrightspaceBridge {
   readonly checkSession: (universityId: UniversityId) => Promise<boolean>;
   /** Fast, zero-window cookie-jar check so the app never displays fake green Connected badges after restart. */
   readonly hasSessionCookies?: (universityId: UniversityId) => Promise<boolean>;
+  /** Background refresh requires the LMS site's own live session, not an identity-provider cookie. */
+  readonly hasBackgroundSession?: (universityId: UniversityId) => Promise<boolean>;
+  /** Window-free, redirect-free JSON GET through the selected campus's existing session. */
+  readonly fetchBackgroundJson?: (
+    universityId: UniversityId,
+    apiPath: string,
+    signal?: AbortSignal,
+  ) => Promise<BrightspaceFetchResult>;
   readonly beginSync?: (universityId: UniversityId) => Promise<void>;
   readonly endSync?: () => Promise<void>;
   readonly fetchJson: (

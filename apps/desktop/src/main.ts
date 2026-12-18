@@ -10,6 +10,7 @@ import {
   nativeTheme,
   net,
   Notification,
+  powerMonitor,
   protocol,
   shell,
   type IpcMainInvokeEvent,
@@ -486,6 +487,8 @@ if (!gotLock) {
     // Start the SQLite worker + WS server concurrently with BrowserWindow creation so Chromium
     // loads HTML/CSS/JS while SQLite initializes instead of waiting serially.
     const initialServer = launchServer();
+    powerMonitor.on("resume", () => serverInstance?.backgroundSync?.resume());
+    powerMonitor.on("suspend", () => serverInstance?.backgroundSync?.suspend());
 
     startUpdateController({
       dataDir,
@@ -543,7 +546,9 @@ if (!gotLock) {
         const settings = await srv.store.getSettings();
         universityId = settings.universityId;
       }
-      await bridge.openSignInWindow(universityId);
+      const open = () => bridge.openSignInWindow(universityId);
+      if (srv.backgroundSync) await srv.backgroundSync.foreground(open);
+      else await open();
     });
 
     ipcMain.handle("hayzen:openExternal", async (evt, rawUrl: unknown) => {

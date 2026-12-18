@@ -19,6 +19,7 @@ import {
   type AnnotationOp,
   type DeskView,
   type ConnectionProvider,
+  type DesktopNotice,
   type RpcMethodName,
   type RpcErrorCode,
   type RpcServerFrame,
@@ -56,6 +57,7 @@ import {
 } from "../sync/pairing.js";
 import { handleCompanionApp } from "../sync/companion-app.js";
 import type { NotificationScheduler } from "../notifications/scheduler.js";
+import { createBackgroundSync, type BackgroundSyncController } from "../sync/background-sync.js";
 
 function safeEquals(a: string, b: string): boolean {
   const ba = Buffer.from(a, "utf8");
@@ -169,6 +171,7 @@ export interface RpcServerDeps {
   readonly companionAppDir?: string | undefined;
   /** Present only when the desktop attached a notifier. */
   readonly notifications?: NotificationScheduler | undefined;
+  readonly backgroundSyncNotice?: ((notice: DesktopNotice) => boolean) | undefined;
 }
 
 export interface StartedRpcServer {
@@ -179,6 +182,7 @@ export interface StartedRpcServer {
   readonly pairing: PairingService;
   readonly getLanPort: () => number | null;
   readonly isLanEnabled: () => boolean;
+  readonly backgroundSync?: BackgroundSyncController;
   readonly close: () => Promise<void>;
 }
 
@@ -707,6 +711,34 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     activePrefetch = run;
   };
 
+  const startBackgroundSync = () =>
+    deps.bridge?.fetchBackgroundJson && deps.bridge.hasBackgroundSession
+      ? createBackgroundSync({
+          store: deps.store,
+          hasSiteSession: deps.bridge.hasBackgroundSession,
+          manualPrefetchBusy: () => activePrefetch !== null,
+          notify: deps.backgroundSyncNotice,
+          sync: (universityId, signal) => {
+            const run = () => deps.brightspace.syncNow(universityId, signal, "background");
+            return deps.brightspace.runExclusiveOperation
+              ? deps.brightspace.runExclusiveOperation(run)
+              : run();
+          },
+        })
+      : undefined;
+
+  let backgroundSync: BackgroundSyncController | undefined;
+  const foregroundMethods = new Set<RpcMethodName>([
+    "university.syncAll",
+    "brightspace.syncNow",
+    "brightspace.connect",
+    "brightspace.disconnect",
+    "materials.download",
+    "demo.load",
+    "demo.clear",
+    "data.wipeAll",
+  ]);
+
   const isOriginAllowed = (req: IncomingMessage): boolean => {
     const origin = req.headers.origin;
     if (!origin) return true; // Non-browser local clients (e.g. unit tests) that already hold the launch token
@@ -1062,17 +1094,28 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       // ── Unary Methods (thin dispatch over service methods) ────────────────
       try {
         const started = performance.now();
-        const result = await dispatchUnary(methodName, input, {
-          deps,
-          boundPort,
-          getOrCreateMcpToken,
-          pairing,
-          deviceSockets,
-          dropSocket,
-          cancelPrefetch,
-          schedulePrefetch,
-          wireSemesterCache,
-        });
+        const invoke = () =>
+          dispatchUnary(methodName, input, {
+            deps,
+            boundPort,
+            getOrCreateMcpToken,
+            pairing,
+            deviceSockets,
+            dropSocket,
+            cancelPrefetch,
+            schedulePrefetch,
+            wireSemesterCache,
+          });
+        const syncSettingsChanged =
+          methodName === "settings.update" &&
+          (input.backgroundSync !== undefined ||
+            input.universityId !== undefined ||
+            input.timezone !== undefined ||
+            input.notifications !== undefined);
+        const result = await (backgroundSync &&
+        (foregroundMethods.has(methodName) || syncSettingsChanged)
+          ? backgroundSync.foreground(invoke)
+          : invoke());
         if (
           deps.analytics?.enabled &&
           (methodName === "university.syncAll" || methodName === "brightspace.syncNow")
@@ -1114,6 +1157,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     await startLanListener();
   }
 
+  backgroundSync = startBackgroundSync();
   const httpUrl = `http://127.0.0.1:${boundPort}`;
   const wsUrl = `ws://127.0.0.1:${boundPort}/rpc`;
 
@@ -1125,7 +1169,9 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     pairing,
     getLanPort: () => activeLanPort() || null,
     isLanEnabled: lanActive,
+    ...(backgroundSync ? { backgroundSync } : {}),
     async close() {
+      await backgroundSync?.close();
       unsubCache();
       blobMetaCache.clear();
       await cancelPrefetch();

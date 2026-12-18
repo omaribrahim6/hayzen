@@ -106,6 +106,8 @@ export const AppSettingsSchema = z.object({
   /** Master switch for desktop notifications (deadlines, exams, classes, grades) while Hayzen is open. */
   reminders: z.boolean().default(false),
   notifications: NotificationPrefsSchema.prefault({}),
+  /** Desktop-only opt-in to refreshing an existing Brightspace session in the background. */
+  backgroundSync: z.boolean().optional(),
   timezone: IanaTimezoneSchema.default("America/Toronto"),
   universityId: UniversityIdSchema.default("carleton"),
   mcpEnabled: z.boolean().default(false),

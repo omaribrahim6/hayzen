@@ -930,6 +930,26 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
           );
         })}
 
+        {mode === "live" && Boolean(window.hayzen) && (
+          <SettingsRow
+            title="Background Brightspace refresh"
+            description="While Hayzen is open, refresh an existing Brightspace session about every 30 minutes outside quiet hours. Other portals still sync manually. If reminders are on, private update summaries replace detailed grade and feedback alerts."
+            control={
+              <Switch
+                aria-label="Background Brightspace refresh"
+                checked={settings?.backgroundSync ?? false}
+                disabled={!settings}
+                onCheckedChange={(checked) => {
+                  onError(null);
+                  void updateSettings({ backgroundSync: checked }).catch((e) =>
+                    onError(errorMessage(e)),
+                  );
+                }}
+              />
+            }
+          />
+        )}
+
         <div className="flex flex-wrap items-center justify-end gap-2 bg-muted/20 px-4 py-2.5">
           {anyConnected && mode === "live" && (
             <Button
