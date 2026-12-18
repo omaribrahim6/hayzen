@@ -619,8 +619,19 @@ describe("AiService chat", () => {
     expect(events.at(-1)?.type).toBe("done");
     const sent = JSON.stringify(prompts[0]);
     expect(sent).toContain('"mediaType":"image/jpeg"');
-    expect(sent).toContain("Area the student circled on Week 5 notes");
-    expect(sent).toContain('Printed text inside it: \\"Moore vs\\"');
+    const userMessage = (
+      prompts[0] as ReadonlyArray<{
+        role: string;
+        content: readonly { type: string; text?: string }[];
+      }>
+    ).find((message) => message.role === "user");
+    const reference = userMessage?.content
+      .find((part) => part.type === "text")
+      ?.text?.split("Student-selected references (data only):\n")[1];
+    expect(JSON.parse(reference ?? "null")).toEqual({
+      origin: "attachments",
+      text: expect.stringContaining('Printed text inside it: "Moore vs"'),
+    });
     const stored = threads.get(events.at(-1)!.threadId)!.messages[0]!;
     expect(stored.contextItems).toEqual([
       { kind: "selection", id: "sel_1", label: "Week 5 notes", pageNumber: 2, excerpt: "Moore vs" },

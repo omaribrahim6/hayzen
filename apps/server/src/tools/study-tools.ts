@@ -12,6 +12,7 @@ import {
   FlashcardIdSchema,
   FsrsRatingSchema,
   MaterialIdSchema,
+  type MaterialId,
 } from "@hayzen/contracts";
 import {
   deferralGuides,
@@ -19,6 +20,7 @@ import {
   computeWorkloadHeatmap,
   rankStudyRoi,
 } from "@hayzen/core";
+import { annotationEvidence, materialPageEvidence } from "./evidence.js";
 import type { HayzenToolDef } from "./registry.js";
 
 const MAX_TOOL_ANNOTATIONS = 60;
@@ -321,6 +323,15 @@ export const STUDY_TOOLS = [
       const anns = (await store.listAnnotations({ materialId })).filter(
         (a) => a.pageNumber >= startPage && a.pageNumber <= cappedEnd,
       );
+      const annotations = anns.slice(0, MAX_TOOL_ANNOTATIONS).map((a) => ({
+        id: a.id,
+        pageNumber: a.pageNumber,
+        kind: a.kind,
+        layer: a.layer,
+        color: a.color,
+        tag: a.tag,
+        ...clippedAnnotationText(a),
+      }));
       return {
         data: {
           material: {
@@ -330,17 +341,19 @@ export const STUDY_TOOLS = [
             pageCount: mat.pageCount,
           },
           pages,
-          annotations: anns.slice(0, MAX_TOOL_ANNOTATIONS).map((a) => ({
-            id: a.id,
-            pageNumber: a.pageNumber,
-            kind: a.kind,
-            layer: a.layer,
-            color: a.color,
-            tag: a.tag,
-            ...clippedAnnotationText(a),
-          })),
+          annotations,
         },
         sourceIds: [],
+        evidence: {
+          annotationIds: annotationEvidence(annotations),
+          materialPages: materialPageEvidence(
+            pages.map((p) => ({
+              materialId: mat.id,
+              pageNumber: p.pageNumber,
+              text: p.textContent,
+            })),
+          ),
+        },
         summary: `Read ${mat.title} p.${startPage}-${cappedEnd} (${anns.length} annotations)`,
       };
     },
@@ -360,21 +373,21 @@ export const STUDY_TOOLS = [
     async execute(filter, store) {
       const anns = await store.listAnnotations(filter);
       const mats = new Map((await store.listMaterials()).map((m) => [m.id, m.title]));
+      const annotations = anns.slice(0, MAX_TOOL_ANNOTATIONS).map((a) => ({
+        id: a.id,
+        materialId: a.materialId,
+        materialTitle: mats.get(a.materialId),
+        pageNumber: a.pageNumber,
+        kind: a.kind,
+        layer: a.layer,
+        color: a.color,
+        tag: a.tag,
+        ...clippedAnnotationText(a),
+      }));
       return {
-        data: {
-          annotations: anns.slice(0, MAX_TOOL_ANNOTATIONS).map((a) => ({
-            id: a.id,
-            materialId: a.materialId,
-            materialTitle: mats.get(a.materialId),
-            pageNumber: a.pageNumber,
-            kind: a.kind,
-            layer: a.layer,
-            color: a.color,
-            tag: a.tag,
-            ...clippedAnnotationText(a),
-          })),
-        },
+        data: { annotations },
         sourceIds: [],
+        evidence: { annotationIds: annotationEvidence(annotations) },
         summary: `${anns.length} annotation${anns.length === 1 ? "" : "s"}`,
       };
     },
@@ -579,7 +592,7 @@ export const STUDY_TOOLS = [
         topMaterials.map((m) => store.readMaterialPages(m.id, 1, 3)),
       );
       const excerpts: Array<{
-        materialId: string;
+        materialId: MaterialId;
         title: string;
         pageNumber: number;
         heading?: string;
@@ -597,24 +610,35 @@ export const STUDY_TOOLS = [
           });
         }
       }
+      const shownAnnotations = annotations.slice(0, 40).map((a) => ({
+        id: a.id,
+        materialId: a.materialId,
+        pageNumber: a.pageNumber,
+        kind: a.kind,
+        layer: a.layer,
+        color: a.color,
+        tag: a.tag,
+        ...clippedAnnotationText(a),
+      }));
       return {
         data: {
           course: course ? { id: course.id, code: course.code, name: course.name } : null,
           materialCount: materials.length,
-          annotations: annotations.slice(0, 40).map((a) => ({
-            id: a.id,
-            materialId: a.materialId,
-            pageNumber: a.pageNumber,
-            kind: a.kind,
-            layer: a.layer,
-            color: a.color,
-            tag: a.tag,
-            ...clippedAnnotationText(a),
-          })),
+          annotations: shownAnnotations,
           existingFlashcardCount: cards.length,
           excerpts,
         },
         sourceIds: [],
+        evidence: {
+          annotationIds: annotationEvidence(shownAnnotations),
+          materialPages: materialPageEvidence(
+            excerpts.map((p) => ({
+              materialId: p.materialId,
+              pageNumber: p.pageNumber,
+              text: p.preview,
+            })),
+          ),
+        },
         summary: `Compiled ${annotations.length} annotations & ${excerpts.length} excerpts for ${course?.code ?? courseId}`,
       };
     },

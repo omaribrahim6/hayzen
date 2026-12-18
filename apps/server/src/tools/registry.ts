@@ -26,12 +26,14 @@ import {
   universityLetterGrade,
 } from "@hayzen/core";
 import type { SemesterStore } from "../interfaces.js";
+import type { ToolEvidence } from "./evidence.js";
 import { compactToolSchema, EAGER_TOOL_NAMES, searchToolCatalog } from "./exposure.js";
 import { STUDY_TOOLS } from "./study-tools.js";
 
 export interface ToolExecutionResult {
   readonly data: unknown;
   readonly sourceIds: ReadonlyArray<SourceId>;
+  readonly evidence?: ToolEvidence;
   readonly summary: string;
   readonly proposedChangeId?: string;
 }
