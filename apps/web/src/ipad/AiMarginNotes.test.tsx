@@ -1,54 +1,33 @@
-import type { MaterialAnnotation, MaterialId } from "@hayzen/contracts";
+import type { AnnotationId, MaterialAnnotation, MaterialId } from "@hayzen/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { AiMarginNotes, aiNotesForPage } from "./AiMarginNotes";
 
 const materialId = "mat_fixture_ai_margin" as MaterialId;
+function note(id: string, fields: Partial<MaterialAnnotation>): MaterialAnnotation {
+  return {
+    id: id as AnnotationId,
+    materialId,
+    pageNumber: 2,
+    layer: "ai",
+    kind: "ai_note",
+    color: "yellow",
+    tag: "key",
+    rects: [],
+    strokes: [],
+    createdAt: "2026-12-17T12:00:00Z",
+    updatedAt: "2026-12-17T12:00:00Z",
+    ...fields,
+  };
+}
 const notes = [
-  {
-    id: "ann_ai_here",
-    materialId,
-    pageNumber: 2,
-    layer: "ai",
-    kind: "ai_note",
-    quote: "Synthetic quote",
-    comment: "Review the <angle> here.",
-  },
-  {
-    id: "ann_hidden",
-    materialId,
-    pageNumber: 2,
-    pageHidden: true,
-    layer: "ai",
-    kind: "ai_note",
-    comment: "Hidden page",
-  },
-  {
-    id: "ann_other_page",
-    materialId,
-    pageNumber: 3,
-    layer: "ai",
-    kind: "ai_note",
-    comment: "Wrong page",
-  },
-  {
-    id: "ann_student",
-    materialId,
-    pageNumber: 2,
-    layer: "student",
-    kind: "note",
-    comment: "Student note",
-  },
-  {
-    id: "ann_other_doc",
-    materialId: "elsewhere",
-    pageNumber: 2,
-    layer: "ai",
-    kind: "ai_note",
-    comment: "Wrong side",
-  },
-] as MaterialAnnotation[];
+  note("ann_ai_here", { quote: "Synthetic quote", comment: "Review the <angle> here." }),
+  note("ann_hidden", { pageHidden: true, comment: "Hidden page" }),
+  note("ann_other_page", { pageNumber: 3, comment: "Wrong page" }),
+  note("ann_student", { layer: "student", kind: "note", comment: "Student note" }),
+  note("ann_other_doc", { materialId: "elsewhere" as MaterialId, comment: "Wrong side" }),
+];
 
 it("shows only AI margin notes for this material and currently visible page", () => {
   expect(aiNotesForPage(notes, materialId, 2).map((n) => n.id)).toEqual(["ann_ai_here"]);
