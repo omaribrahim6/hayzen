@@ -120,8 +120,6 @@ function assemblePlan(
     return;
   const components: GradePlan["components"] = [];
   const usedIds = new Set<Assessment["id"]>();
-  const usedNames = new Set<string>();
-  const usedTitles = new Set<string>();
   for (const row of rows) {
     const name = row.title.trim();
     const target = normalize(name);
@@ -129,20 +127,14 @@ function assemblePlan(
     const match = matches[0];
     const itemTitle = match?.title.trim() ?? "";
     if (
-      !name ||
       name.length > 100 ||
       !match ||
       matches.length !== 1 ||
-      !itemTitle ||
       itemTitle.length > 240 ||
-      usedIds.has(match.id) ||
-      usedNames.has(name) ||
-      usedTitles.has(itemTitle.toLowerCase())
+      usedIds.has(match.id)
     )
       return;
     usedIds.add(match.id);
-    usedNames.add(name);
-    usedTitles.add(itemTitle.toLowerCase());
     components.push({
       name,
       weight: row.weight,
@@ -197,7 +189,6 @@ export function extractSyllabusDraft(
           continue;
         }
         if (/\b(?:total|subtotal)\b/i.test(line) && /\d\s*%/.test(line)) continue;
-        if (/\d\s*%/.test(line)) ambiguous = true;
         inGrades = false;
       }
       if (/\d\s*%/.test(line)) ambiguous = true;

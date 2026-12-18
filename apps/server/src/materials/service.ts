@@ -8,11 +8,10 @@ import {
   type UniversityId,
 } from "@hayzen/contracts";
 import { mapWithConcurrency } from "@hayzen/core";
+import { isNamedSyllabus } from "@hayzen/core/syllabus-draft";
 import type { BrightspaceBridge, SemesterStore } from "../interfaces.js";
 import { isPdfDocument, PDF_TEXT_VERSION } from "./pdf-pages.js";
 import { extractDocumentPages, writeBlob } from "./blob-store.js";
-
-import { isNamedSyllabus } from "@hayzen/core/syllabus-draft";
 import { proposeSyllabusFromMaterial } from "./syllabus-ingestion.js";
 
 const MAX_IMPORT_BYTES = 20 * 1024 * 1024; // 20 MiB per dropped or downloaded file

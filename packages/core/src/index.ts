@@ -3,7 +3,6 @@ export * from "./time.js";
 export * from "./clean.js";
 export * from "./courses.js";
 export * from "./syllabus.js";
-export * from "./syllabus-draft.js";
 export * from "./grades.js";
 export * from "./grade-plan.js";
 export * from "./cgpa.js";

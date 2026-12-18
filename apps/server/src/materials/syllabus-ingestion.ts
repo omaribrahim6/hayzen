@@ -44,7 +44,7 @@ export async function proposeSyllabusFromMaterial(
     const summary =
       plan?.components.map((c) => `${c.name} ${c.weight}%`).join(", ") ??
       (gradeWeightsNeedReview ? "Extracted facts; grading needs review" : "Extracted course facts");
-    return await store.proposeChange({
+    await store.proposeChange({
       courseId: course.id,
       entityType: "course",
       entityId: course.id,
