@@ -61,11 +61,13 @@ export default function WorkspaceTour() {
     const target = document.querySelector<HTMLElement>(`[data-tour="${id}"]`);
     const measure = () => {
       const rect = target?.getBoundingClientRect();
-      setPlacement(tourPosition(
-        rect && rect.width > 0 && rect.height > 0 ? rect : null,
-        card.getBoundingClientRect(),
-        { width: window.innerWidth, height: window.innerHeight },
-      ));
+      setPlacement(
+        tourPosition(
+          rect && rect.width > 0 && rect.height > 0 ? rect : null,
+          card.getBoundingClientRect(),
+          { width: window.innerWidth, height: window.innerHeight },
+        ),
+      );
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -111,21 +113,41 @@ export default function WorkspaceTour() {
           <span className="text-xs font-medium tabular-nums text-muted-foreground">
             Step {index + 1} of {steps.length}
           </span>
-          <Button size="sm" variant="ghost-muted" onClick={finish}>Skip tour</Button>
+          <Button size="sm" variant="ghost-muted" onClick={finish}>
+            Skip tour
+          </Button>
         </div>
         <div aria-hidden className="mt-3 flex gap-1">
           {steps.map((s, i) => (
-            <span key={s.target} className={`h-1 flex-1 rounded-full ${i <= index ? "bg-primary" : "bg-muted"}`} />
+            <span
+              key={s.target}
+              className={`h-1 flex-1 rounded-full ${i <= index ? "bg-primary" : "bg-muted"}`}
+            />
           ))}
         </div>
-        <h2 id="tour-title" tabIndex={-1} ref={title} className="mt-5 text-xl font-semibold leading-tight outline-none folder:font-display folder:text-2xl folder:font-bold">
-          <span className="sr-only">Step {index + 1} of {steps.length}: </span>
+        <h2
+          id="tour-title"
+          tabIndex={-1}
+          ref={title}
+          className="mt-5 text-xl font-semibold leading-tight outline-none folder:font-display folder:text-2xl folder:font-bold"
+        >
+          <span className="sr-only">
+            Step {index + 1} of {steps.length}:{" "}
+          </span>
           {step.title}
         </h2>
-        <p id="tour-description" className="mt-2 text-sm leading-relaxed text-muted-foreground">{step.body}</p>
+        <p id="tour-description" className="mt-2 text-sm leading-relaxed text-muted-foreground">
+          {step.body}
+        </p>
         <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
-          {index > 0 && <Button variant="outline" onClick={() => setIndex(index - 1)}>Back</Button>}
-          <Button onClick={last ? finish : () => setIndex(index + 1)}>{last ? "Finish" : "Next"}</Button>
+          {index > 0 && (
+            <Button variant="outline" onClick={() => setIndex(index - 1)}>
+              Back
+            </Button>
+          )}
+          <Button onClick={last ? finish : () => setIndex(index + 1)}>
+            {last ? "Finish" : "Next"}
+          </Button>
         </div>
       </div>
     </dialog>

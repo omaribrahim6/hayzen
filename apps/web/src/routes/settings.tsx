@@ -866,7 +866,11 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
           title="Workspace tour"
           description="Find your grades, study materials and assistant in the app."
           control={
-            <Button size="sm" variant="outline" onClick={() => void navigate({ to: "/", search: { tour: true } })}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void navigate({ to: "/", search: { tour: true } })}
+            >
               Take the tour
             </Button>
           }
