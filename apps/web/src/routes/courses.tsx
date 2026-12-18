@@ -54,12 +54,10 @@ type SearchState =
   | { readonly status: "error"; readonly query: string; readonly message: string };
 
 const meaningFallback = {
-  offline: "Meaning search is available in the desktop app.",
   unavailable:
-    "Couldn’t reach the embedding model. Showing keyword matches. Start Ollama with nomic-embed-text:v1.5 installed to try again.",
+    "Couldn’t reach Ollama with nomic-embed-text:v1.5 installed. Showing keyword matches.",
   busy: "Ollama is still finishing another search. Showing keyword matches.",
   empty: "No downloaded text to search by meaning. Showing keyword matches.",
-  changed: "Your library changed during the search. Try again.",
 };
 
 /** Search slides, PDFs and notes; a hit opens that exact page. */
@@ -93,15 +91,11 @@ function MaterialsSearch() {
           id === seq.current && setState({ status: "error", query: q, message: errorMessage(e) }),
       );
     }, 250);
-    return () => {
-      clearTimeout(timer);
-      seq.current++;
-    };
+    return () => clearTimeout(timer);
   }, [query, transport]);
 
   async function searchByMeaning() {
     const q = query.trim();
-    if (mode !== "live" || q.length < 2) return;
     const id = ++seq.current;
     setState({ status: "loading", query: q, meaning: true });
     try {
@@ -169,24 +163,22 @@ function MaterialsSearch() {
         )}
       </div>
       {mode === "live" && query.trim().length >= 2 && (
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 px-1 text-[0.75rem] text-fg-subtle">
-          <button
-            type="button"
-            onClick={() => void searchByMeaning()}
-            disabled={state.status === "loading" && state.meaning}
-            className="rounded text-fg-muted underline underline-offset-2 hover:text-fg disabled:no-underline"
-          >
-            Search by meaning
-          </button>
-          <span>Uses an installed model in Ollama on this computer.</span>
-        </div>
+        <button
+          type="button"
+          onClick={() => void searchByMeaning()}
+          disabled={state.status === "loading" && state.meaning}
+          title="Uses an embedding model in Ollama on this computer"
+          className="mt-1.5 rounded px-1 text-[0.75rem] text-fg-muted underline underline-offset-2 hover:text-fg disabled:no-underline"
+        >
+          Search by meaning
+        </button>
       )}
       <div role="status" className="px-1 text-[0.75rem] text-fg-subtle">
         {state.status === "loading" && state.meaning && "Looking for related passages…"}
         {meaning?.mode === "lexical" && meaningFallback[meaning.reason]}
         {meaning?.mode === "hybrid" &&
           meaning.limited &&
-          "Searched a sample of downloaded passages by meaning, plus keyword matches across your library."}
+          "Meaning search covered a sample of pages; keyword matches cover everything."}
       </div>
       {state.status === "error" && <p className="mt-2 text-[0.75rem] text-bad">{state.message}</p>}
       {state.status === "done" && hits.length === 0 && (

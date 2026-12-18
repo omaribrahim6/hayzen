@@ -20,6 +20,7 @@ import type {
   MaterialId,
   MaterialPage,
   MaterialSearchHit,
+  MaterialsSearchInput,
   NormalizedRect,
   NoteFolder,
   SemesterView,
@@ -27,7 +28,13 @@ import type {
 import { scheduleFlashcardReview } from "@hayzen/core/fsrs";
 import { segmentTextDocument } from "@hayzen/core/materials";
 
-import { queryTerms, rankLexicalPassages, type SearchPage } from "../materials/search-ranking.js";
+import {
+  MAX_PAGE_LENGTH,
+  materialSearchLimit,
+  queryTerms,
+  rankLexicalPassages,
+  type SearchPage,
+} from "../materials/search-ranking.js";
 
 const stmtCache = new WeakMap<DatabaseSync, Map<string, StatementSync>>();
 
@@ -513,27 +520,16 @@ export function readMaterialPagesDb(
   }));
 }
 
-export interface MaterialSearchInput {
-  query: string;
-  courseId?: CourseId | undefined;
-  materialId?: MaterialId | undefined;
-  limit?: number | undefined;
-}
-
-export function materialSearchLimit(input: MaterialSearchInput): number {
-  const raw =
-    input.limit !== undefined && Number.isFinite(input.limit) ? Math.floor(input.limit) : 10;
-  return Math.max(1, Math.min(30, raw));
-}
-
 type SearchRow = {
   material_id: MaterialId;
-  page_number: number | string;
+  page_number: number;
   heading: string | null;
   text: string;
   json: string;
 };
-function materialSearchPage(row: SearchRow): SearchPage {
+const SEARCH_COLUMNS = `p.material_id, p.page_number, p.heading, m.json,
+  substr(p.text_content, 1, ${MAX_PAGE_LENGTH}) AS text`;
+function searchPage(row: SearchRow): SearchPage {
   const mat = JSON.parse(row.json) as CourseMaterial;
   return {
     materialId: row.material_id,
@@ -544,78 +540,72 @@ function materialSearchPage(row: SearchRow): SearchPage {
     text: row.text,
   };
 }
-function filters(input: MaterialSearchInput): { clauses: string[]; params: string[] } {
-  const clauses: string[] = [],
-    params: string[] = [];
-  if (input.courseId) {
-    clauses.push("m.course_id = ?");
-    params.push(input.courseId);
+/** Joining `materials` scopes every search to live rows in the active workspace. */
+function scope(input: MaterialsSearchInput, first: string): [string, string[]] {
+  const clauses = [first];
+  const params: string[] = [];
+  for (const [column, value] of [
+    ["m.course_id", input.courseId],
+    ["m.id", input.materialId],
+  ] as const) {
+    if (!value) continue;
+    clauses.push(`${column} = ?`);
+    params.push(value);
   }
-  if (input.materialId) {
-    clauses.push("m.id = ?");
-    params.push(input.materialId);
-  }
-  return { clauses, params };
+  return [clauses.join(" AND "), params];
 }
 
 export function searchMaterialsDb(
   db: DatabaseSync,
-  input: MaterialSearchInput,
+  input: MaterialsSearchInput,
 ): MaterialSearchHit[] {
   const limit = materialSearchLimit(input);
   const terms = queryTerms(input.query);
   if (!terms.length) return [];
-  const { clauses, params } = filters(input);
-  // Page-level FTS5 is the broad recall layer: no migration, and hits beyond the chunking budget survive.
-  const ftsQuery = terms.map((term) => `"${term}"*`).join(" OR ");
+  const [where, params] = scope(input, "material_chunks_fts MATCH ?");
   const rows = stmt(
     db,
-    `
-    SELECT f.material_id, f.page_number, f.heading, m.json,
-           substr(p.text_content, 1, 12000) AS text,
-           snippet(material_chunks_fts, 4, '[', ']', '…', 24) AS snippet,
-           bm25(material_chunks_fts) AS rank
-    FROM material_chunks_fts f
-    JOIN material_pages p ON p.rowid = f.rowid AND p.material_id = f.material_id
-    JOIN materials m ON m.id = p.material_id
-    WHERE ${["material_chunks_fts MATCH ?", ...clauses].join(" AND ")}
-    ORDER BY rank ASC, m.id ASC, p.page_number ASC
-    LIMIT ?
-  `,
-  ).all(ftsQuery, ...params, Math.min(60, Math.max(24, limit * 3))) as Array<
-    SearchRow & { snippet: string; rank: number }
-  >;
-  const pages = rows.map(materialSearchPage);
-  const fallback = pages.map(({ materialId, courseId, title, pageNumber, heading }, i) => ({
-    materialId,
-    ...(courseId ? { courseId } : {}),
-    title,
-    pageNumber,
-    ...(heading ? { heading } : {}),
-    snippet: rows[i]!.snippet,
-    score: Math.abs(rows[i]!.rank),
-  }));
-  return rankLexicalPassages(terms, pages, fallback, limit);
+    `SELECT ${SEARCH_COLUMNS},
+       snippet(material_chunks_fts, 4, '[', ']', '…', 24) AS snippet,
+       bm25(material_chunks_fts) AS rank
+     FROM material_chunks_fts
+     JOIN material_pages p ON p.rowid = material_chunks_fts.rowid
+     JOIN materials m ON m.id = p.material_id
+     WHERE ${where}
+     ORDER BY rank ASC, m.id ASC, p.page_number ASC
+     LIMIT ?`,
+  ).all(
+    terms.map((term) => `"${term}"*`).join(" OR "),
+    ...params,
+    Math.min(60, Math.max(24, limit * 3)),
+  ) as Array<SearchRow & { snippet: string; rank: number }>;
+  const pages = rows.map(searchPage);
+  const ftsHits = pages.map((page, i) => {
+    const { text, ...hit } = page;
+    return {
+      ...hit,
+      snippet: rows[i]!.snippet || text.slice(0, 160),
+      score: Math.round(Math.abs(rows[i]!.rank) * 100) / 100,
+    };
+  });
+  return rankLexicalPassages(terms, pages, ftsHits, limit);
 }
 
 const SEMANTIC_PAGE_LIMIT = 36;
-/** Matches the same live material/course scope as FTS. Do not load the whole library. */
-export function getSemanticSearchPagesDb(db: DatabaseSync, input: MaterialSearchInput) {
-  const { clauses, params } = filters(input);
+/** A bounded sample of pages in the same scope as keyword search, for on-demand embedding. */
+export function listMaterialSearchPagesDb(db: DatabaseSync, input: MaterialsSearchInput) {
+  const [where, params] = scope(input, "p.text_content <> ''");
   const rows = stmt(
     db,
-    `
-    SELECT p.material_id, p.page_number, p.heading, m.json,
-           substr(p.text_content, 1, 12000) AS text
-    FROM material_pages p
-    JOIN materials m ON m.id = p.material_id
-    WHERE ${["p.text_content <> ''", ...clauses].join(" AND ")}
-    ORDER BY p.page_number ASC, m.updated_at DESC, m.id ASC
-    LIMIT ?
-  `,
+    `SELECT ${SEARCH_COLUMNS}
+     FROM material_pages p
+     JOIN materials m ON m.id = p.material_id
+     WHERE ${where}
+     ORDER BY p.page_number ASC, m.updated_at DESC, m.id ASC
+     LIMIT ?`,
   ).all(...params, SEMANTIC_PAGE_LIMIT + 1) as SearchRow[];
   return {
-    pages: rows.slice(0, SEMANTIC_PAGE_LIMIT).map(materialSearchPage),
+    pages: rows.slice(0, SEMANTIC_PAGE_LIMIT).map(searchPage),
     limited: rows.length > SEMANTIC_PAGE_LIMIT,
   };
 }

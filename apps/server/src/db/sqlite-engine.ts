@@ -1924,15 +1924,8 @@ export class SqliteEngine {
   ) {
     return matOps.readMaterialPagesDb(this.activeDb, materialId, startPage, endPage);
   }
-  getMaterialSearchSnapshot(input: matOps.MaterialSearchInput) {
-    return {
-      stamp: this.materialSearchStamp(),
-      lexical: this.searchMaterials({ ...input, limit: 30 }),
-      ...matOps.getSemanticSearchPagesDb(this.activeDb, input),
-    };
-  }
-  materialSearchStamp() {
-    return `${this.origin}:${this.getRevision()}`;
+  listMaterialSearchPages(input: Parameters<typeof matOps.listMaterialSearchPagesDb>[1]) {
+    return matOps.listMaterialSearchPagesDb(this.activeDb, input);
   }
   searchMaterials(input: Parameters<typeof matOps.searchMaterialsDb>[1]) {
     return matOps.searchMaterialsDb(this.activeDb, input);

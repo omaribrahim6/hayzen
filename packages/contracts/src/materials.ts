@@ -151,7 +151,7 @@ export const MaterialsMeaningSearchSchema = z.discriminatedUnion("mode", [
   z.object({
     mode: z.literal("lexical"),
     hits: z.array(MaterialSearchHitSchema),
-    reason: z.enum(["offline", "unavailable", "busy", "empty", "changed"]),
+    reason: z.enum(["unavailable", "busy", "empty"]),
   }),
 ]);
 export type MaterialsMeaningSearch = z.infer<typeof MaterialsMeaningSearchSchema>;

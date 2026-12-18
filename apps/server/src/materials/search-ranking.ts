@@ -1,11 +1,12 @@
-import type { MaterialSearchHit } from "@hayzen/contracts";
+import type { MaterialSearchHit, MaterialsSearchInput } from "@hayzen/contracts";
 
 export const MAX_SECTION_LENGTH = 720;
 export const SEMANTIC_PASSAGE_LIMIT = 48;
-const MAX_PAGE_LENGTH = 12_000;
+export const MAX_PAGE_LENGTH = 12_000;
 const TOKENS = /[\p{L}\p{N}_][\p{L}\p{N}\p{M}_]*/gu;
 const normalize = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 const words = (text: string) => (text.match(TOKENS) ?? []).map(normalize);
+/** FTS5 terms keep their marks; its tokenizer folds Latin diacritics itself. */
 export const queryTerms = (query: string) =>
   [
     ...new Set(
@@ -14,11 +15,13 @@ export const queryTerms = (query: string) =>
       ),
     ),
   ].slice(0, 8);
+export const materialSearchLimit = ({ limit }: Pick<MaterialsSearchInput, "limit">) =>
+  Math.max(1, Math.min(30, Math.floor(limit ?? 10) || 10));
 
 export type SearchPage = Omit<MaterialSearchHit, "score" | "snippet"> & { text: string };
-export type Passage = Omit<SearchPage, "text"> & { text: string; position: number };
-const samePage = (x: Pick<MaterialSearchHit, "materialId" | "pageNumber">) =>
-  `${x.materialId.length}:${x.materialId}${x.pageNumber}`;
+export type Passage = SearchPage & { position: number };
+const pageKey = (x: Pick<MaterialSearchHit, "materialId" | "pageNumber">) =>
+  `${x.materialId}\0${x.pageNumber}`;
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const byLocation = (a: Passage, b: Passage) =>
   compare(a.materialId, b.materialId) || a.pageNumber - b.pageNumber || a.position - b.position;
@@ -33,13 +36,14 @@ export function breakIntoPassages(page: SearchPage): Passage[] {
     let rest = paragraph.join(" ").replace(/\s+/g, " ").trim();
     paragraph = [];
     while (rest) {
-      const stop =
-        rest.length <= MAX_SECTION_LENGTH ? rest.length : rest.lastIndexOf(" ", MAX_SECTION_LENGTH);
-      // Never cut inside a surrogate pair if a page contains a long unbroken string.
+      const space = rest.lastIndexOf(" ", MAX_SECTION_LENGTH);
       let end =
-        stop > MAX_SECTION_LENGTH / 2 || rest.length <= MAX_SECTION_LENGTH
-          ? stop
-          : MAX_SECTION_LENGTH;
+        rest.length <= MAX_SECTION_LENGTH
+          ? rest.length
+          : space > MAX_SECTION_LENGTH / 2
+            ? space
+            : MAX_SECTION_LENGTH;
+      // Never cut inside a surrogate pair when a page holds a long unbroken string.
       if (/[\uD800-\uDBFF]/.test(rest.charAt(end - 1))) end--;
       out.push({
         ...meta,
@@ -65,22 +69,14 @@ export function breakIntoPassages(page: SearchPage): Passage[] {
   return out;
 }
 
-/** Round-robin across pages so a single long page cannot exhaust the semantic budget. */
+/** Round-robin across pages so one long page cannot exhaust the embedding budget. */
 export function samplePassages(pages: readonly SearchPage[]): Passage[] {
   const byPage = pages.map(breakIntoPassages);
   const sample: Passage[] = [];
-  for (let i = 0; sample.length < SEMANTIC_PASSAGE_LIMIT; i++) {
-    let more = false;
-    for (const passages of byPage) {
-      const p = passages[i];
-      if (!p) continue;
-      more = true;
-      sample.push(p);
-      if (sample.length === SEMANTIC_PASSAGE_LIMIT) break;
-    }
-    if (!more) break;
+  for (let i = 0; sample.length < SEMANTIC_PASSAGE_LIMIT && byPage.some((p) => p[i]); i++) {
+    for (const passages of byPage) if (passages[i]) sample.push(passages[i]!);
   }
-  return sample;
+  return sample.slice(0, SEMANTIC_PASSAGE_LIMIT);
 }
 
 function snippet(text: string, terms: readonly string[]): string {
@@ -96,34 +92,28 @@ function snippet(text: string, terms: readonly string[]): string {
   );
 }
 
-export function passageHit(
-  passage: Passage,
-  score: number,
-  terms: readonly string[] = [],
-): MaterialSearchHit {
+function passageHit(passage: Passage, score: number, terms: readonly string[] = []) {
   const { text, position: _, ...source } = passage;
-  return { ...source, score, snippet: snippet(text, terms) };
+  return { ...source, score: Math.round(score * 100) / 100, snippet: snippet(text, terms) };
 }
 
-/** Candidate pages come from FTS5. Rank their sections by BM25, then keep one result per page. */
+/** FTS5 picks candidate pages; BM25 over their passages picks the best section, one hit per page. */
 export function rankLexicalPassages(
   query: readonly string[],
   pages: readonly SearchPage[],
-  fallback: readonly MaterialSearchHit[],
+  ftsHits: readonly MaterialSearchHit[],
   limit: number,
 ): MaterialSearchHit[] {
   const terms = query.map(normalize);
-  const passages = pages.flatMap(breakIntoPassages);
-  const stats = passages.map((p) => {
+  const stats = pages.flatMap(breakIntoPassages).map((p) => {
     const tokens = words(p.text);
     const heading = words(p.heading ?? "");
+    const tf = (term: string) => tokens.filter((t) => t.startsWith(term)).length;
     return {
       p,
       length: tokens.length,
       frequencies: terms.map(
-        (term) =>
-          tokens.filter((token) => token.startsWith(term)).length +
-          heading.filter((token) => token.startsWith(term)).length * 2,
+        (term) => tf(term) + heading.filter((t) => t.startsWith(term)).length * 2,
       ),
     };
   });
@@ -135,43 +125,50 @@ export function rankLexicalPassages(
     const df = stats.filter((s) => s.frequencies[i]! > 0).length;
     return Math.log1p((stats.length - df + 0.5) / (df + 0.5));
   });
-  const ranked = stats.map((s) => ({
-    p: s.p,
-    score: s.frequencies.reduce(
-      (n, tf, i) =>
-        n + (idfs[i]! * (tf * 2.2)) / (tf + 1.2 * (0.25 + (0.75 * s.length) / meanLength)),
-      0,
-    ),
-  }));
-  const typed = ranked
+  const ranked = stats
+    .map((s) => ({
+      p: s.p,
+      score: s.frequencies.reduce(
+        (n, tf, i) =>
+          n + (idfs[i]! * tf * 2.2) / (tf + 1.2 * (0.25 + (0.75 * s.length) / meanLength)),
+        0,
+      ),
+    }))
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score || byLocation(a.p, b.p))
     .map(({ p, score }) => passageHit(p, score, terms));
+  // FTS5 hits whose match sits past the passage budget still surface, after every ranked passage.
   const hits = new Map<string, MaterialSearchHit>();
-  for (const r of [...typed, ...fallback]) {
-    const key = samePage(r);
-    if (!hits.has(key)) hits.set(key, r);
+  for (const hit of [...ranked, ...ftsHits]) {
     if (hits.size >= limit) break;
+    if (!hits.has(pageKey(hit))) hits.set(pageKey(hit), hit);
   }
   return [...hits.values()];
 }
 
+/** Cosine-rank passages against vectors[0] (the query); vectors are unit-length. */
+export function rankByMeaning(passages: readonly Passage[], vectors: readonly Float32Array[]) {
+  const query = vectors[0]!;
+  return passages
+    .map((p, i) => ({ p, score: vectors[i + 1]!.reduce((dot, x, d) => dot + x * query[d]!, 0) }))
+    .filter((x) => x.score >= 0.5)
+    .sort((a, b) => b.score - a.score || byLocation(a.p, b.p))
+    .map(({ p, score }) => passageHit(p, score));
+}
+
 export function reciprocalRankFusion(
-  lexical: readonly MaterialSearchHit[],
-  semantic: readonly MaterialSearchHit[],
+  rankings: readonly (readonly MaterialSearchHit[])[],
   limit: number,
 ): MaterialSearchHit[] {
   const entries = new Map<string, { hit: MaterialSearchHit; score: number }>();
-  for (const ranking of [lexical, semantic]) {
+  for (const ranking of rankings) {
     const seen = new Set<string>();
     for (const hit of ranking) {
-      const key = samePage(hit);
+      const key = pageKey(hit);
       if (seen.has(key)) continue;
       seen.add(key);
-      const score = 1 / (60 + seen.size);
-      const existing = entries.get(key);
-      if (existing) existing.score += score;
-      else entries.set(key, { hit, score });
+      const entry = entries.get(key) ?? entries.set(key, { hit, score: 0 }).get(key)!;
+      entry.score += 1 / (60 + seen.size);
     }
   }
   return [...entries.values()]
@@ -183,22 +180,4 @@ export function reciprocalRankFusion(
     )
     .slice(0, limit)
     .map(({ hit, score }) => ({ ...hit, score }));
-}
-
-export function rankByMeaning(
-  passages: readonly Passage[],
-  vectors: readonly Float32Array[],
-): MaterialSearchHit[] {
-  const query = vectors[0];
-  if (
-    !query ||
-    vectors.length !== passages.length + 1 ||
-    vectors.some((v) => v.length !== query.length)
-  )
-    return [];
-  return passages
-    .map((p, i) => ({ p, score: vectors[i + 1]!.reduce((dot, x, d) => dot + x * query[d]!, 0) }))
-    .filter((x) => x.score >= 0.5)
-    .sort((a, b) => b.score - a.score || byLocation(a.p, b.p))
-    .map(({ p, score }) => passageHit(p, score));
 }
