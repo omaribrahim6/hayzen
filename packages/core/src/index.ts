@@ -24,3 +24,4 @@ export * from "./notifications.js";
 export * from "./theme-pack.js";
 export * from "./day.js";
 export * from "./study.js";
+export * from "./degree-plan.js";

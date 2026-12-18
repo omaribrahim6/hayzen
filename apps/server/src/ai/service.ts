@@ -19,6 +19,7 @@ import { z } from "zod";
 import type { AiService, SecretStore, SemesterStore } from "../interfaces.js";
 import {
   EAGER_HAYZEN_TOOLS,
+  HAYZEN_TOOLS,
   type HayzenToolDef,
   type ToolExecutionResult,
 } from "../tools/registry.js";
@@ -29,7 +30,11 @@ import {
   buildSemesterContext,
   isLocalCliProvider,
   streamLocalCliChat,
+  streamNativeCodex,
+  codexNativeAvailable,
+  type CliUsage,
 } from "./local-cli.js";
+import { codexImages } from "./local-cli-mcp.js";
 import {
   PROVIDER_CATALOG,
   PROVIDER_IDS,
@@ -54,6 +59,28 @@ export interface AiServiceDeps {
 export const providerKeySecret = (id: AiProviderId): string => `ai:key:${id}`;
 
 const MAX_STEPS = 20;
+
+// Explicit native Codex surface: concrete read-only tools plus Inbox proposal-only tools
+// (never tool_search/tool_call, research browser, or direct study-state mutations).
+const CODEX_PROPOSAL_TOOLS = new Set([
+  "propose_change",
+  "consolidate_course",
+  "propose_exam_deferral",
+]);
+const CODEX_ASK_TOOLS = HAYZEN_TOOLS.filter((def) =>
+  def.readOnly ? def.name !== "tool_search" : CODEX_PROPOSAL_TOOLS.has(def.name),
+);
+const CODEX_ASK_TOOL_MAP = new Map(CODEX_ASK_TOOLS.map((def) => [def.name, def]));
+const CODEX_TOOL_DESCRIPTORS = CODEX_ASK_TOOLS.map((def) => ({
+  name: def.name,
+  description: def.description,
+  inputSchema: compactToolSchema(def.inputSchema),
+  annotations: {
+    readOnlyHint: def.readOnly,
+    destructiveHint: false as const,
+    openWorldHint: false as const,
+  },
+}));
 
 type ProviderMeta = {
   enabled: boolean;
@@ -261,8 +288,10 @@ async function buildAttachedContextBlock(
 }
 
 /** The circled areas' pictures, as image parts for a model that can see. */
-function selectionImages(items: ReadonlyArray<ChatContextItem> | undefined): ImagePart[] {
-  const images: ImagePart[] = [];
+function selectionImages(
+  items: ReadonlyArray<ChatContextItem> | undefined,
+): Array<ImagePart & { readonly image: string; readonly mediaType: string }> {
+  const images: Array<ImagePart & { readonly image: string; readonly mediaType: string }> = [];
   for (const item of items ?? []) {
     const match = item.image ? /^data:(image\/[a-z]+);base64,(.+)$/s.exec(item.image) : null;
     if (match) images.push({ type: "image", image: match[2]!, mediaType: match[1]! });
@@ -715,9 +744,15 @@ export function createAiService(deps: AiServiceDeps): AiService {
           pages.add(item.materialId + ":" + (item.pageNumber ?? 1));
       }
       const images = selectionImages(input.contextItems);
-      const canSee =
+      const nativeCodex = providerId === "codex_cli" && (await codexNativeAvailable());
+      const cliImages = nativeCodex
+        ? codexImages(images.map(({ image, mediaType }) => ({ data: image, mediaType })))
+        : [];
+      const apiVision =
         PROVIDER_CATALOG[providerId].capabilities.vision && !isLocalCliProvider(providerId);
-      if (canSee) usage.images = images.length;
+      const seenImages = nativeCodex ? cliImages.length : apiVision ? images.length : 0;
+      const canSee = apiVision || nativeCodex;
+      usage.images = seenImages;
       const now = new Date();
       const localNow = getLocalParts(now, settings.timezone);
       const system =
@@ -739,14 +774,20 @@ export function createAiService(deps: AiServiceDeps): AiService {
             : "")
         : "";
       const timeTag = `[Local time: ${localNow.time}] `;
+      const imageNote =
+        images.length <= seenImages
+          ? ""
+          : canSee
+            ? "\n(Some selection pictures could not be attached. Do not infer their visual content.)"
+            : UNSEEN_IMAGE_NOTE;
       const turnPrompt =
         timeTag +
         session +
         (session ? "\nStudent: " : "") +
-        `${attachedContext ? `${input.prompt}\n${attachedContext}` : input.prompt}${images.length > 0 && !canSee ? UNSEEN_IMAGE_NOTE : ""}`;
+        `${attachedContext ? `${input.prompt}\n${attachedContext}` : input.prompt}${imageNote}`;
 
       const available: HayzenToolDef[] = [...EAGER_HAYZEN_TOOLS];
-      const browser = allowBrowser ? deps.researchBrowser : undefined;
+      const browser = allowBrowser && !nativeCodex ? deps.researchBrowser : undefined;
       if (browser)
         available.push({
           name: "browser",
@@ -788,7 +829,68 @@ export function createAiService(deps: AiServiceDeps): AiService {
         toolResults.set(toolCallId, result);
         return result;
       };
-      if (isLocalCliProvider(providerId)) {
+      const addCliUsage = (counts: CliUsage) => {
+        usage.input = (usage.input ?? 0) + counts.input;
+        usage.output = (usage.output ?? 0) + counts.output;
+        if (counts.cached !== undefined) usage.cached = (usage.cached ?? 0) + counts.cached;
+        if (counts.reasoning !== undefined)
+          usage.reasoning = (usage.reasoning ?? 0) + counts.reasoning;
+        if (counts.imageTokens !== undefined)
+          usage.imageTokens = (usage.imageTokens ?? 0) + counts.imageTokens;
+      };
+      if (nativeCodex) {
+        for await (const event of streamNativeCodex({
+          model,
+          effort: input.effort,
+          systemPrompt: system,
+          history: recent,
+          prompt: turnPrompt,
+          tools: CODEX_TOOL_DESCRIPTORS,
+          images: cliImages,
+          signal: controller.signal,
+          limit: MAX_STEPS,
+          execute: (name, args, id) => {
+            const def = CODEX_ASK_TOOL_MAP.get(name);
+            if (!def) throw new Error(`Unavailable tool: ${name}`);
+            return runTool(def, args, id);
+          },
+          onUsage: addCliUsage,
+        })) {
+          if (event.type === "text-delta") {
+            firstMs ??= performance.now() - started;
+            text += event.delta;
+            yield { type: "text-delta", threadId, messageId: assistantId, delta: event.delta };
+          } else if (event.type === "tool-call") {
+            yield {
+              type: "tool-call",
+              threadId,
+              toolCallId: event.id,
+              name: event.name,
+              input: event.args,
+            };
+          } else {
+            const { id, name, args, result } = event;
+            if (!toolResults.has(id)) usage.toolErrors++;
+            toolCalls.push({ id, name, input: args, outputSummary: result.summary });
+            yield {
+              type: "tool-result",
+              threadId,
+              toolCallId: id,
+              name,
+              summary: result.summary,
+            };
+            if (result.proposedChangeId) {
+              proposedChangeIds.push(result.proposedChangeId);
+              yield {
+                type: "change-proposed",
+                threadId,
+                changeId: result.proposedChangeId,
+                summary: result.summary,
+              };
+            }
+          }
+        }
+      } else if (isLocalCliProvider(providerId)) {
         const { contextText, sourceIds } =
           lesson || history.length
             ? { contextText: "Use Hayzen tools for current course data.", sourceIds: [] }
@@ -817,15 +919,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
             toolTranscript:
               transcript.length > 0 ? transcript.slice(-8).join("\n").slice(-32_000) : undefined,
             signal: controller.signal,
-            onUsage: (counts) => {
-              usage.input = (usage.input ?? 0) + counts.input;
-              usage.output = (usage.output ?? 0) + counts.output;
-              if (counts.cached !== undefined) usage.cached = (usage.cached ?? 0) + counts.cached;
-              if (counts.reasoning !== undefined)
-                usage.reasoning = (usage.reasoning ?? 0) + counts.reasoning;
-              if (counts.imageTokens !== undefined)
-                usage.imageTokens = (usage.imageTokens ?? 0) + counts.imageTokens;
-            },
+            onUsage: addCliUsage,
           });
           let buffer = "";
           let answering = false;
