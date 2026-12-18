@@ -5,6 +5,7 @@ import type {
   MaterialAnnotation,
   NormalizedRect,
 } from "@hayzen/contracts";
+import { CONTEXT_EXCERPT_MAX_CHARS } from "@hayzen/contracts/protocol";
 import { drawAnnotations } from "~/ipad/ink";
 import type { PdfTextRun } from "~/pdf/pdfjs";
 
@@ -12,8 +13,8 @@ export type LassoPoint = readonly [number, number];
 
 /** Small enough for a vision model and the socket, sharp enough to read handwriting. */
 const IMAGE_MAX_SIDE = 1100;
-/** Matches ChatContextItemSchema.excerpt. Don't silently shorten a student's selected text. */
-export const MAX_SELECTION_CHARS = 1000;
+/** Don't silently shorten a student's selected text. */
+export const MAX_SELECTION_CHARS = CONTEXT_EXCERPT_MAX_CHARS;
 
 /** The lasso's bounding box on the page, padded a hair so strokes on the edge stay in. */
 export function lassoBounds(points: ReadonlyArray<LassoPoint>): NormalizedRect {

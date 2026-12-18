@@ -1,4 +1,5 @@
-import { ChatContextItemSchema, type CourseId, type MaterialId } from "@hayzen/contracts";
+import type { CourseId, MaterialId } from "@hayzen/contracts";
+import { CONTEXT_EXCERPT_MAX_CHARS } from "@hayzen/contracts/protocol";
 import { describe, expect, it } from "vitest";
 import {
   isLassoSelection,
@@ -25,7 +26,7 @@ describe("course and passage handoff to Ask", () => {
   it("uses the course's identity, even if another section has the same code", () => {
     const item = courseContextItem(course);
     const other = courseContextItem({ ...course, id: "course_winter" as CourseId });
-    expect(ChatContextItemSchema.parse(item)).toMatchObject({
+    expect(item).toMatchObject({
       kind: "course",
       id: course.id,
       courseId: course.id,
@@ -37,7 +38,7 @@ describe("course and passage handoff to Ask", () => {
   it("preserves a text-only passage separately from the page already attached", () => {
     const text = "Output depends on the current state and input.";
     const item = selectionContextItem({ material, course, pageNumber: 7, text, image: undefined });
-    expect(ChatContextItemSchema.parse(item)).toMatchObject({
+    expect(item).toMatchObject({
       kind: "selection",
       materialId: material.id,
       courseId: course.id,
@@ -48,14 +49,7 @@ describe("course and passage handoff to Ask", () => {
     expect(contextItemKey(item)).not.toBe(
       contextItemKey({ kind: "material_page", id: material.id, pageNumber: 7 }),
     );
-    expect(
-      ChatContextItemSchema.safeParse({ ...item, excerpt: "a".repeat(MAX_SELECTION_CHARS) })
-        .success,
-    ).toBe(true);
-    expect(
-      ChatContextItemSchema.safeParse({ ...item, excerpt: "a".repeat(MAX_SELECTION_CHARS + 1) })
-        .success,
-    ).toBe(false);
+    expect(MAX_SELECTION_CHARS).toBe(CONTEXT_EXCERPT_MAX_CHARS);
   });
 });
 

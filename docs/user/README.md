@@ -36,6 +36,13 @@ To connect later, or to sign in again:
 
 Don't see your university yet? Anyone can add a school in under 40 lines — see [CONTRIBUTING-UNIVERSITIES.md](../../CONTRIBUTING-UNIVERSITIES.md) or file a [University integration request](../../.github/ISSUE_TEMPLATE/university_request.yml).
 
+### Preview a Banner 9 or Degree Works export
+
+Open **Settings → Data → Preview campus exports**. The preview reads only what you choose, never saves, syncs or uploads it, and forgets it when you close the panel.
+
+- **Banner 9:** If your school offers the email export under **View Registration Information**, choose its `.ics` attachment. Recurring classes are listed once, not expanded.
+- **Degree Works:** In **Student View**, choose **Print** and paste the **Credits required** and **Credits applied** lines from one block, plus **Catalog year** if shown. Applied credits can include classes in progress; this is not a graduation check.
+
 ### Browse an earlier semester
 
 After a sync identifies a later semester, open **Courses → Viewing term** and select the earlier term. Expand a course to see its grades, saved outline, materials, annotations and flashcards. The archive is read-only: returning to Today, checking notifications or syncing still uses the current semester. Chat history and unfiled personal notebooks stay on your desk. You can also ask “How did I do in COMP 1001 in Fall 2026?”; include the term when asking about a retake.
@@ -90,6 +97,10 @@ Open **Settings → AI providers** and pick whichever option you prefer—you ca
 - _"Summarize the latest Brightspace announcements and propose any deadline updates to my Inbox."_
 
 Every grade and CGPA number is calculated deterministically by code, every citation `[S:...]` links straight to the archived source, and every proposed edit lands in your **Inbox** for one-click Approve, Dismiss, or Undo.
+
+### Draft future semesters
+
+**Degree & Transcript → Graduation planner** lets you draft courses over future terms. For each course, enter the prerequisite rule from your academic calendar, or leave it unknown. Hayzen checks your earned transcript credits, then courses drafted in earlier terms (assuming you pass them). A course in the same term does not count, and an unknown rule is never treated as met. The preview ignores restrictions, waivers, seats and future GPA, never changes your enrollment, and resets when you leave the page.
 
 ## 6. Make It Yours
 
