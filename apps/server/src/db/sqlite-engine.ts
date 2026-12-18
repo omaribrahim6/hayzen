@@ -1961,6 +1961,9 @@ export class SqliteEngine {
   ) {
     return matOps.readMaterialPagesDb(this.activeDb, materialId, startPage, endPage);
   }
+  listMaterialSearchPages(input: Parameters<typeof matOps.listMaterialSearchPagesDb>[1]) {
+    return matOps.listMaterialSearchPagesDb(this.activeDb, input);
+  }
   searchMaterials(input: Parameters<typeof matOps.searchMaterialsDb>[1]) {
     return matOps.searchMaterialsDb(this.activeDb, input);
   }

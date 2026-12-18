@@ -40,6 +40,7 @@ Hayzen is a local-first Electron desktop application running as the student's OS
 
 - **Same-OS-user local access.** An attacker already executing code as the student's OS user can read local files in `userData` or inspect OS processes. That is outside a local desktop app's threat boundary.
 - **User-configured AI endpoints.** When a student explicitly configures an OpenAI-compatible base URL or local Ollama server, Hayzen sends chat prompts to that endpoint as requested.
+- **Search by meaning.** Clicking it in the desktop Courses search sends the query and a bounded sample of material passages to Ollama's `/api/embed` on loopback only (the configured Ollama URL if it is loopback, else `127.0.0.1:11434`), never to a remote host or chat provider ([`apps/server/src/materials/meaning-search.ts`](apps/server/src/materials/meaning-search.ts)).
 - **Local CLI subscriptions (`claude`, `agy`, `codex`).** Spawning the student's locally installed CLI runs under the student's own CLI login and OS account.
 
 ## Where enforcement lives

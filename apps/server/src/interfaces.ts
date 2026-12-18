@@ -44,6 +44,7 @@ import type {
   MaterialPage,
   MessageId,
   MaterialSearchHit,
+  MaterialsSearchInput,
   NoteFolder,
   NormalizedRect,
   ProviderConfig,
@@ -63,6 +64,7 @@ import type {
   UniversityId,
   ClassMeeting,
 } from "@hayzen/contracts";
+import type { SearchPage } from "./materials/search-ranking.js";
 
 /**
  * OS-encrypted secret storage injected by Desktop (Electron safeStorage) or a clearly-labelled
@@ -346,12 +348,12 @@ export interface SemesterStore {
     startPage?: number,
     endPage?: number,
   ) => Promise<ReadonlyArray<MaterialPage>>;
-  readonly searchMaterials: (input: {
-    query: string;
-    courseId?: CourseId | undefined;
-    materialId?: MaterialId | undefined;
-    limit?: number | undefined;
-  }) => Promise<ReadonlyArray<MaterialSearchHit>>;
+  readonly searchMaterials: (
+    input: MaterialsSearchInput,
+  ) => Promise<ReadonlyArray<MaterialSearchHit>>;
+  readonly listMaterialSearchPages: (
+    input: MaterialsSearchInput,
+  ) => Promise<{ pages: ReadonlyArray<SearchPage>; limited: boolean }>;
 
   readonly listAnnotations: (filter?: {
     materialId?: MaterialId | undefined;
