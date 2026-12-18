@@ -266,7 +266,7 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
   readonly contextText: string;
   readonly sourceIds: ReadonlyArray<SourceId>;
 }> {
-  const [semester, settings, materials, anns, dueCards] = await Promise.all([
+  const [semester, settings, materials, anns, dueCards, archived] = await Promise.all([
     store.getSemester(),
     store.getSettings(),
     typeof store.listMaterials === "function"
@@ -278,6 +278,7 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
     typeof store.listFlashcards === "function"
       ? store.listFlashcards({ dueOnly: true }).catch(() => [])
       : Promise.resolve([]),
+    store.listArchivedTerms?.().catch(() => []) ?? Promise.resolve([]),
   ]);
   const now = new Date();
   const today = selectToday(semester, now, settings.timezone);
@@ -286,6 +287,13 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
     `=== HAYZEN SEMESTER CONTEXT (${semester.origin.toUpperCase()} · ${semester.termLabel}) ===`,
     `Local date: ${today.localDate} (${today.weekday}) · Timezone: ${settings.timezone}`,
     "",
+    ...(archived.length
+      ? [
+          "Archived past terms (read-only snapshots; the courses and grades below are for the live term only): " +
+            archived.map((a) => a.label).join(", "),
+          "",
+        ]
+      : []),
     "COURSES & DETERMINISTIC GRADE STANDING (computed by code — never redo math differently):",
   ];
 

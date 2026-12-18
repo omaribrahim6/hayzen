@@ -716,11 +716,21 @@ export type SyncProgressEvent = z.infer<typeof SyncProgressEventSchema>;
 export const SemesterOriginSchema = z.enum(["demo", "real"]);
 export type SemesterOrigin = z.infer<typeof SemesterOriginSchema>;
 
+export const ArchivedTermSchema = z.object({
+  id: z.string().uuid(),
+  label: z.string(),
+  universityId: UniversityIdSchema,
+  archivedAt: z.string().datetime({ offset: true }),
+});
+export type ArchivedTerm = z.infer<typeof ArchivedTermSchema>;
+
 export const SemesterViewSchema = z.object({
   revision: z.number().int().min(0),
   origin: SemesterOriginSchema,
   universityId: UniversityIdSchema,
   termLabel: z.string(),
+  /** Absent for the live desk; set on a read-only historical snapshot. */
+  archivedTermId: z.string().uuid().optional(),
   courses: z.array(CourseSchema),
   assessments: z.array(AssessmentSchema),
   meetings: z.array(ClassMeetingSchema),
