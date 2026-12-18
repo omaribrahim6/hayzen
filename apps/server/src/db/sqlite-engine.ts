@@ -1132,7 +1132,7 @@ export class SqliteEngine {
 
   applyBrightspaceSync(payload: {
     universityId: UniversityId;
-    lmsDriver?: "canvas_lms";
+    lmsDriver?: "canvas_lms" | "moodle_lms";
     courses: ReadonlyArray<Course>;
     assessments: ReadonlyArray<Assessment>;
     announcements?: ReadonlyArray<Announcement> | undefined;
@@ -1145,7 +1145,7 @@ export class SqliteEngine {
     syncedAt: string;
   }): { coursesSynced: number; changesProposed: number; revision: number } {
     return this.runRealDbTransaction(() => {
-      const shouldPruneBrightspace = payload.lmsDriver !== "canvas_lms";
+      const shouldPruneBrightspace = payload.lmsDriver === undefined;
       const detectedTerm = shouldPruneBrightspace
         ? archiveBeforeBrightspaceSync(
             this.activeDb,

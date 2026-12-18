@@ -38,6 +38,7 @@ import {
   type LmsCompletion,
 } from "@hayzen/core";
 import type { BrightspaceBridge, ProposeChangeInput, SemesterStore } from "../interfaces.js";
+import { syncMoodleLms } from "../connectors/moodle-sync.js";
 import { syncCanvasLms } from "../connectors/canvas-sync.js";
 import { incomingCourseTerm, singleAcademicTerm } from "../db/term-archive.js";
 import { parseBrightspaceContentToc } from "../materials/service.js";
@@ -459,20 +460,23 @@ export function createBrightspaceService(deps: {
 
         try {
           await deps.bridge.beginSync?.(universityId);
-          if (uni.lms?.driver === "canvas_lms") {
-            const saved = await syncCanvasLms({
-              config: uni.lms,
-              universityId,
-              bridge: deps.bridge,
-              store: deps.store,
-              signal,
-              emit,
-            });
+          if (uni.lms?.driver === "canvas_lms" || uni.lms?.driver === "moodle_lms") {
+            const saved =
+              uni.lms.driver === "moodle_lms"
+                ? await syncMoodleLms(uni.lms, universityId, deps.bridge, deps.store, signal)
+                : await syncCanvasLms({
+                    config: uni.lms,
+                    universityId,
+                    bridge: deps.bridge,
+                    store: deps.store,
+                    signal,
+                    emit,
+                  });
             const connection = await deps.store.getConnection();
             emit({
               platform: "brightspace",
               phase: "done",
-              message: `Synced ${saved.coursesSynced} Canvas courses (${saved.changesProposed} new changes).`,
+              message: `Synced ${saved.coursesSynced} ${lmsName(uni)} courses (${saved.changesProposed} new changes).`,
               done: saved.coursesSynced,
               total: saved.coursesSynced,
             });

@@ -237,7 +237,7 @@ export interface SemesterStore {
   readonly saveConnection: (connection: Connection) => Promise<Connection>;
   readonly applyBrightspaceSync: (payload: {
     universityId: UniversityId;
-    lmsDriver?: "canvas_lms";
+    lmsDriver?: "canvas_lms" | "moodle_lms";
     courses: ReadonlyArray<Course>;
     assessments: ReadonlyArray<Assessment>;
     announcements?: ReadonlyArray<Announcement> | undefined;
