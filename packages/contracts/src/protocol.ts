@@ -32,6 +32,9 @@ export class HayzenRpcError extends Error {
   }
 }
 
+/** One exact course code such as "EXAM 101" or "exam-1010A". */
+export const COURSE_CODE_PATTERN = /^[A-Za-z]{2,8}[ -]?\d{2,6}[A-Za-z]{0,3}$/;
+
 /** Mime type of a notebook "material": it has no file, only pages and ink. */
 export const NOTEBOOK_MIME_TYPE = "application/vnd.hayzen.notebook";
 

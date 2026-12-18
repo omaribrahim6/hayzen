@@ -20,12 +20,21 @@ import type {
   MaterialId,
   MaterialPage,
   MaterialSearchHit,
+  MaterialsSearchInput,
   NormalizedRect,
   NoteFolder,
   SemesterView,
 } from "@hayzen/contracts";
 import { scheduleFlashcardReview } from "@hayzen/core/fsrs";
 import { segmentTextDocument } from "@hayzen/core/materials";
+
+import {
+  MAX_PAGE_LENGTH,
+  materialSearchLimit,
+  queryTerms,
+  rankLexicalPassages,
+  type SearchPage,
+} from "../materials/search-ranking.js";
 
 const stmtCache = new WeakMap<DatabaseSync, Map<string, StatementSync>>();
 
@@ -511,82 +520,94 @@ export function readMaterialPagesDb(
   }));
 }
 
+type SearchRow = {
+  material_id: MaterialId;
+  page_number: number;
+  heading: string | null;
+  text: string;
+  json: string;
+};
+const SEARCH_COLUMNS = `p.material_id, p.page_number, p.heading, m.json,
+  substr(p.text_content, 1, ${MAX_PAGE_LENGTH}) AS text`;
+function searchPage(row: SearchRow): SearchPage {
+  const mat = JSON.parse(row.json) as CourseMaterial;
+  return {
+    materialId: row.material_id,
+    ...(mat.courseId ? { courseId: mat.courseId } : {}),
+    title: mat.title,
+    pageNumber: Number(row.page_number),
+    ...(row.heading ? { heading: row.heading } : {}),
+    text: row.text,
+  };
+}
+/** Joining `materials` scopes every search to live rows in the active workspace. */
+function scope(input: MaterialsSearchInput, first: string): [string, string[]] {
+  const clauses = [first];
+  const params: string[] = [];
+  for (const [column, value] of [
+    ["m.course_id", input.courseId],
+    ["m.id", input.materialId],
+  ] as const) {
+    if (!value) continue;
+    clauses.push(`${column} = ?`);
+    params.push(value);
+  }
+  return [clauses.join(" AND "), params];
+}
+
 export function searchMaterialsDb(
   db: DatabaseSync,
-  input: {
-    query: string;
-    courseId?: CourseId | undefined;
-    materialId?: MaterialId | undefined;
-    limit?: number | undefined;
-  },
+  input: MaterialsSearchInput,
 ): MaterialSearchHit[] {
-  const rawLimit =
-    input.limit !== undefined && Number.isFinite(input.limit) ? Math.floor(input.limit) : 10;
-  const limit = Math.max(1, Math.min(30, rawLimit));
-  const terms = input.query
-    .trim()
-    .split(/[^\p{L}\p{N}_]+/u)
-    .filter((t) => t.length >= 2)
-    .slice(0, 8);
-  if (terms.length === 0) return [];
+  const limit = materialSearchLimit(input);
+  const terms = queryTerms(input.query);
+  if (!terms.length) return [];
+  const [where, params] = scope(input, "material_chunks_fts MATCH ?");
+  const rows = stmt(
+    db,
+    `SELECT ${SEARCH_COLUMNS},
+       snippet(material_chunks_fts, 4, '[', ']', '…', 24) AS snippet,
+       bm25(material_chunks_fts) AS rank
+     FROM material_chunks_fts
+     JOIN material_pages p ON p.rowid = material_chunks_fts.rowid
+     JOIN materials m ON m.id = p.material_id
+     WHERE ${where}
+     ORDER BY rank ASC, m.id ASC, p.page_number ASC
+     LIMIT ?`,
+  ).all(
+    terms.map((term) => `"${term}"*`).join(" OR "),
+    ...params,
+    Math.min(60, Math.max(24, limit * 3)),
+  ) as Array<SearchRow & { snippet: string; rank: number }>;
+  const pages = rows.map(searchPage);
+  const ftsHits = pages.map((page, i) => {
+    const { text, ...hit } = page;
+    return {
+      ...hit,
+      snippet: rows[i]!.snippet || text.slice(0, 160),
+      score: Math.round(Math.abs(rows[i]!.rank) * 100) / 100,
+    };
+  });
+  return rankLexicalPassages(terms, pages, ftsHits, limit);
+}
 
-  const ftsQuery = terms.map((t) => `"${t.replace(/"/g, "")}"*`).join(" OR ");
-
-  try {
-    const clauses = ["material_chunks_fts MATCH ?"];
-    const params: Array<string | number> = [ftsQuery];
-    if (input.courseId) {
-      clauses.push("course_id = ?");
-      params.push(input.courseId);
-    }
-    if (input.materialId) {
-      clauses.push("material_id = ?");
-      params.push(input.materialId);
-    }
-    params.push(limit);
-
-    const rows = stmt(
-      db,
-      `SELECT material_id, course_id, page_number, heading,
-              snippet(material_chunks_fts, 4, '[', ']', '…', 24) AS snippet,
-              bm25(material_chunks_fts) AS rank
-       FROM material_chunks_fts
-       WHERE ${clauses.join(" AND ")}
-       ORDER BY rank ASC
-       LIMIT ?`,
-    ).all(...params) as Array<{
-      material_id: string;
-      course_id: string;
-      page_number: string;
-      heading: string;
-      snippet: string;
-      rank: number;
-    }>;
-
-    if (rows.length === 0) return [];
-    const distinctIds = [...new Set(rows.map((r) => r.material_id))];
-    const matMap = new Map<string, CourseMaterial>();
-    const getMat = stmt(db, "SELECT json FROM materials WHERE id = ?");
-    for (const id of distinctIds) {
-      const mRow = getMat.get(id) as { json: string } | undefined;
-      if (mRow) matMap.set(id, JSON.parse(mRow.json) as CourseMaterial);
-    }
-
-    return rows.map((r) => {
-      const mat = matMap.get(r.material_id);
-      return {
-        materialId: r.material_id as MaterialId,
-        ...(mat?.courseId ? { courseId: mat.courseId } : {}),
-        title: mat?.title ?? r.material_id,
-        pageNumber: Number(r.page_number) || 1,
-        ...(r.heading ? { heading: r.heading } : {}),
-        snippet: r.snippet,
-        score: Math.round(Math.abs(Number(r.rank) || 0) * 100) / 100,
-      };
-    });
-  } catch {
-    return [];
-  }
+const SEMANTIC_PAGE_LIMIT = 36;
+/** A bounded sample of pages in the same scope as keyword search, for on-demand embedding. */
+export function listMaterialSearchPagesDb(db: DatabaseSync, input: MaterialsSearchInput) {
+  const [where, params] = scope(input, "p.text_content <> ''");
+  const rows = stmt(
+    db,
+    `SELECT ${SEARCH_COLUMNS}
+     FROM material_pages p
+     JOIN materials m ON m.id = p.material_id
+     WHERE ${where}
+     ORDER BY p.page_number ASC, m.updated_at DESC, m.id ASC
+     LIMIT ?`,
+  ).all(...params, SEMANTIC_PAGE_LIMIT + 1) as SearchRow[];
+  return {
+    pages: rows.slice(0, SEMANTIC_PAGE_LIMIT).map(searchPage),
+    limited: rows.length > SEMANTIC_PAGE_LIMIT,
+  };
 }
 
 export function listAnnotationsDb(
