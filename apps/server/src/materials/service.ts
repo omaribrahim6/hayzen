@@ -9,6 +9,7 @@ import {
 } from "@hayzen/contracts";
 import { mapWithConcurrency } from "@hayzen/core";
 import type { BrightspaceBridge, SemesterStore } from "../interfaces.js";
+import { isPdfDocument, PDF_TEXT_VERSION } from "./pdf-pages.js";
 import { extractDocumentPages, writeBlob } from "./blob-store.js";
 
 const MAX_IMPORT_BYTES = 20 * 1024 * 1024; // 20 MiB per dropped or downloaded file
@@ -78,8 +79,8 @@ function materialWriteGate(store: SemesterStore): MaterialWriteGate {
   return gate;
 }
 
-/** Runs a blob-writing material job that a wipe can cancel and wait for. Refused while a wipe is running. */
-function startMaterialWrite<T>(
+/** Runs a material job that a wipe can cancel and wait for. Refused while a wipe is running. */
+export function startMaterialWrite<T>(
   store: SemesterStore,
   controller: AbortController,
   run: (signal: AbortSignal) => Promise<T>,
@@ -186,7 +187,7 @@ async function runImportLocalMaterial(
   if (
     existingByHash &&
     existingByHash.courseId === input.courseId &&
-    existingByHash.downloadState === "indexed"
+    (existingByHash.downloadState === "indexed" || existingByHash.downloadState === "cached")
   ) {
     return existingByHash;
   }
@@ -198,6 +199,7 @@ async function runImportLocalMaterial(
   if (signal.aborted) throw new HayzenRpcError("Unavailable", "Import cancelled.");
   const cleanTitle = (input.title?.trim() || safeFileName.replace(/\.[^.]+$/, "")).slice(0, 300);
 
+  const isPdf = isPdfDocument(mimeType, safeFileName);
   const material: CourseMaterial = {
     id: `mat_${randomUUID().slice(0, 12)}` as MaterialId,
     ...(input.courseId ? { courseId: input.courseId } : {}),
@@ -206,11 +208,12 @@ async function runImportLocalMaterial(
     title: cleanTitle || safeFileName,
     fileName: safeFileName.slice(0, 300),
     mimeType,
+    ...(isPdf && pageCount > 0 ? { pdfTextVersion: PDF_TEXT_VERSION } : {}),
     ...(mimeType === "text/html" ? { htmlIndexed: true } : {}),
     sha256,
     byteSize,
     pageCount,
-    downloadState: "indexed",
+    downloadState: isPdf && !pageCount ? "cached" : "indexed",
     createdAt: now,
     updatedAt: now,
   };
@@ -350,7 +353,7 @@ async function runDownloadBrightspaceMaterial(
   if (!mat) throw new HayzenRpcError("NotFound", `Material ${id} not found.`);
   if (
     mat.mimeType === "application/vnd.hayzen.link" ||
-    (mat.downloadState === "indexed" && mat.sha256)
+    ((mat.downloadState === "indexed" || mat.downloadState === "cached") && mat.sha256)
   )
     return mat;
   if (mat.sourceKind !== "brightspace_content" || !mat.remoteOrgUnitId || !mat.remoteTopicId) {
@@ -391,7 +394,8 @@ async function runDownloadBrightspaceMaterial(
   if (!latest) {
     throw new HayzenRpcError("NotFound", `Material ${id} not found.`);
   }
-  if (latest.downloadState === "indexed" && latest.sha256) return latest;
+  if ((latest.downloadState === "indexed" || latest.downloadState === "cached") && latest.sha256)
+    return latest;
 
   if (res.bytes.byteLength > MAX_IMPORT_BYTES) {
     const failed: CourseMaterial = {
@@ -432,14 +436,16 @@ async function runDownloadBrightspaceMaterial(
 
   const { sha256, byteSize } = await writeBlob(dataDir, res.bytes);
   if (signal.aborted) throw new HayzenRpcError("Unavailable", "Download cancelled.");
+  const isPdf = isPdfDocument(mimeType, current.fileName);
   const indexed: CourseMaterial = {
     ...current,
     mimeType,
+    ...(isPdf && pageCount > 0 ? { pdfTextVersion: PDF_TEXT_VERSION } : {}),
     ...(mimeType === "text/html" ? { htmlIndexed: true } : {}),
     sha256,
     byteSize,
     pageCount,
-    downloadState: "indexed",
+    downloadState: isPdf && !pageCount ? "cached" : "indexed",
     updatedAt: now,
   };
   delete (indexed as { error?: string }).error;
@@ -574,7 +580,7 @@ export async function prefetchBrightspacePdfs(
           signal,
           notify: false,
         });
-        if (res.downloadState === "indexed") downloaded += 1;
+        if (res.downloadState === "indexed" || res.downloadState === "cached") downloaded += 1;
       } catch (err) {
         if (
           err instanceof HayzenRpcError &&

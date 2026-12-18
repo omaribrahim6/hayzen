@@ -73,6 +73,8 @@ export const CourseMaterialSchema = z.object({
   remoteTopicId: z.string().max(64).optional(),
   remoteUrl: HttpUrlSchema.optional(),
   remoteModifiedAt: z.string().datetime({ offset: true }).optional(),
+  /** Version of the successful page-tree PDF index; missing on legacy or unindexed blobs. */
+  pdfTextVersion: z.number().int().positive().optional(),
   htmlIndexed: z.boolean().optional(),
   error: z.string().max(1000).optional(),
   /** Folder in the notes library (notebooks only for now). */

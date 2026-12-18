@@ -1296,7 +1296,12 @@ export class SqliteEngine {
           const changed =
             mat.remoteModifiedAt && mat.remoteModifiedAt !== existing?.remoteModifiedAt;
           const rawHtml = existing?.mimeType === "text/html" && !existing.htmlIndexed;
-          if (existing?.downloadState === "indexed" && !changed && !rawHtml) {
+          if (
+            existing &&
+            (existing.downloadState === "indexed" || existing.downloadState === "cached") &&
+            !changed &&
+            !rawHtml
+          ) {
             const nextCourseId = mat.courseId ?? existing.courseId;
             if (
               nextCourseId === existing.courseId &&
@@ -1320,7 +1325,7 @@ export class SqliteEngine {
               JSON.stringify(updated),
             );
           } else {
-            if (existing?.downloadState === "indexed") {
+            if (existing?.downloadState === "indexed" || existing?.downloadState === "cached") {
               delMatFts.run(mat.id);
               delMatPages.run(mat.id);
             }
@@ -1867,6 +1872,28 @@ export class SqliteEngine {
     pages?: Parameters<typeof matOps.upsertMaterialDb>[3],
   ) {
     return matOps.upsertMaterialDb(this.activeDb, () => this.bumpRevision(), material, pages);
+  }
+  replacePdfIndex(
+    origin: SemesterOrigin,
+    id: MaterialId,
+    sha256: string,
+    version: number,
+    pages: ReadonlyArray<import("@hayzen/core").ExtractedPageDraft>,
+  ) {
+    if (this.origin !== origin || !pages.length) return null;
+    const current = this.getMaterial(id);
+    if (
+      !current ||
+      current.sha256 !== sha256 ||
+      (current.downloadState !== "indexed" && current.downloadState !== "cached") ||
+      (current.pdfTextVersion ?? 0) >= version
+    )
+      return null;
+    // Never reinsert a deleted material. Keep every field edited since the extraction began.
+    return this.upsertMaterial(
+      { ...current, downloadState: "indexed", pdfTextVersion: version, pageCount: pages.length },
+      pages,
+    ).revision;
   }
   deleteMaterial(id: Parameters<typeof matOps.deleteMaterialDb>[3]) {
     return matOps.deleteMaterialDb(

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AnnotationOp, CourseId, CourseMaterial, MaterialId } from "@hayzen/contracts";
 import type { BrightspaceService } from "../brightspace/sync.js";
+import { pageTreeFixture } from "../materials/pdf-fixture.test-support.js";
 import type { BrightspaceBridge } from "../interfaces.js";
 import { createDevFileSecretStore } from "../secrets/file-secret-store.js";
 import { createSqliteSemesterStore } from "../store/sqlite-store.js";
@@ -322,7 +323,7 @@ describe("loopback RPC frame handling", () => {
     });
     const fetchedTopics: string[] = [];
     const clearedUniversities: string[] = [];
-    const pdfBytes = Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Page >>\nendobj\n", "latin1");
+    const pdfBytes = pageTreeFixture();
 
     const bridge: BrightspaceBridge = {
       openSignInWindow: async () => undefined,
@@ -413,7 +414,7 @@ describe("loopback RPC frame handling", () => {
           const m2 = list.find((m) => m.id === "mat_2");
           expect(m2?.downloadState).toBe("indexed");
         },
-        { timeout: 2000 },
+        { timeout: 10_000 },
       );
 
       // Switch settings.universityId away from carleton while carleton connection exists, then wipeAll.

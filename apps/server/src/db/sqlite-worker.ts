@@ -51,6 +51,7 @@ const ALLOWED_ENGINE_OPS = new Set([
   "getMaterial",
   "getMaterialBySha256",
   "upsertMaterial",
+  "replacePdfIndex",
   "deleteMaterial",
   "listFolders",
   "upsertFolder",

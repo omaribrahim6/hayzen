@@ -738,7 +738,9 @@ function Simulator({
     headline = {
       text: pct(sim.requiredOnOpen, 2),
       tone: "ink",
-      sub: `average needed on ${hasWhatIf ? "the rest" : "everything left"}`,
+      sub: result.planInputs
+        ? "needed on each remaining item"
+        : `average needed on ${hasWhatIf ? "the rest" : "everything left"}`,
     };
   }
 

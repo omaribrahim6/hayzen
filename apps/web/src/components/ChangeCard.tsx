@@ -125,12 +125,16 @@ export function DiffBlock({
 
 function SyllabusReview({ syllabus }: { syllabus: CourseSyllabus }) {
   const { openMaterialTab } = useStudy();
+  const { latePolicy } = syllabus.plan ?? {};
   return (
     <div className="w-full space-y-2 text-xs">
       {syllabus.plan?.components.map((c) => (
         <details key={c.name}>
           <summary className="cursor-pointer">
             {c.name} {c.weight}% / Best {c.keepBest ?? c.items.length} of {c.items.length}
+            {c.capPoints != null && ` / Cap ${c.capPoints} base points`}
+            {c.passCount &&
+              ` / Need ${c.passCount.atLeast} scores of ${c.passCount.score}% or higher`}
           </summary>
           {c.items.map((i) => (
             <div key={i.title} className="pl-3 text-muted-foreground">
@@ -139,6 +143,17 @@ function SyllabusReview({ syllabus }: { syllabus: CourseSyllabus }) {
           ))}
         </details>
       ))}
+      {syllabus.plan?.alternatives?.map((a) => (
+        <p key={a.name}>
+          {a.name} (if higher) ? {a.weights.map((w) => `${w.component} ${w.weight}%`).join(", ")}
+        </p>
+      ))}
+      {latePolicy && (
+        <p>
+          Shared grace days for {latePolicy.components.join(", ")} total {latePolicy.graceDays}.
+          Each additional day costs {latePolicy.penaltyPerDay} percentage points.
+        </p>
+      )}
       {syllabus.plan?.minimums.map((m, i) => (
         <p key={i}>
           {m.components.join(" + ")} require {m.points} points

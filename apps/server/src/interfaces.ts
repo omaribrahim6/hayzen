@@ -306,6 +306,15 @@ export interface SemesterStore {
   // Course Materials, Live Annotations & Flashcards
   readonly listMaterials: (courseId?: CourseId) => Promise<ReadonlyArray<CourseMaterial>>;
   readonly getMaterial: (id: MaterialId) => Promise<CourseMaterial | null>;
+  /** Rebuild derived page/FTS rows only if this exact material still belongs to the active workspace. */
+  readonly replacePdfIndex: (
+    origin: SemesterOrigin,
+    id: MaterialId,
+    sha256: string,
+    version: number,
+    pages: ReadonlyArray<import("@hayzen/core").ExtractedPageDraft>,
+    options?: { readonly notify?: boolean | undefined },
+  ) => Promise<boolean>;
   readonly getMaterialBySha256: (
     sha256: string,
     courseId?: CourseId,

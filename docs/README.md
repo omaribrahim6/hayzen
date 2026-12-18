@@ -3,6 +3,7 @@
 ## For Students (`docs/user/`)
 
 - [Getting Started & User Guide](user/README.md) — Installing Hayzen, connecting your university in one SSO login, setting up AI with zero API keys, and privacy/data controls.
+- [Conditional grading](user/conditional-grade-plans.md) — What-if bounds, alternative weights, pass hurdles, bonus caps, and grace days.
 - [Troubleshooting](user/troubleshooting.md) — Sign-in and sync problems, missing AI providers, iPad pairing, and letting your coding agent investigate and draft a bug report.
 - [Make Your Own Theme](user/themes.md) — The `.hayzen-theme.json` format, what each field may hold, how readability is checked, and how to submit a theme to the gallery.
 
