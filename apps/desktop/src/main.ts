@@ -222,7 +222,7 @@ function registerAppProtocol(): void {
       const headers: Record<string, string> = { "content-type": mime };
       if (ext === ".html") {
         headers["content-security-policy"] =
-          "default-src 'self' app://hayzen; script-src 'self' app://hayzen; style-src 'self' 'unsafe-inline' app://hayzen; font-src 'self' app://hayzen; img-src 'self' data: blob: http://127.0.0.1:* app://hayzen; frame-src 'self' blob: http://127.0.0.1:*; object-src 'self' blob: http://127.0.0.1:*; connect-src ws://127.0.0.1:* http://127.0.0.1:*;";
+          "default-src 'self' app://hayzen; script-src 'self' app://hayzen; style-src 'self' 'unsafe-inline' app://hayzen; font-src 'self' app://hayzen; img-src 'self' data: blob: http://127.0.0.1:* app://hayzen; media-src blob:; frame-src 'self' blob: http://127.0.0.1:*; object-src 'self' blob: http://127.0.0.1:*; connect-src ws://127.0.0.1:* http://127.0.0.1:*;";
       } else if (request.url.includes("/assets/")) {
         headers["cache-control"] = "public, max-age=31536000, immutable";
       }
@@ -292,7 +292,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
   const isTrustedRendererUrl = (candidate: string): boolean =>
     isTrustedRendererOrigin(candidate, isDev ? devUrl : undefined);
 
-  // Allow microphone dictation strictly for our own renderer origin; deny everything else.
+  // Allow opted-in microphone use strictly for our own renderer origin; deny everything else.
   // Notifications come from the main process (showNotice), so the renderer never needs that permission.
   win.webContents.session.setPermissionRequestHandler((_wc, permission, callback, details) => {
     const reqUrl = details.requestingUrl || "";

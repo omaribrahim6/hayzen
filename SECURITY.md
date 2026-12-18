@@ -86,3 +86,12 @@ Chat research runs in separate, ephemeral tabs scoped to one thread. Only approv
 ### 2026-12-12 · Conversation continuity
 
 Continuing a thread began sharing selected tool summaries, prior attachment labels and text excerpts, and visible study questions with the selected provider, including after a provider switch. Cropped images remained limited to the original turn. The history builder excluded browser requests and quiz answer keys. Prior references did not grant citation permissions on later turns.
+
+### Lecture audio
+
+Lecture audio records only the desktop microphone, after the student starts it in a document.
+It does not use a remote speech service and stops when that document is hidden or the window
+loses focus. Audio and its note timestamps stay in a separate, non-HTTP-accessible local blob
+directory. Only the authenticated desktop app can retrieve these clips, not a paired device
+or an AI tool. Clips are not encrypted separately from the workspace. Deleting the clip
+leaves the original notes intact; deleting its document or resetting local data removes its bytes.

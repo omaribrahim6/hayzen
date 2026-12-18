@@ -44,6 +44,15 @@ When a student sits at their desk studying or working on an assignment, **each s
 └───────────────────────────────────────────────┘   └─────────────────────────────────┘
 ```
 
+### Current lecture-audio slice
+
+The desktop Side View can record one compressed, microphone-only clip per active document.
+The consent reminder appears before the OS asks for microphone access. Recording stops when
+the document is hidden or the app loses focus. A student's new desktop notes and highlights
+store elapsed timestamps with the local clip; the annotation's own ID is not changed. The
+paired companion, archived terms UI, ordinary exports and AI do not expose clips. iPad capture
+and per-stroke timestamps, local transcription, and transcript search remain planned.
+
 ### What belongs on the iPad (distraction-free creation & reading)
 
 - **Full-bleed 120Hz Apple Pencil canvas:** Zero sidebar chrome while writing—just a floating collapsible Apple Pencil toolbar (pen, semantic highlighters, eraser, lasso, voice record).

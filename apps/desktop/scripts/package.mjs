@@ -228,6 +228,10 @@ const config = {
     icon: "icon.png",
     category: "public.app-category.education",
     hardenedRuntime: true,
+    extendInfo: {
+      NSMicrophoneUsageDescription:
+        "Hayzen uses your microphone when you start lecture recording or dictation.",
+    },
     ...(macSigned ? { notarize: canNotarize } : { identity: null }),
   },
   dmg: {
