@@ -33,6 +33,10 @@ Local CLI providers (`claude_cli`, `agy_cli`, `codex_cli`) receive a determinist
 
 Every assistant message passes through `verifyCitations()` (`packages/core/src/citations.ts`) against the exact set of `SourceId`s returned by tools (or included in context) during that turn. Unknown `[S:...]` references are stripped and recorded as `unverifiedClaims: true`.
 
+Saved `[A:<annotationId>]` references are also checked per turn. The annotation and study tools attach internal evidence derived from the same clipped rows sent to the model. A note ID is eligible only when its returned quote, comment, or OCR contains text. Other notes (even if they exist locally), bare ink, attached labels, and previous turns do not authorize an annotation reference. Unverified annotation references are replaced and set the existing unverified-claims flag. A citation confirms evidence availability, not the model's interpretation.
+
+Page reads and study-sheet tools now also report material ID/page pairs for nonempty returned text. This provides exact evidence for future inline material citation verification; it does not change how `[M:…]` is validated today. Student-selected attachments are serialized separately as reference data, not appended as instructions. Hayzen's explicit Inbox approval for proposed academic changes is unchanged.
+
 ## Adding a New Tool or Provider
 
 1. **New tool:** Add a `defineTool(...)` entry in [`apps/server/src/tools/registry.ts`](../../apps/server/src/tools/registry.ts), keep all math inside `@hayzen/core`, mark `readOnly: true` unless it creates an Inbox proposal, update `buildSystemPrompt()` in `service.ts`, and add a test in `apps/server/src/server.test.ts`.
