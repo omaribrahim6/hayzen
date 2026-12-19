@@ -679,6 +679,7 @@ function AskLine() {
     <div className="sticky bottom-0 -mx-1 mt-4 bg-gradient-to-t xl:col-start-1 from-bg via-bg to-transparent px-1 pb-4 pt-6">
       <button
         type="button"
+        data-focus-fallback
         onClick={() => setPaletteOpen(true)}
         className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-left text-[0.875rem] text-fg-subtle shadow-xs/5 transition-colors hover:border-line-strong hover:text-fg-muted"
       >
