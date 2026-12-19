@@ -103,4 +103,50 @@ describe("CalendarGrids interactivity", () => {
     expect(html).toMatch(/<button[^>]*title="COMP 3005 Lecture[^"]*"/);
     expect(html).toMatch(/<button[^>]*title="COMP 3005 Final exam[^"]*"/);
   });
+
+  it("gives 7-day Timetable and MonthGrid readable column minimums and scrollable wrappers", () => {
+    const weekendSemester: SemesterView = {
+      ...SEMESTER,
+      assessments: [
+        ...SEMESTER.assessments,
+        {
+          ...SEMESTER.assessments[0]!,
+          id: "asmt_sat" as SemesterView["assessments"][number]["id"],
+          due: {
+            instant: "2026-12-20T04:59:00.000Z",
+            date: "2026-12-19" as IsoDate,
+            tz: "America/Toronto",
+            dateOnly: false,
+          },
+        },
+      ],
+    };
+    const weekHtml = renderToStaticMarkup(
+      <Timetable
+        semester={weekendSemester}
+        now={new Date("2026-12-18T14:00:00.000Z")}
+        tz="America/Toronto"
+        start={"2026-12-14" as IsoDate}
+        today={"2026-12-18" as IsoDate}
+        courses={COURSES}
+        onOpenCourse={() => undefined}
+      />,
+    );
+    expect(weekHtml).toContain("min-width:920px");
+    expect(weekHtml).toContain("sticky left-0");
+
+    const monthHtml = renderToStaticMarkup(
+      <MonthGrid
+        semester={weekendSemester}
+        first={"2026-12-01" as IsoDate}
+        today={"2026-12-18" as IsoDate}
+        courses={COURSES}
+        onPickWeek={() => undefined}
+        onOpenCourse={() => undefined}
+      />,
+    );
+    expect(monthHtml).toContain("overflow-x-auto");
+    expect(monthHtml).toContain("min-w-[720px]");
+    expect(monthHtml).toContain("line-clamp-2");
+  });
 });

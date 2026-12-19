@@ -111,6 +111,8 @@ export function hasWeekendItems(plan: ReadonlyArray<DayPlan>): boolean {
 const HOUR_PX = 44;
 const DAY_START = 8;
 const DAY_END = 21;
+const TIME_COL_PX = 52;
+const DAY_COL_MIN_PX = 124;
 
 /** "9 AM" or "09:00", following the student's clock setting. */
 function hourLabel(h: number): string {
@@ -190,13 +192,13 @@ export function Timetable({
   return (
     <div className="card overflow-x-auto">
       <div
-        className="min-w-[680px]"
         style={{
           display: "grid",
+          minWidth: `${TIME_COL_PX + days.length * DAY_COL_MIN_PX}px`,
           gridTemplateColumns: `3.25rem repeat(${days.length}, minmax(0, 1fr))`,
         }}
       >
-        <div className="border-b border-line" />
+        <div className="sticky left-0 z-10 border-b border-r border-line bg-surface" />
         {days.map((d) => (
           <div
             key={d.date}
@@ -226,7 +228,9 @@ export function Timetable({
 
         {anyDue && (
           <>
-            <div className="eyebrow border-b border-line px-1.5 py-1.5 text-[0.58rem]">Due</div>
+            <div className="eyebrow sticky left-0 z-10 border-b border-r border-line bg-surface px-1.5 py-1.5 text-[0.58rem]">
+              Due
+            </div>
             {days.map((d) => (
               <div key={d.date} className="min-h-8 space-y-1 border-b border-l border-line p-1">
                 {d.exams
@@ -276,7 +280,10 @@ export function Timetable({
           </>
         )}
 
-        <div className="relative" style={{ height: hours.length * HOUR_PX }}>
+        <div
+          className="sticky left-0 z-10 border-r border-line bg-surface"
+          style={{ height: hours.length * HOUR_PX }}
+        >
           {hours.map((h, i) => (
             <span
               key={h}
@@ -341,8 +348,8 @@ export function Timetable({
                     }}
                     title={`${course?.code ?? m.courseCode ?? ""} ${m.kind} ${clockLabel(m.startTime)}–${clockLabel(m.endTime)}${m.location ? ` · ${m.location}` : ""}${m.instructor ? ` · ${m.instructor}` : ""}`}
                   >
-                    <span className="flex items-center gap-1">
-                      <span className="truncate font-mono font-bold">
+                    <span className="flex flex-wrap items-center gap-x-1 gap-y-0.5">
+                      <span className="whitespace-nowrap font-mono font-bold">
                         {course?.code ?? m.courseCode}
                       </span>
                       <span className="flex-none rounded bg-black/10 px-1 font-mono text-[0.56rem] font-semibold dark:bg-white/10">
@@ -373,8 +380,8 @@ export function Timetable({
                     style={{ top: top + 1, height, ...columnStyle(slots.get(e.id)) }}
                     title={`${e.courseCode} ${e.examType} exam ${clockLabel(e.startTime)}–${clockLabel(e.endTime)}${e.location ? ` · ${e.location}` : ""}${e.rows ? ` · Rows ${e.rows}` : ""}`}
                   >
-                    <span className="flex items-center gap-1">
-                      <span className="truncate font-mono font-bold">{e.courseCode}</span>
+                    <span className="flex flex-wrap items-center gap-x-1 gap-y-0.5">
+                      <span className="whitespace-nowrap font-mono font-bold">{e.courseCode}</span>
                       <span className="flex-none rounded bg-warn px-1 text-[0.56rem] font-bold text-bg">
                         {e.deferral?.status === "submitted" ? "TENTATIVE" : "EXAM"}
                       </span>
@@ -438,117 +445,123 @@ export function MonthGrid({
   const byDate = new Map(plan.map((d) => [d.date, d]));
   const month = first.slice(0, 7);
   return (
-    <div className="card overflow-hidden">
-      <div className="grid grid-cols-7 border-b border-line bg-surface-2/50 text-[0.6875rem] font-semibold uppercase tracking-wide text-fg-subtle">
-        {WEEK_ORDER.map((d) => (
-          <div key={d} className="px-2 py-1.5">
-            {d}
+    <div className="card overflow-x-auto">
+      <div className="min-w-[720px]">
+        <div className="grid grid-cols-7 border-b border-line bg-surface-2/50 text-[0.6875rem] font-semibold uppercase tracking-wide text-fg-subtle">
+          {WEEK_ORDER.map((d) => (
+            <div key={d} className="px-2 py-1.5">
+              {d}
+            </div>
+          ))}
+        </div>
+        {weeks.map((week) => (
+          <div key={week[0]} className="grid grid-cols-7 border-b border-line last:border-b-0">
+            {week.map((date) => {
+              const day = byDate.get(date);
+              const items = [
+                ...(day?.exams ?? []).map((e) => ({
+                  key: e.id,
+                  exam: true,
+                  code: e.courseCode,
+                  label: e.deferral?.status === "submitted" ? "Tentative" : e.examType,
+                  course: examCourse(semester, e),
+                  done: false,
+                })),
+                ...(day?.due ?? []).map((a) => ({
+                  key: a.id,
+                  exam: false,
+                  code: courses.get(a.courseId)?.code,
+                  label: a.title,
+                  course: courses.get(a.courseId),
+                  done: isDone(a),
+                })),
+              ];
+              const inMonth = date.startsWith(month);
+              return (
+                <div
+                  key={date}
+                  className={cx(
+                    "min-h-[6.5rem] border-r border-line p-1.5 last:border-r-0",
+                    !inMonth && "bg-surface-2/40",
+                  )}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onPickWeek(date)}
+                    title="Open this week"
+                    className={cx(
+                      "nums mb-1 grid size-6 cursor-pointer place-items-center rounded-full text-[0.75rem] font-medium hover:bg-hover",
+                      date === today
+                        ? "bg-brand text-brand-fg hover:bg-brand"
+                        : inMonth
+                          ? "text-fg"
+                          : "text-fg-subtle",
+                    )}
+                  >
+                    {Number(date.slice(8, 10))}
+                  </button>
+                  <ul className="space-y-0.5">
+                    {items.slice(0, MONTH_CELL_ITEMS).map((it) => {
+                      const chipTitle = [it.code, it.label].filter(Boolean).join(" ");
+                      const chipClass = cx(
+                        "block rounded px-1 py-0.5 text-[0.6875rem] leading-snug",
+                        it.exam
+                          ? "bg-warn-soft font-semibold text-warn"
+                          : it.course
+                            ? COURSE_COLOR[it.course.color].chip
+                            : "bg-surface-2 text-fg-muted",
+                        it.done && "line-through opacity-50",
+                      );
+                      const content = (
+                        <span className="line-clamp-2 break-words">
+                          {it.code && (
+                            <span className="whitespace-nowrap font-mono font-semibold">
+                              {it.code}{" "}
+                            </span>
+                          )}
+                          {it.label}
+                        </span>
+                      );
+                      return (
+                        <li key={it.key}>
+                          {onOpenCourse && it.course ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenCourse(it.course!.id)}
+                              title={chipTitle}
+                              className={cx(
+                                chipClass,
+                                "w-full cursor-pointer text-left transition-[filter] hover:brightness-95 dark:hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                              )}
+                            >
+                              {content}
+                            </button>
+                          ) : (
+                            <span title={chipTitle} className={chipClass}>
+                              {content}
+                            </span>
+                          )}
+                        </li>
+                      );
+                    })}
+                    {items.length > MONTH_CELL_ITEMS && (
+                      <li>
+                        <button
+                          type="button"
+                          onClick={() => onPickWeek(date)}
+                          className="cursor-pointer px-1 text-[0.6875rem] text-fg-subtle hover:text-brand-ink hover:underline"
+                        >
+                          +{items.length - MONTH_CELL_ITEMS} more
+                        </button>
+                      </li>
+                    )}
+                  </ul>
+                </div>
+              );
+            })}
           </div>
         ))}
       </div>
-      {weeks.map((week) => (
-        <div key={week[0]} className="grid grid-cols-7 border-b border-line last:border-b-0">
-          {week.map((date) => {
-            const day = byDate.get(date);
-            const items = [
-              ...(day?.exams ?? []).map((e) => ({
-                key: e.id,
-                exam: true,
-                code: e.courseCode,
-                label: e.deferral?.status === "submitted" ? "Tentative" : e.examType,
-                course: examCourse(semester, e),
-                done: false,
-              })),
-              ...(day?.due ?? []).map((a) => ({
-                key: a.id,
-                exam: false,
-                code: courses.get(a.courseId)?.code,
-                label: a.title,
-                course: courses.get(a.courseId),
-                done: isDone(a),
-              })),
-            ];
-            const inMonth = date.startsWith(month);
-            return (
-              <div
-                key={date}
-                className={cx(
-                  "min-h-[6.5rem] border-r border-line p-1.5 last:border-r-0",
-                  !inMonth && "bg-surface-2/40",
-                )}
-              >
-                <button
-                  type="button"
-                  onClick={() => onPickWeek(date)}
-                  title="Open this week"
-                  className={cx(
-                    "nums mb-1 grid size-6 cursor-pointer place-items-center rounded-full text-[0.75rem] font-medium hover:bg-hover",
-                    date === today
-                      ? "bg-brand text-brand-fg hover:bg-brand"
-                      : inMonth
-                        ? "text-fg"
-                        : "text-fg-subtle",
-                  )}
-                >
-                  {Number(date.slice(8, 10))}
-                </button>
-                <ul className="space-y-0.5">
-                  {items.slice(0, MONTH_CELL_ITEMS).map((it) => {
-                    const chipTitle = [it.code, it.label].filter(Boolean).join(" ");
-                    const chipClass = cx(
-                      "flex items-center truncate rounded px-1 py-px text-[0.6875rem] leading-snug",
-                      it.exam
-                        ? "bg-warn-soft font-semibold text-warn"
-                        : it.course
-                          ? COURSE_COLOR[it.course.color].chip
-                          : "bg-surface-2 text-fg-muted",
-                      it.done && "line-through opacity-50",
-                    );
-                    const content = (
-                      <span className="truncate">
-                        {it.code && <span className="font-mono font-semibold">{it.code} </span>}
-                        {it.label}
-                      </span>
-                    );
-                    return (
-                      <li key={it.key}>
-                        {onOpenCourse && it.course ? (
-                          <button
-                            type="button"
-                            onClick={() => onOpenCourse(it.course!.id)}
-                            title={chipTitle}
-                            className={cx(
-                              chipClass,
-                              "w-full cursor-pointer text-left transition-[filter] hover:brightness-95 dark:hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                            )}
-                          >
-                            {content}
-                          </button>
-                        ) : (
-                          <span title={chipTitle} className={chipClass}>
-                            {content}
-                          </span>
-                        )}
-                      </li>
-                    );
-                  })}
-                  {items.length > MONTH_CELL_ITEMS && (
-                    <li>
-                      <button
-                        type="button"
-                        onClick={() => onPickWeek(date)}
-                        className="cursor-pointer px-1 text-[0.6875rem] text-fg-subtle hover:text-brand-ink hover:underline"
-                      >
-                        +{items.length - MONTH_CELL_ITEMS} more
-                      </button>
-                    </li>
-                  )}
-                </ul>
-              </div>
-            );
-          })}
-        </div>
-      ))}
     </div>
   );
 }
