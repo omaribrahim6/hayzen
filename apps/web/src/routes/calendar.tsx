@@ -359,16 +359,68 @@ function ExamSchedule({ today }: { readonly today: IsoDate }) {
   );
 }
 
+export type CalendarView = "week" | "month" | "agenda";
+
+const OFFSET_STORAGE_PREFIX = "hayzen.calendar.offset.";
+const MAX_STORED_OFFSET = 520;
+
+export function readCalendarOffset(
+  view: CalendarView,
+  storage: Pick<Storage, "getItem"> | undefined = typeof sessionStorage === "undefined"
+    ? undefined
+    : sessionStorage,
+): number {
+  if (!storage) return 0;
+  try {
+    const raw = storage.getItem(`${OFFSET_STORAGE_PREFIX}${view}`);
+    if (raw === null) return 0;
+    const n = Number(raw);
+    return Number.isInteger(n) && Math.abs(n) <= MAX_STORED_OFFSET ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function writeCalendarOffset(
+  view: CalendarView,
+  offset: number,
+  storage: Pick<Storage, "setItem" | "removeItem"> | undefined = typeof sessionStorage ===
+  "undefined"
+    ? undefined
+    : sessionStorage,
+): void {
+  if (!storage) return;
+  try {
+    const key = `${OFFSET_STORAGE_PREFIX}${view}`;
+    if (offset === 0) storage.removeItem(key);
+    else storage.setItem(key, String(offset));
+  } catch {
+    // Private mode or full storage; navigation still works in memory.
+  }
+}
+
 export default function CalendarPage() {
   const semester = useSemester();
   const now = useNow();
   const { settings } = useHayzen();
   const search = useSearch({ from: "/calendar" });
   const navigate = useNavigate({ from: "/calendar" });
-  const view = search.view ?? "week";
+  const view: CalendarView = search.view ?? "week";
   const today = getLocalParts(now, settings?.timezone ?? "America/Toronto").date;
   const monday = addCalendarDays(today, -WEEK_ORDER.indexOf(weekdayOf(today)));
-  const [offset, setOffset] = useState(0);
+  const [offsets, setOffsets] = useState<Record<CalendarView, number>>(() => ({
+    week: readCalendarOffset("week"),
+    month: readCalendarOffset("month"),
+    agenda: readCalendarOffset("agenda"),
+  }));
+  const offset = offsets[view];
+  const updateOffset = (targetView: CalendarView, next: number | ((prev: number) => number)) => {
+    setOffsets((prev) => {
+      const value = typeof next === "function" ? next(prev[targetView]) : next;
+      writeCalendarOffset(targetView, value);
+      return prev[targetView] === value ? prev : { ...prev, [targetView]: value };
+    });
+  };
   const first = monthStart(today, offset);
   const start =
     view === "week"
@@ -389,12 +441,12 @@ export default function CalendarPage() {
   );
   const { exportCalendar, exporting } = useCalendarExport();
 
-  const setView = (v: "week" | "month" | "agenda") => {
-    setOffset(0);
+  const setView = (v: CalendarView) => {
+    updateOffset(v, 0);
     void navigate({ search: { view: v } });
   };
   const pickWeek = (date: IsoDate) => {
-    setOffset(Math.floor(daysBetween(monday, date) / 7));
+    updateOffset("week", Math.floor(daysBetween(monday, date) / 7));
     void navigate({ search: { view: "week" } });
   };
 
@@ -443,7 +495,7 @@ export default function CalendarPage() {
                 size="icon-xs"
                 variant="ghost"
                 aria-label="Earlier"
-                onClick={() => setOffset((o) => o - 1)}
+                onClick={() => updateOffset(view, (o) => o - 1)}
               >
                 <ChevronLeft />
               </Button>
@@ -451,7 +503,7 @@ export default function CalendarPage() {
                 size="xs"
                 variant="ghost"
                 disabled={offset === 0}
-                onClick={() => setOffset(0)}
+                onClick={() => updateOffset(view, 0)}
               >
                 <CalendarDays />{" "}
                 {view === "week" ? "This week" : view === "month" ? "This month" : "Today"}
@@ -460,7 +512,7 @@ export default function CalendarPage() {
                 size="icon-xs"
                 variant="ghost"
                 aria-label="Later"
-                onClick={() => setOffset((o) => o + 1)}
+                onClick={() => updateOffset(view, (o) => o + 1)}
               >
                 <ChevronRight />
               </Button>
