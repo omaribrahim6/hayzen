@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readCalendarOffset, writeCalendarOffset } from "./calendar";
+import { nextCalendarTabView, readCalendarOffset, writeCalendarOffset } from "./calendar";
 
 function memoryStorage() {
   const map = new Map<string, string>();
@@ -39,5 +39,17 @@ describe("calendar offset persistence", () => {
     expect(readCalendarOffset("week", store)).toBe(0);
     expect(readCalendarOffset("month", store)).toBe(0);
     expect(readCalendarOffset("agenda", store)).toBe(0);
+  });
+});
+
+describe("nextCalendarTabView", () => {
+  it("cycles views with ArrowRight, ArrowLeft, Home, and End", () => {
+    expect(nextCalendarTabView("week", "ArrowRight")).toBe("month");
+    expect(nextCalendarTabView("month", "ArrowRight")).toBe("agenda");
+    expect(nextCalendarTabView("agenda", "ArrowRight")).toBe("week");
+    expect(nextCalendarTabView("week", "ArrowLeft")).toBe("agenda");
+    expect(nextCalendarTabView("agenda", "Home")).toBe("week");
+    expect(nextCalendarTabView("week", "End")).toBe("agenda");
+    expect(nextCalendarTabView("week", "Tab")).toBeNull();
   });
 });

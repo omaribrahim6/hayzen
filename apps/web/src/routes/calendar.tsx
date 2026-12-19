@@ -8,7 +8,7 @@ import {
 } from "@hayzen/core";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, MapPin, Timer } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   CourseTag,
   EmptyNote,
@@ -361,6 +361,24 @@ function ExamSchedule({ today }: { readonly today: IsoDate }) {
 
 export type CalendarView = "week" | "month" | "agenda";
 
+const CALENDAR_VIEWS: ReadonlyArray<readonly [CalendarView, string]> = [
+  ["week", "Week"],
+  ["month", "Month"],
+  ["agenda", "Agenda"],
+];
+
+/** WAI-ARIA tablist arrow/Home/End navigation for the Week / Month / Agenda switch. */
+export function nextCalendarTabView(current: CalendarView, key: string): CalendarView | null {
+  const index = CALENDAR_VIEWS.findIndex(([v]) => v === current);
+  if (index === -1) return null;
+  if (key === "ArrowRight") return CALENDAR_VIEWS[(index + 1) % CALENDAR_VIEWS.length]![0];
+  if (key === "ArrowLeft")
+    return CALENDAR_VIEWS[(index - 1 + CALENDAR_VIEWS.length) % CALENDAR_VIEWS.length]![0];
+  if (key === "Home") return CALENDAR_VIEWS[0]![0];
+  if (key === "End") return CALENDAR_VIEWS[CALENDAR_VIEWS.length - 1]![0];
+  return null;
+}
+
 const OFFSET_STORAGE_PREFIX = "hayzen.calendar.offset.";
 const MAX_STORED_OFFSET = 520;
 
@@ -440,6 +458,7 @@ export default function CalendarPage() {
     [semester.courses],
   );
   const { exportCalendar, exporting } = useCalendarExport();
+  const tabRefs = useRef<Partial<Record<CalendarView, HTMLButtonElement | null>>>({});
 
   const setView = (v: CalendarView) => {
     updateOffset(v, 0);
@@ -468,19 +487,24 @@ export default function CalendarPage() {
               aria-label="Schedule view"
               className="flex rounded-md border border-line bg-surface p-0.5"
             >
-              {(
-                [
-                  ["week", "Week"],
-                  ["month", "Month"],
-                  ["agenda", "Agenda"],
-                ] as const
-              ).map(([v, label]) => (
+              {CALENDAR_VIEWS.map(([v, label]) => (
                 <button
                   key={v}
+                  ref={(el) => {
+                    tabRefs.current[v] = el;
+                  }}
                   role="tab"
                   type="button"
                   aria-selected={view === v}
+                  tabIndex={view === v ? 0 : -1}
                   onClick={() => setView(v)}
+                  onKeyDown={(e) => {
+                    const next = nextCalendarTabView(v, e.key);
+                    if (!next) return;
+                    e.preventDefault();
+                    setView(next);
+                    tabRefs.current[next]?.focus();
+                  }}
                   className={cx(
                     "rounded px-2.5 py-1 text-[0.75rem] font-medium transition-colors",
                     view === v ? "bg-surface-3 text-fg" : "text-fg-subtle hover:text-fg",
