@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pickActiveSettingsSection } from "./settings";
+import { pickActiveSettingsSection, providerModelSubtitle } from "./settings";
 
 const SECTIONS = [
   { id: "appearance", top: 100 },
@@ -51,5 +51,17 @@ describe("pickActiveSettingsSection", () => {
         72,
       ),
     ).toBeNull();
+  });
+});
+
+describe("providerModelSubtitle", () => {
+  it("omits the redundant Default model subtitle and blank values", () => {
+    expect(providerModelSubtitle("default")).toBeNull();
+    expect(providerModelSubtitle("  ")).toBeNull();
+  });
+
+  it("shows the friendly name for explicit model IDs and aliases", () => {
+    expect(providerModelSubtitle("claude-sonnet-4-6")).toBe("Claude Sonnet 4.6");
+    expect(providerModelSubtitle("opus")).toBe("Claude Opus");
   });
 });

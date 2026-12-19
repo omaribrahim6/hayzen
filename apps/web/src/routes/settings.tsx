@@ -1179,6 +1179,12 @@ const PROVIDER_BLURB: Partial<Record<AiProviderId, string>> = {
     "Use a Google AI Studio key. Eligible Gemini API models have a free tier with separate limits.",
 };
 
+export function providerModelSubtitle(model: string): string | null {
+  const friendly = modelFullName(model);
+  if (!friendly || friendly.toLowerCase() === "default model") return null;
+  return friendly;
+}
+
 function ProviderCard({
   p,
   onChanged,
@@ -1277,6 +1283,7 @@ function ProviderCard({
 
   const modelOptions =
     models?.length && !customModel ? [...new Set([model, ...models].filter(Boolean))] : null;
+  const modelSubtitle = providerModelSubtitle(model);
   const modelHint =
     p.id === "agy_cli"
       ? "Use the provider default or paste an exact ID from agy models."
@@ -1361,7 +1368,7 @@ function ProviderCard({
                 </Select>
               ) : (
                 <>
-                  <p className="text-sm text-foreground">{modelFullName(model)}</p>
+                  {modelSubtitle && <p className="text-sm text-foreground">{modelSubtitle}</p>}
                   <Input
                     aria-label="Exact model ID"
                     size="sm"
