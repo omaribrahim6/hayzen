@@ -1627,6 +1627,7 @@ function DevicesGroup() {
   const [justPairedName, setJustPairedName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [lanBusy, setLanBusy] = useState(false);
+  const [lanConfirmOpen, setLanConfirmOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(() => Date.now());
@@ -1635,6 +1636,7 @@ function DevicesGroup() {
   const aliveRef = useRef(true);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const knownDeviceIdsRef = useRef<Set<string>>(new Set());
+  const showQrButtonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     aliveRef.current = true;
     return () => {
@@ -1729,6 +1731,14 @@ function DevicesGroup() {
     }
   };
 
+  const requestQrCode = () => {
+    if (!lanStatus?.lanEnabled && lanStatus?.lanTransport !== "https") {
+      setLanConfirmOpen(true);
+      return;
+    }
+    void showQrCode();
+  };
+
   const toggleLan = async (enabled: boolean) => {
     if (!transport.httpJson) return;
     setLanBusy(true);
@@ -1794,7 +1804,13 @@ function DevicesGroup() {
           title="Pair an iPad or tablet"
           description="Scan a QR code with the iPad Camera, then add Hayzen to the Home Screen for a full-screen Apple Pencil notebook. No App Store or cloud needed."
           control={
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => void showQrCode()}>
+            <Button
+              ref={showQrButtonRef}
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={requestQrCode}
+            >
               {busy ? <Spinner /> : <QrCodeIcon />}
               {grant ? "New QR code" : "Show QR code"}
             </Button>
@@ -1904,6 +1920,16 @@ function DevicesGroup() {
                     <Button size="xs" variant="ghost" onClick={() => setGrant(null)}>
                       Hide
                     </Button>
+                    {lanStatus?.lanEnabled && devices.length === 0 && (
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        disabled={lanBusy}
+                        onClick={() => void toggleLan(false)}
+                      >
+                        Turn off Wi-Fi
+                      </Button>
+                    )}
                     <span className="ml-auto text-[0.68rem] text-muted-foreground">
                       Code:{" "}
                       <code className="rounded bg-card px-1.5 py-0.5 font-mono text-foreground ring-1 ring-border">
@@ -1942,7 +1968,7 @@ function DevicesGroup() {
                 : "On · Unencrypted HTTP. Use only on a trusted private network or encrypted overlay."
               : lanStatus?.lanTransport === "https"
                 ? "Off · HTTPS required. No unencrypted fallback."
-                : "Off (loopback only). Showing a QR code enables unencrypted HTTP pairing."
+                : "Off (loopback only). Turn this on or confirm when showing a QR code to pair over unencrypted HTTP."
           }
           control={
             <Switch
@@ -2004,6 +2030,33 @@ function DevicesGroup() {
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
+
+      <Dialog open={lanConfirmOpen} onOpenChange={setLanConfirmOpen}>
+        <DialogPopup className="max-w-md" finalFocus={showQrButtonRef}>
+          <DialogHeader>
+            <DialogTitle>Allow iPad over local Wi-Fi?</DialogTitle>
+            <DialogDescription>
+              Hayzen will listen on your local Wi-Fi over unencrypted HTTP so your iPad can pair and
+              read study files. Use this only on a trusted private network or encrypted overlay,
+              never public Wi-Fi.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setLanConfirmOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={busy}
+              onClick={() => {
+                setLanConfirmOpen(false);
+                void showQrCode();
+              }}
+            >
+              Turn on Wi-Fi &amp; show QR
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
     </div>
   );
 }
