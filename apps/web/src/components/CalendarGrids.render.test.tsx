@@ -57,6 +57,7 @@ const SEMESTER: SemesterView = {
       startTime: "14:00" as NonNullable<SemesterView["exams"]>[number]["startTime"],
       endTime: "17:00" as NonNullable<SemesterView["exams"]>[number]["endTime"],
       delivery: "in_person",
+      alternate: false,
       location: "Fieldhouse",
       sourceIds: [],
     },

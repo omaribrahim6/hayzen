@@ -48,6 +48,7 @@ describe("agendaEntries", () => {
           startTime: "11:30" as ExamEvent["startTime"],
           endTime: "12:50" as ExamEvent["endTime"],
           delivery: "in_person",
+          alternate: false,
           sourceIds: [],
         },
         {
@@ -59,6 +60,7 @@ describe("agendaEntries", () => {
           startTime: "09:00" as ExamEvent["startTime"],
           endTime: "11:00" as ExamEvent["endTime"],
           delivery: "tba",
+          alternate: false,
           deferral: {
             originalDate: "2026-12-20" as IsoDate,
             status: "submitted",
