@@ -197,6 +197,19 @@ function FilterChips<T extends string>(props: {
   );
 }
 
+/** Payload to recreate a deleted manual assessment on Undo. */
+export function assessmentRestoreInput(a: Assessment) {
+  return {
+    courseId: a.courseId,
+    title: a.title,
+    kind: a.kind,
+    weight: a.weight,
+    ...(a.categoryId ? { categoryId: a.categoryId } : {}),
+    ...(a.due ? { due: a.due } : {}),
+    ...(a.notes ? { notes: a.notes } : {}),
+  };
+}
+
 // ── Row actions: everything a student does to one assessment ──────────────────
 function AssessmentActions({ a }: { readonly a: Assessment }) {
   const { mutate } = useHayzen();
@@ -224,14 +237,7 @@ function AssessmentActions({ a }: { readonly a: Assessment }) {
         action: {
           label: "Undo",
           run: async () => {
-            const restored = await mutate("assessment.create", {
-              courseId: a.courseId,
-              title: a.title,
-              kind: a.kind,
-              weight: a.weight,
-              ...(a.due ? { due: a.due } : {}),
-              ...(a.notes ? { notes: a.notes } : {}),
-            });
+            const restored = await mutate("assessment.create", assessmentRestoreInput(a));
             // Create starts every item fresh; put back the score and status the student had entered.
             if (a.score !== null || a.state !== "upcoming") {
               await mutate("assessment.update", {
