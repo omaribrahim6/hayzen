@@ -135,6 +135,7 @@ function SideViewTab({ tab, active }: { readonly tab: SideTab; readonly active: 
     setWindowMinimized,
     raiseWindow,
   } = useStudy();
+  const { sidebarOpen } = useUi();
   const win = sideView.windows[tab.id];
   const front =
     win &&
@@ -154,14 +155,15 @@ function SideViewTab({ tab, active }: { readonly tab: SideTab; readonly active: 
       if (!far) return;
       stop();
       const at = { x: ev.clientX, y: ev.clientY };
-      const rect = newWindowRect(sideView.width, at);
+      const effectiveWidth = clampSideViewWidth(sideView.width, { sidebarOpen });
+      const rect = newWindowRect(effectiveWidth, at);
       floatTab(tab.id, rect);
       beginWindowDrag({
         id: tab.id,
         mode: "move",
         from: at,
         start: rect,
-        sideWidth: sideView.width,
+        sideWidth: effectiveWidth,
         actions: { dockTab, setWindowRect },
       });
     };
