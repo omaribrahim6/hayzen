@@ -185,6 +185,70 @@ export function NoteComposer({
   );
 }
 
+export function AiNotesToggle({
+  aiCount,
+  showAi,
+  onToggle,
+}: {
+  readonly aiCount: number;
+  readonly showAi: boolean;
+  readonly onToggle: () => void;
+}) {
+  if (aiCount === 0) return null;
+  return (
+    <Button
+      size="xs"
+      variant={showAi ? "secondary" : "ghost-muted"}
+      aria-pressed={showAi}
+      aria-label={showAi ? "Hide AI notes" : "Show AI notes"}
+      onClick={onToggle}
+      title={showAi ? "Hide notes written by Hayzen's AI" : "Show notes written by Hayzen's AI"}
+    >
+      <Sparkles className={showAi ? "text-fuchsia-500" : undefined} />
+      <span>AI</span>
+      <span className="tabular-nums">{aiCount}</span>
+    </Button>
+  );
+}
+
+export function AnnotationTagFilter({
+  tagFilter,
+  onChange,
+}: {
+  readonly tagFilter: AnnotationTag | null;
+  readonly onChange: (next: AnnotationTag | null) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Filter annotations by tag"
+      className="flex flex-wrap items-center gap-1"
+    >
+      {QUICK_TAGS.map((tag) => (
+        <button
+          key={tag}
+          type="button"
+          aria-pressed={tagFilter === tag}
+          onClick={() => onChange(tagFilter === tag ? null : tag)}
+          title={tagFilter === tag ? `Clear ${TAG_LABEL[tag]} filter` : `Only ${TAG_LABEL[tag]}`}
+          className={cx(
+            "flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[0.68rem] transition-colors",
+            tagFilter === tag
+              ? "bg-accent text-foreground ring-1 ring-inset ring-border"
+              : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+          )}
+        >
+          <span
+            aria-hidden="true"
+            className={cx("size-1.5 rounded-full", ANNOTATION_TONE[TAG_COLOR[tag]].dot)}
+          />
+          {TAG_LABEL[tag]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 const isBareInk = (a: MaterialAnnotation) =>
   a.kind === "ink" && !a.quote && !a.comment && !a.ocrText;
 
@@ -716,15 +780,16 @@ export function MaterialViewer({
       // ignore
     }
   };
+  const baseAnnotations = useMemo(
+    () => (material?.notebook ? visibleNotebookAnnotations(material, annotations) : annotations),
+    [annotations, material],
+  );
   const visible = useMemo(
-    () =>
-      (material?.notebook ? visibleNotebookAnnotations(material, annotations) : annotations).filter(
-        (a) => showAi || a.layer !== "ai",
-      ),
-    [annotations, showAi, material],
+    () => baseAnnotations.filter((a) => showAi || a.layer !== "ai"),
+    [baseAnnotations, showAi],
   );
   const onPage = useMemo(() => visible.filter((a) => a.pageNumber === page), [visible, page]);
-  const aiCount = annotations.filter((a) => a.layer === "ai").length;
+  const aiCount = baseAnnotations.filter((a) => a.layer === "ai").length;
 
   // ── Focus / selection / notes ──
   const [focusedId, setFocusedId] = useState<string | null>(null);
@@ -1398,19 +1463,7 @@ export function MaterialViewer({
               <LassoSelect />
             </Button>
           )}
-          <Button
-            size="xs"
-            variant={showAi ? "secondary" : "ghost-muted"}
-            aria-pressed={showAi}
-            aria-label="Show AI notes"
-            onClick={() => setShowAi(!showAi)}
-            title={
-              showAi ? "Hide notes written by Hayzen's AI" : "Show notes written by Hayzen's AI"
-            }
-          >
-            <Sparkles className={showAi ? "text-fuchsia-500" : undefined} />
-            {aiCount > 0 && <span className="tabular-nums">{aiCount}</span>}
-          </Button>
+          <AiNotesToggle aiCount={aiCount} showAi={showAi} onToggle={() => setShowAi(!showAi)} />
           <Button
             size="xs"
             variant={panelOpen ? "secondary" : "ghost-muted"}
@@ -1504,63 +1557,46 @@ export function MaterialViewer({
             aria-label="Annotations"
             className="flex max-h-[42%] min-h-0 flex-none flex-col border-t border-border/70 bg-background @3xl:max-h-none @3xl:w-[300px] @3xl:border-l @3xl:border-t-0"
           >
-            <div className="flex flex-none flex-wrap items-center gap-1 px-2.5 pb-1.5 pt-2">
-              <div
-                role="radiogroup"
-                aria-label="Annotation scope"
-                className="flex items-center rounded-md bg-muted/60 p-0.5 text-xs"
-              >
-                {(["page", "all"] as const).map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    role="radio"
-                    aria-checked={scope === s}
-                    onClick={() => setScope(s)}
-                    className={cx(
-                      "h-5 cursor-pointer rounded-[5px] px-2 tabular-nums transition-colors",
-                      scope === s
-                        ? "bg-background text-foreground shadow-xs/5"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {s === "page"
-                      ? `This page ${onPage.filter((a) => !isBareInk(a)).length}`
-                      : `All ${visible.filter((a) => !isBareInk(a)).length}`}
-                  </button>
-                ))}
+            <div className="flex flex-none flex-col gap-1.5 px-2.5 pb-1.5 pt-2">
+              <div className="flex items-center gap-1">
+                <div
+                  role="radiogroup"
+                  aria-label="Annotation scope"
+                  className="flex items-center rounded-md bg-muted/60 p-0.5 text-xs"
+                >
+                  {(["page", "all"] as const).map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      role="radio"
+                      aria-checked={scope === s}
+                      onClick={() => setScope(s)}
+                      className={cx(
+                        "h-5 cursor-pointer rounded-[5px] px-2 tabular-nums transition-colors",
+                        scope === s
+                          ? "bg-background text-foreground shadow-xs/5"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {s === "page"
+                        ? `This page ${onPage.filter((a) => !isBareInk(a)).length}`
+                        : `All ${visible.filter((a) => !isBareInk(a)).length}`}
+                    </button>
+                  ))}
+                </div>
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  className="ml-auto"
+                  onClick={() =>
+                    setNote({ text: "", tag: "note", pageId: pageIdentityAt(material, page) })
+                  }
+                  disabled={needsDownload}
+                >
+                  <MessageSquarePlus /> Note
+                </Button>
               </div>
-              <div className="flex items-center gap-0.5">
-                {QUICK_TAGS.map((tag) => (
-                  <button
-                    key={tag}
-                    type="button"
-                    aria-pressed={tagFilter === tag}
-                    onClick={() => setTagFilter((t) => (t === tag ? null : tag))}
-                    title={`Only ${TAG_LABEL[tag]}`}
-                    className={cx(
-                      "flex size-5 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-accent",
-                      tagFilter === tag && "bg-accent ring-1 ring-inset ring-border",
-                    )}
-                  >
-                    <span
-                      className={cx("size-2 rounded-full", ANNOTATION_TONE[TAG_COLOR[tag]].dot)}
-                    />
-                    <span className="sr-only">{TAG_LABEL[tag]}</span>
-                  </button>
-                ))}
-              </div>
-              <Button
-                size="xs"
-                variant="ghost-muted"
-                className="ml-auto"
-                onClick={() =>
-                  setNote({ text: "", tag: "note", pageId: pageIdentityAt(material, page) })
-                }
-                disabled={needsDownload}
-              >
-                <MessageSquarePlus /> Note
-              </Button>
+              <AnnotationTagFilter tagFilter={tagFilter} onChange={setTagFilter} />
             </div>
 
             {note && (

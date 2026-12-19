@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { NoteComposer } from "./MaterialViewer";
+import { AiNotesToggle, AnnotationTagFilter, NoteComposer } from "./MaterialViewer";
 
 describe("NoteComposer", () => {
   it("wraps tag chips and places Cancel/Save in their own action row so they fit inside the 300px panel", () => {
@@ -32,5 +32,51 @@ describe("NoteComposer", () => {
     expect(actionsMatch).not.toBeNull();
     expect(actionsMatch?.[1]).toContain("Cancel");
     expect(actionsMatch?.[1]).toContain("Save");
+  });
+});
+
+describe("AnnotationTagFilter", () => {
+  it("renders visible text labels (not color-only sr-only dots) in a wrapping 24px-tall group", () => {
+    const html = renderToStaticMarkup(
+      createElement(AnnotationTagFilter, {
+        tagFilter: "confused",
+        onChange: () => undefined,
+      }),
+    );
+
+    expect(html).toContain("flex-wrap");
+    expect(html).not.toContain("sr-only");
+    expect(html).not.toContain("size-5");
+    expect(html).toContain("h-6");
+    for (const label of ["Key", "Confused", "Exam", "Formula"]) {
+      expect(html).toContain(label);
+    }
+    expect(html).toContain('aria-pressed="true"');
+  });
+});
+
+describe("AiNotesToggle", () => {
+  it("renders nothing when there are zero AI notes", () => {
+    expect(
+      renderToStaticMarkup(
+        createElement(AiNotesToggle, { aiCount: 0, showAi: true, onToggle: () => undefined }),
+      ),
+    ).toBe("");
+  });
+
+  it("shows visible AI label, count, and state-aware aria-label when AI notes exist", () => {
+    const shown = renderToStaticMarkup(
+      createElement(AiNotesToggle, { aiCount: 3, showAi: true, onToggle: () => undefined }),
+    );
+    expect(shown).toContain('aria-label="Hide AI notes"');
+    expect(shown).toContain('aria-pressed="true"');
+    expect(shown).toContain(">AI<");
+    expect(shown).toContain(">3<");
+
+    const hidden = renderToStaticMarkup(
+      createElement(AiNotesToggle, { aiCount: 3, showAi: false, onToggle: () => undefined }),
+    );
+    expect(hidden).toContain('aria-label="Show AI notes"');
+    expect(hidden).toContain('aria-pressed="false"');
   });
 });
