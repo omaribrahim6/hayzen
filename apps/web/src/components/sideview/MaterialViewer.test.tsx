@@ -1,7 +1,15 @@
+import type { CourseId, MaterialId } from "@hayzen/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { AiNotesToggle, AnnotationTagFilter, NoteComposer } from "./MaterialViewer";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { onFlashcardsChanged } from "~/lib/flashcardEvents";
+import type { RpcTransport } from "~/rpc/client";
+import {
+  AiNotesToggle,
+  AnnotationTagFilter,
+  createMaterialFlashcard,
+  NoteComposer,
+} from "./MaterialViewer";
 
 describe("NoteComposer", () => {
   it("wraps tag chips and places Cancel/Save in their own action row so they fit inside the 300px panel", () => {
@@ -78,5 +86,62 @@ describe("AiNotesToggle", () => {
     );
     expect(hidden).toContain('aria-label="Show AI notes"');
     expect(hidden).toContain('aria-pressed="false"');
+  });
+});
+
+describe("createMaterialFlashcard", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("notifies flashcard listeners after creating a card so sidebar due badges stay in sync", async () => {
+    vi.stubGlobal("window", new EventTarget());
+    const listener = vi.fn();
+    const off = onFlashcardsChanged(listener);
+    const call = vi.fn(async () => ({ cards: [] }));
+    const transport = { call } as unknown as Pick<RpcTransport, "call">;
+
+    const created = await createMaterialFlashcard(
+      transport,
+      { id: "mat_1" as MaterialId, courseId: "crs_1" as CourseId },
+      { front: "What is a B+ tree?", back: "A balanced search tree", pageNumber: 2, tag: "key" },
+    );
+
+    off();
+    expect(created).toBe(true);
+    expect(call).toHaveBeenCalledWith("flashcards.create", {
+      cards: [
+        {
+          materialId: "mat_1",
+          courseId: "crs_1",
+          pageNumber: 2,
+          front: "What is a B+ tree?",
+          back: "A balanced search tree",
+          tags: ["key"],
+        },
+      ],
+    });
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not notify listeners if flashcards.create fails", async () => {
+    vi.stubGlobal("window", new EventTarget());
+    const listener = vi.fn();
+    const off = onFlashcardsChanged(listener);
+    const call = vi.fn(async () => {
+      throw new Error("boom");
+    });
+    const transport = { call } as unknown as Pick<RpcTransport, "call">;
+
+    await expect(
+      createMaterialFlashcard(
+        transport,
+        { id: "mat_1" as MaterialId },
+        { front: "Q", back: "A", pageNumber: 1 },
+      ),
+    ).rejects.toThrow("boom");
+
+    off();
+    expect(listener).not.toHaveBeenCalled();
   });
 });

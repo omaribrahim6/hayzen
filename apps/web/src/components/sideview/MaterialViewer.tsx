@@ -43,6 +43,7 @@ import { pageStrokeWidth, projectPageRect } from "~/lib/page-annotation-geometry
 import { useAttachToAi } from "~/components/chat/ComposerContextChips";
 import { CourseTag, MOD_KEY } from "~/components/bits";
 import { Button } from "~/components/ui/button";
+import { notifyFlashcardsChanged } from "~/lib/flashcardEvents";
 import { cx, relativeTime } from "~/lib/format";
 import {
   ANNOTATION_TONE,
@@ -65,7 +66,7 @@ import { NOTEBOOK_ASPECT, paperBackground } from "~/lib/paper";
 import { pageAspect, PdfPage, usePdfPage } from "~/pdf/PdfPage";
 import { pageTextRuns } from "~/pdf/pdfjs";
 import { usePdfDocument } from "~/pdf/usePdfDocument";
-import { errorMessage } from "~/rpc/client";
+import { errorMessage, type RpcTransport } from "~/rpc/client";
 import { useHayzen, useNow, useStudy, type SideTab } from "~/state/store";
 import { LassoLayer } from "./LassoLayer";
 import { MaterialIcon, materialMeta } from "./MaterialRow";
@@ -609,12 +610,37 @@ function AnnotationCard({
 // ═════════════════════════════════════════════════════════════════════════════
 // Viewer
 // ═════════════════════════════════════════════════════════════════════════════
-interface CardDraft {
+export interface CardDraft {
   readonly front: string;
   readonly back: string;
   readonly pageNumber: number;
   readonly annotationId?: MaterialAnnotation["id"];
   readonly tag?: AnnotationTag;
+}
+
+export async function createMaterialFlashcard(
+  transport: Pick<RpcTransport, "call">,
+  material: Pick<CourseMaterial, "id" | "courseId">,
+  draft: CardDraft,
+): Promise<boolean> {
+  const front = draft.front.trim();
+  const back = draft.back.trim();
+  if (!front || !back) return false;
+  await transport.call("flashcards.create", {
+    cards: [
+      {
+        materialId: material.id,
+        pageNumber: draft.pageNumber,
+        front,
+        back,
+        ...(material.courseId ? { courseId: material.courseId } : {}),
+        ...(draft.annotationId ? { annotationId: draft.annotationId } : {}),
+        ...(draft.tag && draft.tag !== "note" ? { tags: [draft.tag] } : {}),
+      },
+    ],
+  });
+  notifyFlashcardsChanged();
+  return true;
 }
 
 interface SelectionDraft {
@@ -993,25 +1019,11 @@ export function MaterialViewer({
 
   const saveCard = async (draft: CardDraft) => {
     if (!material) return;
-    const front = draft.front.trim();
-    const back = draft.back.trim();
-    if (!front || !back) return;
+    if (!draft.front.trim() || !draft.back.trim()) return;
     setBusy(true);
     setActionError(null);
     try {
-      await transport.call("flashcards.create", {
-        cards: [
-          {
-            materialId: material.id,
-            pageNumber: draft.pageNumber,
-            front,
-            back,
-            ...(material.courseId ? { courseId: material.courseId } : {}),
-            ...(draft.annotationId ? { annotationId: draft.annotationId } : {}),
-            ...(draft.tag && draft.tag !== "note" ? { tags: [draft.tag] } : {}),
-          },
-        ],
-      });
+      await createMaterialFlashcard(transport, material, draft);
       setCard(null);
       setCardSaved(true);
     } catch (err) {
