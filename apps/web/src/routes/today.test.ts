@@ -2,7 +2,7 @@ import type { IsoDate, Task } from "@hayzen/contracts";
 import { describe, expect, it } from "vitest";
 import { partitionTasks } from "./today";
 
-function makeTask(partial: Partial<Task> & { id: string; title: string }): Task {
+function makeTask(partial: Omit<Partial<Task>, "id"> & { id: string; title: string }): Task {
   return {
     done: false,
     createdAt: "2026-12-10T12:00:00.000Z",

@@ -13,8 +13,10 @@ const COURSE: Course = {
 };
 
 const SEMESTER: SemesterView = {
+  revision: 1,
+  origin: "demo",
   universityId: "carleton",
-  term: "Fall 2026",
+  termLabel: "Fall 2026",
   courses: [COURSE],
   assessments: [
     {
