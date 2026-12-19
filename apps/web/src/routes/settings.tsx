@@ -2454,8 +2454,22 @@ export default function SettingsPage() {
     const scroller = document.getElementById("main");
     if (!scroller) return;
     const ids = SECTIONS.filter(([id]) => id !== "updates" || HAS_UPDATER).map(([id]) => id);
+    let resyncTimer: ReturnType<typeof setTimeout> | null = null;
     const sync = () => {
-      if (Date.now() < jumpLockUntilRef.current) return;
+      const remaining = jumpLockUntilRef.current - Date.now();
+      if (remaining > 0) {
+        if (!resyncTimer) {
+          resyncTimer = setTimeout(() => {
+            resyncTimer = null;
+            sync();
+          }, remaining + 20);
+        }
+        return;
+      }
+      if (resyncTimer) {
+        clearTimeout(resyncTimer);
+        resyncTimer = null;
+      }
       const scrollerRect = scroller.getBoundingClientRect();
       const stickyOffset = (navRef.current?.getBoundingClientRect().height ?? 48) + 24;
       const sections: Array<{ id: string; top: number }> = [];
@@ -2481,10 +2495,15 @@ export default function SettingsPage() {
     scroller.addEventListener("scroll", sync, { passive: true });
     scroller.addEventListener("wheel", unlock, { passive: true });
     scroller.addEventListener("touchstart", unlock, { passive: true });
+    scroller.addEventListener("pointerdown", unlock, { passive: true });
+    window.addEventListener("keydown", unlock, { passive: true });
     return () => {
+      if (resyncTimer) clearTimeout(resyncTimer);
       scroller.removeEventListener("scroll", sync);
       scroller.removeEventListener("wheel", unlock);
       scroller.removeEventListener("touchstart", unlock);
+      scroller.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
     };
   }, []);
 
