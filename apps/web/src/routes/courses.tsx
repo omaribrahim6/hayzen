@@ -318,126 +318,131 @@ function LiveCourses() {
           Courses appear here after your first sync.
         </EmptyNote>
       ) : (
-        <ul className="grid gap-3 md:grid-cols-2">
-          {cards.map(({ course, grades, next, exam, meetings, count }) => {
-            const s = grades.summary;
-            const current = s.currentPercent;
-            const urgency = next ? classifyUrgency(next, now, tz) : null;
-            const unreadFeedback = course.lmsUpdates?.unreadFeedback ?? 0;
-            const days = Array.from(new Set(meetings.map((m) => m.day)));
-            return (
-              <li key={course.id}>
-                <Link
-                  to="/courses/$courseId"
-                  params={{ courseId: course.id }}
-                  draggable
-                  onDragStart={(e) => setDragContext(e, courseContextItem(course))}
-                  title={`Open ${course.code} · drag onto the composer to ask about it`}
-                  className="card group relative flex h-full flex-col overflow-hidden transition-colors hover:border-line-strong hover:bg-surface-2/40"
-                >
-                  <span
-                    aria-hidden
-                    className={cx(
-                      "absolute inset-y-0 left-0 w-[3px]",
-                      COURSE_COLOR[course.color].bar,
-                    )}
-                  />
-                  <div className="flex items-start gap-3 px-4 pb-3 pt-3.5">
-                    <div className="min-w-0 flex-1">
-                      <CourseTag course={course} />
-                      <h2
-                        title={course.name}
-                        className="mt-1.5 line-clamp-2 text-[0.9rem] font-semibold group-hover:text-brand-ink"
-                      >
-                        {course.name}
-                      </h2>
-                      <p className="mt-0.5 truncate text-[0.72rem] text-fg-subtle">
-                        {course.instructor ?? "Instructor not listed"}
-                        {days.length > 0 && (
-                          <span className="font-mono">
-                            {" "}
-                            · {days.join("/")}{" "}
-                            {meetings[0] ? clockLabel(meetings[0].startTime) : ""}
-                          </span>
-                        )}
-                      </p>
-                    </div>
-                    <div className="flex-none text-right">
-                      {current === null ? (
-                        <span className="text-[0.72rem] text-fg-subtle">No grades yet</span>
-                      ) : (
-                        <>
-                          <div className="nums text-[1.15rem] font-semibold leading-none">
-                            {pct(current)}{" "}
-                            <span className="text-[0.8rem] text-fg-muted">
-                              {universityLetterGrade(current, course.universityId)}
+        <div className="@container">
+          <ul className="grid gap-3 @[640px]:grid-cols-2">
+            {cards.map(({ course, grades, next, exam, meetings, count }) => {
+              const s = grades.summary;
+              const current = s.currentPercent;
+              const urgency = next ? classifyUrgency(next, now, tz) : null;
+              const unreadFeedback = course.lmsUpdates?.unreadFeedback ?? 0;
+              const days = Array.from(new Set(meetings.map((m) => m.day)));
+              return (
+                <li key={course.id} className="min-w-0">
+                  <Link
+                    to="/courses/$courseId"
+                    params={{ courseId: course.id }}
+                    draggable
+                    onDragStart={(e) => setDragContext(e, courseContextItem(course))}
+                    title={`Open ${course.code} · drag onto the composer to ask about it`}
+                    className="card group relative flex h-full flex-col overflow-hidden transition-colors hover:border-line-strong hover:bg-surface-2/40"
+                  >
+                    <span
+                      aria-hidden
+                      className={cx(
+                        "absolute inset-y-0 left-0 w-[3px]",
+                        COURSE_COLOR[course.color].bar,
+                      )}
+                    />
+                    <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 px-4 pb-3 pt-3.5">
+                      <div className="min-w-[min(100%,9rem)] flex-1">
+                        <CourseTag course={course} />
+                        <h2
+                          title={course.name}
+                          className="mt-1.5 line-clamp-2 text-[0.9rem] font-semibold group-hover:text-brand-ink"
+                        >
+                          {course.name}
+                        </h2>
+                        <p className="mt-0.5 truncate text-[0.72rem] text-fg-subtle">
+                          {course.instructor ?? "Instructor not listed"}
+                          {days.length > 0 && (
+                            <span className="font-mono">
+                              {" "}
+                              · {days.join("/")}{" "}
+                              {meetings[0] ? clockLabel(meetings[0].startTime) : ""}
                             </span>
-                          </div>
-                          <div className="nums mt-1 text-[0.65rem] text-fg-subtle">
-                            {pct(s.gradedWeight, 0)} graded
-                          </div>
-                        </>
+                          )}
+                        </p>
+                      </div>
+                      <div className="flex-none text-right">
+                        {current === null ? (
+                          <span className="text-[0.72rem] text-fg-subtle">No grades yet</span>
+                        ) : (
+                          <>
+                            <div className="nums text-[1.15rem] font-semibold leading-none">
+                              {pct(current)}{" "}
+                              <span className="text-[0.8rem] text-fg-muted">
+                                {universityLetterGrade(current, course.universityId)}
+                              </span>
+                            </div>
+                            <div className="nums mt-1 text-[0.65rem] text-fg-subtle">
+                              {pct(s.gradedWeight, 0)} graded
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                    <div className="px-4">
+                      <Progress value={s.gradedWeight / 100} tone="accent" className="h-1" />
+                    </div>
+                    <div className="mt-auto space-y-1.5 px-4 pb-3 pt-3 text-[0.75rem]">
+                      {unreadFeedback > 0 && (
+                        <p className="flex items-center gap-1.5 font-medium text-brand-ink">
+                          <MessageSquareText size={12} aria-hidden /> {unreadFeedback} new feedback
+                          on Brightspace
+                        </p>
+                      )}
+                      {next && urgency ? (
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <UrgencyTag urgency={urgency.status} daysUntil={urgency.daysUntil} />
+                          <span
+                            className="min-w-[min(100%,10rem)] flex-1 truncate"
+                            title={next.title}
+                          >
+                            {next.title}
+                          </span>
+                          <span className="nums flex-none text-fg-subtle">
+                            {dueLabel(next.due, now, next.due?.tz)}
+                          </span>
+                        </div>
+                      ) : (
+                        <p className="text-fg-subtle">
+                          {count === 0 ? "No assessments yet." : "Nothing dated coming up."}
+                        </p>
+                      )}
+                      {exam && (
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-fg-muted">
+                          <span className="chip bg-warn-soft text-warn">
+                            <Timer size={10} /> {countdownLabel(daysBetween(today, exam.date))}
+                          </span>
+                          <span className="nums min-w-[min(100%,10rem)] flex-1 truncate">
+                            {exam.examType}
+                            {exam.deferral?.status === "submitted" ? " (tentative)" : ""} ·{" "}
+                            {formatDay(exam.date)}{" "}
+                            {exam.deferral?.timeTba ? "Time TBA" : clockLabel(exam.startTime)}
+                          </span>
+                          {exam.location && (
+                            <span className="inline-flex flex-none items-center gap-1 text-fg-subtle">
+                              <MapPin size={11} /> {exam.location}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      {meetings.length > 0 && !exam && (
+                        <div className="flex flex-wrap gap-1">
+                          {Array.from(new Set(meetings.map((m) => m.kind))).map((k) => (
+                            <span key={k} className="chip bg-surface-2 font-mono text-fg-subtle">
+                              {MEETING_KIND_SHORT[k]}
+                            </span>
+                          ))}
+                        </div>
                       )}
                     </div>
-                  </div>
-                  <div className="px-4">
-                    <Progress value={s.gradedWeight / 100} tone="accent" className="h-1" />
-                  </div>
-                  <div className="mt-auto space-y-1.5 px-4 pb-3 pt-3 text-[0.75rem]">
-                    {unreadFeedback > 0 && (
-                      <p className="flex items-center gap-1.5 font-medium text-brand-ink">
-                        <MessageSquareText size={12} aria-hidden /> {unreadFeedback} new feedback on
-                        Brightspace
-                      </p>
-                    )}
-                    {next && urgency ? (
-                      <div className="flex items-center gap-2">
-                        <UrgencyTag urgency={urgency.status} daysUntil={urgency.daysUntil} />
-                        <span className="min-w-0 flex-1 truncate" title={next.title}>
-                          {next.title}
-                        </span>
-                        <span className="nums flex-none text-fg-subtle">
-                          {dueLabel(next.due, now, next.due?.tz)}
-                        </span>
-                      </div>
-                    ) : (
-                      <p className="text-fg-subtle">
-                        {count === 0 ? "No assessments yet." : "Nothing dated coming up."}
-                      </p>
-                    )}
-                    {exam && (
-                      <div className="flex items-center gap-2 text-fg-muted">
-                        <span className="chip bg-warn-soft text-warn">
-                          <Timer size={10} /> {countdownLabel(daysBetween(today, exam.date))}
-                        </span>
-                        <span className="nums truncate">
-                          {exam.examType}
-                          {exam.deferral?.status === "submitted" ? " (tentative)" : ""} ·{" "}
-                          {formatDay(exam.date)}{" "}
-                          {exam.deferral?.timeTba ? "Time TBA" : clockLabel(exam.startTime)}
-                        </span>
-                        {exam.location && (
-                          <span className="ml-auto inline-flex flex-none items-center gap-1 text-fg-subtle">
-                            <MapPin size={11} /> {exam.location}
-                          </span>
-                        )}
-                      </div>
-                    )}
-                    {meetings.length > 0 && !exam && (
-                      <div className="flex flex-wrap gap-1">
-                        {Array.from(new Set(meetings.map((m) => m.kind))).map((k) => (
-                          <span key={k} className="chip bg-surface-2 font-mono text-fg-subtle">
-                            {MEETING_KIND_SHORT[k]}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
     </div>
   );
