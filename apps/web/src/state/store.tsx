@@ -387,6 +387,12 @@ export interface StudyStore {
 
 export const SIDE_VIEW_MIN_WIDTH = 320;
 export const SIDE_VIEW_DEFAULT_WIDTH = 460;
+export const SIDE_VIEW_MAX_WIDTH = 1200;
+export const SIDE_VIEW_MIN_MAIN_WIDTH = 420;
+/** Matches `--sidebar-width` in `styles/theme.css` (static beside the desk at `md:` >= 768px). */
+export const SIDEBAR_DOCKED_WIDTH = 248;
+/** Breakpoint (`lg:`) where Side View docks beside `<main>` instead of using the full-screen overlay. */
+export const SIDE_VIEW_DOCK_BREAKPOINT = 1024;
 const SIDE_VIEW_WIDTH_KEY = "hayzen.sideView.width";
 
 const topZ = (windows: Readonly<Record<string, FloatingWindow>>) =>
@@ -406,16 +412,37 @@ function nextDocked(
   return (after ?? before)?.id ?? null;
 }
 
-export function clampSideViewWidth(width: number): number {
-  const max =
-    typeof window === "undefined" ? 1200 : Math.max(SIDE_VIEW_MIN_WIDTH, window.innerWidth - 380);
+export interface SideViewClampOptions {
+  readonly viewportWidth?: number | undefined;
+  readonly sidebarOpen?: boolean | undefined;
+}
+
+function clampStoredSideViewWidth(width: number): number {
+  return Math.round(Math.min(SIDE_VIEW_MAX_WIDTH, Math.max(SIDE_VIEW_MIN_WIDTH, width)));
+}
+
+export function clampSideViewWidth(width: number, opts?: SideViewClampOptions): number {
+  const viewportWidth =
+    opts && "viewportWidth" in opts
+      ? opts.viewportWidth
+      : typeof window === "undefined"
+        ? undefined
+        : window.innerWidth;
+  if (viewportWidth === undefined || viewportWidth < SIDE_VIEW_DOCK_BREAKPOINT) {
+    return clampStoredSideViewWidth(width);
+  }
+  const available = viewportWidth - (opts?.sidebarOpen ? SIDEBAR_DOCKED_WIDTH : 0);
+  const max = Math.min(
+    SIDE_VIEW_MAX_WIDTH,
+    Math.max(SIDE_VIEW_MIN_WIDTH, available - SIDE_VIEW_MIN_MAIN_WIDTH),
+  );
   return Math.round(Math.min(max, Math.max(SIDE_VIEW_MIN_WIDTH, width)));
 }
 
 function readWidth(): number {
   try {
     const v = Number(localStorage.getItem(SIDE_VIEW_WIDTH_KEY));
-    return Number.isFinite(v) && v > 0 ? clampSideViewWidth(v) : SIDE_VIEW_DEFAULT_WIDTH;
+    return Number.isFinite(v) && v > 0 ? clampStoredSideViewWidth(v) : SIDE_VIEW_DEFAULT_WIDTH;
   } catch {
     return SIDE_VIEW_DEFAULT_WIDTH;
   }
@@ -426,6 +453,7 @@ function useStudyState(
   ready: boolean,
   semester: SemesterView | null,
   live: boolean,
+  sidebarOpen: boolean,
 ): StudyStore {
   // ── Materials ──
   const [materials, setMaterials] = useState<ReadonlyArray<CourseMaterial>>([]);
@@ -505,8 +533,10 @@ function useStudyState(
     (maximized: boolean) => setSideView((s) => ({ ...s, maximized, open: true })),
     [],
   );
+  const sidebarOpenRef = useRef(sidebarOpen);
+  sidebarOpenRef.current = sidebarOpen;
   const setSideViewWidth = useCallback((width: number) => {
-    const next = clampSideViewWidth(width);
+    const next = clampSideViewWidth(width, { sidebarOpen: sidebarOpenRef.current });
     setSideView((s) => (s.width === next ? s : { ...s, width: next }));
     try {
       localStorage.setItem(SIDE_VIEW_WIDTH_KEY, String(next));
@@ -1361,12 +1391,17 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
     ],
   );
 
+  const [sidebarOpen, setSidebarOpenState] = useState(() =>
+    readFlag("hayzen.sidebar", typeof window === "undefined" || window.innerWidth >= 900),
+  );
+
   // ── Study workspace (materials, Side View, composer chips, live annotations) ──
   const study = useStudyState(
     transport,
     ready,
     semester,
     transport.mode === "live" && status.kind === "open",
+    sidebarOpen,
   );
 
   // ── UI-only state ──
@@ -1385,9 +1420,6 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
     (which: "task" | "assessment" | EditorRequest | null) =>
       setAddDialogState(typeof which === "string" ? { kind: which } : which),
     [],
-  );
-  const [sidebarOpen, setSidebarOpenState] = useState(() =>
-    readFlag("hayzen.sidebar", typeof window === "undefined" || window.innerWidth >= 900),
   );
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [newChatNonce, setNewChatNonce] = useState(0);

@@ -33,8 +33,11 @@ import { COURSE_COLOR, cx } from "~/lib/format";
 import {
   clampSideViewWidth,
   SIDE_VIEW_DEFAULT_WIDTH,
+  SIDE_VIEW_MAX_WIDTH,
+  SIDE_VIEW_MIN_WIDTH,
   useHayzen,
   useStudy,
+  useUi,
   type SideTab,
   type WindowRect,
 } from "~/state/store";
@@ -609,10 +612,12 @@ function LiveDeviceControl({
 /** Pointer + keyboard resize on the panel's left edge (RightPanelResizeHandle, t3code MIT). */
 function ResizeHandle({
   width,
+  clamp,
   onLive,
   onCommit,
 }: {
   readonly width: number;
+  readonly clamp: (w: number) => number;
   readonly onLive: (w: number | null) => void;
   readonly onCommit: (w: number) => void;
 }) {
@@ -639,7 +644,7 @@ function ResizeHandle({
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
     if (!d) return;
-    d.last = clampSideViewWidth(d.w + (d.x - e.clientX));
+    d.last = clamp(d.w + (d.x - e.clientX));
     onLive(d.last);
   };
   const end = (e: PointerEvent<HTMLDivElement>) => {
@@ -654,9 +659,9 @@ function ResizeHandle({
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.shiftKey ? 64 : 24;
-    if (e.key === "ArrowLeft") onCommit(width + step);
-    else if (e.key === "ArrowRight") onCommit(width - step);
-    else if (e.key === "Home") onCommit(SIDE_VIEW_DEFAULT_WIDTH);
+    if (e.key === "ArrowLeft") onCommit(clamp(width + step));
+    else if (e.key === "ArrowRight") onCommit(clamp(width - step));
+    else if (e.key === "Home") onCommit(clamp(SIDE_VIEW_DEFAULT_WIDTH));
     else return;
     e.preventDefault();
   };
@@ -665,13 +670,15 @@ function ResizeHandle({
       role="separator"
       aria-label="Resize Side View"
       aria-orientation="vertical"
+      aria-valuemin={SIDE_VIEW_MIN_WIDTH}
+      aria-valuemax={clamp(SIDE_VIEW_MAX_WIDTH)}
       aria-valuenow={width}
       tabIndex={0}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={end}
       onPointerCancel={end}
-      onDoubleClick={() => onCommit(SIDE_VIEW_DEFAULT_WIDTH)}
+      onDoubleClick={() => onCommit(clamp(SIDE_VIEW_DEFAULT_WIDTH))}
       onKeyDown={onKeyDown}
       title="Drag to resize · double-click to reset"
       className="group absolute inset-y-0 left-0 z-40 w-1 -translate-x-1/2 cursor-col-resize touch-none select-none outline-none max-lg:hidden any-pointer-coarse:w-2"
@@ -718,7 +725,11 @@ export function SideView({ desk = false }: { readonly desk?: boolean }) {
     activateTab,
   } = useStudy();
   const { mode } = useHayzen();
+  const { sidebarOpen } = useUi();
   const [liveWidth, setLiveWidth] = useState<number | null>(null);
+  const [viewportWidth, setViewportWidth] = useState(() =>
+    typeof window === "undefined" ? 1440 : window.innerWidth,
+  );
   const open = desk || sideView.open;
   const ipad = useIpadFollow(mode === "live" && open);
   const activeTab = sideView.tabs.find((t) => t.id === sideView.activeTabId);
@@ -727,14 +738,12 @@ export function SideView({ desk = false }: { readonly desk?: boolean }) {
   const previousTab = useRef<string | null>(null);
   const [launcherKey, setLauncherKey] = useState(0);
 
-  // Keep the stored width inside the window when it shrinks.
+  // Track viewport width so docked Side View fits beside the open sidebar without overwriting the persisted width.
   useEffect(() => {
-    const onResize = () => {
-      if (clampSideViewWidth(sideView.width) !== sideView.width) setSideViewWidth(sideView.width);
-    };
+    const onResize = () => setViewportWidth(window.innerWidth);
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, [sideView.width, setSideViewWidth]);
+  }, []);
 
   // Bring the active tab into view in an overflowing strip.
   useEffect(() => {
@@ -752,7 +761,9 @@ export function SideView({ desk = false }: { readonly desk?: boolean }) {
   }, [sideView.open, sideView.maximized]);
 
   if (!open) return null;
-  const width = liveWidth ?? sideView.width;
+  const clampWidth = (w: number) => clampSideViewWidth(w, { viewportWidth, sidebarOpen });
+  const dockedWidth = clampWidth(sideView.width);
+  const width = liveWidth ?? dockedWidth;
   const maximized = desk || sideView.maximized;
   // Floating tabs keep their place in the strip but show in their own windows, not here.
   const docked = sideView.tabs.filter((t) => !sideView.windows[t.id]);
@@ -771,7 +782,7 @@ export function SideView({ desk = false }: { readonly desk?: boolean }) {
     if (!sideView.activeTabId || showLauncher) return;
     floatTab(
       sideView.activeTabId,
-      newWindowRect(sideView.width, undefined, Object.keys(sideView.windows).length % 6),
+      newWindowRect(dockedWidth, undefined, Object.keys(sideView.windows).length % 6),
     );
   };
   // Following an iPad with lecture and notes side by side: show both, the way the iPad does.
@@ -804,7 +815,12 @@ export function SideView({ desk = false }: { readonly desk?: boolean }) {
       )}
     >
       {!maximized && !windowFilled && (
-        <ResizeHandle width={width} onLive={setLiveWidth} onCommit={setSideViewWidth} />
+        <ResizeHandle
+          width={width}
+          clamp={clampWidth}
+          onLive={setLiveWidth}
+          onCommit={setSideViewWidth}
+        />
       )}
       <div className="flex h-10 flex-none items-center gap-1 border-b border-border/70 pl-2 pr-1.5">
         <div
