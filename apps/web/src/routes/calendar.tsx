@@ -37,6 +37,7 @@ import { workloadNote } from "~/lib/workload";
 import { examCourse } from "~/lib/schedule";
 import { useHayzen, useNow, useSemester } from "~/state/store";
 import {
+  agendaEntries,
   hasWeekendItems,
   isDone,
   MonthGrid,
@@ -80,68 +81,75 @@ function Agenda({
             </div>
           </div>
           <ul className="card divided overflow-hidden">
-            {day.exams.map((e) => (
-              <li key={e.id} className="flex items-center gap-3 bg-warn-soft/60 px-3.5 py-2">
-                <span className="nums w-[4.4rem] flex-none text-[0.75rem] font-semibold text-warn">
-                  {e.deferral?.timeTba ? "TBA" : clockLabel(e.startTime)}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium">
-                  {e.examType}
-                  {e.deferral?.status === "submitted" && " (tentative)"} exam{" "}
-                  <span className="text-fg-subtle">
-                    · {e.delivery === "online" ? "Online" : (e.location ?? "Room TBA")}
-                    {e.rows ? ` · Rows ${e.rows}` : ""}
-                  </span>
-                </span>
-                <CourseTag course={examCourse(semester, e)} code={e.courseCode} />
-              </li>
-            ))}
-            {day.due.map((a) => {
-              const u = classifyUrgency(a, now, tz);
-              return (
-                <li
-                  key={a.id}
-                  className={cx(
-                    "group flex items-center gap-3 px-3.5 py-2",
-                    (isDone(a) || u.missed || a.state === "missed") && "opacity-55",
-                  )}
-                >
-                  <span className="nums w-[4.4rem] flex-none text-[0.75rem] font-medium">
-                    {a.due && !a.due.dateOnly
-                      ? dueLabel(a.due, now, a.due.tz).split(" · ")[1]
-                      : "Due"}
-                  </span>
-                  <Link
-                    to="/courses/$courseId"
-                    params={{ courseId: a.courseId }}
-                    className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium hover:text-brand-ink"
+            {agendaEntries(day, tz).map((entry) => {
+              if (entry.kind === "exam") {
+                const e = entry.exam;
+                return (
+                  <li key={e.id} className="flex items-center gap-3 bg-warn-soft/60 px-3.5 py-2">
+                    <span className="nums w-[4.4rem] flex-none text-[0.75rem] font-semibold text-warn">
+                      {e.deferral?.timeTba ? "TBA" : clockLabel(e.startTime)}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium">
+                      {e.examType}
+                      {e.deferral?.status === "submitted" && " (tentative)"} exam{" "}
+                      <span className="text-fg-subtle">
+                        · {e.delivery === "online" ? "Online" : (e.location ?? "Room TBA")}
+                        {e.rows ? ` · Rows ${e.rows}` : ""}
+                      </span>
+                    </span>
+                    <CourseTag course={examCourse(semester, e)} code={e.courseCode} />
+                  </li>
+                );
+              }
+              if (entry.kind === "due") {
+                const a = entry.assessment;
+                const u = classifyUrgency(a, now, tz);
+                return (
+                  <li
+                    key={a.id}
+                    className={cx(
+                      "group flex items-center gap-3 px-3.5 py-2",
+                      (isDone(a) || u.missed || a.state === "missed") && "opacity-55",
+                    )}
                   >
-                    {a.title}
-                  </Link>
-                  <CourseTag course={courses.get(a.courseId)} />
-                  {isDone(a) ? (
-                    <HandInTag assessment={a} />
-                  ) : (
-                    <UrgencyTag urgency={u.status} daysUntil={u.daysUntil} />
-                  )}
-                  {!isDone(a) && !u.missed && a.state !== "missed" && a.submittable !== false && (
-                    <SubmitButton assessment={a} />
-                  )}
+                    <span className="nums w-[4.4rem] flex-none text-[0.75rem] font-medium">
+                      {a.due && !a.due.dateOnly
+                        ? dueLabel(a.due, now, a.due.tz).split(" · ")[1]
+                        : "Due"}
+                    </span>
+                    <Link
+                      to="/courses/$courseId"
+                      params={{ courseId: a.courseId }}
+                      className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium hover:text-brand-ink"
+                    >
+                      {a.title}
+                    </Link>
+                    <CourseTag course={courses.get(a.courseId)} />
+                    {isDone(a) ? (
+                      <HandInTag assessment={a} />
+                    ) : (
+                      <UrgencyTag urgency={u.status} daysUntil={u.daysUntil} />
+                    )}
+                    {!isDone(a) && !u.missed && a.state !== "missed" && a.submittable !== false && (
+                      <SubmitButton assessment={a} />
+                    )}
+                  </li>
+                );
+              }
+              const m = entry.meeting;
+              return (
+                <li key={m.id} className="flex items-center gap-3 px-3.5 py-2 text-[0.8125rem]">
+                  <span className="nums w-[4.4rem] flex-none text-[0.75rem] text-fg-subtle">
+                    {clockLabel(m.startTime)}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-fg-muted">
+                    <span className="font-mono text-[0.68rem]">{MEETING_KIND_SHORT[m.kind]}</span>
+                    {m.location && <span className="text-fg-subtle"> · {m.location}</span>}
+                  </span>
+                  <CourseTag course={courses.get(m.courseId)} code={m.courseCode} />
                 </li>
               );
             })}
-            {day.meetings.map((m) => (
-              <li key={m.id} className="flex items-center gap-3 px-3.5 py-2 text-[0.8125rem]">
-                <span className="nums w-[4.4rem] flex-none text-[0.75rem] text-fg-subtle">
-                  {clockLabel(m.startTime)}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-fg-muted">
-                  <span className="font-mono text-[0.68rem]">{MEETING_KIND_SHORT[m.kind]}</span>
-                  {m.location && <span className="text-fg-subtle"> · {m.location}</span>}
-                </span>
-                <CourseTag course={courses.get(m.courseId)} code={m.courseCode} />
-              </li>
-            ))}
           </ul>
         </li>
       ))}

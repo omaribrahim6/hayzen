@@ -37,6 +37,44 @@ export interface DayPlan {
   readonly exams: ReadonlyArray<ExamEvent>;
 }
 
+export type AgendaEntry =
+  | { readonly kind: "exam"; readonly exam: ExamEvent; readonly sortMin: number }
+  | { readonly kind: "due"; readonly assessment: Assessment; readonly sortMin: number }
+  | { readonly kind: "meeting"; readonly meeting: ClassMeeting; readonly sortMin: number };
+
+const AGENDA_KIND_ORDER: Readonly<Record<AgendaEntry["kind"], number>> = {
+  exam: 0,
+  due: 1,
+  meeting: 2,
+};
+
+/** Merge a day's exams, deadlines, and class meetings into one chronological list. */
+export function agendaEntries(day: DayPlan, tz: string): AgendaEntry[] {
+  const items: AgendaEntry[] = [
+    ...day.exams.map((exam): AgendaEntry => ({
+      kind: "exam",
+      exam,
+      sortMin: exam.deferral?.timeTba ? -1 : clockToMinutes(exam.startTime),
+    })),
+    ...day.due.map((assessment): AgendaEntry => {
+      const due = assessment.due;
+      const sortMin =
+        due && !due.dateOnly && due.instant
+          ? getLocalParts(new Date(due.instant), due.tz || tz).minutesOfDay
+          : 24 * 60;
+      return { kind: "due", assessment, sortMin };
+    }),
+    ...day.meetings.map((meeting): AgendaEntry => ({
+      kind: "meeting",
+      meeting,
+      sortMin: clockToMinutes(meeting.startTime),
+    })),
+  ];
+  return items.sort(
+    (a, b) => a.sortMin - b.sortMin || AGENDA_KIND_ORDER[a.kind] - AGENDA_KIND_ORDER[b.kind],
+  );
+}
+
 /** Each day from `start`: its classes, deadlines and exams, in time order. */
 export function planDays(semester: SemesterView, start: IsoDate, days: number): DayPlan[] {
   const dueByDate = new Map<string, Assessment[]>();
