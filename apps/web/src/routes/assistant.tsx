@@ -462,6 +462,53 @@ function useStarters(): Starter[] {
   }, [semester, now, tz]);
 }
 
+export function EmptyStateView({
+  termLabel,
+  starters,
+  onStarter,
+  blocked,
+}: {
+  readonly termLabel: string;
+  readonly starters: ReadonlyArray<Starter>;
+  readonly onStarter: (prompt: string) => void;
+  readonly blocked: ReactNode | null;
+}) {
+  return (
+    <div className="enter flex min-h-full w-full flex-col px-5 py-4">
+      <div className="mx-auto my-auto flex w-full max-w-[var(--chat-width)] flex-col">
+        <HayzenMark className="mb-4 h-7 w-8 text-foreground" />
+        <h2 className="text-[1.4rem] font-semibold tracking-tight folder:font-display folder:font-bold folder:tracking-normal folder:text-[2.15rem] folder:leading-tight">
+          What should Hayzen do?
+        </h2>
+        <p className="mt-1 text-[0.8125rem] text-fg-muted">
+          Answers cite your {termLabel || "semester"} data. Edits wait in your Inbox.
+        </p>
+        {blocked}
+        {starters.length > 0 && !blocked && (
+          <ul className="mt-5 divide-y divide-line border-y border-line folder:divide-y-[1.5px] folder:border-y-[1.5px]">
+            {starters.map((s) => (
+              <li key={s.title}>
+                <button
+                  type="button"
+                  title={s.prompt}
+                  onClick={() => onStarter(s.prompt)}
+                  className="group flex w-full items-center gap-2 py-2.5 text-left text-[0.8125rem] text-fg-muted transition-colors hover:text-foreground folder:py-3 folder:text-sm"
+                >
+                  <span className="min-w-0 flex-1 truncate">{s.title}</span>
+                  <ArrowRight
+                    size={14}
+                    className="flex-none opacity-0 transition-opacity group-hover:opacity-100 folder:opacity-40"
+                  />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function EmptyState({
   onStarter,
   blocked,
@@ -472,36 +519,12 @@ function EmptyState({
   const starters = useStarters();
   const semester = useSemester();
   return (
-    <div className="enter mx-auto flex w-full max-w-[var(--chat-width)] flex-col px-5 pb-6 pt-[min(16vh,128px)]">
-      <HayzenMark className="mb-4 h-7 w-8 text-foreground" />
-      <h2 className="text-[1.4rem] font-semibold tracking-tight folder:font-display folder:font-bold folder:tracking-normal folder:text-[2.15rem] folder:leading-tight">
-        What should Hayzen do?
-      </h2>
-      <p className="mt-1 text-[0.8125rem] text-fg-muted">
-        Answers cite your {semester.termLabel || "semester"} data. Edits wait in your Inbox.
-      </p>
-      {blocked}
-      {starters.length > 0 && !blocked && (
-        <ul className="mt-6 divide-y divide-line border-y border-line folder:divide-y-[1.5px] folder:border-y-[1.5px]">
-          {starters.map((s) => (
-            <li key={s.title}>
-              <button
-                type="button"
-                title={s.prompt}
-                onClick={() => onStarter(s.prompt)}
-                className="group flex w-full items-center gap-2 py-2.5 text-left text-[0.8125rem] text-fg-muted transition-colors hover:text-foreground folder:py-3 folder:text-sm"
-              >
-                <span className="min-w-0 flex-1 truncate">{s.title}</span>
-                <ArrowRight
-                  size={14}
-                  className="flex-none opacity-0 transition-opacity group-hover:opacity-100 folder:opacity-40"
-                />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <EmptyStateView
+      termLabel={semester.termLabel}
+      starters={starters}
+      onStarter={onStarter}
+      blocked={blocked}
+    />
   );
 }
 
@@ -736,7 +759,9 @@ export default function AssistantPage() {
     void conversation.load();
     setEditing(null);
     setHistory(PROMPT_HISTORY_IDLE);
-    scrollToEnd();
+    const snap = conversation.snapshot();
+    if (snap.messages.length > 0 || snap.turn) scrollToEnd();
+    else if (scroller.current) scroller.current.scrollTop = 0;
     // Only select on a change of view, never on a nonce change in the old URL.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversation, streams, scrollToEnd]);
