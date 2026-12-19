@@ -2105,6 +2105,8 @@ function DataGroup() {
   const [error, setError] = useState<string | null>(null);
   const [wipeOpen, setWipeOpen] = useState(false);
   const [confirmText, setConfirmText] = useState("");
+  const wipeTriggerRef = useRef<HTMLButtonElement>(null);
+  const wipeInputRef = useRef<HTMLInputElement>(null);
 
   const run = async (key: string, fn: () => Promise<void>) => {
     setBusy(key);
@@ -2168,6 +2170,7 @@ function DataGroup() {
           description="Deletes courses, history, chats and saved keys from this computer. This can't be undone."
           control={
             <Button
+              ref={wipeTriggerRef}
               size="sm"
               variant="destructive-outline"
               disabled={mode === "offline"}
@@ -2190,7 +2193,7 @@ function DataGroup() {
       )}
 
       <Dialog open={wipeOpen} onOpenChange={setWipeOpen}>
-        <DialogPopup className="max-w-md">
+        <DialogPopup className="max-w-md" initialFocus={wipeInputRef} finalFocus={wipeTriggerRef}>
           <DialogHeader>
             <DialogTitle>Wipe everything?</DialogTitle>
             <DialogDescription>
@@ -2201,10 +2204,10 @@ function DataGroup() {
           <DialogPanel>
             <FieldBlock label='Type "delete" to confirm'>
               <Input
+                ref={wipeInputRef}
                 value={confirmText}
                 onChange={(e) => setConfirmText(e.target.value)}
                 placeholder="delete"
-                autoFocus
               />
             </FieldBlock>
           </DialogPanel>
