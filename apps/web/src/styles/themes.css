@@ -193,7 +193,7 @@ html[data-palette]:not([data-palette="hayzen"]) {
   --secondary: color-mix(in oklab, var(--t-ink) 4%, var(--t-canvas));
   --secondary-foreground: var(--t-ink);
   --muted: color-mix(in oklab, var(--t-ink) 4%, var(--t-canvas));
-  --muted-foreground: var(--t-muted, color-mix(in oklab, var(--t-ink) 62%, var(--t-canvas)));
+  --muted-foreground: var(--t-muted, color-mix(in oklab, var(--t-ink) 68%, var(--t-canvas)));
   --accent: color-mix(in oklab, var(--t-ink) 7%, var(--t-canvas));
   --accent-foreground: var(--t-ink);
   --border: var(--t-line, color-mix(in oklab, var(--t-ink) 13%, var(--t-canvas)));
@@ -207,7 +207,7 @@ html[data-palette]:not([data-palette="hayzen"]) {
   --sidebar-foreground: var(--t-ink);
   --sidebar-muted-foreground: var(
     --t-muted,
-    color-mix(in oklab, var(--t-ink) 62%, var(--t-canvas))
+    color-mix(in oklab, var(--t-ink) 68%, var(--t-canvas))
   );
   --sidebar-control-surface: color-mix(in oklab, var(--t-ink) 6%, var(--t-canvas));
   --sidebar-row-hover: color-mix(in oklab, var(--t-ink) 5%, var(--t-canvas));

@@ -263,7 +263,7 @@ export function derivedMuted(tokens: ThemePackTokens, mode: ThemeMode): Rgb | nu
   if (tokens.muted) return parseThemeColor(tokens.muted);
   const ink = parseThemeColor(tokens.ink);
   const canvas = parseThemeColor(tokens.canvas);
-  return ink && canvas ? mixOklab(ink, canvas, mode === "dark" ? 0.64 : 0.62) : null;
+  return ink && canvas ? mixOklab(ink, canvas, mode === "dark" ? 0.64 : 0.68) : null;
 }
 
 /** Every text/surface pair a theme has to keep legible, with its ratio. */
