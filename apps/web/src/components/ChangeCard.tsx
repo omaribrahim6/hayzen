@@ -122,7 +122,7 @@ export function DiffBlock({
           </span>
         </div>
       )}
-      <div className="flex gap-2 bg-success-surface/80 px-2.5 py-1 text-success">
+      <div className="flex gap-2 bg-success-surface/80 px-2.5 py-1 text-success-foreground">
         <span aria-hidden className="select-none opacity-70">
           +
         </span>

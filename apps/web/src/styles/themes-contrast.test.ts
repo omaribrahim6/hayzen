@@ -65,4 +65,12 @@ describe("stock palette and chrome contrast", () => {
     expect(themeCss).not.toMatch(/--fg-subtle:\s*color-mix\([^;]*transparent/);
     expect(sidebarTsx).not.toMatch(/text-sidebar-muted-foreground\/\d+/);
   });
+
+  it("uses AA-readable success-foreground and defines success-surface for Inbox diff rows", () => {
+    const changeCardTsx = read("../components/ChangeCard.tsx");
+    expect(changeCardTsx).toContain("text-success-foreground");
+    expect(changeCardTsx).not.toMatch(/bg-success-surface[^\n"]*text-success(?=["\s])/);
+    expect(t3codeCss).toContain("--color-success-surface: var(--success-surface)");
+    expect(t3codeCss).toContain("--success-surface:");
+  });
 });
