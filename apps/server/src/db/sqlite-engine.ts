@@ -1093,7 +1093,7 @@ export class SqliteEngine {
     }
   }
 
-  /** Reverses an approved or dismissed change using its stored Receipt snapshot in one transaction. */
+  /** Reverses an approved or dismissed change (or reopens an undone change) in one transaction. */
   undoChange(id: ChangeId): { change: Change; receipt: Receipt; revision: number } {
     this.activeDb.exec("BEGIN IMMEDIATE;");
     try {
@@ -1102,7 +1102,11 @@ export class SqliteEngine {
         | undefined;
       if (!row) throw new HayzenRpcError("NotFound", `Change ${id} not found.`);
       const change = JSON.parse(row.json) as Change;
-      if (change.status !== "approved" && change.status !== "dismissed") {
+      if (
+        change.status !== "approved" &&
+        change.status !== "dismissed" &&
+        change.status !== "undone"
+      ) {
         throw new HayzenRpcError(
           "Conflict",
           `Change ${id} cannot be undone from status ${change.status}.`,
@@ -1110,7 +1114,7 @@ export class SqliteEngine {
       }
 
       let restoredFrom: unknown = null;
-      const wasDismissed = change.status === "dismissed";
+      const reopenPending = change.status === "dismissed" || change.status === "undone";
       if (change.status === "approved" && change.receiptId) {
         const rRow = this.activeDb
           .prepare("SELECT json FROM receipts WHERE id = ?")
@@ -1215,11 +1219,11 @@ export class SqliteEngine {
       };
       const updated: Change = {
         ...change,
-        status: wasDismissed ? "pending" : "undone",
+        status: reopenPending ? "pending" : "undone",
         receiptId: undoReceipt.id,
-        ...(wasDismissed ? {} : { resolvedAt: now }),
+        ...(reopenPending ? {} : { resolvedAt: now }),
       };
-      if (wasDismissed) {
+      if (reopenPending) {
         delete (updated as { resolvedAt?: string }).resolvedAt;
       }
 

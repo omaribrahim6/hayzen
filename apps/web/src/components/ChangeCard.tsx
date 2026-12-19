@@ -6,7 +6,16 @@ import type {
   ChangeId,
   DueAt,
 } from "@hayzen/contracts";
-import { AlertCircle, Bot, Check, GitCompareArrows, RefreshCw, Undo2, X } from "lucide-react";
+import {
+  AlertCircle,
+  Bot,
+  Check,
+  GitCompareArrows,
+  RefreshCw,
+  RotateCcw,
+  Undo2,
+  X,
+} from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
@@ -266,14 +275,24 @@ export function ChangeCard({
               <Check /> {busy?.endsWith("approve") ? "Applying…" : "Approve"}
             </Button>
           </>
-        ) : change.status === "approved" || change.status === "dismissed" ? (
+        ) : change.status === "approved" ||
+          change.status === "dismissed" ||
+          change.status === "undone" ? (
           <Button
             size="xs"
             variant="ghost"
             disabled={busy !== null}
             onClick={() => void run(change.id, "change.undo")}
           >
-            <Undo2 /> Undo
+            {change.status === "undone" ? (
+              <>
+                <RotateCcw /> Review again
+              </>
+            ) : (
+              <>
+                <Undo2 /> Undo
+              </>
+            )}
           </Button>
         ) : null}
       </div>
