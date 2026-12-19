@@ -542,7 +542,13 @@ function AssessmentTable(props: {
 
   const table = (
     <div className="card overflow-x-auto">
-      <table className="w-full min-w-[520px] border-collapse text-[0.8125rem]">
+      <table className="w-full min-w-[420px] table-fixed border-collapse text-[0.8125rem]">
+        <colgroup>
+          <col />
+          <col className="w-[9.25rem]" />
+          <col className={props.categoryMode ? "w-[4.5rem]" : "w-[5.5rem]"} />
+          <col className="w-[6rem]" />
+        </colgroup>
         <thead>
           <tr className="border-b border-line text-left">
             <th className="eyebrow px-4 py-2.5 font-semibold">Assessment</th>
@@ -572,13 +578,13 @@ function AssessmentTable(props: {
                   dropped && "opacity-60",
                 )}
               >
-                <td className="py-2 pl-4 pr-2">
+                <td className="min-w-0 py-2 pl-4 pr-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <AssessmentActions a={a} />
                     <button
                       type="button"
                       onClick={() => setAddDialog({ kind: "assessment", assessmentId: a.id })}
-                      title="Edit"
+                      title={a.title}
                       className={cx(
                         "min-w-0 cursor-pointer truncate text-left font-medium hover:text-brand-ink",
                         dropped && "line-through decoration-muted-foreground/60",
@@ -622,7 +628,7 @@ function AssessmentTable(props: {
                 </td>
                 <td
                   className={cx(
-                    "nums whitespace-nowrap px-2 py-2",
+                    "nums px-2 py-2 leading-snug",
                     overdue ? "font-medium text-bad" : "text-fg-subtle",
                   )}
                 >
