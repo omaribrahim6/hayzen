@@ -385,6 +385,7 @@ export interface StudyStore {
   readonly annotationEpoch: number;
 }
 
+export const ASK_DRAFT_STORAGE_KEY = "hayzen:ask-draft";
 export const SIDE_VIEW_MIN_WIDTH = 320;
 export const SIDE_VIEW_DEFAULT_WIDTH = 460;
 export const SIDE_VIEW_MAX_WIDTH = 1200;
@@ -795,11 +796,15 @@ function useStudyState(
     setComposerContext(next);
     return true;
   }, []);
-  const removeContextItem = useCallback(
-    (key: string) => setComposerContext((c) => c.filter((x) => contextItemKey(x) !== key)),
-    [],
-  );
-  const clearContextItems = useCallback(() => setComposerContext([]), []);
+  const removeContextItem = useCallback((key: string) => {
+    const next = contextRef.current.filter((x) => contextItemKey(x) !== key);
+    contextRef.current = next;
+    setComposerContext(next);
+  }, []);
+  const clearContextItems = useCallback(() => {
+    contextRef.current = [];
+    setComposerContext([]);
+  }, []);
   const [composerFocusNonce, setComposerFocusNonce] = useState(0);
   const requestComposerFocus = useCallback(() => setComposerFocusNonce((n) => n + 1), []);
 
@@ -1409,7 +1414,7 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
     ? study.sideView.tabs.find((t) => t.id === study.sideView.activeTabId)
     : undefined;
   const evidenceId = activeSideTab?.kind === "evidence" ? (activeSideTab.sourceId ?? null) : null;
-  const { openEvidenceTab, closeTab } = study;
+  const { openEvidenceTab, closeTab, clearContextItems } = study;
   const openEvidence = useCallback((id: SourceId) => openEvidenceTab(id), [openEvidenceTab]);
   const closeEvidence = useCallback(() => {
     if (activeSideTab?.kind === "evidence") closeTab(activeSideTab.id);
@@ -1437,7 +1442,15 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
       return !o;
     });
   }, []);
-  const requestNewChat = useCallback(() => setNewChatNonce((n) => n + 1), []);
+  const requestNewChat = useCallback(() => {
+    clearContextItems();
+    try {
+      sessionStorage.removeItem(ASK_DRAFT_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    setNewChatNonce((n) => n + 1);
+  }, [clearContextItems]);
   const requestRenameThread = useCallback(
     (threadId: ThreadId) => {
       setSidebarOpen(true);

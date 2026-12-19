@@ -80,7 +80,14 @@ import { recordAnswer } from "~/lib/starPrompt";
 import { upcomingExams } from "~/lib/schedule";
 import { toast } from "~/lib/toast";
 import { askStreams, STOPPED } from "~/state/askStreams";
-import { useHayzen, useNow, useSemester, useStudy, useUi } from "~/state/store";
+import {
+  ASK_DRAFT_STORAGE_KEY,
+  useHayzen,
+  useNow,
+  useSemester,
+  useStudy,
+  useUi,
+} from "~/state/store";
 
 // ═════════════════════════════════════════════════════════════════════════════
 // Rendering: small, safe markdown subset + [S:id] citation badges + [M:id:pN] material pills
@@ -629,11 +636,9 @@ interface SendOptions {
 /** Wait briefly before painting a skeleton so fast local SQLite reads never flicker. */
 const THREAD_SKELETON_DELAY_MS = 120;
 
-const DRAFT_KEY = "hayzen:ask-draft";
-
 function readSavedDraft(): string {
   try {
-    return sessionStorage.getItem(DRAFT_KEY) ?? "";
+    return sessionStorage.getItem(ASK_DRAFT_STORAGE_KEY) ?? "";
   } catch {
     return "";
   }
@@ -641,8 +646,8 @@ function readSavedDraft(): string {
 
 function saveDraft(text: string): void {
   try {
-    if (text.trim()) sessionStorage.setItem(DRAFT_KEY, text);
-    else sessionStorage.removeItem(DRAFT_KEY);
+    if (text.trim()) sessionStorage.setItem(ASK_DRAFT_STORAGE_KEY, text);
+    else sessionStorage.removeItem(ASK_DRAFT_STORAGE_KEY);
   } catch {
     // Storage can be unavailable (private mode); the draft then lives only while the page is open.
   }

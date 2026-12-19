@@ -1,5 +1,15 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clampSideViewWidth, SIDE_VIEW_DEFAULT_WIDTH, SIDE_VIEW_MIN_WIDTH } from "./store";
+import { MAX_CONTEXT_ITEMS } from "~/lib/studyContext";
+import {
+  clampSideViewWidth,
+  HayzenProvider,
+  SIDE_VIEW_DEFAULT_WIDTH,
+  SIDE_VIEW_MIN_WIDTH,
+  useStudy,
+  useUi,
+} from "./store";
 
 describe("clampSideViewWidth", () => {
   afterEach(() => {
@@ -37,5 +47,42 @@ describe("clampSideViewWidth", () => {
       SIDE_VIEW_DEFAULT_WIDTH,
     );
     expect(clampSideViewWidth(600, { viewportWidth: 800, sidebarOpen: true })).toBe(600);
+  });
+});
+
+describe("requestNewChat", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("clears attached composer context and saved ask draft when starting a new chat", () => {
+    const storage = new Map<string, string>([["hayzen:ask-draft", "first chat draft"]]);
+    vi.stubGlobal("sessionStorage", {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => storage.set(k, v),
+      removeItem: (k: string) => storage.delete(k),
+    });
+
+    let addContextItem!: ReturnType<typeof useStudy>["addContextItem"];
+    let requestNewChat!: ReturnType<typeof useUi>["requestNewChat"];
+    function Probe() {
+      ({ addContextItem } = useStudy());
+      ({ requestNewChat } = useUi());
+      return null;
+    }
+
+    renderToStaticMarkup(createElement(HayzenProvider, null, createElement(Probe)));
+
+    // Fill the composer context to capacity.
+    for (let i = 0; i < MAX_CONTEXT_ITEMS; i++) {
+      expect(addContextItem({ kind: "assessment", id: `asg_${i}`, label: `Item ${i}` })).toBe(true);
+    }
+    expect(addContextItem({ kind: "assessment", id: "asg_extra", label: "Extra" })).toBe(false);
+
+    requestNewChat();
+
+    // After New chat, stale attachments and saved draft are cleared so new items attach cleanly.
+    expect(addContextItem({ kind: "assessment", id: "asg_fresh", label: "Fresh" })).toBe(true);
+    expect(storage.has("hayzen:ask-draft")).toBe(false);
   });
 });
