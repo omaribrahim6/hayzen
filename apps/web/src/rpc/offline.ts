@@ -348,9 +348,10 @@ export class OfflinePreviewTransport implements RpcTransport {
       }
       case "change.undo": {
         const c = this.semester.changes.find((x) => x.id === p.id);
-        if (!c || (c.status !== "approved" && c.status !== "dismissed")) {
+        if (!c || (c.status !== "approved" && c.status !== "dismissed" && c.status !== "undone")) {
           throw new HayzenRpcError("Conflict", "Only resolved changes can be undone.");
         }
+        const reopen = c.status === "dismissed" || c.status === "undone";
         if (c.status === "approved" && c.field === "syllabus") this.applyChangeField(c, c.oldValue);
         const snap = this.snapshots.get(c.id) as Assessment | undefined;
         if (c.status === "approved" && snap) {
@@ -359,7 +360,8 @@ export class OfflinePreviewTransport implements RpcTransport {
             assessments: this.semester.assessments.map((a) => (a.id === snap.id ? snap : a)),
           };
         }
-        const res = this.resolve(c, "pending", "undo");
+        const res = this.resolve(c, reopen ? "pending" : "undone", "undo");
+        if (!reopen) return res;
         const { receiptId: _r, resolvedAt: _t, ...rest } = res.change;
         const reopened = rest as Change;
         this.semester = {
