@@ -1,4 +1,4 @@
-import type { Assessment, Course, IsoDate } from "@hayzen/contracts";
+import type { Assessment, Course, IsoDate, Task } from "@hayzen/contracts";
 import {
   addCalendarDays,
   buildDayTimeline,
@@ -13,7 +13,14 @@ import {
   type RankedAssessment,
 } from "@hayzen/core";
 import { Link } from "@tanstack/react-router";
-import { AlertTriangle, CircleCheck, ExternalLink, Sparkles } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  CircleCheck,
+  ExternalLink,
+  Sparkles,
+} from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import {
   CourseTag,
@@ -494,58 +501,133 @@ function ComingUpMargin({ after }: { readonly after: string }) {
   );
 }
 
-/** The student's own to-dos, one line each. Adding goes through the global Add menu. */
-function YourTasks() {
-  const semester = useSemester();
-  const { mutate } = useHayzen();
-  const now = useNow();
-  const open = semester.tasks
+/** Split tasks into open (due soonest first) and completed (most recently completed first). */
+export function partitionTasks(tasks: ReadonlyArray<Task>): {
+  readonly open: Task[];
+  readonly done: Task[];
+} {
+  const open = tasks
     .filter((t) => !t.done)
     .sort(
       (a, b) =>
         (a.due ? dueSortKeyMs(a.due) : Infinity) - (b.due ? dueSortKeyMs(b.due) : Infinity) ||
         Date.parse(a.createdAt) - Date.parse(b.createdAt),
     );
-  if (open.length === 0) return null;
+  const done = tasks
+    .filter((t) => t.done)
+    .sort(
+      (a, b) => Date.parse(b.completedAt ?? b.createdAt) - Date.parse(a.completedAt ?? a.createdAt),
+    );
+  return { open, done };
+}
+
+/** The student's own to-dos, with click-to-edit and a collapsible Completed list. */
+function YourTasks() {
+  const semester = useSemester();
+  const { mutate } = useHayzen();
+  const { setAddDialog } = useUi();
+  const now = useNow();
+  const [showAllOpen, setShowAllOpen] = useState(false);
+  const [showDone, setShowDone] = useState(false);
+  const { open, done } = useMemo(() => partitionTasks(semester.tasks), [semester.tasks]);
+  if (open.length === 0 && done.length === 0) return null;
+
+  const toggle = (t: Task, nextDone: boolean) => {
+    void mutate("task.toggle", { id: t.id, done: nextDone })
+      .then(() =>
+        toast({
+          message: nextDone ? `Done: “${t.title}”` : `Reopened “${t.title}”`,
+          action: {
+            label: "Undo",
+            run: () => mutate("task.toggle", { id: t.id, done: !nextDone }),
+          },
+        }),
+      )
+      .catch((e: unknown) => toast({ message: errorMessage(e), tone: "error" }));
+  };
+
+  const visibleOpen = showAllOpen ? open : open.slice(0, 6);
+
   return (
     <section className="mb-7">
       <h2 className={MARGIN_LABEL}>Your tasks</h2>
-      <ul className="space-y-1">
-        {open.slice(0, 6).map((t) => (
-          <li key={t.id} className="flex items-start gap-2 py-0.5 text-[0.8125rem]">
-            <input
-              type="checkbox"
-              aria-label={`Mark “${t.title}” done`}
-              className="mt-[3px] flex-none"
-              onChange={() =>
-                void mutate("task.toggle", { id: t.id, done: true })
-                  .then(() =>
-                    toast({
-                      message: `Done: “${t.title}”`,
-                      action: {
-                        label: "Undo",
-                        run: () => mutate("task.toggle", { id: t.id, done: false }),
-                      },
-                    }),
-                  )
-                  .catch((e: unknown) => toast({ message: errorMessage(e), tone: "error" }))
-              }
-            />
-            <span className="min-w-0 flex-1">
-              <span title={t.title} className="line-clamp-2 break-words leading-snug">
-                {t.title}
-              </span>
-              {t.due && (
-                <span className="nums text-[0.75rem] text-fg-muted">
-                  {dueLabel(t.due, now, t.due.tz)}
-                </span>
-              )}
-            </span>
-          </li>
-        ))}
-      </ul>
+      {visibleOpen.length > 0 && (
+        <ul className="space-y-1">
+          {visibleOpen.map((t) => (
+            <li key={t.id} className="flex items-start gap-2 py-0.5 text-[0.8125rem]">
+              <input
+                type="checkbox"
+                checked={false}
+                aria-label={`Mark “${t.title}” done`}
+                className="mt-[3px] flex-none"
+                onChange={() => toggle(t, true)}
+              />
+              <button
+                type="button"
+                onClick={() => setAddDialog({ kind: "task", taskId: t.id })}
+                title={t.title}
+                className="min-w-0 flex-1 cursor-pointer rounded-xs text-left hover:text-brand-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span className="line-clamp-2 break-words leading-snug">{t.title}</span>
+                {t.due && (
+                  <span className="nums block text-[0.75rem] text-fg-muted">
+                    {dueLabel(t.due, now, t.due.tz)}
+                  </span>
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {open.length > 6 && (
-        <p className="mt-1 text-[0.75rem] text-fg-subtle">and {open.length - 6} more</p>
+        <button
+          type="button"
+          onClick={() => setShowAllOpen((v) => !v)}
+          className="mt-1 cursor-pointer text-[0.75rem] text-fg-subtle hover:text-fg"
+        >
+          {showAllOpen ? "Show fewer" : `Show ${open.length - 6} more`}
+        </button>
+      )}
+      {done.length > 0 && (
+        <div className={cx(visibleOpen.length > 0 && "mt-2")}>
+          <button
+            type="button"
+            aria-expanded={showDone}
+            onClick={() => setShowDone((v) => !v)}
+            className="inline-flex cursor-pointer items-center gap-1 text-[0.75rem] text-fg-subtle hover:text-fg"
+          >
+            {showDone ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+            <span>Completed ({done.length})</span>
+          </button>
+          {showDone && (
+            <ul className="mt-1.5 space-y-1">
+              {done.map((t) => (
+                <li
+                  key={t.id}
+                  className="flex items-start gap-2 py-0.5 text-[0.8125rem] text-fg-muted"
+                >
+                  <input
+                    type="checkbox"
+                    checked
+                    aria-label={`Reopen “${t.title}”`}
+                    className="mt-[3px] flex-none"
+                    onChange={() => toggle(t, false)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setAddDialog({ kind: "task", taskId: t.id })}
+                    title={t.title}
+                    className="min-w-0 flex-1 cursor-pointer rounded-xs text-left hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="line-clamp-2 break-words leading-snug line-through">
+                      {t.title}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </section>
   );
@@ -942,7 +1024,7 @@ export default function TodayPage() {
     semester.courses.length === 0 &&
     semester.meetings.length === 0 &&
     (semester.exams ?? []).length === 0 &&
-    !semester.tasks.some((t) => !t.done);
+    semester.tasks.length === 0;
 
   if (isEmpty) {
     return (
