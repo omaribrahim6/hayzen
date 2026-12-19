@@ -15,7 +15,7 @@ import {
   dueSortKeyMs,
   getLocalParts,
 } from "@hayzen/core";
-import { useMemo, type ReactNode } from "react";
+import { useMemo, type CSSProperties, type ReactNode } from "react";
 import {
   COURSE_COLOR,
   cx,
@@ -231,12 +231,20 @@ export function Timetable({
               <div key={d.date} className="min-h-8 space-y-1 border-b border-l border-line p-1">
                 {d.exams
                   .filter((e) => e.deferral?.timeTba)
-                  .map((e) => (
-                    <div key={e.id} className="text-xs text-warn">
-                      {e.courseCode} ·{" "}
-                      {e.deferral?.status === "submitted" ? "Tentative exam" : "Exam"} · time TBA
-                    </div>
-                  ))}
+                  .map((e) => {
+                    const course = examCourse(semester, e);
+                    return (
+                      <DueChip
+                        key={e.id}
+                        onClick={onOpenCourse && course ? () => onOpenCourse(course.id) : undefined}
+                        title={`${e.courseCode} ${e.deferral?.status === "submitted" ? "Tentative exam" : "Exam"} · time TBA`}
+                        className="block truncate rounded border-l-2 border-warn bg-warn-soft px-1.5 py-0.5 text-xs text-warn"
+                      >
+                        {e.courseCode} ·{" "}
+                        {e.deferral?.status === "submitted" ? "Tentative exam" : "Exam"} · time TBA
+                      </DueChip>
+                    );
+                  })}
                 {d.due.map((a) => {
                   const course = courses.get(a.courseId);
                   const u = classifyUrgency(a, now, tz);
@@ -318,8 +326,9 @@ export function Timetable({
                 );
                 const color = course ? COURSE_COLOR[course.color] : null;
                 return (
-                  <div
+                  <CalendarBlock
                     key={m.id}
+                    onClick={onOpenCourse && course ? () => onOpenCourse(course.id) : undefined}
                     className={cx(
                       "absolute inset-x-1 overflow-hidden rounded-md border-l-[3px] px-1.5 py-1 text-[0.68rem] leading-tight",
                       color ? `${color.soft} ${color.text}` : "bg-surface-2 text-fg-muted",
@@ -332,51 +341,53 @@ export function Timetable({
                     }}
                     title={`${course?.code ?? m.courseCode ?? ""} ${m.kind} ${clockLabel(m.startTime)}–${clockLabel(m.endTime)}${m.location ? ` · ${m.location}` : ""}${m.instructor ? ` · ${m.instructor}` : ""}`}
                   >
-                    <div className="flex items-center gap-1">
+                    <span className="flex items-center gap-1">
                       <span className="truncate font-mono font-bold">
                         {course?.code ?? m.courseCode}
                       </span>
                       <span className="flex-none rounded bg-black/10 px-1 font-mono text-[0.56rem] font-semibold dark:bg-white/10">
                         {MEETING_KIND_SHORT[m.kind]}
                       </span>
-                    </div>
+                    </span>
                     {height > 34 && m.location && (
-                      <div className="mt-0.5 truncate text-fg">{m.location}</div>
+                      <span className="mt-0.5 block truncate text-fg">{m.location}</span>
                     )}
                     {height > 52 && m.instructor && (
-                      <div className="truncate text-fg-muted">{m.instructor}</div>
+                      <span className="block truncate text-fg-muted">{m.instructor}</span>
                     )}
-                  </div>
+                  </CalendarBlock>
                 );
               })}
               {timedExams.map((e) => {
+                const course = examCourse(semester, e);
                 const top = ((clockToMinutes(e.startTime) - firstHour * 60) / 60) * HOUR_PX;
                 const height = Math.max(
                   26,
                   ((clockToMinutes(e.endTime) - clockToMinutes(e.startTime)) / 60) * HOUR_PX - 2,
                 );
                 return (
-                  <div
+                  <CalendarBlock
                     key={e.id}
+                    onClick={onOpenCourse && course ? () => onOpenCourse(course.id) : undefined}
                     className="absolute inset-x-1 z-[5] overflow-hidden rounded-md border border-warn/50 bg-warn-soft px-1.5 py-1 text-[0.68rem] leading-tight text-warn [background-image:repeating-linear-gradient(135deg,transparent_0_6px,color-mix(in_srgb,var(--warn)_10%,transparent)_6px_12px)]"
                     style={{ top: top + 1, height, ...columnStyle(slots.get(e.id)) }}
                     title={`${e.courseCode} ${e.examType} exam ${clockLabel(e.startTime)}–${clockLabel(e.endTime)}${e.location ? ` · ${e.location}` : ""}${e.rows ? ` · Rows ${e.rows}` : ""}`}
                   >
-                    <div className="flex items-center gap-1">
+                    <span className="flex items-center gap-1">
                       <span className="truncate font-mono font-bold">{e.courseCode}</span>
                       <span className="flex-none rounded bg-warn px-1 text-[0.56rem] font-bold text-bg">
                         {e.deferral?.status === "submitted" ? "TENTATIVE" : "EXAM"}
                       </span>
-                    </div>
+                    </span>
                     {height > 34 && (
-                      <div className="mt-0.5 truncate text-fg">
+                      <span className="mt-0.5 block truncate text-fg">
                         {e.delivery === "online" ? "Online" : (e.location ?? "Room TBA")}
-                      </div>
+                      </span>
                     )}
                     {height > 52 && e.rows && (
-                      <div className="truncate text-fg-muted">Rows {e.rows}</div>
+                      <span className="block truncate text-fg-muted">Rows {e.rows}</span>
                     )}
-                  </div>
+                  </CalendarBlock>
                 );
               })}
               {d.date === today &&
@@ -413,9 +424,11 @@ export function MonthGrid({
   today,
   courses,
   onPickWeek,
+  onOpenCourse,
 }: Omit<GridProps, "now" | "tz"> & {
   readonly first: IsoDate;
   readonly onPickWeek: (date: IsoDate) => void;
+  readonly onOpenCourse?: (courseId: CourseId) => void;
 }) {
   const weeks = useMemo(() => monthWeeks(first), [first]);
   const plan = useMemo(
@@ -480,29 +493,54 @@ export function MonthGrid({
                   {Number(date.slice(8, 10))}
                 </button>
                 <ul className="space-y-0.5">
-                  {items.slice(0, MONTH_CELL_ITEMS).map((it) => (
-                    <li
-                      key={it.key}
-                      title={[it.code, it.label].filter(Boolean).join(" ")}
-                      className={cx(
-                        "flex items-center truncate rounded px-1 py-px text-[0.6875rem] leading-snug",
-                        it.exam
-                          ? "bg-warn-soft font-semibold text-warn"
-                          : it.course
-                            ? COURSE_COLOR[it.course.color].chip
-                            : "bg-surface-2 text-fg-muted",
-                        it.done && "line-through opacity-50",
-                      )}
-                    >
+                  {items.slice(0, MONTH_CELL_ITEMS).map((it) => {
+                    const chipTitle = [it.code, it.label].filter(Boolean).join(" ");
+                    const chipClass = cx(
+                      "flex items-center truncate rounded px-1 py-px text-[0.6875rem] leading-snug",
+                      it.exam
+                        ? "bg-warn-soft font-semibold text-warn"
+                        : it.course
+                          ? COURSE_COLOR[it.course.color].chip
+                          : "bg-surface-2 text-fg-muted",
+                      it.done && "line-through opacity-50",
+                    );
+                    const content = (
                       <span className="truncate">
                         {it.code && <span className="font-mono font-semibold">{it.code} </span>}
                         {it.label}
                       </span>
-                    </li>
-                  ))}
+                    );
+                    return (
+                      <li key={it.key}>
+                        {onOpenCourse && it.course ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenCourse(it.course!.id)}
+                            title={chipTitle}
+                            className={cx(
+                              chipClass,
+                              "w-full cursor-pointer text-left transition-[filter] hover:brightness-95 dark:hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                            )}
+                          >
+                            {content}
+                          </button>
+                        ) : (
+                          <span title={chipTitle} className={chipClass}>
+                            {content}
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
                   {items.length > MONTH_CELL_ITEMS && (
-                    <li className="px-1 text-[0.6875rem] text-fg-subtle">
-                      +{items.length - MONTH_CELL_ITEMS} more
+                    <li>
+                      <button
+                        type="button"
+                        onClick={() => onPickWeek(date)}
+                        className="cursor-pointer px-1 text-[0.6875rem] text-fg-subtle hover:text-brand-ink hover:underline"
+                      >
+                        +{items.length - MONTH_CELL_ITEMS} more
+                      </button>
                     </li>
                   )}
                 </ul>
@@ -512,6 +550,42 @@ export function MonthGrid({
         </div>
       ))}
     </div>
+  );
+}
+
+function CalendarBlock({
+  onClick,
+  title,
+  className,
+  style,
+  children,
+}: {
+  readonly onClick: (() => void) | undefined;
+  readonly title: string;
+  readonly className: string;
+  readonly style: CSSProperties;
+  readonly children: ReactNode;
+}) {
+  if (!onClick) {
+    return (
+      <div title={title} className={className} style={style}>
+        {children}
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title}
+      style={style}
+      className={cx(
+        className,
+        "flex flex-col items-stretch justify-start cursor-pointer text-left transition-[filter] hover:brightness-95 dark:hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+      )}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -537,7 +611,10 @@ function DueChip({
       type="button"
       onClick={onClick}
       title={title}
-      className={cx(className, "w-full cursor-pointer text-left")}
+      className={cx(
+        className,
+        "w-full cursor-pointer text-left transition-[filter] hover:brightness-95 dark:hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+      )}
     >
       {children}
     </button>

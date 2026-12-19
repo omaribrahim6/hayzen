@@ -84,20 +84,36 @@ function Agenda({
             {agendaEntries(day, tz).map((entry) => {
               if (entry.kind === "exam") {
                 const e = entry.exam;
+                const course = examCourse(semester, e);
+                const label = (
+                  <>
+                    {e.examType}
+                    {e.deferral?.status === "submitted" && " (tentative)"} exam{" "}
+                    <span className="text-fg-subtle">
+                      · {e.delivery === "online" ? "Online" : (e.location ?? "Room TBA")}
+                      {e.rows ? ` · Rows ${e.rows}` : ""}
+                    </span>
+                  </>
+                );
                 return (
                   <li key={e.id} className="flex items-center gap-3 bg-warn-soft/60 px-3.5 py-2">
                     <span className="nums w-[4.4rem] flex-none text-[0.75rem] font-semibold text-warn">
                       {e.deferral?.timeTba ? "TBA" : clockLabel(e.startTime)}
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium">
-                      {e.examType}
-                      {e.deferral?.status === "submitted" && " (tentative)"} exam{" "}
-                      <span className="text-fg-subtle">
-                        · {e.delivery === "online" ? "Online" : (e.location ?? "Room TBA")}
-                        {e.rows ? ` · Rows ${e.rows}` : ""}
+                    {course ? (
+                      <Link
+                        to="/courses/$courseId"
+                        params={{ courseId: course.id }}
+                        className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium hover:text-brand-ink"
+                      >
+                        {label}
+                      </Link>
+                    ) : (
+                      <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium">
+                        {label}
                       </span>
-                    </span>
-                    <CourseTag course={examCourse(semester, e)} code={e.courseCode} />
+                    )}
+                    <CourseTag course={course} code={e.courseCode} />
                   </li>
                 );
               }
@@ -137,16 +153,30 @@ function Agenda({
                 );
               }
               const m = entry.meeting;
+              const course = courses.get(m.courseId);
+              const meetingLabel = (
+                <>
+                  <span className="font-mono text-[0.68rem]">{MEETING_KIND_SHORT[m.kind]}</span>
+                  {m.location && <span className="text-fg-subtle"> · {m.location}</span>}
+                </>
+              );
               return (
                 <li key={m.id} className="flex items-center gap-3 px-3.5 py-2 text-[0.8125rem]">
                   <span className="nums w-[4.4rem] flex-none text-[0.75rem] text-fg-subtle">
                     {clockLabel(m.startTime)}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-fg-muted">
-                    <span className="font-mono text-[0.68rem]">{MEETING_KIND_SHORT[m.kind]}</span>
-                    {m.location && <span className="text-fg-subtle"> · {m.location}</span>}
-                  </span>
-                  <CourseTag course={courses.get(m.courseId)} code={m.courseCode} />
+                  {course ? (
+                    <Link
+                      to="/courses/$courseId"
+                      params={{ courseId: course.id }}
+                      className="min-w-0 flex-1 truncate text-fg-muted hover:text-brand-ink"
+                    >
+                      {meetingLabel}
+                    </Link>
+                  ) : (
+                    <span className="min-w-0 flex-1 truncate text-fg-muted">{meetingLabel}</span>
+                  )}
+                  <CourseTag course={course} code={m.courseCode} />
                 </li>
               );
             })}
@@ -478,6 +508,9 @@ export default function CalendarPage() {
             today={today}
             courses={courses}
             onPickWeek={pickWeek}
+            onOpenCourse={(courseId) =>
+              void navigate({ to: "/courses/$courseId", params: { courseId } })
+            }
           />
         ) : (
           <Agenda start={start} today={today} courses={courses} />
