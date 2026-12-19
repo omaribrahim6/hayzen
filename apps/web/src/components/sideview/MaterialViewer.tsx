@@ -41,7 +41,7 @@ import {
 import { QuoteCandidateReview } from "~/components/annotations/QuoteCandidateReview";
 import { pageStrokeWidth, projectPageRect } from "~/lib/page-annotation-geometry";
 import { useAttachToAi } from "~/components/chat/ComposerContextChips";
-import { CourseTag } from "~/components/bits";
+import { CourseTag, MOD_KEY } from "~/components/bits";
 import { Button } from "~/components/ui/button";
 import { cx, relativeTime } from "~/lib/format";
 import {
@@ -105,6 +105,85 @@ function toneOf(a: Pick<MaterialAnnotation, "color" | "layer">) {
 }
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
+
+export interface NoteDraft {
+  readonly text: string;
+  readonly tag: AnnotationTag;
+  readonly quote?: string;
+  readonly pageId?: NotebookPageId | undefined;
+}
+
+export function NoteComposer({
+  note,
+  page,
+  busy,
+  onChange,
+  onCancel,
+  onSubmit,
+}: {
+  readonly note: NoteDraft;
+  readonly page: number;
+  readonly busy: boolean;
+  readonly onChange: (next: NoteDraft) => void;
+  readonly onCancel: () => void;
+  readonly onSubmit: () => void;
+}) {
+  return (
+    <form
+      className="mx-2.5 mb-2 flex-none rounded-lg border border-border bg-card p-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!note.text.trim() && !note.quote) return;
+        onSubmit();
+      }}
+    >
+      {note.quote && (
+        <p className="mb-1.5 line-clamp-2 text-xs italic text-muted-foreground">“{note.quote}”</p>
+      )}
+      <textarea
+        autoFocus
+        rows={2}
+        value={note.text}
+        maxLength={8000}
+        onChange={(e) => onChange({ ...note, text: e.target.value })}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") onCancel();
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit();
+        }}
+        placeholder={`Margin note on page ${page}…`}
+        className="block w-full resize-none bg-transparent text-xs leading-relaxed outline-none placeholder:text-muted-foreground"
+      />
+      <div className="mt-1.5 flex flex-wrap items-center gap-1" data-note-tags>
+        {(["key", "confused", "exam", "formula", "note"] as const).map((tag) => (
+          <button
+            key={tag}
+            type="button"
+            aria-pressed={note.tag === tag}
+            onClick={() => onChange({ ...note, tag })}
+            className={cx(
+              "flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[0.68rem] transition-colors",
+              note.tag === tag
+                ? "bg-accent text-foreground"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <span className={cx("size-1.5 rounded-full", ANNOTATION_TONE[TAG_COLOR[tag]].dot)} />
+            {TAG_LABEL[tag]}
+          </button>
+        ))}
+      </div>
+      <div className="mt-2 flex items-center justify-end gap-1" data-note-actions>
+        <span className="mr-auto text-[0.68rem] text-muted-foreground/70">{MOD_KEY}+Enter</span>
+        <Button type="button" size="xs" variant="ghost-muted" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" size="xs" disabled={busy || (!note.text.trim() && !note.quote)}>
+          Save
+        </Button>
+      </div>
+    </form>
+  );
+}
 
 const isBareInk = (a: MaterialAnnotation) =>
   a.kind === "ink" && !a.quote && !a.comment && !a.ocrText;
@@ -652,12 +731,7 @@ export function MaterialViewer({
   const [scope, setScope] = useState<"page" | "all">("page");
   const [tagFilter, setTagFilter] = useState<AnnotationTag | null>(null);
   const [selection, setSelection] = useState<SelectionDraft | null>(null);
-  const [note, setNote] = useState<{
-    readonly text: string;
-    readonly tag: AnnotationTag;
-    readonly quote?: string;
-    readonly pageId?: NotebookPageId | undefined;
-  } | null>(null);
+  const [note, setNote] = useState<NoteDraft | null>(null);
   const [busy, setBusy] = useState(false);
   const [card, setCard] = useState<CardDraft | null>(null);
   const [cardSaved, setCardSaved] = useState(false);
@@ -1490,11 +1564,13 @@ export function MaterialViewer({
             </div>
 
             {note && (
-              <form
-                className="mx-2.5 mb-2 flex-none rounded-lg border border-border bg-card p-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!note.text.trim() && !note.quote) return;
+              <NoteComposer
+                note={note}
+                page={page}
+                busy={busy}
+                onChange={setNote}
+                onCancel={() => setNote(null)}
+                onSubmit={() => {
                   void save({
                     kind: note.quote ? "highlight" : "note",
                     tag: note.tag,
@@ -1503,64 +1579,7 @@ export function MaterialViewer({
                     ...(note.text.trim() ? { comment: note.text.trim() } : {}),
                   });
                 }}
-              >
-                {note.quote && (
-                  <p className="mb-1.5 line-clamp-2 text-xs italic text-muted-foreground">
-                    “{note.quote}”
-                  </p>
-                )}
-                <textarea
-                  autoFocus
-                  rows={2}
-                  value={note.text}
-                  maxLength={8000}
-                  onChange={(e) => setNote({ ...note, text: e.target.value })}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") setNote(null);
-                    if (e.key === "Enter" && (e.metaKey || e.ctrlKey))
-                      e.currentTarget.form?.requestSubmit();
-                  }}
-                  placeholder={`Margin note on page ${page}…`}
-                  className="block w-full resize-none bg-transparent text-xs leading-relaxed outline-none placeholder:text-muted-foreground"
-                />
-                <div className="mt-1.5 flex items-center gap-1">
-                  {(["key", "confused", "exam", "formula", "note"] as const).map((tag) => (
-                    <button
-                      key={tag}
-                      type="button"
-                      aria-pressed={note.tag === tag}
-                      onClick={() => setNote({ ...note, tag })}
-                      className={cx(
-                        "flex h-5 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[0.68rem] transition-colors",
-                        note.tag === tag
-                          ? "bg-accent text-foreground"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      <span
-                        className={cx("size-1.5 rounded-full", ANNOTATION_TONE[TAG_COLOR[tag]].dot)}
-                      />
-                      {TAG_LABEL[tag]}
-                    </button>
-                  ))}
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="ghost-muted"
-                    className="ml-auto"
-                    onClick={() => setNote(null)}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    type="submit"
-                    size="xs"
-                    disabled={busy || (!note.text.trim() && !note.quote)}
-                  >
-                    Save
-                  </Button>
-                </div>
-              </form>
+              />
             )}
 
             {card && (
