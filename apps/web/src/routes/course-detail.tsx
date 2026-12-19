@@ -46,7 +46,7 @@ import {
   Undo2,
   User,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { isManualAssessment } from "~/components/AddDialogs";
 import { EmptyNote, InlineError, PageHeader, Section, SourceChip } from "~/components/bits";
 import { useAttachToAi } from "~/components/chat/ComposerContextChips";
@@ -89,6 +89,20 @@ import { courseContextItem, MAX_CONTEXT_ITEMS, setDragContext } from "~/lib/stud
 import { toast } from "~/lib/toast";
 import { useHayzen, useNow, useSemester, useStudy, useUi } from "~/state/store";
 
+/** Validate an inline percentage cell draft against 0..max (blank clears the value). */
+export function validateNumberCell(
+  draft: string,
+  max: number,
+):
+  | { readonly ok: true; readonly value: number | null }
+  | { readonly ok: false; readonly message: string } {
+  const parsed = parseScoreInput(draft);
+  if (parsed === "invalid" || (parsed !== null && parsed > max)) {
+    return { ok: false, message: `Enter 0–${max}%` };
+  }
+  return { ok: true, value: parsed };
+}
+
 // ── Inline numeric cell: commit on Enter/blur, Escape reverts ────────────────
 function NumberCell(props: {
   readonly value: number | null;
@@ -98,25 +112,26 @@ function NumberCell(props: {
   readonly disabled?: boolean;
   readonly placeholder?: string;
 }) {
+  const errorId = useId();
   const [draft, setDraft] = useState(props.value === null ? "" : String(props.value));
-  const [invalid, setInvalid] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     setDraft(props.value === null ? "" : String(props.value));
-    setInvalid(false);
+    setError(null);
   }, [props.value]);
 
   const commit = async () => {
-    const parsed = parseScoreInput(draft);
-    if (parsed === "invalid" || (parsed !== null && parsed > props.max)) {
-      setInvalid(true);
+    const check = validateNumberCell(draft, props.max);
+    if (!check.ok) {
+      setError(check.message);
       return;
     }
-    setInvalid(false);
-    if (parsed === props.value) return;
+    setError(null);
+    if (check.value === props.value) return;
     setSaving(true);
     try {
-      await props.onCommit(parsed);
+      await props.onCommit(check.value);
     } catch {
       setDraft(props.value === null ? "" : String(props.value));
     } finally {
@@ -132,25 +147,36 @@ function NumberCell(props: {
     );
   }
   return (
-    <span className="relative inline-flex items-center">
-      <input
-        className={cx("cell-input pr-4", saving && "opacity-60")}
-        inputMode="decimal"
-        aria-label={props.label}
-        aria-invalid={invalid}
-        value={draft}
-        placeholder={props.placeholder ?? "—"}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => void commit()}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-          if (e.key === "Escape") {
-            setDraft(props.value === null ? "" : String(props.value));
-            setInvalid(false);
-          }
-        }}
-      />
-      <span className="pointer-events-none absolute right-1.5 text-xs text-fg-subtle">%</span>
+    <span className="inline-flex flex-col items-end">
+      <span className="relative inline-flex items-center">
+        <input
+          className={cx("cell-input pr-4", saving && "opacity-60")}
+          inputMode="decimal"
+          aria-label={props.label}
+          aria-invalid={error !== null}
+          aria-describedby={error ? errorId : undefined}
+          value={draft}
+          placeholder={props.placeholder ?? "—"}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            if (error) setError(null);
+          }}
+          onBlur={() => void commit()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            if (e.key === "Escape") {
+              setDraft(props.value === null ? "" : String(props.value));
+              setError(null);
+            }
+          }}
+        />
+        <span className="pointer-events-none absolute right-1.5 text-xs text-fg-subtle">%</span>
+      </span>
+      {error && (
+        <span id={errorId} role="alert" className="mt-0.5 text-[0.68rem] leading-tight text-bad">
+          {error}
+        </span>
+      )}
     </span>
   );
 }

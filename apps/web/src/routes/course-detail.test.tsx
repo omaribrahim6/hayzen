@@ -1,7 +1,7 @@
 import { evaluateCourseGrades } from "@hayzen/core";
 import { describe, expect, it } from "vitest";
 import { OfflinePreviewTransport } from "~/rpc/offline";
-import { assessmentRestoreInput } from "./course-detail";
+import { assessmentRestoreInput, validateNumberCell } from "./course-detail";
 
 describe("course-detail assessment undo restore", () => {
   it("preserves grading category and keeps course weights at 100% after delete + undo", async () => {
@@ -29,5 +29,19 @@ describe("course-detail assessment undo restore", () => {
     const grades = evaluateCourseGrades(comp, compItems);
     expect(grades.summary.totalWeight).toBe(100);
     expect(grades.notes.some((n) => n.includes("Grading weights total"))).toBe(false);
+  });
+});
+
+describe("course-detail inline number cell validation", () => {
+  it("rejects non-numeric and out-of-range inputs with explicit range messages while allowing bonus scores up to 150%", () => {
+    expect(validateNumberCell("abc", 150)).toEqual({ ok: false, message: "Enter 0–150%" });
+    expect(validateNumberCell("-1", 150)).toEqual({ ok: false, message: "Enter 0–150%" });
+    expect(validateNumberCell("151", 150)).toEqual({ ok: false, message: "Enter 0–150%" });
+    expect(validateNumberCell("105", 100)).toEqual({ ok: false, message: "Enter 0–100%" });
+
+    expect(validateNumberCell("", 150)).toEqual({ ok: true, value: null });
+    expect(validateNumberCell("88.5%", 150)).toEqual({ ok: true, value: 88.5 });
+    expect(validateNumberCell("110", 150)).toEqual({ ok: true, value: 110 });
+    expect(validateNumberCell("100", 100)).toEqual({ ok: true, value: 100 });
   });
 });
