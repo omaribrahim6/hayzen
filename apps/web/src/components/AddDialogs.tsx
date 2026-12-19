@@ -76,15 +76,12 @@ export function describeCategoryShare(category: GradeCategory, totalActiveItems:
   if (category.itemWeighting === "weighted") {
     return `Weighted inside ${category.name} (${pct(category.weight)} of course).`;
   }
-  const kept = Math.max(1, totalActiveItems - category.dropLowest);
+  const dropCount = Math.min(category.dropLowest, Math.max(0, totalActiveItems - 1));
+  const kept = Math.max(1, totalActiveItems - dropCount);
   const each = category.weight / kept;
   const dropNote =
-    category.dropLowest === 1
-      ? ", lowest dropped"
-      : category.dropLowest > 1
-        ? `, lowest ${category.dropLowest} dropped`
-        : "";
-  if (kept === 1 && category.dropLowest === 0) {
+    dropCount === 1 ? ", lowest dropped" : dropCount > 1 ? `, lowest ${dropCount} dropped` : "";
+  if (kept === 1 && dropCount === 0) {
     return `Counts ${pct(each)} (${category.name} is ${pct(category.weight)} of course).`;
   }
   return `Counts ${pct(each)} (${pct(category.weight)} split equally across ${kept} counted ${kept === 1 ? "item" : "items"}${dropNote}).`;

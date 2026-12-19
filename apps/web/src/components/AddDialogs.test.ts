@@ -39,6 +39,10 @@ describe("describeCategoryShare", () => {
     expect(describeCategoryShare(quizCat, 6)).toBe(
       "Counts 2.5% (10% split equally across 4 counted items, lowest 2 dropped).",
     );
+    expect(describeCategoryShare(quizCat, 1)).toBe("Counts 10% (Quizzes is 10% of course).");
+    expect(describeCategoryShare(quizCat, 2)).toBe(
+      "Counts 10% (10% split equally across 1 counted item, lowest dropped).",
+    );
   });
 
   it("explains weighted-item categories without inventing a flat weight", () => {
