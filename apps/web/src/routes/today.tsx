@@ -262,6 +262,7 @@ function DeadlineRow({ item }: { readonly item: RankedAssessment }) {
         <Link
           to="/courses/$courseId"
           params={{ courseId: a.courseId }}
+          title={a.title}
           className="block truncate text-[0.8125rem] font-medium hover:text-brand-ink"
         >
           {a.title}
@@ -459,24 +460,32 @@ function ComingUpMargin({ after }: { readonly after: string }) {
             <span className="nums w-12 flex-none pt-px text-[0.75rem] text-fg-muted">
               {formatDay(it.date, { month: "short", day: "numeric" })}
             </span>
-            <div className="min-w-0 text-[0.8125rem]">
-              <div className="flex min-w-0 items-center gap-1.5">
+            <div className="min-w-0 flex-1 text-[0.8125rem]">
+              {it.courseId ? (
+                <Link
+                  to="/courses/$courseId"
+                  params={{ courseId: it.courseId }}
+                  title={it.title}
+                  className="line-clamp-2 break-words font-medium leading-snug hover:text-brand-ink"
+                >
+                  {it.title}
+                </Link>
+              ) : (
+                <span
+                  title={it.title}
+                  className="line-clamp-2 break-words font-medium leading-snug"
+                >
+                  {it.title}
+                </span>
+              )}
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                 <CourseTag course={it.course} code={it.code} className="flex-none" />
-                {it.courseId ? (
-                  <Link
-                    to="/courses/$courseId"
-                    params={{ courseId: it.courseId }}
-                    className="truncate font-medium hover:text-brand-ink"
-                  >
-                    {it.title}
-                  </Link>
-                ) : (
-                  <span className="truncate font-medium">{it.title}</span>
+                {it.detail && (
+                  <span className="nums text-[0.75rem] text-fg-muted" title={it.detail}>
+                    {it.detail}
+                  </span>
                 )}
               </div>
-              {it.detail && (
-                <p className="nums mt-0.5 truncate text-[0.75rem] text-fg-muted">{it.detail}</p>
-              )}
             </div>
           </li>
         ))}
@@ -523,7 +532,9 @@ function YourTasks() {
               }
             />
             <span className="min-w-0 flex-1">
-              <span className="block truncate">{t.title}</span>
+              <span title={t.title} className="line-clamp-2 break-words leading-snug">
+                {t.title}
+              </span>
               {t.due && (
                 <span className="nums text-[0.75rem] text-fg-muted">
                   {dueLabel(t.due, now, t.due.tz)}
@@ -960,7 +971,7 @@ export default function TodayPage() {
   }
 
   return (
-    <div className="enter grid gap-x-12 xl:grid-cols-[minmax(0,1fr)_300px]">
+    <div className="enter grid gap-x-10 xl:grid-cols-[minmax(0,1fr)_340px]">
       <div className="min-w-0">
         <Lead
           lead={lead}
