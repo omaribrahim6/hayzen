@@ -1,7 +1,8 @@
-import { evaluateCourseGrades } from "@hayzen/core";
+import { createDemoSemester, evaluateCourseGrades } from "@hayzen/core";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { OfflinePreviewTransport } from "~/rpc/offline";
-import { assessmentRestoreInput, validateNumberCell } from "./course-detail";
+import { assessmentRestoreInput, LmsUpdates, validateNumberCell } from "./course-detail";
 
 describe("course-detail assessment undo restore", () => {
   it("preserves grading category and keeps course weights at 100% after delete + undo", async () => {
@@ -43,5 +44,27 @@ describe("course-detail inline number cell validation", () => {
     expect(validateNumberCell("88.5%", 150)).toEqual({ ok: true, value: 88.5 });
     expect(validateNumberCell("110", 150)).toEqual({ ok: true, value: 110 });
     expect(validateNumberCell("100", 100)).toEqual({ ok: true, value: 100 });
+  });
+});
+
+describe("course-detail demo LMS updates guard", () => {
+  it("renders demo LMS counters as non-clickable spans instead of external Brightspace buttons", () => {
+    const demo = createDemoSemester(new Date("2026-10-14T14:00:00-04:00"));
+    const comp = demo.courses.find((c) => c.code === "COMP 3005")!;
+    const stat = demo.courses.find((c) => c.code === "STAT 2507")!;
+
+    const demoCompHtml = renderToStaticMarkup(<LmsUpdates course={comp} demo />);
+    expect(demoCompHtml).toContain("1 new feedback");
+    expect(demoCompHtml).toContain("3 unread posts");
+    expect(demoCompHtml).toContain("Sample data");
+    expect(demoCompHtml).not.toContain("<button");
+
+    const demoStatHtml = renderToStaticMarkup(<LmsUpdates course={stat} demo />);
+    expect(demoStatHtml).toContain("1 unattempted quiz");
+    expect(demoStatHtml).not.toContain("<button");
+
+    const liveCompHtml = renderToStaticMarkup(<LmsUpdates course={comp} demo={false} />);
+    expect(liveCompHtml).toContain("<button");
+    expect(liveCompHtml).toContain("Open assignment feedback on Brightspace");
   });
 });

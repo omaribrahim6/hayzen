@@ -237,7 +237,13 @@ export function assessmentRestoreInput(a: Assessment) {
 }
 
 // ── Row actions: everything a student does to one assessment ──────────────────
-function AssessmentActions({ a }: { readonly a: Assessment }) {
+function AssessmentActions({
+  a,
+  demo = false,
+}: {
+  readonly a: Assessment;
+  readonly demo?: boolean;
+}) {
   const { mutate } = useHayzen();
   const { setAddDialog } = useUi();
   const setState = async (state: AssessmentState, message: string) => {
@@ -298,7 +304,7 @@ function AssessmentActions({ a }: { readonly a: Assessment }) {
         <MenuItem onClick={() => setAddDialog({ kind: "assessment", assessmentId: a.id })}>
           <Pencil /> Edit…
         </MenuItem>
-        {a.url && (
+        {!demo && a.url && (
           <MenuItem onClick={() => openExternal(a.url)}>
             <ExternalLink /> Open on Brightspace
           </MenuItem>
@@ -338,12 +344,19 @@ function AssessmentActions({ a }: { readonly a: Assessment }) {
 }
 
 /** Unread Brightspace feedback, discussion posts, and unattempted quizzes, each opening the right Brightspace page. */
-function LmsUpdates({ course }: { readonly course: Course }) {
+export function LmsUpdates({
+  course,
+  demo = false,
+}: {
+  readonly course: Course;
+  readonly demo?: boolean;
+}) {
   const u = course.lmsUpdates;
   const unattemptedQuizzes = u?.unattemptedQuizzes ?? 0;
   if (!u || (u.unreadFeedback === 0 && u.unreadDiscussions === 0 && unattemptedQuizzes === 0))
     return null;
   const origin = getUniversity(course.universityId).brightspaceOrigin ?? "";
+  const canOpen = !demo && Boolean(origin);
   const org = course.brightspaceOrgId ? encodeURIComponent(course.brightspaceOrgId) : null;
   const feedbackUrl = org
     ? `${origin}/d2l/lms/dropbox/user/folders_list.d2l?ou=${org}`
@@ -353,44 +366,65 @@ function LmsUpdates({ course }: { readonly course: Course }) {
     ? brightspaceQuizzesListUrl(origin, course.brightspaceOrgId)
     : `${origin}/d2l/home`;
   const link = "inline-flex cursor-pointer items-center gap-1 text-brand-ink hover:underline";
+  const staticChip = "inline-flex items-center gap-1 text-fg-muted";
+  const sampleTitle = "Sample data. Connect your university to open Brightspace.";
+  const item = (key: string, url: string, title: string, content: ReactNode) =>
+    canOpen ? (
+      <button
+        key={key}
+        type="button"
+        className={link}
+        onClick={() => openExternal(url)}
+        title={title}
+      >
+        {content}
+      </button>
+    ) : (
+      <span key={key} className={staticChip} title={demo ? sampleTitle : undefined}>
+        {content}
+      </span>
+    );
   return (
     <>
-      {u.unreadFeedback > 0 && (
-        <button
-          type="button"
-          className={link}
-          onClick={() => openExternal(feedbackUrl)}
-          title="Open assignment feedback on Brightspace"
-        >
-          <MessageSquareText size={13} /> {u.unreadFeedback} new feedback
-        </button>
-      )}
-      {u.unreadDiscussions > 0 && (
-        <button
-          type="button"
-          className={link}
-          onClick={() => openExternal(discussionsUrl)}
-          title="Open discussions on Brightspace"
-        >
-          {u.unreadDiscussions} unread {u.unreadDiscussions === 1 ? "post" : "posts"}
-        </button>
-      )}
-      {unattemptedQuizzes > 0 && (
-        <button
-          type="button"
-          className={link}
-          onClick={() => openExternal(quizzesUrl)}
-          title="Open quizzes on Brightspace"
-        >
-          {unattemptedQuizzes} unattempted {unattemptedQuizzes === 1 ? "quiz" : "quizzes"}
-        </button>
-      )}
+      {u.unreadFeedback > 0 &&
+        item(
+          "feedback",
+          feedbackUrl,
+          "Open assignment feedback on Brightspace",
+          <>
+            <MessageSquareText size={13} /> {u.unreadFeedback} new feedback
+          </>,
+        )}
+      {u.unreadDiscussions > 0 &&
+        item(
+          "discussions",
+          discussionsUrl,
+          "Open discussions on Brightspace",
+          <>
+            {u.unreadDiscussions} unread {u.unreadDiscussions === 1 ? "post" : "posts"}
+          </>,
+        )}
+      {unattemptedQuizzes > 0 &&
+        item(
+          "quizzes",
+          quizzesUrl,
+          "Open quizzes on Brightspace",
+          <>
+            {unattemptedQuizzes} unattempted {unattemptedQuizzes === 1 ? "quiz" : "quizzes"}
+          </>,
+        )}
     </>
   );
 }
 
 /** The course's Brightspace home page, when the sync knows its org unit. */
-function LmsHomeLink({ course }: { readonly course: Course }) {
+function LmsHomeLink({
+  course,
+  demo = false,
+}: {
+  readonly course: Course;
+  readonly demo?: boolean;
+}) {
   const uni = getUniversity(course.universityId);
   const { brightspaceOrigin } = uni;
   const url =
@@ -398,7 +432,7 @@ function LmsHomeLink({ course }: { readonly course: Course }) {
     (course.brightspaceOrgId && brightspaceOrigin
       ? `${brightspaceOrigin}/d2l/home/${encodeURIComponent(course.brightspaceOrgId)}`
       : null);
-  if (!url) return null;
+  if (demo || !url) return null;
   const label = lmsName(uni);
   return (
     <button
@@ -501,6 +535,7 @@ function AssessmentTable(props: {
   readonly effectiveWeights: Readonly<Record<string, number>>;
   readonly droppedIds: ReadonlySet<string>;
   readonly categoryMode: boolean;
+  readonly demo: boolean;
   readonly onError: (message: string) => void;
   /** Lets the student fold a long secondary list away behind its header. */
   readonly collapsible?: boolean;
@@ -580,7 +615,7 @@ function AssessmentTable(props: {
               >
                 <td className="min-w-0 py-2 pl-4 pr-2">
                   <div className="flex min-w-0 items-center gap-2">
-                    <AssessmentActions a={a} />
+                    <AssessmentActions a={a} demo={props.demo} />
                     <button
                       type="button"
                       onClick={() => setAddDialog({ kind: "assessment", assessmentId: a.id })}
@@ -1087,8 +1122,10 @@ const SOURCE_PREVIEW = 4;
 /** Recent course announcements from Brightspace, clicking opens the full text in the Evidence drawer. */
 function AnnouncementsSection({
   announcements,
+  demo = false,
 }: {
   readonly announcements: ReadonlyArray<Announcement>;
+  readonly demo?: boolean;
 }) {
   const now = useNow();
   const { openEvidence } = useUi();
@@ -1096,7 +1133,7 @@ function AnnouncementsSection({
   if (announcements.length === 0) return null;
   const shown = showAll ? announcements : announcements.slice(0, 3);
   const boardItem = announcements.find((a) => a.url);
-  const boardUrl = boardItem?.url;
+  const boardUrl = demo ? undefined : boardItem?.url;
 
   return (
     <Section
@@ -1413,11 +1450,13 @@ function CourseDetail({ courseId }: { readonly courseId: string }) {
     .filter((e) => examCourse(semester, e)?.id === course.id)
     .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
 
+  const isDemo = semester.origin === "demo";
   const tableProps = {
     course,
     effectiveWeights: grades.effectiveWeights,
     droppedIds,
     categoryMode: grades.categoryMode,
+    demo: isDemo,
     onError: setError,
   };
 
@@ -1438,8 +1477,8 @@ function CourseDetail({ courseId }: { readonly courseId: string }) {
             </span>
             {course.instructor && <span>{course.instructor}</span>}
             {course.email && <InstructorEmail email={course.email} />}
-            <LmsHomeLink course={course} />
-            <LmsUpdates course={course} />
+            <LmsHomeLink course={course} demo={isDemo} />
+            <LmsUpdates course={course} demo={isDemo} />
           </span>
         }
         actions={
@@ -1547,7 +1586,9 @@ function CourseDetail({ courseId }: { readonly courseId: string }) {
         <div className="space-y-6">
           <MaterialsSection course={course} />
           {items.length > 0 && <Simulator course={course} items={items} />}
-          {announcements.length > 0 && <AnnouncementsSection announcements={announcements} />}
+          {announcements.length > 0 && (
+            <AnnouncementsSection announcements={announcements} demo={isDemo} />
+          )}
           {exams.length > 0 && (
             <Section title="Exams" icon={<Timer size={13} />} className="!mb-0">
               <ul className="space-y-2">
