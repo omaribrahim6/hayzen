@@ -346,7 +346,10 @@ function ItemEditor({
             <Input
               autoFocus
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                if (error) setError(null);
+              }}
               placeholder={isTask ? "Review lecture 9 notes" : "Assignment 4: Transactions"}
               maxLength={240}
             />
@@ -358,7 +361,10 @@ function ItemEditor({
                 label="Course"
                 value={courseId}
                 options={courseOptions}
-                onChange={setCourseId}
+                onChange={(v) => {
+                  setCourseId(v);
+                  if (error) setError(null);
+                }}
               />
             </Field>
           )}
@@ -375,7 +381,10 @@ function ItemEditor({
                     font="mono"
                     inputMode="decimal"
                     value={weight}
-                    onChange={(e) => setWeight(e.target.value)}
+                    onChange={(e) => {
+                      setWeight(e.target.value);
+                      if (error) setError(null);
+                    }}
                     placeholder="—"
                     aria-label="Weight"
                   />
@@ -553,7 +562,10 @@ function CourseEditor({
             <Input
               autoFocus
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(e.target.value);
+                if (error) setError(null);
+              }}
               maxLength={180}
             />
           </Field>
