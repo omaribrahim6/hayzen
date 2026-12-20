@@ -14,7 +14,7 @@ import type {
   TranscriptCourse,
   Weekday,
 } from "@hayzen/contracts";
-import { stripHtml, validateIsoDate } from "./html-text.js";
+import { elementBlocks, stripHtml, validateIsoDate } from "./html-text.js";
 
 /**
  * Pure, dependency-free parsers for Ellucian Banner Self-Service (SSB), Carleton exam schedules,
@@ -172,7 +172,7 @@ function mapScheduleKind(raw: string): ClassMeeting["kind"] {
  */
 function extractTables(html: string): string[] {
   const found: Array<{ start: number; html: string; hasNestedTable: boolean }> = [];
-  const tagRe = /<\/?table\b[^>]*>/gi;
+  const tagRe = /<\/?table\b[^<>]*>/gi;
   const stack: Array<{ start: number; hasNestedTable: boolean }> = [];
   let m: RegExpExecArray | null;
   while ((m = tagRe.exec(html)) !== null) {
@@ -190,6 +190,7 @@ function extractTables(html: string): string[] {
       if (stack.length > 0) {
         stack[stack.length - 1]!.hasNestedTable = true;
       }
+      if (stack.length >= 64) return [];
       stack.push({ start: m.index, hasNestedTable: false });
     }
   }
@@ -214,9 +215,7 @@ function isDataDisplayTable(tableHtml: string): boolean {
 }
 
 function extractTableCaption(tableHtml: string): string | null {
-  const m = tableHtml.match(/<caption\b[^>]*>([\s\S]*?)<\/caption>/i);
-  if (!m) return null;
-  const text = stripHtml(m[1]!);
+  const text = stripHtml(elementBlocks(tableHtml, "caption").next().value?.body ?? "");
   return text || null;
 }
 
@@ -350,7 +349,7 @@ function hasLogoutScriptRedirect(html: string): boolean {
 
 export function isBannerSessionExpired(html: string): boolean {
   if (/wsignout1\.0|Session timeout occurred/i.test(html)) return true;
-  if (/<title\b[^>]*>\s*User Login\s*<\/title>/i.test(html)) return true;
+  if (/<title\b[^<>]*>\s*User Login\s*<\/title>/i.test(html)) return true;
   if (hasLogoutMetaRefresh(html)) return true;
   if (hasLogoutScriptRedirect(html)) return true;
   if (
@@ -372,13 +371,13 @@ export function inspectBannerPageStructure(html: string): {
   readonly hasMeetingTimesText: boolean;
   readonly expired: boolean;
 } {
-  const titleMatch = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+  const title = elementBlocks(html, "title").next().value?.body ?? "";
   const tables = extractTables(html);
   return {
-    title: titleMatch ? stripHtml(titleMatch[1]!).slice(0, 60) : "",
+    title: stripHtml(title).slice(0, 60),
     tableCount: tables.length,
     dataTableCount: tables.filter(isDataDisplayTable).length,
-    hasTermSelect: /<select\b[^>]*name\s*=\s*["']?term_in["']?/i.test(html),
+    hasTermSelect: /<select\b[^<>]*name\s*=\s*["']?term_in["']?/i.test(html),
     hasMeetingTimesText: /Scheduled Meeting Times/i.test(html),
     expired: isBannerSessionExpired(html),
   };
@@ -388,7 +387,7 @@ export function inspectBannerPageStructure(html: string): {
 export function parseBannerTermOptions(html: string): Array<{ code: string; label: string }> {
   const out: Array<{ code: string; label: string }> = [];
   let scope = html;
-  const selectRe = /<select\b[^>]*>/gi;
+  const selectRe = /<select\b[^<>]*>/gi;
   let sm: RegExpExecArray | null;
   while ((sm = selectRe.exec(html)) !== null) {
     if (/name\s*=\s*["']?term_in\b/i.test(sm[0])) {
@@ -428,17 +427,13 @@ const PROTOTYPE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
  * and any hidden `<input type="hidden">` fields required by Banner's PL/SQL handler.
  */
 export function parseBannerTermForm(html: string): ParsedBannerTermForm | null {
-  const formRe = /<form\b([^>]*)>([\s\S]*?)<\/form>/gi;
-  let m: RegExpExecArray | null;
-  while ((m = formRe.exec(html)) !== null) {
-    const attrs = m[1]!;
-    const body = m[2]!;
-    if (!/<select\b[^>]*name\s*=\s*["']?term_in["']?/i.test(body)) continue;
+  for (const { attrs, body } of elementBlocks(html, "form")) {
+    if (!/<select\b[^<>]*name\s*=\s*["']?term_in["']?/i.test(body)) continue;
     const actionMatch = attrs.match(/\baction\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
     const rawAction = (actionMatch?.[1] ?? actionMatch?.[2] ?? actionMatch?.[3])?.trim();
     const safeAction = sanitizePortalRelativeOrHttpsUrl(rawAction);
     const hiddenFields: Record<string, string> = Object.create(null) as Record<string, string>;
-    const inputRe = /<input\b([^>]*)>/gi;
+    const inputRe = /<input\b([^<>]*)>/gi;
     let inp: RegExpExecArray | null;
     while ((inp = inputRe.exec(body)) !== null) {
       const ia = inp[1]!;

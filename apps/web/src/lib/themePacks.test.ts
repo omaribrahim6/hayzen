@@ -123,6 +123,12 @@ describe("gallery state", () => {
       ...custom,
       dark: { ...custom.dark!, canvas: "url(https://evil.example/x.png)" },
     } as ThemePack;
+    expect(
+      galleryEntries(
+        { installedThemes: [tampered, { ...custom, name: "wrong\u202ename" }], themePackId: null },
+        [],
+      ),
+    ).toEqual([]);
     expect(activeThemePack({ installedThemes: [tampered], themePackId: "my-theme" })).toBeNull();
   });
 });

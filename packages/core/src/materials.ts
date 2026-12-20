@@ -15,6 +15,7 @@ export interface ExtractedPageDraft {
   readonly textContent: string;
 }
 
+import { removeElementBlocks } from "./html-text.js";
 import { htmlToPlainText } from "./clean.js";
 
 /** Replaces each `<!-- ... -->` with a space in one linear pass. An unterminated opener stays as text. */
@@ -34,13 +35,15 @@ function stripHtmlComments(html: string): string {
 }
 
 export function segmentHtmlDocument(html: string): ExtractedPageDraft[] {
+  let visible = stripHtmlComments(html);
+  for (const tag of ["head", "script", "style", "template", "noscript"] as const)
+    visible = removeElementBlocks(visible, tag);
   const text = htmlToPlainText(
-    stripHtmlComments(html)
-      .replace(/<(head|script|style|template|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+    visible
       .replace(/\s+/g, " ")
-      .replace(/<h([1-6])\b[^>]*>/gi, (_, n) => "\n" + "#".repeat(Math.min(4, Number(n))) + " ")
-      .replace(/<li\b[^>]*>/gi, "\n- ")
-      .replace(/<\/t[hd]\s*>\s*<t[hd]\b[^>]*>/gi, " | "),
+      .replace(/<h([1-6])\b[^<>]*>/gi, (_, n) => "\n" + "#".repeat(Math.min(4, Number(n))) + " ")
+      .replace(/<li\b[^<>]*>/gi, "\n- ")
+      .replace(/<\/t[hd]\s*>\s*<t[hd]\b[^<>]*>/gi, " | "),
   )
     .replace(/&#(x[0-9a-f]+|[0-9]+);/gi, (_, digits: string) => {
       const code = Number(digits.replace(/^x/i, "0x"));

@@ -1,4 +1,4 @@
-import { Fragment, lazy, memo, Suspense, useMemo, type ReactNode } from "react";
+import { Component, Fragment, lazy, memo, Suspense, useMemo, type ReactNode } from "react";
 
 import { cx } from "~/lib/format";
 import { openExternal, safeHttpUrl } from "~/lib/external";
@@ -251,8 +251,22 @@ function BlockNode({
   }
 }
 
+class MessageBoundary extends Component<{ content: string; children: ReactNode }> {
+  override state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override render() {
+    return this.state.failed ? (
+      <div className="whitespace-pre-wrap">{this.props.content}</div>
+    ) : (
+      this.props.children
+    );
+  }
+}
+
 /** An assistant answer: safe markdown subset, never raw HTML. */
-export const ChatMarkdown = memo(function ChatMarkdown({
+const MessageBody = memo(function MessageBody({
   content,
   renderers,
   streaming = false,
@@ -278,3 +292,11 @@ export const ChatMarkdown = memo(function ChatMarkdown({
     </div>
   );
 });
+
+export function ChatMarkdown(props: React.ComponentProps<typeof MessageBody>) {
+  return (
+    <MessageBoundary content={props.content}>
+      <MessageBody {...props} />
+    </MessageBoundary>
+  );
+}

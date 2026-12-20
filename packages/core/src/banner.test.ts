@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  inspectBannerPageStructure,
   isBannerSessionExpired,
   parseBannerDetailSchedule,
   parseBannerFinalGrades,
@@ -15,6 +16,12 @@ import { computeCgpaSummary, findFreeStudySlots, simulateCgpa } from "./cgpa.js"
 import { listUniversitySummaries } from "./universities.js";
 
 describe("Banner SSB & Carleton parsers", () => {
+  it("bounds malformed forms, titles and table nesting", { timeout: 2000 }, () => {
+    expect(parseBannerTermForm("<form>".repeat(50000))).toBeNull();
+    expect(inspectBannerPageStructure("<title>".repeat(50000)).title).toBe("");
+    expect(inspectBannerPageStructure("<table>".repeat(50000)).tableCount).toBe(0);
+  });
+
   it("parses term selector options", () => {
     const html = `<select name="term_in"><option value="202710">Winter 2027</option><option value="202630">Fall 2026</option></select>`;
     expect(parseBannerTermOptions(html)).toEqual([

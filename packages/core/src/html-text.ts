@@ -12,32 +12,45 @@ const ENTITY_MAP: Record<string, string> = {
   "&nbsp;": " ",
 };
 
-const BLOCK_REGEXES = {
-  style: { open: /<style\b[^<>]*>/gi, close: /<\/style[^<>]*>/gi },
-  script: { open: /<script\b[^<>]*>/gi, close: /<\/script[^<>]*>/gi },
-} as const;
+type BlockTag =
+  | "style"
+  | "script"
+  | "head"
+  | "noscript"
+  | "template"
+  | "form"
+  | "caption"
+  | "title";
+
+export function* elementBlocks(html: string, tag: BlockTag) {
+  const opening = new RegExp("<" + tag + "\\b([^<>]*)>", "gi");
+  const closing = new RegExp("</" + tag + "\\s*>", "gi");
+  let match: RegExpExecArray | null;
+  while ((match = opening.exec(html))) {
+    closing.lastIndex = opening.lastIndex;
+    const close = closing.exec(html);
+    if (!close) return;
+    yield {
+      start: match.index,
+      end: closing.lastIndex,
+      attrs: match[1]!,
+      body: html.slice(opening.lastIndex, close.index),
+    };
+    opening.lastIndex = closing.lastIndex;
+  }
+}
 
 /**
  * Removes `<style>`/`<script>` elements in one pass. A lazy `<style>[\s\S]*?</style>` regex rescans to the end of the
  * input from every unclosed opening tag, which is quadratic on hostile portal HTML; this stops at the first opening
  * tag that has no closing tag after it.
  */
-export function removeElementBlocks(html: string, tag: "style" | "script"): string {
-  if (!html.includes("<")) return html;
-  const { open: openRe, close: closeRe } = BLOCK_REGEXES[tag];
-  openRe.lastIndex = 0;
-  let open = openRe.exec(html);
-  if (!open) return html;
+export function removeElementBlocks(html: string, tag: BlockTag): string {
   let out = "";
   let index = 0;
-  while (open) {
-    closeRe.lastIndex = open.index + open[0].length;
-    const close = closeRe.exec(html);
-    if (!close) break;
-    out += html.slice(index, open.index) + " ";
-    index = close.index + close[0].length;
-    openRe.lastIndex = index;
-    open = openRe.exec(html);
+  for (const block of elementBlocks(html, tag)) {
+    out += html.slice(index, block.start) + " ";
+    index = block.end;
   }
   return out + html.slice(index);
 }
@@ -49,7 +62,7 @@ export function stripHtml(html: string): string {
   let s = hasTag
     ? removeElementBlocks(removeElementBlocks(html, "style"), "script")
         .replace(/<br\s*\/?>/gi, " ")
-        .replace(/<[^>]+>/g, " ")
+        .replace(/<[^<>]+>/g, " ")
     : html;
   if (hasEntity) {
     s = s

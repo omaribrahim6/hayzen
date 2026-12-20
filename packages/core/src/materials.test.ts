@@ -7,6 +7,21 @@ const textOf = (html: string) =>
     .join("\n");
 
 describe("segmentHtmlDocument", () => {
+  it(
+    "removes complete non-content blocks and keeps text after unmatched openings",
+    { timeout: 2000 },
+    () => {
+      for (const tag of ["head", "script", "template", "noscript", "style"]) {
+        const open = "<" + tag + ">";
+        const text = textOf(
+          open + "hidden</" + tag.toUpperCase() + ">" + open.repeat(30000) + "visible",
+        );
+        expect(text).toContain("visible");
+        expect(text).not.toContain("hidden");
+      }
+    },
+  );
+
   it("drops HTML comments and keeps the text around them", () => {
     const text = textOf("<p>before <!-- hidden note --> after</p>");
     expect(text).toContain("before");

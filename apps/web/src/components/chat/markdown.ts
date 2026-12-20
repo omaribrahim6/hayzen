@@ -126,7 +126,8 @@ function buildList(items: ReadonlyArray<FlatItem>): Block {
   };
 }
 
-export function parseBlocks(source: string): Block[] {
+export function parseBlocks(source: string, depth = 0): Block[] {
+  if (depth >= 12) return [{ type: "paragraph", text: source }];
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
   const blocks: Block[] = [];
   let i = 0;
@@ -203,7 +204,7 @@ export function parseBlocks(source: string): Block[] {
         inner.push(q ? (q[1] ?? "") : lines[i]!);
         i++;
       }
-      blocks.push({ type: "quote", blocks: parseBlocks(inner.join("\n")) });
+      blocks.push({ type: "quote", blocks: parseBlocks(inner.join("\n"), depth + 1) });
       continue;
     }
 

@@ -161,6 +161,6 @@ export function isSafeThemeText(value: unknown, max: number): value is string {
     typeof value === "string" &&
     value.trim().length > 0 &&
     value.length <= max &&
-    !/[\p{Cc}<>]/u.test(value)
+    !/[\p{Cc}\p{Cf}<>]/u.test(value)
   );
 }

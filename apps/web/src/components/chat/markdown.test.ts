@@ -124,3 +124,8 @@ describe("parseInline", () => {
 it("numbers citations by first appearance", () => {
   expect(citationOrder("a [S:x] b [S:y] c [S:x]")).toEqual(["x", "y"]);
 });
+
+it("keeps excessive quote nesting as readable text", () => {
+  const blocks = parseBlocks(">".repeat(12000) + "end");
+  expect(JSON.stringify(blocks)).toContain(">end");
+});

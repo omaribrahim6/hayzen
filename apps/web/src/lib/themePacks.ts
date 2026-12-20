@@ -56,7 +56,10 @@ export function galleryEntries(
   settings: ThemeSettings | null | undefined,
   gallery: ReadonlyArray<ThemePack> = galleryThemes(),
 ): ReadonlyArray<GalleryEntry> {
-  const installed = settings?.installedThemes ?? [];
+  const installed = (settings?.installedThemes ?? []).flatMap((theme) => {
+    const result = validateThemePack(theme);
+    return result.ok ? [result.pack] : [];
+  });
   const activeId = settings?.themePackId ?? null;
   const galleryIds = new Set(gallery.map((p) => p.id));
   const byId = new Map(installed.map((p) => [p.id, p]));

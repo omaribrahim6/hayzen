@@ -407,7 +407,7 @@ export const AssessmentSchema = z.object({
   /** Instructor feedback released with the grade (plain text). */
   feedback: z.string().max(4000).optional(),
   /** Direct link to the item on the LMS (submit page, quiz summary). */
-  url: z.string().url().max(600).optional(),
+  url: HttpUrlSchema.max(600).optional(),
   weight: z.number().min(0).max(100).nullable(),
   categoryId: CategoryIdSchema.optional(),
   categoryWeight: z.number().min(0).max(100).optional(),
