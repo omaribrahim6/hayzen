@@ -157,11 +157,11 @@ export async function handleMcpHttpRequest(
         return {
           result: { content: [{ type: "text", text: JSON.stringify(result.data, null, 2) }] },
         };
-      } catch (err) {
+      } catch {
         return {
           error: {
             code: -32603,
-            message: err instanceof Error ? err.message : "Tool execution failed",
+            message: "Tool execution failed",
           },
         };
       }

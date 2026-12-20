@@ -1238,6 +1238,9 @@ const ALL_CONCRETE_TOOLS: ReadonlyArray<HayzenToolDef> = [
   ...(STUDY_TOOLS as unknown as ReadonlyArray<HayzenToolDef>),
 ];
 
+const PROPOSAL_TOOLS = new Set(["propose_change", "consolidate_course", "propose_exam_deferral"]);
+export const ASK_TOOLS = ALL_CONCRETE_TOOLS.filter((t) => t.readOnly || PROPOSAL_TOOLS.has(t.name));
+
 const META_TOOLS: ReadonlyArray<HayzenToolDef> = [
   defineTool({
     name: "tool_search",
@@ -1254,7 +1257,7 @@ const META_TOOLS: ReadonlyArray<HayzenToolDef> = [
         ),
     }),
     async execute({ query }) {
-      const tools = searchToolCatalog(ALL_CONCRETE_TOOLS, query);
+      const tools = searchToolCatalog(ASK_TOOLS, query);
       return {
         data: { tools },
         sourceIds: [],
@@ -1272,7 +1275,7 @@ const META_TOOLS: ReadonlyArray<HayzenToolDef> = [
       arguments: z.record(z.string(), z.unknown()).default({}),
     }),
     async execute({ name, arguments: rawArgs }, store) {
-      const target = ALL_CONCRETE_TOOLS.find((t) => t.name === name);
+      const target = ASK_TOOLS.find((t) => t.name === name);
       if (!target) {
         return {
           data: { error: `Unknown tool "${name}". Call tool_search first.` },
@@ -1297,9 +1300,10 @@ const META_TOOLS: ReadonlyArray<HayzenToolDef> = [
 export const HAYZEN_TOOLS: ReadonlyArray<HayzenToolDef> = [...ALL_CONCRETE_TOOLS, ...META_TOOLS];
 
 /** Compact eager core exposed upfront per chat turn (T3 Code deferred-tool optimization). */
-export const EAGER_HAYZEN_TOOLS: ReadonlyArray<HayzenToolDef> = HAYZEN_TOOLS.filter((t) =>
-  EAGER_TOOL_NAMES.has(t.name),
-);
+export const EAGER_HAYZEN_TOOLS: ReadonlyArray<HayzenToolDef> = [
+  ...ASK_TOOLS,
+  ...META_TOOLS,
+].filter((t) => EAGER_TOOL_NAMES.has(t.name));
 
 export function getMcpToolDescriptors() {
   return HAYZEN_TOOLS.filter((t) => t.readOnly).map((t) => ({

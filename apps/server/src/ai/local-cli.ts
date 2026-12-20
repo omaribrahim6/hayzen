@@ -510,6 +510,14 @@ function extractDeltaFromJsonLine(
   id: LocalCliProviderId,
   parsed: Record<string, unknown>,
 ): string | null {
+  if (id === "agy_cli") {
+    const update = parsed.step_update as { step_type?: unknown; text_delta?: unknown } | undefined;
+    return parsed.event === "step_update" &&
+      update?.step_type === "agent_response" &&
+      typeof update.text_delta === "string"
+      ? update.text_delta
+      : null;
+  }
   // Claude stream-json partial messages: { type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "..." } } }
   if (parsed.type === "stream_event" && parsed.event && typeof parsed.event === "object") {
     const ev = parsed.event as Record<string, unknown>;
@@ -537,14 +545,6 @@ function extractDeltaFromJsonLine(
   ) {
     const item = parsed.item as Record<string, unknown>;
     if (item.type === "agent_message" && typeof item.text === "string") return item.text;
-  }
-  // Antigravity stream-json message/chunk shapes
-  if (id === "agy_cli") {
-    if (parsed.type === "message" || parsed.type === "assistant") {
-      if (typeof parsed.content === "string") return parsed.content;
-      if (typeof parsed.text === "string") return parsed.text;
-    }
-    if (parsed.type === "result" && typeof parsed.result === "string") return parsed.result;
   }
   return null;
 }
@@ -656,7 +656,6 @@ export async function* streamLocalCliChat(
   }
 
   let args: string[];
-  let sendViaStdin = true;
   if (input.id === "claude_cli") {
     args = [
       "-p",
@@ -675,20 +674,13 @@ export async function* streamLocalCliChat(
         "Refusing to pass prompt arguments through a shell wrapper for agy_cli. Install the native agy executable.",
       );
     }
-    // agy requires --print <prompt> as the flag value rather than reading stdin; cap length for Windows CreateProcess.
-    const maxArgPrompt = process.platform === "win32" ? 24_000 : 120_000;
-    const boundedPrompt =
-      fullPrompt.length > maxArgPrompt
-        ? `${fullPrompt.slice(0, maxArgPrompt - 2000)}\n...\nStudent: ${input.prompt.slice(0, 1800)}`
-        : fullPrompt;
-    sendViaStdin = false;
     args = [
+      "--input-format",
+      "stream-json",
       "--output-format",
-      "text",
+      "stream-json",
       "--disable-slash-commands",
       ...(useModel ? ["--model", useModel] : []),
-      "--print",
-      boundedPrompt,
     ];
   } else {
     args = [
@@ -802,10 +794,12 @@ export async function* streamLocalCliChat(
     }
   });
 
-  if (sendViaStdin) {
-    child.stdin.write(fullPrompt, "utf8");
-  }
-  child.stdin.end();
+  child.stdin.end(
+    input.id === "agy_cli"
+      ? JSON.stringify({ event: "user", message: { content: fullPrompt } }) + "\n"
+      : fullPrompt,
+    "utf8",
+  );
 
   let lineBuf = "";
   let emittedAny = false;
@@ -816,6 +810,11 @@ export async function* streamLocalCliChat(
     if (!trimmed) return;
     try {
       const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      if (input.id === "agy_cli" && parsed.event === "result") {
+        const result = parsed.result as { status?: unknown; response?: unknown };
+        if (result.status === "ERROR") jsonErrorMsg = "Antigravity could not complete the turn.";
+        else if (typeof result.response === "string") fallbackResultText = result.response;
+      }
       const counts = reportedUsage(parsed);
       if (counts) input.onUsage?.(counts);
       if (parsed.type === "result" && typeof parsed.result === "string") {
@@ -844,16 +843,6 @@ export async function* streamLocalCliChat(
 
   child.stdout.setEncoding("utf8");
   child.stdout.on("data", (chunk: string) => {
-    if (input.id === "agy_cli") {
-      // Plain text streaming directly from `agy --print --output-format text`
-      if (chunk) {
-        emittedAny = true;
-        queue.push(chunk);
-        notify();
-      }
-      return;
-    }
-
     lineBuf += chunk;
     const lines = lineBuf.split(/\r?\n/);
     lineBuf = lines.pop() ?? "";
@@ -864,7 +853,7 @@ export async function* streamLocalCliChat(
 
   child.on("close", (code) => {
     if (killTimer) clearTimeout(killTimer);
-    if (input.id !== "agy_cli" && lineBuf.trim()) {
+    if (lineBuf.trim()) {
       processJsonLine(lineBuf);
       lineBuf = "";
     }

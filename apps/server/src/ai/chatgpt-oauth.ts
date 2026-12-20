@@ -173,13 +173,6 @@ function isValidOAuthEndpoint(raw: string, allowLoopbackHttp: boolean): boolean 
   }
 }
 
-function redactOAuthDetail(raw: string): string {
-  return raw
-    .replace(/((?:sk-|AIza|gsk_|hf_|xai-|fw_|hzn_mcp_|hzd_|Bearer\s+))[A-Za-z0-9_\-.]+/gi, "$1***")
-    .replace(/([?&](?:key|api_key|token|access_token|refresh_token)=)[^&\s]+/gi, "$1***")
-    .slice(0, 240);
-}
-
 const CALLBACK_PAGE = (ok: boolean) =>
   `<!doctype html><meta charset="utf-8"><title>Hayzen</title><body style="font-family:system-ui;padding:48px;text-align:center">` +
   `<h1>${ok ? "Signed in to ChatGPT" : "Sign-in didn't complete"}</h1>` +
@@ -233,7 +226,6 @@ export function createChatGptOAuth(deps: ChatGptOAuthDeps): ChatGptOAuth {
 
   async function exchange(
     body: URLSearchParams,
-    diagContext?: string,
     abortSignal?: AbortSignal,
   ): Promise<TokenResponse> {
     const endpoints = await discover();
@@ -263,22 +255,6 @@ export function createChatGptOAuth(deps: ChatGptOAuthDeps): ChatGptOAuth {
     if (!res.ok) {
       const errObj = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
       const error = typeof errObj?.error === "string" ? errObj.error : `http_${res.status}`;
-      const rawDesc = errObj?.error_description ?? errObj?.message ?? errObj?.detail;
-      const desc =
-        typeof rawDesc === "string" && rawDesc.trim()
-          ? redactOAuthDetail(rawDesc.trim())
-          : undefined;
-      const reqId = res.headers.get("x-request-id") ?? res.headers.get("cf-ray") ?? undefined;
-      const bodyKeys = errObj ? Object.keys(errObj).join(",") : "none";
-      const diagParts = [
-        `status=${res.status}`,
-        `error=${error}`,
-        `keys=${bodyKeys}`,
-        ...(diagContext ? [diagContext] : []),
-        ...(reqId ? [`req=${reqId}`] : []),
-      ];
-      const diag = diagParts.join(" ");
-      console.warn(`[chatgpt-oauth] token exchange failed: ${diag}`);
       if (body.get("grant_type") === "refresh_token" && FATAL_REFRESH_ERRORS.has(error)) {
         await deps.secrets.delete(CHATGPT_SECRET_KEY);
         throw unauthorized("Your ChatGPT connection expired or was disconnected. Sign in again.");
@@ -287,24 +263,13 @@ export function createChatGptOAuth(deps: ChatGptOAuthDeps): ChatGptOAuth {
       if (error === "invalid_client") {
         await deps.secrets.delete(CHATGPT_REG_KEY);
         throw unauthorized(
-          desc
-            ? `OpenAI rejected this app registration (${error}): ${desc}`
-            : `OpenAI rejected this app registration. Click Sign in again to re-register. [${diag}]`,
+          "OpenAI rejected this app registration. Click Sign in again to re-register.",
         );
       }
       if (error === "invalid_grant") {
-        throw unauthorized(
-          desc
-            ? `ChatGPT rejected sign-in (${error}): ${desc}`
-            : `This sign-in code expired or was rejected by OpenAI. Start again. [${diag}]`,
-        );
+        throw unauthorized("This sign-in code expired or was rejected by OpenAI. Start again.");
       }
-      throw new HayzenRpcError(
-        "Unavailable",
-        desc
-          ? `ChatGPT sign-in failed (${error}): ${desc}`
-          : `ChatGPT could not complete sign-in (${error}). Try again. [${diag}]`,
-      );
+      throw new HayzenRpcError("Unavailable", "ChatGPT could not complete sign-in. Try again.");
     }
     if (!isTokenResponse(raw) || raw.token_type.toLowerCase() !== "bearer") {
       throw new HayzenRpcError("Internal", "ChatGPT returned an invalid token response.");
@@ -440,11 +405,9 @@ export function createChatGptOAuth(deps: ChatGptOAuthDeps): ChatGptOAuth {
       if (signal.aborted) {
         throw new HayzenRpcError("Conflict", "ChatGPT sign-in was cancelled.");
       }
-      const openedAt = now();
       await openBrowser(authUrl.toString());
       const received = await callback;
       const returned = received.url;
-      const elapsedMs = Math.max(0, now() - openedAt);
 
       const error = returned.searchParams.get("error");
       if (error) {
@@ -465,14 +428,6 @@ export function createChatGptOAuth(deps: ChatGptOAuthDeps): ChatGptOAuth {
         await deps.secrets.set(CHATGPT_REG_KEY, JSON.stringify({ clientId, redirectUri }));
       }
 
-      const cbKeys = [...new Set(returned.searchParams.keys())].sort().join(",");
-      const diagContext = [
-        `mode=${savedClientId ? "saved" : "fresh"}`,
-        `cb=${cbKeys}`,
-        `cidRet=${returnedClientId ? (returnedClientId === clientId ? "match" : "diff") : "none"}`,
-        `elapsed=${elapsedMs}ms`,
-      ].join(" ");
-
       let tokens: TokenResponse;
       try {
         tokens = await exchange(
@@ -484,7 +439,6 @@ export function createChatGptOAuth(deps: ChatGptOAuthDeps): ChatGptOAuth {
             redirect_uri: redirectUri,
             resource: RESOURCE,
           }),
-          diagContext,
           signal,
         );
       } catch (err) {

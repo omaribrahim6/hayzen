@@ -536,6 +536,24 @@ describe("AiService chat", () => {
     expect(modelFactory).toHaveBeenCalledTimes(1);
   });
 
+  it("does not reflect credentials or provider response bodies", async () => {
+    const { store } = fakeStore();
+    const apiKey = "opaque-custom-value";
+    const ai = createAiService({
+      store,
+      secrets: memorySecrets(),
+      modelFactory: () => {
+        throw new Error(apiKey + " Bearer a+b/c= ?apikey=private");
+      },
+    });
+    await ai.saveProvider({ id: "anthropic", apiKey });
+    const events = await collect(ai.streamChat({ prompt: "hi" }, new AbortController().signal));
+    expect(events.at(-1)).toMatchObject({
+      type: "error",
+      message: "The provider request failed. Check your credentials.",
+    });
+  });
+
   it("reports a readable message when a provider rejects with a plain object", async () => {
     const { store } = fakeStore();
     const ai = createAiService({

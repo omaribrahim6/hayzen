@@ -224,6 +224,18 @@ describe("tool_call executes deferred tools against a real SQLite store", () => 
     const dir = makeTempDir();
     const store = createSqliteSemesterStore({ dataDir: dir });
     const toolCall = HAYZEN_TOOLS.find((t) => t.name === "tool_call")!;
+    const direct = async <T>(name: string, args: Record<string, unknown>) => {
+      const tool = HAYZEN_TOOLS.find((t) => t.name === name)!;
+      const refused = await toolCall.execute({ name, arguments: args }, store);
+      expect(refused.data).toEqual({ error: expect.stringContaining("Unknown tool") });
+      const search = HAYZEN_TOOLS.find((t) => t.name === "tool_search")!;
+      expect(JSON.stringify((await search.execute({ query: name }, store)).data)).not.toContain(
+        name,
+      );
+      return (await tool.execute(tool.inputSchema.parse(args), store)) as ToolExecutionResult & {
+        data: T;
+      };
+    };
     const call = async <T = Record<string, unknown>>(
       name: string,
       args: Record<string, unknown> = {},
@@ -272,7 +284,7 @@ describe("tool_call executes deferred tools against a real SQLite store", () => 
       expect(examNotes.data.annotations).toHaveLength(1);
       expect(examNotes.data.annotations[0]!.materialId).toBe("mat_demo_fsm");
 
-      const aiNote = await call<{
+      const aiNote = await direct<{
         annotation: { id: string; layer: string; kind: string; color: string };
       }>("annotation_add_ai_note", {
         materialId: "mat_demo_bplustree",
@@ -291,7 +303,7 @@ describe("tool_call executes deferred tools against a real SQLite store", () => 
       });
       expect(aiLayer.data.annotations.map((a) => a.id)).toContain(aiNote.data.annotation.id);
 
-      const created = await call<{ createdCount: number; cards: Array<{ id: string }> }>(
+      const created = await direct<{ createdCount: number; cards: Array<{ id: string }> }>(
         "flashcard_create_batch",
         {
           cards: [
@@ -319,7 +331,7 @@ describe("tool_call executes deferred tools against a real SQLite store", () => 
       });
       expect(courseDue.data.count).toBe(4);
 
-      const reviewed = await call<{ card: { id: string; reps: number; dueAt: string } }>(
+      const reviewed = await direct<{ card: { id: string; reps: number; dueAt: string } }>(
         "flashcard_review_record",
         {
           id: created.data.cards[0]!.id,
@@ -328,11 +340,14 @@ describe("tool_call executes deferred tools against a real SQLite store", () => 
       );
       expect(reviewed.data.card.reps).toBe(1);
       expect(Date.parse(reviewed.data.card.dueAt)).toBeGreaterThan(Date.now());
-      const badRating = await call<{ error: string }>("flashcard_review_record", {
+      const reviewSchema = HAYZEN_TOOLS.find(
+        (t) => t.name === "flashcard_review_record",
+      )!.inputSchema;
+      const badRating = reviewSchema.safeParse({
         id: created.data.cards[0]!.id,
         rating: 7,
       });
-      expect(badRating.data.error).toBe("Invalid arguments");
+      expect(badRating.success).toBe(false);
 
       const roi = await call<{ ranked: unknown[] }>("optimize_study_roi", { limit: 3 });
       expect(Array.isArray(roi.data.ranked)).toBe(true);

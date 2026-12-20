@@ -17,7 +17,7 @@ import {
 } from "node:http";
 import { createServer as createHttpsServer, type Server as HttpsServer } from "node:https";
 import { TLSSocket } from "node:tls";
-import { WebSocketServer, type WebSocket } from "ws";
+import { WebSocketServer, type WebSocket, type RawData } from "ws";
 import {
   AiProviderIdSchema,
   ConnectionProviderSchema,
@@ -751,7 +751,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       (err: unknown) => {
         if (res.headersSent) return;
         const code: RpcErrorCode = err instanceof HayzenRpcError ? err.code : "Internal";
-        const message = err instanceof Error ? err.message : "Internal error";
+        const message = err instanceof HayzenRpcError ? err.message : "Internal error";
         sendJson(req, res, HTTP_STATUS_BY_CODE[code], { error: message, code });
       },
     );
@@ -793,10 +793,10 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       void handleMcpHttpRequest(req, res, {
         store: deps.store,
         getToken: getOrCreateMcpToken,
-      }).catch((err) => {
+      }).catch(() => {
         if (!res.headersSent) {
           res.writeHead(500, { "content-type": "application/json" });
-          res.end(JSON.stringify({ error: err instanceof Error ? err.message : "MCP error" }));
+          res.end(JSON.stringify({ error: "MCP error" }));
         }
       });
       return;
@@ -1004,7 +1004,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       activeStreams.clear();
     });
 
-    ws.on("message", async (raw) => {
+    const handleMessage = async (raw: RawData, identify: (id: string) => void) => {
       if (droppedSockets.has(ws)) return;
       let json: unknown;
       try {
@@ -1016,6 +1016,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       if (!parsedFrame.success) return;
 
       const frame = parsedFrame.data;
+      identify(frame.id);
       if (frame.type === "cancel") {
         const cancel = activeStreams.get(frame.id);
         if (cancel) {
@@ -1257,7 +1258,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
                 type: "error",
                 threadId: String(input.threadId ?? "unknown"),
                 code: err instanceof HayzenRpcError ? err.code : "Internal",
-                message: err instanceof Error ? err.message : "Chat failed.",
+                message: "Chat failed.",
               },
             });
           } finally {
@@ -1326,11 +1327,25 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
             ok: false,
             error: {
               code: "Internal",
-              message: err instanceof Error ? err.message : String(err),
+              message: "Could not complete the request.",
             },
           });
         }
       }
+    };
+    ws.on("message", (raw) => {
+      let id: string | undefined;
+      void handleMessage(raw, (value) => {
+        id = value;
+      }).catch(() => {
+        if (!id) return dropSocket(ws, 1011, "Internal error");
+        sendFrame(ws, {
+          type: "response",
+          id,
+          ok: false,
+          error: { code: "Internal", message: "Could not complete the request." },
+        });
+      });
     });
   });
 

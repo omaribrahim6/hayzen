@@ -20,7 +20,7 @@ import { z } from "zod";
 import type { AiService, SecretStore, SemesterStore } from "../interfaces.js";
 import {
   EAGER_HAYZEN_TOOLS,
-  HAYZEN_TOOLS,
+  ASK_TOOLS,
   type HayzenToolDef,
   type ToolExecutionResult,
 } from "../tools/registry.js";
@@ -60,18 +60,8 @@ export const providerKeySecret = (id: AiProviderId): string => `ai:key:${id}`;
 
 const MAX_STEPS = 20;
 
-// Explicit native Codex surface: concrete read-only tools plus Inbox proposal-only tools
-// (never tool_search/tool_call, research browser, or direct study-state mutations).
-const CODEX_PROPOSAL_TOOLS = new Set([
-  "propose_change",
-  "consolidate_course",
-  "propose_exam_deferral",
-]);
-const CODEX_ASK_TOOLS = HAYZEN_TOOLS.filter((def) =>
-  def.readOnly ? def.name !== "tool_search" : CODEX_PROPOSAL_TOOLS.has(def.name),
-);
-const CODEX_ASK_TOOL_MAP = new Map(CODEX_ASK_TOOLS.map((def) => [def.name, def]));
-const CODEX_TOOL_DESCRIPTORS = CODEX_ASK_TOOLS.map((def) => ({
+const CODEX_ASK_TOOL_MAP = new Map(ASK_TOOLS.map((def) => [def.name, def]));
+const CODEX_TOOL_DESCRIPTORS = ASK_TOOLS.map((def) => ({
   name: def.name,
   description: def.description,
   inputSchema: compactToolSchema(def.inputSchema),
@@ -325,13 +315,15 @@ function errorText(err: unknown): string {
   return "The AI provider returned an unexpected error.";
 }
 
-function safeErrorMessage(err: unknown): string {
-  const raw = errorText(err);
-  // Never echo anything that looks like a credential back to the client.
-  return raw
-    .replace(/((?:sk-|AIza|gsk_|hf_|xai-|fw_|hzn_mcp_|hzd_|Bearer\s+))[A-Za-z0-9_\-.]+/gi, "$1***")
-    .replace(/([?&](?:key|api_key|token|access_token|refresh_token)=)[^&\s]+/gi, "$1***")
-    .slice(0, 500);
+function safeErrorMessage(err: unknown, credential?: string): string {
+  const message = errorText(err);
+  if (credential && message.includes(credential))
+    return "The provider request failed. Check your credentials.";
+  if (err instanceof HayzenRpcError) return err.message;
+  if (/quota exceeded/i.test(message)) return "Quota exceeded for this key.";
+  if ((err as { statusCode?: unknown } | null)?.statusCode === 429)
+    return "The provider rate limit was reached. Try again later.";
+  return "The AI provider request failed. Check your connection and provider settings.";
 }
 
 export function createAiService(deps: AiServiceDeps): AiService {
@@ -742,6 +734,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
       else yield { type: "error", threadId, code: "Cancelled", message: "Stopped." };
     }
 
+    let credential: string | undefined;
     try {
       const turnStore = createTurnStore(store);
       const [spec, settings, attachedContext] = await Promise.all([
@@ -749,6 +742,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
         turnStore.getSettings(),
         buildAttachedContextBlock(input.contextItems, turnStore, pages),
       ]);
+      credential = spec.apiKey;
       model = spec.model;
       const images = selectionImages(input.contextItems);
       const nativeCodex = providerId === "codex_cli" && (await codexNativeAvailable());
@@ -1168,9 +1162,19 @@ export function createAiService(deps: AiServiceDeps): AiService {
       if (controller.signal.aborted) {
         yield* stopped();
       } else if (err instanceof HayzenRpcError) {
-        yield { type: "error", threadId, code: err.code, message: safeErrorMessage(err) };
+        yield {
+          type: "error",
+          threadId,
+          code: err.code,
+          message: safeErrorMessage(err, credential),
+        };
       } else {
-        yield { type: "error", threadId, code: "ProviderError", message: safeErrorMessage(err) };
+        yield {
+          type: "error",
+          threadId,
+          code: "ProviderError",
+          message: safeErrorMessage(err, credential),
+        };
       }
     } finally {
       deps.analytics?.turn(
