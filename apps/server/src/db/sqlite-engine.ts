@@ -1,6 +1,6 @@
 import { offlineNotebookSnapshot, replayOfflineInk } from "./offline-notebook.js";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import {
@@ -125,7 +125,8 @@ export class SqliteEngine {
 
   constructor(dataDir: string) {
     this.dataDir = dataDir;
-    mkdirSync(dataDir, { recursive: true });
+    mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    if (process.platform !== "win32") chmodSync(dataDir, 0o700);
 
     this.configDb = this.openDb(join(dataDir, "config.db"));
     const storedOrigin = this.getMeta(this.configDb, "active_origin");
@@ -148,6 +149,12 @@ export class SqliteEngine {
 
   private openDb(path: string): DatabaseSync {
     const db = new DatabaseSync(path);
+    if (process.platform !== "win32") {
+      chmodSync(path, 0o600);
+      for (const suffix of ["-wal", "-shm"]) {
+        if (existsSync(path + suffix)) chmodSync(path + suffix, 0o600);
+      }
+    }
     configureSqliteDatabase(db);
     migrateSqliteDatabase(db);
     return db;

@@ -12,6 +12,7 @@ import {
   startTestServer,
   stubAi,
 } from "../test-support.js";
+import { createPairingService } from "../sync/pairing.js";
 import { startRpcServer } from "./ws-server.js";
 
 afterEach(() => {
@@ -423,11 +424,14 @@ describe("loopback RPC frame handling", () => {
       },
     };
 
+    const secrets = createDevFileSecretStore(dir);
+    const pairing = createPairingService({ dataDir: dir });
     const rpc = await startRpcServer({
       version: "2.0.0-test",
       dataDir: dir,
       store,
-      secrets: createDevFileSecretStore(dir),
+      secrets,
+      pairing,
       brightspace,
       bridge,
       ai: stubAi,
@@ -455,8 +459,19 @@ describe("loopback RPC frame handling", () => {
 
       // Switch settings.universityId away from carleton while carleton connection exists, then wipeAll.
       await store.updateSettings({ universityId: "uottawa" as never });
+      await secrets.set("ai:chatgpt_host_id", "test-id");
+      const grant = pairing.createPairingGrant();
+      const device = pairing.redeemPairingGrant(
+        pairing.createPairingGrant().code,
+        "test",
+        "ipados",
+      );
+      const ticket = pairing.createInstallTicket(device.deviceId);
       const wipe = await client.call("data.wipeAll", { confirm: "DELETE_MY_DATA" });
       expect(wipe.ok).toBe(true);
+      expect(await secrets.get("ai:chatgpt_host_id")).toBeNull();
+      expect(() => pairing.redeemPairingGrant(grant.code, "test", "ipados")).toThrow();
+      expect(() => pairing.redeemInstallTicket(ticket.code)).toThrow();
       expect(clearedUniversities).toContain("uottawa");
       expect(clearedUniversities).toContain("carleton");
     } finally {

@@ -108,6 +108,7 @@ export interface PairingService {
   readonly redeemInstallTicket: (ticket: string) => RedeemedDevice;
   readonly verifyDeviceToken: (token: string) => PairedDevice | null;
   readonly listDevices: () => ReadonlyArray<PairedDevice>;
+  readonly clearAll: () => void;
   readonly revokeDevice: (deviceId: string) => boolean;
   /** What a screen has open (the desk link). Identity comes from the caller's verified token. */
   readonly updateDeskView: (input: {
@@ -386,6 +387,16 @@ export function createPairingService(options: PairingServiceOptions = {}): Pairi
         .sort(
           (a, b) => a.pairedAt.localeCompare(b.pairedAt) || a.deviceId.localeCompare(b.deviceId),
         );
+    },
+
+    clearAll() {
+      grants.clear();
+      failedRedeems = 0;
+      installTickets.clear();
+      devices.clear();
+      lastPersistedSeen.clear();
+      cursors.clear();
+      persist();
     },
 
     revokeDevice(deviceId) {

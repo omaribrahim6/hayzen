@@ -257,6 +257,17 @@ describe("Loopback WS RPC security & MCP", () => {
     });
 
     try {
+      await expect(
+        startRpcServer({
+          host: "0.0.0.0",
+          version: "test",
+          store,
+          secrets,
+          brightspace,
+          bridge: null,
+          ai: stubAi,
+        }),
+      ).rejects.toThrow(/loopback/);
       // 1. Wrong token rejected (401)
       await expect(
         new Promise((resolve, reject) => {

@@ -388,6 +388,9 @@ describe("HTTP pairing → paired device access", () => {
       const device = { authorization: `Bearer ${paired.deviceToken}` };
 
       // ── Device management stays desktop-only ──
+      const queryAdmin = await fetch(rpc.httpUrl + "/devices?token=" + rpc.token);
+      expect(queryAdmin.status).toBe(401);
+      await queryAdmin.arrayBuffer();
       const deviceListing = await fetch(`${rpc.httpUrl}/devices`, { headers: device });
       expect(deviceListing.status).toBe(401);
       await deviceListing.arrayBuffer();
@@ -411,6 +414,18 @@ describe("HTTP pairing → paired device access", () => {
         content: "paired-device-bytes",
         isBase64: false,
       });
+      if (process.platform !== "win32") {
+        for (const file of readdirSync(server.dir).filter((f) => /\.db(?:-wal|-shm)?$/.test(f))) {
+          expect(statSync(join(server.dir, file)).mode & 0o777).toBe(0o600);
+        }
+        for (const path of [
+          server.dir,
+          join(server.dir, "blobs"),
+          join(server.dir, "blobs", mat.sha256!.slice(0, 2)),
+        ]) {
+          expect(statSync(path).mode & 0o777).toBe(0o700);
+        }
+      }
       const ranged = await fetch(`${rpc.httpUrl}/files/${mat.sha256}`, {
         headers: { ...device, range: "bytes=0-5" },
       });

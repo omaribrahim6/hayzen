@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, lstatSync, statSync } from "node:fs";
-import { access, mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { pipeline } from "node:stream";
@@ -55,7 +55,11 @@ export async function writeBlob(
       ? precomputedSha256
       : createHash("sha256").update(bytes).digest("hex");
   const dir = join(dataDir, "blobs", sha256.slice(0, 2));
-  await mkdir(dir, { recursive: true });
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  if (process.platform !== "win32") {
+    await chmod(join(dataDir, "blobs"), 0o700);
+    await chmod(dir, 0o700);
+  }
   const filePath = join(dir, sha256);
   const exists = await access(filePath).then(
     () => true,

@@ -3,6 +3,7 @@ import { evaluateCourseGrades } from "@hayzen/core";
 import { useEffect, useState, type ReactNode } from "react";
 import { CourseTag, EmptyNote, PageHeader } from "~/components/bits";
 import { Button } from "~/components/ui/button";
+import { downloadMaterial } from "~/lib/download";
 import { pct } from "~/lib/format";
 import { errorMessage } from "~/rpc/client";
 import { useHayzen } from "~/state/store";
@@ -243,9 +244,15 @@ function ArchiveMaterial({ termId, material: m }: { termId: string; material: Co
       <summary className="cursor-pointer">{m.title || m.fileName}</summary>
       <div className="mt-2 space-y-2">
         {href && (
-          <a download={m.fileName} href={href} referrerPolicy="no-referrer" className="underline">
+          <button
+            type="button"
+            className="underline"
+            onClick={() => {
+              void downloadMaterial(m.fileName, href).catch((e) => setFailure(errorMessage(e)));
+            }}
+          >
             Save original file
-          </a>
+          </button>
         )}
         {pageCount > 1 && (
           <div className="flex flex-wrap items-center gap-2">

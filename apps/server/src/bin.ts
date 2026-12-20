@@ -15,7 +15,7 @@ const server = await createServer({
 });
 
 console.log(`Hayzen server listening on ${server.wsUrl}`);
-console.log(`Dev token: ${server.token}`);
+if (!token) console.log("Set HAYZEN_TOKEN to connect a standalone development client.");
 console.log(`Data dir: ${dataDir}`);
 
 let shuttingDown = false;
