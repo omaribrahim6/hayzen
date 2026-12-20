@@ -440,7 +440,11 @@ export interface SemesterStore {
       tags?: ReadonlyArray<string> | undefined;
     }>,
   ) => Promise<ReadonlyArray<Flashcard>>;
-  readonly reviewFlashcard: (id: FlashcardId, rating: FsrsRating) => Promise<Flashcard>;
+  readonly reviewFlashcard: (
+    id: FlashcardId,
+    rating: FsrsRating,
+    reviewedAt?: string,
+  ) => Promise<Flashcard>;
   readonly deleteFlashcard: (id: FlashcardId) => Promise<boolean>;
 
   readonly close: () => Promise<void>;

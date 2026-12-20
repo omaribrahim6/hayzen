@@ -1096,6 +1096,7 @@ export function reviewFlashcardDb(
   bumpRevision: () => number,
   id: FlashcardId,
   rating: FsrsRating,
+  reviewedAt?: string,
 ): { card: Flashcard; revision: number } {
   db.exec("BEGIN IMMEDIATE;");
   try {
@@ -1106,7 +1107,18 @@ export function reviewFlashcardDb(
     const existing = JSON.parse(row.json) as Flashcard;
     if (existing.pageHidden)
       throw new HayzenRpcError("Conflict", "Restore the notebook page to review its flashcards.");
-    const next = scheduleFlashcardReview(existing, rating, new Date());
+    const when = reviewedAt ? new Date(reviewedAt) : new Date();
+    if (when.getTime() > Date.now() + 300_000)
+      throw new HayzenRpcError("Conflict", "Check your device clock, then try again.");
+    if (
+      reviewedAt &&
+      existing.lastReviewedAt &&
+      Date.parse(existing.lastReviewedAt) >= when.getTime()
+    ) {
+      db.exec("COMMIT;");
+      return { card: existing, revision: 0 };
+    }
+    const next = scheduleFlashcardReview(existing, rating, when);
     const updated: Flashcard = {
       ...existing,
       state: next.state,

@@ -1676,8 +1676,12 @@ async function dispatchUnary(
       return store.listFlashcards(input as never);
     case "flashcards.create":
       return store.createFlashcards((input.cards as never) ?? []);
-    case "flashcards.review":
-      return store.reviewFlashcard(input.id as never, input.rating as never);
+    case "flashcards.review": {
+      const offline = input.offline as { binding: string; reviewedAt: string } | undefined;
+      if (offline && offline.binding !== (await offlineBinding()))
+        throw new HayzenRpcError("Conflict", "Workspace changed.");
+      return store.reviewFlashcard(input.id as never, input.rating as never, offline?.reviewedAt);
+    }
     case "flashcards.delete":
       return { deleted: await store.deleteFlashcard(input.id as never) };
 

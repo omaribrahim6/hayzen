@@ -2179,8 +2179,15 @@ export class SqliteEngine {
   reviewFlashcard(
     id: Parameters<typeof matOps.reviewFlashcardDb>[2],
     rating: Parameters<typeof matOps.reviewFlashcardDb>[3],
+    reviewedAt?: string,
   ) {
-    return matOps.reviewFlashcardDb(this.activeDb, () => this.bumpRevision(), id, rating);
+    return matOps.reviewFlashcardDb(
+      this.activeDb,
+      () => this.bumpRevision(),
+      id,
+      rating,
+      reviewedAt,
+    );
   }
   deleteFlashcard(id: Parameters<typeof matOps.deleteFlashcardDb>[3]) {
     return matOps.deleteFlashcardDb(

@@ -1,3 +1,4 @@
+import { CompanionFlashcards, useDeck } from "./CompanionFlashcards";
 import { useCompanion, OfflineBanner } from "./useCompanion";
 import type { SemesterView } from "@hayzen/contracts";
 import {
@@ -9,7 +10,15 @@ import {
   type DayEntry,
   buildDayTimeline,
 } from "@hayzen/core";
-import { BookOpen, CalendarDays, LogOut, RefreshCw, Sparkles, type LucideIcon } from "lucide-react";
+import {
+  BookOpen,
+  Layers,
+  CalendarDays,
+  LogOut,
+  RefreshCw,
+  Sparkles,
+  type LucideIcon,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { HayzenMark } from "~/components/HayzenMark";
 import { COURSE_COLOR, cx, dueLabel, formatDay } from "~/lib/format";
@@ -21,12 +30,13 @@ import { ChangeRow } from "./TodayList";
 import { clockOf, useClock } from "./classMode";
 import { Mascot } from "~/components/Mascot";
 
-type Tab = "today" | "courses" | "ask";
+type Tab = "today" | "courses" | "cards" | "ask";
 
 const TABS: ReadonlyArray<{ readonly id: Tab; readonly label: string; readonly icon: LucideIcon }> =
   [
     { id: "today", label: "Today", icon: CalendarDays },
     { id: "courses", label: "Courses", icon: BookOpen },
+    { id: "cards", label: "Cards", icon: Layers },
     { id: "ask", label: "Ask", icon: Sparkles },
   ];
 
@@ -61,7 +71,11 @@ export function PhoneApp({
   const [tab, setTab] = useState<Tab>("today");
   const [askMounted, setAskMounted] = useState(false);
   const status = useStatus(transport);
-  const { semester, cachedAt, error, load } = useCompanion(transport, status.kind === "open");
+  const { scope, semester, cachedAt, error, load } = useCompanion(
+    transport,
+    status.kind === "open",
+  );
+  const review = useDeck(transport, scope, status.kind === "open");
 
   const [confirmForget, setConfirmForget] = useState(false);
   const [forgetting, setForgetting] = useState(false);
@@ -97,7 +111,8 @@ export function PhoneApp({
           />
         </div>
       )}
-      {tab !== "ask" && (
+      {tab === "cards" && <CompanionFlashcards review={review} />}
+      {tab !== "cards" && tab !== "ask" && (
         <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-8">
           {!semester ? (
             <div className="pt-16 text-center text-sm text-muted-foreground">

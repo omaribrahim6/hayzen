@@ -887,6 +887,9 @@ export const RPC_METHODS = {
     input: z.object({
       id: FlashcardIdSchema,
       rating: FsrsRatingSchema,
+      offline: z
+        .object({ binding: z.string().regex(/^[0-9a-f]{64}$/), reviewedAt: z.string().datetime() })
+        .optional(),
     }),
     output: FlashcardSchema,
   }),

@@ -741,7 +741,18 @@ export class OfflineStudyData {
       case "flashcards.review": {
         const card = this.cards.get(String(p.id));
         if (!card) throw new HayzenRpcError("NotFound", "Flashcard not found.");
-        const res = scheduleFlashcardReview(card, p.rating as FsrsRating);
+        const { offline } = p as RpcParsedInput<"flashcards.review">;
+        if (
+          offline &&
+          card.lastReviewedAt &&
+          Date.parse(card.lastReviewedAt) >= Date.parse(offline.reviewedAt)
+        )
+          return done(card);
+        const res = scheduleFlashcardReview(
+          card,
+          p.rating as FsrsRating,
+          offline ? new Date(offline.reviewedAt) : undefined,
+        );
         const next: Flashcard = {
           ...card,
           state: res.state,

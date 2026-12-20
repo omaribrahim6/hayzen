@@ -499,12 +499,12 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
       void notify(r.revision);
       return r.cards;
     },
-    async reviewFlashcard(id, rating) {
+    async reviewFlashcard(id, rating, reviewedAt) {
       const r = await call<{
         card: Awaited<ReturnType<SemesterStore["reviewFlashcard"]>>;
         revision: number;
-      }>("reviewFlashcard", id, rating);
-      void notify(r.revision);
+      }>("reviewFlashcard", id, rating, reviewedAt);
+      if (r.revision) void notify(r.revision);
       return r.card;
     },
     async deleteFlashcard(id) {

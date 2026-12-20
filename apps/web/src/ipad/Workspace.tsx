@@ -1,3 +1,4 @@
+import { CompanionFlashcards, useDeck } from "./CompanionFlashcards";
 import { useCompanion, OfflineBanner } from "./useCompanion";
 import { OfflineNotebookDesk } from "./OfflineNotebookDesk";
 import type {
@@ -133,7 +134,8 @@ export function Workspace({
   const inkRecovery = useInkRecoveryCount(sync);
 
   // ── Semester + files ──
-  const { semester, cachedAt } = useCompanion(transport, status.kind === "open");
+  const { scope, semester, cachedAt } = useCompanion(transport, status.kind === "open");
+  const review = useDeck(transport, scope, status.kind === "open");
   const courses: ReadonlyArray<Course> = semester?.courses ?? [];
   const [materials, setMaterials] = useState<ReadonlyArray<CourseMaterial>>([]);
   const [folders, setFolders] = useState<ReadonlyArray<NoteFolder>>([]);
@@ -471,6 +473,7 @@ export function Workspace({
 
   // ── Lasso → Ask Hayzen ──
   const [askOpen, setAskOpen] = useState(false);
+  const [cardsOpen, setCardsOpen] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [selection, setSelection] = useState<ChatContextItem | null>(null);
   const lasso = async (
@@ -861,6 +864,15 @@ export function Workspace({
                   >
                     <CalendarDays className="size-4.5 text-muted-foreground" /> Calendar
                   </button>
+                  <button
+                    className="min-h-11 w-full px-2 text-left text-sm font-medium"
+                    onClick={() => {
+                      setLibraryOpen(false);
+                      setCardsOpen(true);
+                    }}
+                  >
+                    Flashcards
+                  </button>
                   <TodayList
                     semester={semester}
                     today={today}
@@ -895,6 +907,11 @@ export function Workspace({
         </div>
       )}
 
+      {cardsOpen && (
+        <div className="absolute inset-0 z-50 flex bg-background">
+          <CompanionFlashcards review={review} onClose={() => setCardsOpen(false)} />
+        </div>
+      )}
       {calendarOpen && semester && (
         <CalendarSheet
           semester={semester}
