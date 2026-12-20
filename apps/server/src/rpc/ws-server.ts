@@ -17,7 +17,7 @@ import {
 } from "node:http";
 import { createServer as createHttpsServer, type Server as HttpsServer } from "node:https";
 import { TLSSocket } from "node:tls";
-import { WebSocketServer, type WebSocket, type RawData } from "ws";
+import { WebSocketServer, type WebSocket } from "ws";
 import {
   AiProviderIdSchema,
   ConnectionProviderSchema,
@@ -30,6 +30,7 @@ import {
   type ConnectionProvider,
   type RpcMethodName,
   type RpcErrorCode,
+  type RpcClientFrame,
   type RpcServerFrame,
   type UniversityId,
 } from "@hayzen/contracts";
@@ -1004,19 +1005,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       activeStreams.clear();
     });
 
-    const handleMessage = async (raw: RawData, identify: (id: string) => void) => {
-      if (droppedSockets.has(ws)) return;
-      let json: unknown;
-      try {
-        json = JSON.parse(String(raw));
-      } catch {
-        return;
-      }
-      const parsedFrame = RpcClientFrameSchema.safeParse(json);
-      if (!parsedFrame.success) return;
-
-      const frame = parsedFrame.data;
-      identify(frame.id);
+    const handleMessage = async (frame: RpcClientFrame) => {
       if (frame.type === "cancel") {
         const cancel = activeStreams.get(frame.id);
         if (cancel) {
@@ -1334,11 +1323,17 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       }
     };
     ws.on("message", (raw) => {
-      let id: string | undefined;
-      void handleMessage(raw, (value) => {
-        id = value;
-      }).catch(() => {
-        if (!id) return dropSocket(ws, 1011, "Internal error");
+      if (droppedSockets.has(ws)) return;
+      let frame: RpcClientFrame;
+      try {
+        const parsed = RpcClientFrameSchema.safeParse(JSON.parse(String(raw)));
+        if (!parsed.success) return;
+        frame = parsed.data;
+      } catch {
+        return;
+      }
+      void handleMessage(frame).catch(() => {
+        const id = frame.id;
         sendFrame(ws, {
           type: "response",
           id,

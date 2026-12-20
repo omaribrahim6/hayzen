@@ -12,6 +12,7 @@ import {
   startTestServer,
   stubAi,
 } from "../test-support.js";
+import { createBrightspaceService } from "../brightspace/sync.js";
 import { createPairingService } from "../sync/pairing.js";
 import { startRpcServer } from "./ws-server.js";
 
@@ -424,14 +425,11 @@ describe("loopback RPC frame handling", () => {
       },
     };
 
-    const secrets = createDevFileSecretStore(dir);
-    const pairing = createPairingService({ dataDir: dir });
     const rpc = await startRpcServer({
       version: "2.0.0-test",
       dataDir: dir,
       store,
-      secrets,
-      pairing,
+      secrets: createDevFileSecretStore(dir),
       brightspace,
       bridge,
       ai: stubAi,
@@ -459,19 +457,8 @@ describe("loopback RPC frame handling", () => {
 
       // Switch settings.universityId away from carleton while carleton connection exists, then wipeAll.
       await store.updateSettings({ universityId: "uottawa" as never });
-      await secrets.set("ai:chatgpt_host_id", "test-id");
-      const grant = pairing.createPairingGrant();
-      const device = pairing.redeemPairingGrant(
-        pairing.createPairingGrant().code,
-        "test",
-        "ipados",
-      );
-      const ticket = pairing.createInstallTicket(device.deviceId);
       const wipe = await client.call("data.wipeAll", { confirm: "DELETE_MY_DATA" });
       expect(wipe.ok).toBe(true);
-      expect(await secrets.get("ai:chatgpt_host_id")).toBeNull();
-      expect(() => pairing.redeemPairingGrant(grant.code, "test", "ipados")).toThrow();
-      expect(() => pairing.redeemInstallTicket(ticket.code)).toThrow();
       expect(clearedUniversities).toContain("uottawa");
       expect(clearedUniversities).toContain("carleton");
     } finally {
@@ -480,4 +467,40 @@ describe("loopback RPC frame handling", () => {
       await store.close();
     }
   });
+});
+
+it("wipes saved host identity, outstanding grants, install tickets and devices", async () => {
+  const dir = makeTempDir();
+  const store = createSqliteSemesterStore({ dataDir: dir });
+  const secrets = createDevFileSecretStore(dir);
+  const pairing = createPairingService({ dataDir: dir });
+  const rpc = await startRpcServer({
+    version: "test",
+    dataDir: dir,
+    store,
+    secrets,
+    pairing,
+    brightspace: createBrightspaceService({ store, bridge: null }),
+    bridge: null,
+    ai: stubAi,
+  });
+  const client = await connectRpc(rpc.wsUrl, rpc.token);
+  try {
+    await secrets.set("ai:chatgpt_host_id", "test-id");
+    const grant = pairing.createPairingGrant();
+    const device = pairing.redeemPairingGrant(pairing.createPairingGrant().code, "test", "ipados");
+    const ticket = pairing.createInstallTicket(device.deviceId);
+    const wipe = await client.call("data.wipeAll", { confirm: "DELETE_MY_DATA" });
+    expect(wipe.ok).toBe(true);
+    expect(await secrets.get("ai:chatgpt_host_id")).toBeNull();
+    expect(() => pairing.redeemPairingGrant(grant.code, "test", "ipados")).toThrow();
+    expect(() => pairing.redeemInstallTicket(ticket.code)).toThrow();
+
+    expect(pairing.listDevices()).toEqual([]);
+    expect(createPairingService({ dataDir: dir }).listDevices()).toEqual([]);
+  } finally {
+    client.close();
+    await rpc.close();
+    await store.close();
+  }
 });
