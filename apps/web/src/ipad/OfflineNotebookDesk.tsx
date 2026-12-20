@@ -13,7 +13,8 @@ import { NOTEBOOK_ASPECT, paperBackground } from "~/lib/paper";
 import { observeResize } from "~/lib/observeResize";
 import {
   appendOfflineStroke,
-  forgetOfflineNotebook,
+  purgeCompanionOfflineSession,
+  unpinNotebook,
   installPublicOfflineShell,
   pinOfflineNotebook,
   readOfflineNotebook,
@@ -100,7 +101,7 @@ export function OfflineNotebookDesk({
           return;
         }
         setVerifiedBinding(null);
-        void forgetOfflineNotebook().then(
+        void purgeCompanionOfflineSession().then(
           () => {
             if (live) {
               setVault(null);
@@ -202,7 +203,7 @@ export function OfflineNotebookDesk({
         await onForgetDevice();
         return;
       }
-      await forgetOfflineNotebook();
+      await unpinNotebook();
       setVault(null);
       setConfirmForget(null);
       setPage(1);

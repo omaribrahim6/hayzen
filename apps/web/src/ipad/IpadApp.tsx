@@ -1,4 +1,8 @@
-import { forgetOfflineNotebook, purgeCompanionOfflineSession } from "./offline-notebook-vault";
+import {
+  COMPANION_OFFLINE_PURGED,
+  installPublicOfflineShell,
+  purgeCompanionOfflineSession,
+} from "./offline-notebook-vault";
 import { Loader2, Share, SquarePlus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { HayzenMark } from "~/components/HayzenMark";
@@ -28,7 +32,7 @@ type Phase =
 async function boot(): Promise<Phase> {
   const params = new URLSearchParams(location.search);
   const code = params.get("code");
-  const previouslyPaired = getToken();
+
   const installTicket = params.get("install");
   let message: string | undefined;
 
@@ -47,19 +51,6 @@ async function boot(): Promise<Phase> {
     }
   }
   const token = getToken();
-  if (token && token !== previouslyPaired) {
-    try {
-      localStorage.removeItem("hayzen.ipad.pendingInk");
-      await forgetOfflineNotebook();
-    } catch {
-      clearToken();
-      return {
-        kind: "pair",
-        message:
-          "Couldn’t clear the previous local copy. Clear Hayzen’s site storage before pairing.",
-      };
-    }
-  }
   if (!token) {
     cleanUrl();
     return { kind: "pair", ...(message ? { message } : {}) };
@@ -109,7 +100,13 @@ function Session({
     return new LiveRpcClient(async () => ({ wsUrl: `${proto}//${location.host}/rpc`, token }));
   }, [token]);
   useEffect(() => {
+    void installPublicOfflineShell();
     transport.start();
+    const purged = () => {
+      transport.stop();
+      onUnpaired("Local data cleared. Pair again to reconnect.");
+    };
+    window.addEventListener(COMPANION_OFFLINE_PURGED, purged);
     const off = transport.onStatus((s) => {
       if (s.kind === "unauthorized") {
         clearToken();
@@ -130,6 +127,7 @@ function Session({
     };
     window.addEventListener("storage", changed);
     return () => {
+      window.removeEventListener(COMPANION_OFFLINE_PURGED, purged);
       window.removeEventListener("storage", changed);
       off();
       transport.stop();

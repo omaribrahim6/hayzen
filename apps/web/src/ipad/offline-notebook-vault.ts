@@ -35,7 +35,7 @@ function open(): Promise<IDBDatabase> {
   });
 }
 
-function access<T>(
+export function access<T>(
   mode: IDBTransactionMode,
   read: (store: IDBObjectStore, done: (result: T) => void, fail: (error: unknown) => void) => void,
 ): Promise<T> {
@@ -223,11 +223,17 @@ export function removeOfflineStroke(stamp: Stamp, id: OfflineStroke["id"]) {
   return editDraft(stamp, (pending) => pending.filter((s) => s.id !== id));
 }
 
+export function unpinNotebook() {
+  return access<void>("readwrite", (store, done) => {
+    store.delete(RECORD);
+    done(undefined);
+  });
+}
 export async function clearOfflineNotebook(): Promise<void> {
   if (typeof indexedDB === "undefined") return;
   await access<void>("readwrite", (store, done) =>
     values(store, (epoch) => {
-      store.delete(RECORD);
+      store.clear();
       // No identity or note data survives; the anonymous generation prevents in-flight writes from recreating a forgotten copy.
       store.put(epoch + 1, EPOCH);
       done(undefined);
@@ -266,7 +272,7 @@ async function removePublicOfflineShell() {
 }
 export async function forgetOfflineNotebook(): Promise<void> {
   await clearOfflineNotebook();
-  await removePublicOfflineShell();
+  if (typeof window !== "undefined") await removePublicOfflineShell();
 }
 
 export async function purgeCompanionOfflineSession(): Promise<void> {

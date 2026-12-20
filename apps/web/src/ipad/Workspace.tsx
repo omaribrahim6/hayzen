@@ -1,3 +1,4 @@
+import { useCompanion, OfflineBanner } from "./useCompanion";
 import { OfflineNotebookDesk } from "./OfflineNotebookDesk";
 import type {
   ChatContextItem,
@@ -9,7 +10,6 @@ import type {
   MaterialId,
   NoteFolder,
   NotebookPaper,
-  SemesterView,
 } from "@hayzen/contracts";
 import {
   buildDayTimeline,
@@ -133,19 +133,18 @@ export function Workspace({
   const inkRecovery = useInkRecoveryCount(sync);
 
   // ── Semester + files ──
-  const [semester, setSemester] = useState<SemesterView | null>(null);
+  const { semester, cachedAt } = useCompanion(transport, status.kind === "open");
   const courses: ReadonlyArray<Course> = semester?.courses ?? [];
   const [materials, setMaterials] = useState<ReadonlyArray<CourseMaterial>>([]);
   const [folders, setFolders] = useState<ReadonlyArray<NoteFolder>>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const reload = useCallback(async () => {
     try {
-      const [semester, list, folderList] = await Promise.all([
-        transport.call("semester.get"),
+      const [list, folderList] = await Promise.all([
         transport.call("materials.list", {}),
         transport.call("folders.list", {}),
       ]);
-      setSemester(semester);
+
       setMaterials(list);
       setFolders(folderList);
       setLoadError(null);
@@ -787,6 +786,9 @@ export function Workspace({
           </p>
         )}
       </header>
+      {status.kind !== "open" && (
+        <OfflineBanner cachedAt={cachedAt} retry={() => transport.retryNow()} />
+      )}
 
       {inkRecovery > 0 && (
         <p className="border-b border-border bg-error-surface px-4 py-2 text-xs" role="status">
