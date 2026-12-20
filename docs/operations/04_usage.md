@@ -27,8 +27,7 @@ access_log off;
 error_log /dev/null crit;
 client_max_body_size 4k;
 EOF
-(cd ops/insights && tar -czf - Dockerfile compose.yml init.sql package*.json *.mjs *.html check.sh \
-  -C ../../packages/contracts/src telemetry.ts) | ssh "$HOST" 'cd /var/www/hayzen-insights && tar xzf -'
+(cd ops/insights && tar -czf - Dockerfile compose.yml init.sql package*.json *.mjs *.html check.sh telemetry.ts) | ssh "$HOST" 'cd /var/www/hayzen-insights && tar xzf -'
 ssh "$HOST" 'cd /var/www/hayzen-insights && docker compose build && sh check.sh && docker compose up -d --wait'
 curl -fsS https://analytics.hayzen.ca/health
 ```

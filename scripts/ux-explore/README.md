@@ -1,9 +1,8 @@
 # UX explore: agent-driven student testing
 
-A dev-only harness for having agents use Hayzen the way a student would (click everything, reload,
-restart, resize) and report bugs and annoyances. It is not part of the pnpm workspace or the app, and it
-commits no dependency manifest: `ux.sh` fetches a pinned `@playwright/cli` through `npx` on demand, so the
-"no Playwright" rule and the Dependency review check still hold.
+This optional development harness needs network access. It downloads a version-pinned
+`@playwright/cli` through `npx` outside the workspace lockfile. Run it only when you
+trust the registry and the downloaded packages. Hayzen ships without this harness.
 
 Each **lane** is one tester's isolated copy of the app: a real local server on a throwaway data dir, a web
 build that points at it, and a headless browser session. Lane `n` serves the app at

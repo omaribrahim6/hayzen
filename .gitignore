@@ -19,6 +19,10 @@ data/
 .hayzen/
 
 # Environment & secrets
+*.enc
+secrets.enc.json
+paired-devices.json
+notifications-sent.json
 .env
 .env.*
 !.env.example

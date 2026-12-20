@@ -41,6 +41,7 @@
   "packageManager": "pnpm@10.15.0",
   "pnpm": {
     "overrides": {
+      "semver@7": "^7.8.6",
       "tar": "^8.0.2",
       "undici": "^6.29.2",
       "@electron/asar": "^4.3.4",
