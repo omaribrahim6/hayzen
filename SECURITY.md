@@ -114,3 +114,11 @@ loses focus. Audio and its note timestamps stay in a separate, non-HTTP-accessib
 directory. Only the authenticated desktop app can retrieve these clips, not a paired device
 or an AI tool. Clips are not encrypted separately from the workspace. Deleting the clip
 leaves the original notes intact; deleting its document or resetting local data removes its bytes.
+
+## 2026-12-20 security review
+
+- Packaged builds enabled Chromium cookie encryption. Electron encrypts existing cookies on subsequent writes. The separate 12-hour session vault and credential store require OS encryption. Linux installations need a keyring. The first protected read or write upgrades legacy plaintext entries atomically.
+- University permissions were limited to interactive sign-in windows on configured HTTPS origins. Study tabs cannot inherit those grants or start downloads. The main renderer can request audio capture only from the trusted top-level page.
+- Desktop and paired Ask use the same read and Inbox proposal policy, including deferred tool calls. Direct annotation and flashcard changes require student actions. Antigravity uses the CLI's streaming JSON standard input for prompts.
+- Pairing administration requires an Authorization header. WebSocket upgrades and read-only material streams retain query authentication. Saving an archived file uses header authentication and a local blob. Wiping data invalidates outstanding grants and install tickets.
+- POSIX data and blob directories use mode 0700. SQLite databases and sidecars use 0600. Windows relies on profile ACLs.
