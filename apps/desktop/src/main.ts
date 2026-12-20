@@ -21,7 +21,12 @@ import {
   type DesktopNotice,
   type HayzenDesktopBootstrap,
 } from "@hayzen/contracts";
-import { companionTlsFromEnv, createServer, type HayzenServerInstance } from "@hayzen/server";
+import {
+  loadSavedCompanionTls,
+  companionTlsFromEnv,
+  createServer,
+  type HayzenServerInstance,
+} from "@hayzen/server";
 import { createStudyBrowser } from "./study-browser.js";
 import { createElectronBrightspaceBridge } from "./browser-session.js";
 import { createElectronSafeStorage, electronSessionCookieCipher } from "./safe-storage.js";
@@ -453,7 +458,7 @@ if (!gotLock) {
       return createServer({
         analyticsVersion: app.isPackaged ? app.getVersion() : undefined,
         lanEnabled,
-        companionTls: companionTlsFromEnv(process.env),
+        companionTls: companionTlsFromEnv(process.env) ?? loadSavedCompanionTls(dataDir),
         researchBrowser: studyBrowser.research,
         dataDir,
         workerScriptPath,

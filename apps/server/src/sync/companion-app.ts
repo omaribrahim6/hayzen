@@ -8,7 +8,7 @@ import { extname, join, normalize, resolve, sep } from "node:path";
  * The app is the same open-source bundle the desktop renderer ships, so its files are public; every
  * byte of student data still goes through the token-checked `/rpc` and `/files` routes.
  * iOS gives a Home Screen web app its own storage, so the manifest's `start_url` is the install URL
- * the page asks for (`/ipad/?install=<ticket>`), letting the installed app pair itself on first launch.
+ * the page asks for (`/ipad/#install=<ticket>`), letting the installed app pair itself on first launch.
  */
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
@@ -30,7 +30,7 @@ const CSP =
   "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; " +
   "font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' blob: ws: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'none';";
 
-const INSTALL_START_RE = /^\/ipad\/\?install=[A-Za-z0-9_-]{8,128}$/;
+const INSTALL_START_RE = /^\/ipad\/[?#]install=[A-Za-z0-9_-]{8,128}$/;
 
 export function companionManifest(startUrl: string | null): string {
   return JSON.stringify({

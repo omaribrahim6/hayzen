@@ -151,7 +151,7 @@ export async function prepareInstall(token: string, signal: AbortSignal): Promis
       );
     }
     if (signal.aborted) return false;
-    const start = `/ipad/?install=${encodeURIComponent(ticket)}`;
+    const start = `/ipad/#install=${encodeURIComponent(ticket)}`;
     history.replaceState(null, "", start);
     const link = document.getElementById("hz-manifest");
     if (link instanceof HTMLLinkElement)

@@ -13,7 +13,7 @@ function runWorker() {
   const fetch = vi.fn(async (url: unknown) => ({ ok: true, url, redirected: false }));
   const cacheApi = {
     open: vi.fn(async () => fileCache),
-    match: vi.fn(async () => undefined),
+    match: vi.fn(async (): Promise<Response | undefined> => undefined),
     delete: vi.fn(),
     keys: vi.fn(async () => []),
   };
@@ -84,4 +84,26 @@ it("does not recreate a previously deleted cache when an already-open client req
     cacheName: "hayzen-ipad-public-version",
   });
   expect(test.cacheApi.open).not.toHaveBeenCalled();
+});
+
+it("falls back to the public shell for a Home Screen start without storing the install fragment", async () => {
+  const test = runWorker();
+  const shell = new Response("public");
+  test.cacheApi.match.mockResolvedValueOnce(shell);
+  const respondWith = vi.fn();
+  test.handlers.get("fetch")!({
+    request: {
+      url: scope + "#install=synthetic",
+      method: "GET",
+      mode: "navigate",
+      headers: { has: () => false },
+    },
+    respondWith,
+  });
+  expect(await respondWith.mock.calls[0]![0]).toBe(shell);
+  expect(test.fetch).not.toHaveBeenCalled();
+  expect(test.cacheApi.match).toHaveBeenCalledWith(scope + "offline-shell.html", {
+    cacheName: "hayzen-ipad-public-version",
+  });
+  expect(test.fileCache.put).not.toHaveBeenCalled();
 });

@@ -8,3 +8,5 @@ export * from "./secrets/file-secret-store.js";
 export * from "./sync/pairing.js";
 export { companionTlsFromEnv } from "./sync/companion-tls.js";
 export type { DesktopNotifier } from "./notifications/scheduler.js";
+
+export { loadSavedCompanionTls } from "./sync/tailscale-tls.js";

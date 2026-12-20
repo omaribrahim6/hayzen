@@ -13,7 +13,6 @@ import {
   clearToken,
   forgetInstallLink,
   getToken,
-  isStandalone,
   prepareInstall,
   redeem,
   shouldOfferInstall,
@@ -33,7 +32,8 @@ async function boot(): Promise<Phase> {
   const params = new URLSearchParams(location.search);
   const code = params.get("code");
 
-  const installTicket = params.get("install");
+  const installTicket =
+    params.get("install") ?? new URLSearchParams(location.hash.slice(1)).get("install");
   let message: string | undefined;
 
   if (installTicket && !getToken()) {
@@ -56,7 +56,7 @@ async function boot(): Promise<Phase> {
     return { kind: "pair", ...(message ? { message } : {}) };
   }
   if (shouldOfferInstall()) return { kind: "install", token };
-  if (!isStandalone()) cleanUrl();
+  cleanUrl();
   return { kind: "ready", token };
 }
 
@@ -107,16 +107,34 @@ function Session({
       onUnpaired("Local data cleared. Pair again to reconnect.");
     };
     window.addEventListener(COMPANION_OFFLINE_PURGED, purged);
+    let probe: AbortController | undefined;
+    const revoked = () => {
+      if (getToken() !== token) return;
+      clearToken();
+      void purgeCompanionOfflineSession().then(
+        () => onUnpaired("This device isn't paired anymore. Local offline data was cleared."),
+        () =>
+          onUnpaired(
+            "This device was unpaired. To remove any remaining offline data, clear Hayzen’s site storage.",
+          ),
+      );
+    };
     const off = transport.onStatus((s) => {
-      if (s.kind === "unauthorized") {
-        clearToken();
-        void purgeCompanionOfflineSession().then(
-          () => onUnpaired("This device isn't paired anymore. Local offline data was cleared."),
-          () =>
-            onUnpaired(
-              "This device was unpaired. To remove any remaining offline data, clear Hayzen’s site storage.",
-            ),
-        );
+      probe?.abort();
+      if (s.kind === "unauthorized") revoked();
+      // A rejected WebSocket upgrade hides the HTTP status from the browser.
+      if (s.kind === "reconnecting") {
+        probe = new AbortController();
+        void fetch("/pair/session", {
+          headers: { authorization: "Bearer " + token },
+          cache: "no-store",
+          redirect: "error",
+          signal: probe.signal,
+        })
+          .then((res) => {
+            if (res.status === 401) revoked();
+          })
+          .catch(() => undefined);
       }
     });
     const changed = (e: StorageEvent) => {
@@ -129,6 +147,7 @@ function Session({
     return () => {
       window.removeEventListener(COMPANION_OFFLINE_PURGED, purged);
       window.removeEventListener("storage", changed);
+      probe?.abort();
       off();
       transport.stop();
     };

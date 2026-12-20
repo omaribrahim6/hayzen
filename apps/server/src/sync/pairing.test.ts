@@ -513,12 +513,18 @@ describe("HTTP pairing → paired device access", () => {
       streamChat.mockRestore();
 
       // ── Revocation disconnects and locks the device out everywhere ──
+      const session = () =>
+        fetch(rpc.httpUrl + "/pair/session", {
+          headers: { authorization: "Bearer " + paired.deviceToken },
+        });
+      expect((await session()).status).toBe(200);
       const revoke = await fetch(`${rpc.httpUrl}/devices/${paired.deviceId}`, {
         method: "DELETE",
         headers: desktop,
       });
       expect(revoke.status).toBe(200);
       expect(await client.closed).toBe(4401);
+      expect((await session()).status).toBe(401);
       const again = await fetch(`${rpc.httpUrl}/devices/${paired.deviceId}`, {
         method: "DELETE",
         headers: desktop,
@@ -698,6 +704,12 @@ describe("/ipad companion app hosting", () => {
         scope: "/ipad/",
         display: "standalone",
       });
+      const offlineStart = "/ipad/#install=AbCdEf123_-x";
+      expect(
+        await (
+          await fetch(`${base}/ipad/manifest.webmanifest?start=${encodeURIComponent(offlineStart)}`)
+        ).json(),
+      ).toMatchObject({ start_url: offlineStart });
       const hostile = (await (
         await fetch(
           `${base}/ipad/manifest.webmanifest?start=${encodeURIComponent("https://evil.example/")}`,

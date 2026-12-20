@@ -1607,6 +1607,17 @@ interface LanTargetView {
   readonly ipadUrl?: string;
 }
 
+interface TailscaleView {
+  available: boolean;
+  loggedIn: boolean;
+  dnsName: string | null;
+  tailscaleIp: string | null;
+  certReady: boolean;
+  saved: boolean;
+  active: boolean;
+  externalTls: boolean;
+  error?: string;
+}
 interface LanStatusView {
   readonly lanEnabled: boolean;
   readonly lanTransport?: "https" | "http";
@@ -1636,6 +1647,7 @@ function formatCountdown(ms: number): string {
 function DevicesGroup() {
   const { transport, mode } = useHayzen();
   const [devices, setDevices] = useState<ReadonlyArray<PairedDeviceView>>([]);
+  const [tailscale, setTailscale] = useState<TailscaleView>();
   const [lanStatus, setLanStatus] = useState<LanStatusView | null>(null);
   const [grant, setGrant] = useState<PairingGrantView | null>(null);
   const [selectedAddress, setSelectedAddress] = useState<string | null>(null);
@@ -1671,6 +1683,18 @@ function DevicesGroup() {
       .catch(() => undefined);
   }, [mode, transport]);
 
+  const checkTailscale = useCallback(() => {
+    if (mode === "offline" || !transport.httpJson) return;
+    void transport
+      .httpJson<TailscaleView>("/pair/tailscale")
+      .then((result) => {
+        if (aliveRef.current) setTailscale(result);
+      })
+      .catch(() => undefined);
+  }, [mode, transport]);
+  useEffect(() => {
+    checkTailscale();
+  }, [checkTailscale]);
   const loadLanStatus = useCallback(() => {
     if (mode === "offline" || !transport.httpJson) return;
     transport
@@ -1686,6 +1710,27 @@ function DevicesGroup() {
     loadLanStatus();
   }, [loadDevices, loadLanStatus]);
 
+  const changeHttps = async (enable: boolean) => {
+    if (!transport.httpJson) return;
+    setLanBusy(true);
+    setError(null);
+    setGrant(null);
+    setSelectedAddress(null);
+    try {
+      const result = await transport.httpJson<LanStatusView & { tailscale: TailscaleView }>(
+        "/pair/tailscale/" + (enable ? "enable" : "disable"),
+        { method: "POST" },
+      );
+      setLanStatus(result);
+      setTailscale(result.tailscale);
+    } catch (e) {
+      setError(errorMessage(e));
+      loadLanStatus();
+      checkTailscale();
+    } finally {
+      setLanBusy(false);
+    }
+  };
   const grantRemainingMs = grant ? Date.parse(grant.expiresAt) - tick : 0;
   const grantExpired = Boolean(grant && grantRemainingMs <= 0);
 
@@ -2006,6 +2051,82 @@ function DevicesGroup() {
           }
         />
 
+        {tailscale && !tailscale.externalTls && (
+          <SettingsRow
+            title="Offline & off-campus mode (HTTPS)"
+            description={
+              <>
+                {tailscale.saved && lanStatus?.lanEnabled ? (
+                  <span className="rounded border border-border px-1.5 py-0.5 text-foreground">
+                    {lanStatus.lanUrls[0]}
+                  </span>
+                ) : (
+                  <>
+                    Reopen Hayzen offline and connect away from home Wi-Fi with Tailscale on both
+                    devices.{" "}
+                    {!tailscale.loggedIn && (
+                      <button
+                        className="underline"
+                        onClick={() =>
+                          void window.hayzen?.openExternal("https://tailscale.com/download")
+                        }
+                      >
+                        {tailscale.available ? "Sign in to Tailscale" : "Get Tailscale"}
+                      </button>
+                    )}
+                    {tailscale.error && " " + tailscale.error}
+                  </>
+                )}
+              </>
+            }
+            control={
+              <>
+                {tailscale.saved ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={lanBusy}
+                    onClick={() => void changeHttps(false)}
+                  >
+                    Turn off HTTPS
+                  </Button>
+                ) : null}
+                {(!tailscale.saved || !lanStatus?.lanEnabled) &&
+                  (tailscale.loggedIn && tailscale.dnsName && tailscale.tailscaleIp ? (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={lanBusy || busy}
+                      onClick={() => void changeHttps(true)}
+                    >
+                      Enable offline &amp; off-campus HTTPS
+                    </Button>
+                  ) : (
+                    <Button size="xs" variant="ghost" disabled={lanBusy} onClick={checkTailscale}>
+                      Check again
+                    </Button>
+                  ))}
+              </>
+            }
+          >
+            {tailscale.loggedIn && !tailscale.saved && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                The certificate makes your computer’s Tailscale name public. Scan a new QR code
+                after switching.{" "}
+                {!tailscale.certReady && (
+                  <button
+                    className="underline"
+                    onClick={() =>
+                      void window.hayzen?.openExternal("https://login.tailscale.com/admin/dns")
+                    }
+                  >
+                    Open Tailscale DNS settings to allow HTTPS certificates
+                  </button>
+                )}
+              </p>
+            )}
+          </SettingsRow>
+        )}
         {lanStatus?.lanTransportError && !lanStatus.lanEnabled && (
           <SettingsRow
             title="Secure pairing unavailable"
@@ -2015,7 +2136,7 @@ function DevicesGroup() {
                 size="xs"
                 variant="ghost"
                 disabled={lanBusy}
-                onClick={() => void toggleLan(false)}
+                onClick={() => void (tailscale?.saved ? changeHttps(false) : toggleLan(false))}
               >
                 Forget saved HTTPS preference
               </Button>
@@ -2603,7 +2724,7 @@ export default function SettingsPage() {
       <SettingsSection
         id="devices"
         title="iPad & Mobile"
-        note="Pair a phone, iPad, or tablet over local Wi-Fi or Tailscale — Today, Courses and Ask on phones, live Apple Pencil notes and Follow-Me on tablets."
+        note="Pair over local Wi-Fi or Tailscale. Check classes, review cards or write on saved pages offline."
       >
         <DevicesGroup />
       </SettingsSection>

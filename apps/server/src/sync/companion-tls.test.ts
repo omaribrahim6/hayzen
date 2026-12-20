@@ -248,6 +248,15 @@ it.runIf(hasOpenSsl)(
       const port = rpc.getLanPort();
       expect(port).not.toBeNull();
       const origin = `https://${HOSTNAME}:${port}`;
+      for (const route of [
+        "/pair/tailscale",
+        "/pair/tailscale/enable",
+        "/pair/tailscale/disable",
+      ]) {
+        expect(
+          (await https(origin + route, agent, route.endsWith("tailscale") ? undefined : {})).status,
+        ).toBe(403);
+      }
       const grant = await desktop(rpc, "/pair/grant", {});
       expect(grant.status).toBe(200);
       const { code, lanUrls, ipadUrls } = (await grant.json()) as {
@@ -290,3 +299,17 @@ it.runIf(hasOpenSsl)(
   },
   10_000,
 );
+
+it("keeps a corrupt saved Tailscale configuration off across startup and blocks HTTP grants", async () => {
+  const dir = makeTempDir();
+  writeFileSync(join(dir, "companion-tls.json"), "invalid");
+  const server = await start(dir, { lanEnabled: true });
+  try {
+    expect(server.rpc.getLanPort()).toBeNull();
+    const status = await desktop(server.rpc, "/pair/status");
+    expect(await status.json()).toMatchObject({ lanEnabled: false, lanTransport: "https" });
+    expect((await desktop(server.rpc, "/pair/grant", {})).ok).toBe(false);
+  } finally {
+    await server.close();
+  }
+});

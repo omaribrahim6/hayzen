@@ -5,6 +5,7 @@ import { isAbsolute } from "node:path";
 import type { ServerOptions } from "node:https";
 
 export interface CompanionTlsConfig {
+  readonly managed?: boolean;
   readonly hostname: string | undefined;
   readonly bindAddress: string | undefined;
   readonly certPath: string | undefined;

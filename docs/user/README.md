@@ -69,7 +69,7 @@ Use **Save notebook PDF** for the visible pages, with vector handwriting and PDF
 
 ## 3. Pair an iPad, Tablet, or Phone over Local Wi-Fi (Zero App Store Needed)
 
-Use your iPad or tablet as a fullscreen **Apple Pencil** companion — or your phone for **Today, Courses, and Ask** — synced live over your local Wi-Fi with no App Store, Mac, or Apple Developer account required.
+Use your iPad or tablet as a fullscreen **Apple Pencil** companion — or your phone for **Today, Courses, Cards, and Ask** — synced live over your local Wi-Fi with no App Store, Mac, or Apple Developer account required.
 
 For security, Hayzen stays loopback-only (`127.0.0.1`) until you turn on pairing. To connect your phone or iPad:
 
@@ -77,7 +77,7 @@ For security, Hayzen stays loopback-only (`127.0.0.1`) until you turn on pairing
 2. On your computer, open **Settings → iPad & Mobile** and click **Show QR code** (this automatically enables local Wi-Fi access for paired devices; if your OS firewall prompts, allow Hayzen on private networks).
 3. Point your phone or iPad's **Camera** app at the QR code and open the link — it pairs automatically with a 5-minute single-use code.
 4. On iPhone or iPad, Safari asks you to tap **Share → Add to Home Screen** (on Android, use your browser menu → **Add to Home screen**). Open Hayzen from your Home Screen: it runs full screen and stays paired.
-5. On phones, use **Today**, **Courses**, and **Ask** (pending Inbox approvals stay desktop-only). On iPads and tablets, write on lecture PDFs with **Apple Pencil** (a finger scrolls and pinches to zoom; tap the hand button to write with a finger instead).
+5. On phones, use **Today**, **Courses**, **Cards**, and **Ask** (pending Inbox approvals stay desktop-only). On iPads and tablets, write on lecture PDFs with **Apple Pencil** (a finger scrolls and pinches to zoom; tap the hand button to write with a finger instead).
 6. Take notes in **notebooks**: open the library, pick your class and tap **+** for a new notebook (lined, grid, dotted or blank paper). Add pages at the end of a notebook, and group notebooks into folders per class.
 7. Tap the **side by side** button to put the lecture on the left and your notes on the right. Drag the bar between them to resize.
 8. Turn on **Follow** in the desktop Side View to keep it on the same page and spot as the iPad; with two sides open, pick **Left**, **Right** or **Both**. The other way round, tap the computer button on the iPad to open whatever the desktop has open.
@@ -85,13 +85,13 @@ For security, Hayzen stays loopback-only (`127.0.0.1`) until you turn on pairing
 
 Paired devices only receive scoped study access (Today, courses, materials, notebooks, annotations, flashcards, and Ask Hayzen — never AI keys, university cookies, MCP, other chat threads, or grade edits). Questions asked from a phone or iPad use the AI provider set up on your computer. You can toggle local Wi-Fi access off or revoke any paired device anytime in **Settings → iPad & Mobile**.
 
-### Keep a notebook offline on the iPad
+### Use Hayzen with your computer off
 
-While connected, open a handwritten notebook, choose **Offline notebook**, read what will be stored, then choose **Pin current notebook**. This saves one notebook’s title, paper, handwriting and highlight shapes to this browser profile. It does not copy PDFs, grades, courses, chats, comments, or pairing secrets. Treat the local notebook like any other notes stored on a shared device.
+Open the companion once while connected. Today, grades, deadlines, the iPad calendar and flashcards save automatically. The offline banner shows when the copy was saved. Use **Cards** on a phone or **Library → Flashcards** on iPad. Reviews sync in order when the computer comes back. Ask and university updates need a live connection.
 
-In **Offline notebook**, add pen strokes to a draft. Existing ink and page order are read-only. When you reconnect, choose **Apply drafted strokes**. If the notebook changed or disappeared, the draft stays on the device instead of being moved to another page. Use **Save draft copy** to keep a local recovery file; it is not automatically re-imported.
+On iPad, tap the pin beside a notebook or PDF in **Library**. Open it under **Available offline** to read or write. Each PDF can be up to 20 MiB, with 150 MiB for all pins. **New notebook** lets you choose a class and paper even offline. Reconnect to send your ink. If pages changed, use **Save recovery copy** to export the draft. Keep that file for reference. Anyone using this browser profile can read saved work. Sync first, then choose **Forget this device** to clear it.
 
-On ordinary LAN HTTP, keep the companion tab open; browsers do not permit service workers there. Where the browser permits a same-origin service worker, the opt-in feature can keep a public companion shell for reopening offline. To clear the pinned notebook and draft, use **Forget offline copy**. **Forget this device** also clears the pairing on this browser. A desktop reset or remote unpair is recognized when this device next connects.
+On ordinary Wi-Fi, leave the tab open. To reopen offline or connect off campus, sign in to [Tailscale](https://tailscale.com/download) on both devices and enable [HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) for your network. Your computer’s Tailscale name becomes public in certificate logs. In **Settings → iPad & Mobile**, select **Enable offline & off-campus HTTPS**, then scan a fresh QR code. Open the new shortcut once while connected. The old Wi-Fi address has separate storage, so sync any drafts there before switching. Browser storage may be cleared if the device runs low on space.
 
 ## 4. Choose an AI Provider
 

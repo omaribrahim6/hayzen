@@ -4,7 +4,15 @@ The desktop and its admin endpoints remain loopback-only. Companion pairing is o
 
 If you manage a private network or encrypted overlay and already have a certificate and DNS name your tablet can verify, Hayzen can serve **HTTPS and secure WebSockets** directly. This protects traffic between your tablet and the desktop; it does not add a separate application encryption protocol or replace Hayzen's QR and paired-device checks.
 
-## Before turning it on
+## Tailscale setup (2026-12-20)
+
+Sign in on both devices and enable [MagicDNS and HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) in Tailscale. Certificate transparency publishes the computer’s DNS name. Choose **Settings → iPad & Mobile → Enable offline & off-campus HTTPS**. Hayzen checks the local [Tailscale CLI](https://tailscale.com/docs/reference/tailscale-cli), issues a certificate for the connected machine, validates the key and exact DNS name, and binds only the Tailscale IPv4 address. Scan a new QR and open the installed shortcut once online. **Turn off HTTPS** removes the saved selection and stops pairing. Enabling local Wi-Fi again is a separate choice.
+
+The data directory holds `companion-tls.json` and the managed certificate and key in `companion-tls/`. Treat them as private. At listener startup, including a restart with pairing enabled, Hayzen attempts renewal within 14 days of expiry for the same machine name and IP. A failed renewal leaves the previous pair available only while valid. If the CLI is unavailable, open Tailscale and select **Check again**. For a changed name or IP, enable HTTPS again. A failed load or bind blocks HTTP fallback. Any manual TLS variable takes precedence over managed settings.
+
+The public worker caches the companion shell and build assets on secure origins. Semester and grade data, flashcards, review queues, pinned notebooks, PDF bytes and draft ink live separately in the browser’s workspace-bound IndexedDB. Sync before changing origins or removing a device. See [offline use](../user/README.md#use-hayzen-with-your-computer-off).
+
+## Manual certificate setup
 
 1. Choose an IPv4 address assigned to this desktop on a private network (10/8, 172.16/12, 192.168/16) or an overlay using 100.64/10. Make the certificate's DNS name resolve to that specific interface from the tablet. Use a stable private address. Keep the port private; don't forward it to the internet.
 2. Obtain a valid TLS server certificate with that **exact DNS name** in its Subject Alternative Names, its matching unencrypted PEM key, and any required intermediate certificates. The cert file should contain the leaf first, then intermediates. Store the files outside the repository with access limited to the account running Hayzen. Don't upload or share the key.
@@ -25,4 +33,4 @@ On the first use, turn on **Allow iPad over local Wi-Fi**. Settings should say *
 
 With any TLS setting present, pairing does not fall back to HTTP. If files are missing, the name or key does not match, the certificate dates are invalid, or the private address/port is unavailable, the companion listener remains off and desktop Settings reports the failure. The desktop remains available. A saved HTTPS-only preference also blocks fallback after a restart without the variables. To intentionally stop using HTTPS, turn off Wi-Fi pairing (or use **Forget saved HTTPS preference** when it is already off), remove all four variables, and restart. Re-enabling the unconfigured legacy listener is an explicit choice to use unencrypted HTTP, not a recovery step for a failed HTTPS setup.
 
-This does not provide certificate issuance/renewal, automatic iPad trust, native client certificate authentication, or a guarantee that a particular iPadOS/Home Screen build works. Test the connection on your own tablet before relying on it. Restart Hayzen after replacing the certificate files.
+Manual certificates require separate issuance and renewal. Hayzen relies on the device trust store. Test the connection on your own tablet before relying on it. Restart Hayzen after replacing the certificate files.

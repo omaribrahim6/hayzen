@@ -46,12 +46,9 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       caches.match(request.url, { cacheName }).then((cached) => cached ?? fetch(request)),
     );
-  } else if (request.mode === "navigate" && request.url === home) {
+  } else if (request.mode === "navigate" && request.url.split("#", 1)[0] === home) {
     event.respondWith(
-      fetch(request).catch(async () => {
-        const cached = await caches.match(shell.href, { cacheName });
-        return cached ?? Response.error();
-      }),
+      caches.match(shell.href, { cacheName }).then((cached) => cached ?? fetch(request)),
     );
   }
 });
