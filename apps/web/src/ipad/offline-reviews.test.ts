@@ -46,3 +46,23 @@ it("persists FSRS updates and replays FIFO across an interruption and a deleted 
   const fresh = await bindSession((await readSession()).epoch, scope.binding);
   expect(await readDeck(fresh)).toEqual({ cards: [], queue: [] });
 });
+
+it("records a rejected review without blocking the next card or losing the notice on refresh", async () => {
+  const scope = await bindSession((await readSession()).epoch, "a".repeat(64));
+  const queue = ["hidden", "next"].map((id) => ({
+    id: id as FlashcardId,
+    rating: 3 as const,
+    reviewedAt: "2026-10-02T12:00:00.000Z",
+  }));
+  await readDeck(scope, () => ({ cards: [], queue }));
+  const call = vi
+    .fn()
+    .mockRejectedValueOnce(new HayzenRpcError("Conflict", "Page hidden"))
+    .mockResolvedValueOnce({})
+    .mockResolvedValue([]);
+  const transport = { call, status: { kind: "open" as const, serverVersion: "test" } };
+  const result = await syncDeck(scope, transport);
+  expect(call.mock.calls.map((c) => c[1].id)).toEqual(["hidden", "next", undefined]);
+  expect(result.queue).toEqual([]);
+  expect(await syncDeck(scope, transport)).toMatchObject({ conflicts: 1, queue: [] });
+});

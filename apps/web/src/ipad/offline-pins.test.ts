@@ -1,4 +1,5 @@
 import "fake-indexeddb/auto";
+import { MAX_OFFLINE_SAVED_INK, OFFLINE_NOTEBOOK_BYTE_LIMIT } from "@hayzen/contracts/protocol";
 import { expect, it, vi } from "vitest";
 import type {
   AnnotationId,
@@ -101,4 +102,57 @@ it("creates a local notebook, preserves conflicts for export and resumes without
     "notebooks.replayOfflineInk",
     "notebooks.replayOfflineInk",
   ]);
+});
+
+it("acknowledges accepted strokes even when the saved ink is at capacity", async () => {
+  const scope = await bindSession((await readSession()).epoch, binding);
+  const ink = Array.from({ length: MAX_OFFLINE_SAVED_INK }, () => ({
+    page: 1,
+    color: "purple" as const,
+    rects: [],
+    strokes: [stroke.stroke],
+  }));
+  const full = await savePin(scope, { ...notebook, ink });
+  await editPin(scope, full, (pin) => ({ ...pin, draft: [stroke] }));
+  const call = vi.fn().mockResolvedValue({ result: "already_applied" });
+  const transport = { call, status: { kind: "open" as const, serverVersion: "test" } };
+  const result = await syncPin(scope, notebook.materialId, transport);
+  expect(result.draft).toEqual([]);
+  expect(result.notebook.ink).toHaveLength(MAX_OFFLINE_SAVED_INK);
+  await syncPin(scope, notebook.materialId, transport);
+  expect(call).toHaveBeenCalledTimes(1);
+});
+
+it("keeps recent ink and clears only the acknowledged entry at the snapshot byte limit", async () => {
+  const scope = await bindSession((await readSession()).epoch, binding);
+  const row = {
+    page: 1,
+    color: "purple" as const,
+    rects: [],
+    strokes: [
+      { ...stroke.stroke, points: Array<[number, number]>(4000).fill([0.12345678, 0.87654321]) },
+    ],
+  };
+  const ink = Array.from(
+    { length: Math.floor(OFFLINE_NOTEBOOK_BYTE_LIMIT / JSON.stringify(row).length) },
+    () => row,
+  );
+  const pin = await savePin(scope, { ...notebook, materialId: "nb_full" as MaterialId, ink });
+  const large = { ...stroke, stroke: row.strokes[0]! };
+  const last = { ...stroke, id: ("off_" + "2".repeat(32)) as AnnotationId };
+  await editPin(scope, pin, (p) => ({ ...p, draft: [large, last] }));
+  const call = vi
+    .fn()
+    .mockResolvedValueOnce({ result: "applied" })
+    .mockRejectedValueOnce(new Error("Offline"));
+  await expect(
+    syncPin(scope, pin.notebook.materialId, {
+      call,
+      status: { kind: "open", serverVersion: "test" },
+    }),
+  ).rejects.toThrow("Offline");
+  const saved = await readPin(scope, pin.notebook.materialId);
+  expect(saved.draft).toEqual([last]);
+  expect(saved.notebook.ink.length).toBe(ink.length);
+  expect(JSON.stringify(saved.notebook).length).toBeLessThanOrEqual(OFFLINE_NOTEBOOK_BYTE_LIMIT);
 });

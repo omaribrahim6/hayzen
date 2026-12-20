@@ -267,6 +267,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
 
   let boundPort = 0;
   let lanServer: Server | HttpsServer | null = null;
+  let renewalTimer: NodeJS.Timeout | undefined;
   let tlsTarget: Omit<LanTarget, "url"> | null = null;
   let lanTransportError: string | null = null;
   let lanBoundPort = 0;
@@ -430,6 +431,23 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
         tlsTarget = { address: tls.hostname, label: "Secure Wi-Fi", kind: "other" };
         lanServer = srv;
         lanTransportError = null;
+        const dir = deps.dataDir;
+        if (tlsConfig.managed && dir) {
+          renewalTimer = setInterval(() => {
+            void transition(async () => {
+              if (lanServer !== srv || !tlsConfig?.managed) return;
+              const fresh = await renewTailscaleCert(dir, tlsConfig);
+              try {
+                const { options } = loadCompanionTls(fresh);
+                if (fresh !== tlsConfig) srv.setSecureContext(options);
+                tlsConfig = fresh;
+              } catch {
+                lanTransportError = COMPANION_TLS_SETUP_ERROR;
+                await stopLanListener();
+              }
+            });
+          }, 86400000).unref();
+        }
       } catch (err) {
         lanTransportError =
           err instanceof Error && err.message === TLS_PAIRING_LISTEN_ERROR
@@ -462,6 +480,8 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       }
       deviceSockets.clear();
     }
+    clearInterval(renewalTimer);
+    renewalTimer = undefined;
     const srv = lanServer;
     lanServer = null;
     lanBoundPort = 0;

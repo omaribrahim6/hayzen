@@ -53,7 +53,7 @@ export interface TestServer {
 }
 
 export async function startTestServer(
-  options: { readonly companionAppDir?: string } = {},
+  options: { readonly companionAppDir?: string; readonly lanPort?: number } = {},
 ): Promise<TestServer> {
   const dir = makeTempDir("hayzen-server-test-");
   const store = createSqliteSemesterStore({ dataDir: dir });
@@ -66,6 +66,7 @@ export async function startTestServer(
     bridge: null,
     ai: stubAi,
     companionAppDir: options.companionAppDir,
+    lanPort: options.lanPort,
   });
   return {
     dir,

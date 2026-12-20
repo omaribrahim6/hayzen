@@ -71,11 +71,11 @@ export function PhoneApp({
   const [tab, setTab] = useState<Tab>("today");
   const [askMounted, setAskMounted] = useState(false);
   const status = useStatus(transport);
-  const { scope, semester, cachedAt, error, load } = useCompanion(
+  const { scope, canSync, semester, cachedAt, error, load } = useCompanion(
     transport,
     status.kind === "open",
   );
-  const review = useDeck(transport, scope, status.kind === "open");
+  const review = useDeck(transport, scope, canSync);
 
   const [confirmForget, setConfirmForget] = useState(false);
   const [forgetting, setForgetting] = useState(false);
@@ -115,21 +115,23 @@ export function PhoneApp({
       {tab !== "cards" && tab !== "ask" && (
         <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-8">
           {!semester ? (
-            <div className="pt-16 text-center text-sm text-muted-foreground">
-              <p>{error ?? "Loading…"}</p>
-              {error && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    transport.retryNow();
-                    void load();
-                  }}
-                  className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground"
-                >
-                  <RefreshCw className="size-3.5" /> Try again
-                </button>
-              )}
-            </div>
+            status.kind === "open" && (
+              <div className="pt-16 text-center text-sm text-muted-foreground">
+                <p>{error ?? "Loading…"}</p>
+                {error && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      transport.retryNow();
+                      void load();
+                    }}
+                    className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground"
+                  >
+                    <RefreshCw className="size-3.5" /> Try again
+                  </button>
+                )}
+              </div>
+            )
           ) : tab === "today" ? (
             <TodayTab
               semester={semester}

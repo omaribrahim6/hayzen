@@ -1,3 +1,4 @@
+import { clearPdfDocumentCache } from "../pdf/pdfjs";
 import {
   COMPANION_OFFLINE_PURGED,
   installPublicOfflineShell,
@@ -140,6 +141,7 @@ function Session({
     const changed = (e: StorageEvent) => {
       if (e.key === "hayzen.ipad.deviceToken" && getToken() !== token) {
         transport.stop();
+        void clearPdfDocumentCache();
         onUnpaired("Pairing changed in another tab. Reopen Hayzen to continue.");
       }
     };

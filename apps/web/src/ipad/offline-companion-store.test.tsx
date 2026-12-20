@@ -32,3 +32,9 @@ it("renders saved courses with the offline time and rejects stale writes after a
   await purgeCompanionOfflineSession();
   expect((await readSession()).snapshot).toBeUndefined();
 });
+
+it("explains how to get a first snapshot and offers retry", () => {
+  const html = renderToStaticMarkup(<OfflineBanner cachedAt={undefined} retry={() => undefined} />);
+  expect(html).toContain("Connect once on the same Wi-Fi");
+  expect(html).toContain("Retry");
+});

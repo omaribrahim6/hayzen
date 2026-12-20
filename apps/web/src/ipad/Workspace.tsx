@@ -149,8 +149,8 @@ export function Workspace({
   const inkRecovery = useInkRecoveryCount(sync);
 
   // ── Semester + files ──
-  const { scope, semester, cachedAt } = useCompanion(transport, status.kind === "open");
-  const review = useDeck(transport, scope, status.kind === "open");
+  const { scope, canSync, semester, cachedAt } = useCompanion(transport, status.kind === "open");
+  const review = useDeck(transport, scope, canSync);
   const courses: ReadonlyArray<Course> = semester?.courses ?? [];
   const [materials, setMaterials] = useState<ReadonlyArray<CourseMaterial>>([]);
   const [folders, setFolders] = useState<ReadonlyArray<NoteFolder>>([]);
@@ -189,7 +189,7 @@ export function Workspace({
       const all = await listPins(scope);
       if (!live) return;
       setPins(all);
-      if (status.kind !== "open") return;
+      if (!canSync) return;
       for (const item of all) {
         if (!live) return;
         if (item.pending && item.id !== openedPin) {
@@ -206,7 +206,7 @@ export function Workspace({
     return () => {
       live = false;
     };
-  }, [openedPin, scope, status.kind, transport, refreshPins]);
+  }, [openedPin, scope, canSync, transport, refreshPins]);
   const togglePin = async (m: CourseMaterial) => {
     if (!scope) return;
     setPinError("");
@@ -219,6 +219,7 @@ export function Workspace({
     }
   };
   const openPin = (id: PinInfo["id"]) => {
+    setPinError("");
     setLibraryOpen(false);
     setOpenedPin(id);
   };
@@ -271,6 +272,7 @@ export function Workspace({
 
   const open = async (m: CourseMaterial, page = 1, side: Side = activeSide) => {
     setActionError(null);
+    setPinError("");
     if (status.kind !== "open") {
       if (pins.some((p) => p.id === m.id)) openPin(m.id);
       else setPinError("Connect to your computer to open this file.");
@@ -852,16 +854,16 @@ export function Workspace({
           />
           <ConnectionDot status={status} pending={pending} />
         </div>
-        {actionError && (
+        {(actionError || (!libraryOpen && pinError)) && (
           <p
             className="border-t border-border/70 bg-error-surface px-4 py-1.5 text-xs text-destructive-foreground"
             role="alert"
           >
-            {actionError}
+            {actionError || pinError}
           </p>
         )}
       </header>
-      {status.kind !== "open" && (
+      {!libraryOpen && status.kind !== "open" && (
         <OfflineBanner cachedAt={cachedAt} retry={() => transport.retryNow()} />
       )}
 
@@ -909,7 +911,7 @@ export function Workspace({
           id={openedPin}
           scope={scope}
           transport={transport}
-          online={status.kind === "open"}
+          online={canSync}
           onClose={() => setOpenedPin(undefined)}
         />
       )}
@@ -920,7 +922,7 @@ export function Workspace({
             materials={status.kind === "open" ? materials : []}
             folders={status.kind === "open" ? folders : []}
             pinControl={(m) => {
-              if (!scope) return null;
+              if (!canSync || !scope) return null;
               const saved = pins.some((p) => p.id === m.id);
               const Icon = saved ? PinOff : Pin;
               const label = saved ? "Remove offline copy" : "Available offline";
@@ -943,6 +945,9 @@ export function Workspace({
             onClose={() => setLibraryOpen(false)}
             top={
               <>
+                {status.kind !== "open" && (
+                  <OfflineBanner cachedAt={cachedAt} retry={() => transport.retryNow()} />
+                )}
                 {semester && (
                   <div className="flex items-center">
                     {" "}

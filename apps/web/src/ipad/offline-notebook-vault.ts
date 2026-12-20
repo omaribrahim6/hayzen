@@ -1,3 +1,4 @@
+import { clearPdfDocumentCache } from "../pdf/pdfjs";
 import type {
   OfflineNotebookVault,
   OfflineNotebookSnapshot,
@@ -306,6 +307,25 @@ export function createOfflineNotebook(
     courseId ? { courseId } : {},
   );
 }
+export function retainSyncedInk(
+  notebook: OfflineNotebookSnapshot,
+  row: OfflineNotebookSnapshot["ink"][number],
+) {
+  const ink = [...notebook.ink, row];
+  const encoder = new TextEncoder();
+  let remaining =
+    OFFLINE_NOTEBOOK_BYTE_LIMIT -
+    encoder.encode(JSON.stringify({ ...notebook, ink: [] })).byteLength;
+  let start = ink.length;
+  while (start > 0 && ink.length - start < MAX_OFFLINE_SAVED_INK) {
+    const bytes =
+      encoder.encode(JSON.stringify(ink[start - 1])).byteLength + (start === ink.length ? 0 : 1);
+    if (bytes > remaining) break;
+    remaining -= bytes;
+    start--;
+  }
+  return { ...notebook, ink: ink.slice(start) };
+}
 export async function editPin(scope: Scope, pin: Pin, edit: (current: Pin) => Pin) {
   return (await updatePin(scope, pin.notebook.materialId, (old) => {
     if (!old || old.notebook.layout !== pin.notebook.layout)
@@ -356,7 +376,7 @@ async function removePublicOfflineShell() {
       if (name.startsWith(scopedShell)) await caches.delete(name);
 }
 export async function forgetOfflineNotebook(): Promise<void> {
-  await clearOfflineNotebook();
+  await Promise.all([clearOfflineNotebook(), clearPdfDocumentCache()]);
   if (typeof window !== "undefined") await removePublicOfflineShell();
 }
 

@@ -1792,7 +1792,8 @@ function DevicesGroup() {
   };
 
   const requestQrCode = () => {
-    if (!lanStatus?.lanEnabled && lanStatus?.lanTransport !== "https") {
+    if (!lanStatus) return;
+    if (!lanStatus.lanEnabled && lanStatus.lanTransport !== "https") {
       setLanConfirmOpen(true);
       return;
     }
@@ -1862,13 +1863,13 @@ function DevicesGroup() {
       <SettingsGroup>
         <SettingsRow
           title="Pair a phone, iPad, or tablet"
-          description="Scan a QR code with your phone or tablet camera, then add Hayzen to the Home Screen. Phones get Today, Courses and Ask; iPads and tablets get the full-screen Apple Pencil notebook. No App Store or cloud needed."
+          description="Scan a QR code with your phone or tablet camera, then add Hayzen to the Home Screen. Phones get Today, Courses, Cards and Ask. Tablets also get full-screen notebooks with Apple Pencil support. No App Store or cloud needed."
           control={
             <Button
               ref={showQrButtonRef}
               size="sm"
               variant="outline"
-              disabled={busy}
+              disabled={busy || lanBusy || !lanStatus}
               onClick={requestQrCode}
             >
               {busy ? <Spinner /> : <QrCodeIcon />}
@@ -2160,7 +2161,7 @@ function DevicesGroup() {
                 </Badge>
               </span>
             }
-            description={`Last active ${relativeTime(d.lastSeenAt, now)} · scoped access (Today, courses, materials, notes & Ask)`}
+            description={`Last active ${relativeTime(d.lastSeenAt, now)} · scoped access (Today, courses, flashcards, materials, notes & Ask)`}
             control={
               <Button
                 size="xs"

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   AnnotationId,
   MaterialAnnotation,
@@ -49,9 +49,9 @@ export function OfflineNotebookDesk({
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState(false);
   const work = useRef(Promise.resolve());
-  const run = (action: () => Promise<void>) => {
+  const run = useCallback((action: () => Promise<void>) => {
     work.current = work.current.then(action).catch((e) => setError(errorMessage(e)));
-  };
+  }, []);
   useEffect(() => {
     let live = true;
     let link = "";
@@ -69,14 +69,18 @@ export function OfflineNotebookDesk({
       live = false;
       if (link) URL.revokeObjectURL(link);
     };
-  }, [id, scope]);
-  useEffect(() => {
-    if (!online) return;
+  }, [id, scope, run]);
+  const sync = useCallback(() => {
     run(async () => {
       setPin(await syncPin(scope, id, transport));
       setError("");
     });
-  }, [online, scope, id, transport]);
+  }, [scope, id, transport, run]);
+  useEffect(() => {
+    if (!online || !(pin?.create || pin?.draft.length)) return;
+    const timer = setTimeout(sync, 750);
+    return () => clearTimeout(timer);
+  }, [online, pin, sync]);
 
   const annotations: MaterialAnnotation[] = pin
     ? [
@@ -129,7 +133,13 @@ export function OfflineNotebookDesk({
         <h2 className="grow truncate font-semibold">{pin?.notebook.title}</h2>
         {pin && (
           <>
-            <span>{pin.draft.length ? pin.draft.length + " waiting to sync" : "Saved here"}</span>
+            <span>
+              {pin.draft.length
+                ? pin.draft.length + " waiting to sync"
+                : pin.create
+                  ? "Notebook waiting to sync"
+                  : "Saved here"}
+            </span>
             {!!pin.draft.length && (
               <>
                 <Button
@@ -151,16 +161,7 @@ export function OfflineNotebookDesk({
               </>
             )}
             {online && (
-              <Button
-                variant="outline"
-                size="compact"
-                onClick={() =>
-                  run(async () => {
-                    setPin(await syncPin(scope, id, transport));
-                    setError("");
-                  })
-                }
-              >
+              <Button variant="outline" size="compact" onClick={sync}>
                 Sync
               </Button>
             )}

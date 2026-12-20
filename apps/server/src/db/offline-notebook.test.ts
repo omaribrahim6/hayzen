@@ -229,3 +229,38 @@ it("materializes a device-bound offline creation once even if the response was l
     await server.close();
   }
 });
+
+it("isolates demo generations from real data and rejects replay after switching origins", async () => {
+  const server = await startTestServer();
+  const tablet = await connectRpc(server.rpc.wsUrl, pair(server, "Origin test"));
+  try {
+    const { store } = server;
+    await store.loadDemo();
+    const demo = await store.offlineWorkspaceGeneration();
+    const before = await tablet.call("notebooks.offlineBinding", {});
+    expect(before.ok).toBe(true);
+    if (!before.ok) return;
+    const { binding } = before.result as { binding: string };
+    await store.clearDemo();
+    const real = await store.offlineWorkspaceGeneration();
+    expect(real).not.toBe(demo);
+    expect(await tablet.call("notebooks.offlineBinding", {})).toMatchObject({
+      ok: true,
+      result: { binding: expect.not.stringMatching(binding) },
+    });
+    await expect(
+      tablet.call("notebooks.create", {
+        title: "Demo draft",
+        paper: "lined",
+        offline: { id: "nb_off_" + "1".repeat(32), binding },
+      }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "Conflict" } });
+    await store.loadDemo();
+    expect(await store.offlineWorkspaceGeneration()).not.toBe(real);
+    await store.clearDemo();
+    expect(await store.offlineWorkspaceGeneration()).toBe(real);
+  } finally {
+    tablet.close();
+    await server.close();
+  }
+});

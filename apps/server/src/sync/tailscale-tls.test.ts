@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { connect } from "node:tls";
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanupTempDirs, makeTempDir, startTestServer } from "../test-support.js";
@@ -30,6 +31,7 @@ function mockCli(status: unknown, days = 30) {
       done(null, JSON.stringify(status));
       return;
     }
+    if (!days) return done(new Error("Certificate unavailable"));
     const gitSsl = "C:/Program Files/Git/usr/bin/openssl.exe";
     const openssl = process.platform === "win32" && existsSync(gitSsl) ? gitSsl : "openssl";
     execFileSync(
@@ -130,7 +132,7 @@ it("requires desktop auth, enables the HTTPS listener, then clears the preferenc
     ...validate(config),
     bindAddress: "127.0.0.1",
   }));
-  const server = await startTestServer();
+  const server = await startTestServer({ lanPort: 0 });
   const { rpc, dir } = server;
   const url = rpc.httpUrl + "/pair/tailscale";
   const headers = { authorization: "Bearer " + rpc.token };
@@ -150,6 +152,10 @@ it("requires desktop auth, enables the HTTPS listener, then clears the preferenc
     expect(rpc.getLanPort()).toBeTruthy();
     const saved = loadSavedCompanionTls(dir)!;
     expect(existsSync(saved.keyPath!)).toBe(true);
+    const again = await fetch(url + "/enable", { headers, method: "POST" });
+    expect(await again.json()).toMatchObject({ tailscale: { active: true } });
+    expect(loadSavedCompanionTls(dir)).toEqual(saved);
+    expect(cli.mock.calls.filter(([, args]) => args[0] === "cert")).toHaveLength(1);
     const off = await fetch(url + "/disable", { headers, method: "POST" });
     expect(await off.json()).toMatchObject({
       lanEnabled: false,
@@ -159,6 +165,61 @@ it("requires desktop auth, enables the HTTPS listener, then clears the preferenc
     expect(loadSavedCompanionTls(dir)).toBeUndefined();
     expect(existsSync(saved.keyPath!)).toBe(false);
     expect(rpc.getLanPort()).toBeNull();
+  } finally {
+    await server.close();
+  }
+});
+
+it("keeps a still-valid pair on a failed renewal", async () => {
+  const dir = makeTempDir();
+  mockCli(connected, 2);
+  const config = await provisionTailscaleCert(dir);
+  mockCli(connected, 0);
+  expect(await renewTailscaleCert(dir, config)).toEqual(config);
+  expect(cli).toHaveBeenCalledTimes(4);
+  expect(loadSavedCompanionTls(dir)).toEqual(config);
+  expect(tls.loadCompanionTls(config).hostname).toBe(hostname);
+});
+
+it("checks daily, serves a renewed certificate on the same port and stops checking when disabled", async () => {
+  mockCli(connected, 2);
+  const validate = tls.loadCompanionTls;
+  vi.spyOn(tls, "loadCompanionTls").mockImplementation((config) => ({
+    ...validate(config),
+    bindAddress: "127.0.0.1",
+  }));
+  const server = await startTestServer({ lanPort: 0 });
+  const { rpc, dir } = server;
+  const url = rpc.httpUrl + "/pair/tailscale";
+  const options = { headers: { authorization: "Bearer " + rpc.token }, method: "POST" };
+  const intervals = vi.spyOn(globalThis, "setInterval");
+  const clear = vi.spyOn(globalThis, "clearInterval");
+  try {
+    expect((await fetch(url + "/enable", options)).ok).toBe(true);
+    const port = rpc.getLanPort()!;
+    const original = loadSavedCompanionTls(dir)!;
+    const index = intervals.mock.calls.findIndex(([, ms]) => ms === 86400000);
+    expect(index).toBeGreaterThanOrEqual(0);
+    const timer = intervals.mock.results[index]!.value;
+    expect(timer.hasRef()).toBe(false);
+    mockCli(connected);
+    intervals.mock.calls[index]![0]();
+    await vi.waitFor(() =>
+      expect(loadSavedCompanionTls(dir)?.certPath).not.toBe(original.certPath),
+    );
+    const renewed = loadSavedCompanionTls(dir)!;
+    await new Promise<void>((resolve, reject) => {
+      const socket = connect(
+        { host: "127.0.0.1", port, servername: hostname, ca: readFileSync(renewed.certPath!) },
+        () => {
+          socket.destroy();
+          resolve();
+        },
+      );
+      socket.once("error", reject);
+    });
+    expect((await fetch(url + "/disable", options)).ok).toBe(true);
+    expect(clear).toHaveBeenCalledWith(timer);
   } finally {
     await server.close();
   }

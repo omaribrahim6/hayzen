@@ -114,6 +114,11 @@ export function disableTailscale(dir: string) {
   removePair(previous);
 }
 
+function renewalDue(path: string) {
+  const expires = Date.parse(new X509Certificate(readFileSync(path)).validTo);
+  return expires - Date.now() <= 14 * 86400000;
+}
+
 export async function provisionTailscaleCert(dir: string, expected?: CompanionTlsConfig) {
   const status = await detectTailscale();
   const { dnsName: hostname, tailscaleIp: bindAddress } = status;
@@ -125,6 +130,27 @@ export async function provisionTailscaleCert(dir: string, expected?: CompanionTl
   )
     throw new Error(status.error ?? "Sign in to Tailscale on this computer first.");
   const previous = loadSavedCompanionTls(dir);
+  const matching =
+    previous?.hostname === hostname &&
+    previous.bindAddress === bindAddress &&
+    previous.certPath &&
+    previous.keyPath
+      ? {
+          managed: true,
+          hostname,
+          bindAddress,
+          certPath: previous.certPath,
+          keyPath: previous.keyPath,
+        }
+      : undefined;
+  if (matching) {
+    try {
+      loadCompanionTls(matching);
+      if (!renewalDue(matching.certPath)) return matching;
+    } catch {
+      // A missing or invalid pair needs replacement even outside the renewal window.
+    }
+  }
   const id = randomUUID();
   const config = { managed: true, hostname, bindAddress, ...paths(dir, id) };
   const temp = configFile(dir) + "." + id + ".tmp";
@@ -141,6 +167,10 @@ export async function provisionTailscaleCert(dir: string, expected?: CompanionTl
   } catch {
     removePair(config);
     rmSync(temp, { force: true });
+    if (matching) {
+      loadCompanionTls(matching);
+      return matching;
+    }
     throw new Error(noCert);
   }
   try {
@@ -154,8 +184,7 @@ export async function provisionTailscaleCert(dir: string, expected?: CompanionTl
 export async function renewTailscaleCert(dir: string, config: CompanionTlsConfig) {
   if (!config.managed || !config.certPath) return config;
   try {
-    const expires = Date.parse(new X509Certificate(readFileSync(config.certPath)).validTo);
-    if (expires - Date.now() <= 14 * 86400000) return await provisionTailscaleCert(dir, config);
+    if (renewalDue(config.certPath)) return await provisionTailscaleCert(dir, config);
   } catch {
     /* Validation at bind time decides whether the original pair is still usable. */
   }

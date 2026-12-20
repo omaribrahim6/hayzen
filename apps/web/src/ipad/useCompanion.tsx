@@ -16,6 +16,9 @@ export function useCompanion(transport: LiveRpcClient, online: boolean) {
   const [verifiedConnection, setVerifiedConnection] = useState<LiveRpcClient["status"]>();
   const [error, setError] = useState<string>();
   const latest = useRef(0);
+  const updateScope = useCallback((next: Scope) => {
+    setScope((old) => (old?.binding === next.binding && old.epoch === next.epoch ? old : next));
+  }, []);
   const load = useCallback(async () => {
     const request = ++latest.current;
     try {
@@ -23,7 +26,7 @@ export function useCompanion(transport: LiveRpcClient, online: boolean) {
       if (request !== latest.current) return;
       if (!online && local?.snapshot) setData((old) => old ?? local.snapshot);
       if (!online) {
-        if (local?.binding) setScope({ epoch: local.epoch, binding: local.binding });
+        if (local?.binding) updateScope({ epoch: local.epoch, binding: local.binding });
         return;
       }
       const connection = transport.status;
@@ -32,8 +35,8 @@ export function useCompanion(transport: LiveRpcClient, online: boolean) {
       const verified = local && (await bindSession(local.epoch, binding));
       if (request !== latest.current) return;
       if (connection !== transport.status) return;
-      setVerifiedConnection(connection);
-      setScope((old) => (verified && old?.binding === binding ? old : (verified ?? undefined)));
+      if (verified) updateScope(verified);
+      setVerifiedConnection(verified ? connection : undefined);
       const semester = await transport.call("semester.get");
       if (request !== latest.current) return;
       setData({ semester, cachedAt: new Date().toISOString() });
@@ -42,7 +45,7 @@ export function useCompanion(transport: LiveRpcClient, online: boolean) {
     } catch (err) {
       if (request === latest.current) setError(errorMessage(err));
     }
-  }, [transport, online]);
+  }, [transport, online, updateScope]);
   useEffect(() => {
     void load();
     const off = transport.subscribe("semester.subscribe", {}, () => void load());
@@ -54,7 +57,8 @@ export function useCompanion(transport: LiveRpcClient, online: boolean) {
   return {
     semester: data?.semester,
     cachedAt: data?.cachedAt,
-    scope: !online || transport.status === verifiedConnection ? scope : undefined,
+    scope,
+    canSync: online && transport.status === verifiedConnection,
     error,
     load,
   };
@@ -73,7 +77,11 @@ export function OfflineBanner({
       role="status"
       className="flex flex-none items-center justify-between gap-2 border-b border-border bg-muted/60 px-4 py-2 text-xs text-muted-foreground"
     >
-      <span>Computer offline{cachedAt && " · saved " + relativeTime(cachedAt, now)}</span>
+      <span>
+        {cachedAt
+          ? "Computer offline · saved " + relativeTime(cachedAt, now)
+          : "Computer is offline. Connect once on the same Wi-Fi to save your schedule and courses here."}
+      </span>
       <button
         type="button"
         className="rounded-md border border-border bg-background px-2 py-1 text-foreground"

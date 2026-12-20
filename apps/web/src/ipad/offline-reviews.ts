@@ -5,7 +5,7 @@ import type { RpcTransport } from "~/rpc/client";
 import { scoped, type Scope } from "./offline-companion-store";
 
 type Review = { id: Flashcard["id"]; rating: FsrsRating; reviewedAt: string };
-export type Deck = { cards: Flashcard[]; queue: Review[] };
+export type Deck = { cards: Flashcard[]; queue: Review[]; conflicts?: number };
 
 export function readDeck(scope: Scope, edit?: (deck: Deck) => Deck) {
   return scoped<Deck>(scope, edit ? "readwrite" : "readonly", (store, done, fail) => {
@@ -32,6 +32,7 @@ export function rateCard(scope: Scope, review: Review) {
       ...scheduleFlashcardReview(card, review.rating, new Date(review.reviewedAt)),
     };
     return {
+      ...deck,
       cards: deck.cards.map((c) => (c.id === card.id ? next : c)),
       queue: [...deck.queue, review],
     };
@@ -44,9 +45,10 @@ export async function syncDeck(scope: Scope, transport: Pick<RpcTransport, "call
     const review = deck.queue[0];
     if (!review) {
       const cards = await transport.call("flashcards.list", {});
-      return readDeck(scope, (d) => (d.queue.length ? d : { cards, queue: [] }));
+      return readDeck(scope, (d) => (d.queue.length ? d : { ...d, cards }));
     }
     const { id, rating, reviewedAt } = review;
+    let conflict = false;
     try {
       await transport.call("flashcards.review", {
         id,
@@ -54,12 +56,18 @@ export async function syncDeck(scope: Scope, transport: Pick<RpcTransport, "call
         offline: { binding: scope.binding, reviewedAt },
       });
     } catch (e) {
-      if (!(e instanceof HayzenRpcError && e.code === "NotFound")) throw e;
+      if (!(e instanceof HayzenRpcError) || (e.code !== "NotFound" && e.code !== "Conflict"))
+        throw e;
+      conflict = e.code === "Conflict";
     }
     deck = await readDeck(scope, (d) => {
       const first = d.queue[0];
       return first?.id === id && first.reviewedAt === reviewedAt
-        ? { ...d, queue: d.queue.slice(1) }
+        ? {
+            ...d,
+            queue: d.queue.slice(1),
+            ...(conflict ? { conflicts: (d.conflicts ?? 0) + 1 } : {}),
+          }
         : d;
     });
   }

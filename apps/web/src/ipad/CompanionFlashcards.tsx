@@ -40,7 +40,20 @@ export function useDeck(transport: LiveRpcClient, scope: Scope | undefined, onli
       setError(errorMessage(e));
     }
   }
-  return { deck, error, rate, sync };
+  async function dismissConflicts() {
+    if (!scope) return;
+    try {
+      setDeck(
+        await readDeck(scope, (d) => ({
+          ...d,
+          conflicts: Math.max(0, (d.conflicts ?? 0) - (deck?.conflicts ?? 0)),
+        })),
+      );
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+  return { deck, error, rate, sync, dismissConflicts };
 }
 
 export function CompanionFlashcards({
@@ -68,6 +81,15 @@ export function CompanionFlashcards({
       </header>
       {!!deck?.queue.length && (
         <p className="text-xs text-muted-foreground">{deck.queue.length} waiting to sync</p>
+      )}
+      {!!deck?.conflicts && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {deck.conflicts} {deck.conflicts === 1 ? "review" : "reviews"} couldn’t sync. Check your
+          clock and review those cards again when available.{" "}
+          <button className="underline" onClick={() => void review.dismissConflicts()}>
+            Dismiss
+          </button>
+        </p>
       )}
       {error && (
         <p role="status">

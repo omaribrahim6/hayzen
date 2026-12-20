@@ -38,13 +38,21 @@ interface CachedDoc {
 const docs = new Map<string, CachedDoc>();
 const KEEP_WARM = 3;
 
+function evict(url: string, entry: CachedDoc) {
+  docs.delete(url);
+  return entry.task.then((task) => task.destroy()).catch(() => undefined);
+}
+
+export async function clearPdfDocumentCache(): Promise<void> {
+  await Promise.all(Array.from(docs, ([url, entry]) => evict(url, entry)));
+}
+
 function evictIdle(): void {
   const idle = [...docs.entries()]
     .filter(([, d]) => d.users === 0)
     .sort((a, b) => a[1].lastUsed - b[1].lastUsed);
   for (const [url, d] of idle.slice(0, Math.max(0, idle.length - KEEP_WARM))) {
-    docs.delete(url);
-    void d.task.then((task) => task.destroy()).catch(() => undefined);
+    void evict(url, d);
   }
 }
 
@@ -84,7 +92,9 @@ export function acquirePdf(url: string): {
       released = true;
       held.users -= 1;
       held.lastUsed = Date.now();
-      evictIdle();
+      if (url.startsWith("blob:") && held.users === 0 && docs.get(url) === held)
+        void evict(url, held);
+      else evictIdle();
     },
   };
 }

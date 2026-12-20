@@ -1,6 +1,13 @@
 import type { CourseMaterial, MaterialId } from "@hayzen/contracts";
 import type { RpcTransport } from "~/rpc/client";
-import { editPin, readPin, savePin, PDF_LIMIT, type Scope } from "./offline-notebook-vault";
+import {
+  retainSyncedInk,
+  editPin,
+  readPin,
+  savePin,
+  PDF_LIMIT,
+  type Scope,
+} from "./offline-notebook-vault";
 
 export async function downloadPin(scope: Scope, m: CourseMaterial, transport: RpcTransport) {
   if (m.notebook) {
@@ -79,13 +86,12 @@ export async function syncPin(
         : {
             ...current,
             draft: current.draft.filter((s) => s.id !== stroke.id),
-            notebook: {
-              ...current.notebook,
-              ink: [
-                ...current.notebook.ink,
-                { page: stroke.page, color: "purple", rects: [], strokes: [stroke.stroke] },
-              ],
-            },
+            notebook: retainSyncedInk(current.notebook, {
+              page: stroke.page,
+              color: "purple",
+              rects: [],
+              strokes: [stroke.stroke],
+            }),
           },
     );
   }
