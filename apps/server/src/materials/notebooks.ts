@@ -8,6 +8,7 @@ import {
   type MaterialId,
   type NoteFolder,
   type NotebookPage,
+  type NotebookPageId,
   type NotebookPaper,
 } from "@hayzen/contracts";
 import type { SemesterStore } from "../interfaces.js";
@@ -37,13 +38,16 @@ export async function createNotebook(
     courseId?: CourseId | undefined;
     folderId?: FolderId | undefined;
     paper: NotebookPaper;
+    offline?: { id: MaterialId };
   },
 ): Promise<CourseMaterial> {
+  const offlineId = input.offline?.id;
+  if (offlineId && (await store.getMaterial(offlineId))) return requireNotebook(store, offlineId);
   const folder = input.folderId ? await requireFolder(store, input.folderId) : undefined;
   const courseId = input.courseId ?? folder?.courseId;
   const now = new Date().toISOString();
   return store.upsertMaterial({
-    id: `nb_${randomUUID().slice(0, 12)}` as MaterialId,
+    id: offlineId ?? (`nb_${randomUUID().slice(0, 12)}` as MaterialId),
     ...(courseId ? { courseId } : {}),
     ...(folder ? { folderId: folder.id } : {}),
     sourceKind: "notebook",
@@ -54,7 +58,11 @@ export async function createNotebook(
     byteSize: 0,
     pageCount: 1,
     downloadState: "cached",
-    notebook: { pages: [{ paper: input.paper }] },
+    notebook: {
+      pages: [
+        { paper: input.paper, ...(offlineId ? { id: String(offlineId) as NotebookPageId } : {}) },
+      ],
+    },
     createdAt: now,
     updatedAt: now,
   });

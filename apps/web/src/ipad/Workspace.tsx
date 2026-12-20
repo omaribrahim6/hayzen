@@ -1,3 +1,12 @@
+import {
+  createOfflineNotebook,
+  listPins,
+  unpin,
+  type PinInfo,
+  TOTAL_LIMIT,
+} from "./offline-notebook-vault";
+import { syncPin, downloadPin } from "./offline-pins";
+
 import { CompanionFlashcards, useDeck } from "./CompanionFlashcards";
 import { useCompanion, OfflineBanner } from "./useCompanion";
 import { OfflineNotebookDesk } from "./OfflineNotebookDesk";
@@ -25,6 +34,9 @@ import {
   LassoSelect,
   MonitorDown,
   PanelLeft,
+  Pin,
+  PinOff,
+  Layers,
   Sparkles,
 } from "lucide-react";
 import type { PDFPageProxy } from "pdfjs-dist";
@@ -130,7 +142,10 @@ export function Workspace({
     return () => sync.close();
   }, [sync]);
   const pending = usePendingCount(sync);
-  const [offlineOpen, setOfflineOpen] = useState(false);
+  const [openedPin, setOpenedPin] = useState<PinInfo["id"]>();
+  const [pins, setPins] = useState<PinInfo[]>([]);
+  const [pinError, setPinError] = useState("");
+  const [forget, setForget] = useState(false);
   const inkRecovery = useInkRecoveryCount(sync);
 
   // ── Semester + files ──
@@ -163,6 +178,50 @@ export function Workspace({
     () => transport.subscribe("semester.subscribe", {}, () => void reload()),
     [transport, reload],
   );
+  const refreshPins = useCallback(async () => {
+    if (scope) setPins(await listPins(scope));
+  }, [scope]);
+  useEffect(() => {
+    if (!scope) return;
+    let live = true;
+    async function refresh() {
+      if (!scope) return;
+      const all = await listPins(scope);
+      if (!live) return;
+      setPins(all);
+      if (status.kind !== "open") return;
+      for (const item of all) {
+        if (!live) return;
+        if (item.pending && item.id !== openedPin) {
+          try {
+            await syncPin(scope, item.id, transport);
+          } catch (e) {
+            setPinError(item.title + ": " + errorMessage(e));
+          }
+        }
+      }
+      if (live) await refreshPins();
+    }
+    void refresh().catch((e) => setPinError(errorMessage(e)));
+    return () => {
+      live = false;
+    };
+  }, [openedPin, scope, status.kind, transport, refreshPins]);
+  const togglePin = async (m: CourseMaterial) => {
+    if (!scope) return;
+    setPinError("");
+    try {
+      if (pins.some((p) => p.id === m.id)) await unpin(scope, m.id);
+      else await downloadPin(scope, m, transport);
+      await refreshPins();
+    } catch (e) {
+      setPinError(errorMessage(e));
+    }
+  };
+  const openPin = (id: PinInfo["id"]) => {
+    setLibraryOpen(false);
+    setOpenedPin(id);
+  };
   const replaceMaterial = (fresh: CourseMaterial) =>
     setMaterials((list) =>
       list.some((x) => x.id === fresh.id)
@@ -212,6 +271,11 @@ export function Workspace({
 
   const open = async (m: CourseMaterial, page = 1, side: Side = activeSide) => {
     setActionError(null);
+    if (status.kind !== "open") {
+      if (pins.some((p) => p.id === m.id)) openPin(m.id);
+      else setPinError("Connect to your computer to open this file.");
+      return;
+    }
     if (needsDownload(m)) {
       setDownloading((s) => new Set(s).add(m.id));
       try {
@@ -334,6 +398,14 @@ export function Workspace({
       paper: "lined",
     });
   const saveDraft = async (d: NoteDraft) => {
+    if (status.kind !== "open") {
+      if (!scope || d.kind !== "notebook" || d.id)
+        throw new Error("Connect to your computer to make this change.");
+      const pin = await createOfflineNotebook(scope, d.title, d.paper, d.courseId);
+      await refreshPins();
+      openPin(pin.notebook.materialId);
+      return;
+    }
     if (d.kind === "folder") {
       const saved = await transport.call("folders.save", {
         ...(d.id ? { id: d.id } : {}),
@@ -523,7 +595,7 @@ export function Workspace({
       fingerDraws,
       onStroke: (n, s) => {
         if (statusRef.current.kind !== "open") {
-          setActionError("Open Offline notebook to draft ink without a connection.");
+          setActionError("Open a saved copy in Library to write offline.");
           return;
         }
         return s.tool.kind === "lasso" ? void lasso(side, m, n, s.points) : ink.stroke(m, n, s);
@@ -774,9 +846,9 @@ export function Workspace({
           />
           <ToolButton
             icon={BookOpen}
-            label="Offline notebook"
-            active={offlineOpen}
-            onClick={() => setOfflineOpen(true)}
+            label="Available offline"
+            active={!!openedPin}
+            onClick={() => setLibraryOpen(true)}
           />
           <ConnectionDot status={status} pending={pending} />
         </div>
@@ -831,56 +903,130 @@ export function Workspace({
         />
       )}
       {body}
-      {offlineOpen && (
+      {openedPin && scope && (
         <OfflineNotebookDesk
+          key={openedPin}
+          id={openedPin}
+          scope={scope}
           transport={transport}
           online={status.kind === "open"}
-          currentNotebook={docs[activeSide]?.notebook ? docs[activeSide]!.id : null}
-          onClose={() => setOfflineOpen(false)}
-          onForgetDevice={onForgetDevice}
+          onClose={() => setOpenedPin(undefined)}
         />
       )}
-
       {libraryOpen && (
         <div className="absolute inset-0 z-40 flex">
           <Library
             courses={courses}
-            materials={materials}
-            folders={folders}
+            materials={status.kind === "open" ? materials : []}
+            folders={status.kind === "open" ? folders : []}
+            pinControl={(m) => {
+              if (!scope) return null;
+              const saved = pins.some((p) => p.id === m.id);
+              const Icon = saved ? PinOff : Pin;
+              const label = saved ? "Remove offline copy" : "Available offline";
+              return (
+                <button
+                  type="button"
+                  aria-label={label + " · " + m.title}
+                  title={label}
+                  aria-pressed={saved}
+                  className="grid size-10 shrink-0 place-items-center"
+                  onClick={() => void togglePin(m)}
+                >
+                  <Icon className="size-4" />
+                </button>
+              );
+            }}
             activeId={docs[activeSide]?.id ?? null}
             downloading={downloading}
             onOpen={(m) => void open(m)}
             onClose={() => setLibraryOpen(false)}
             top={
-              semester && (
-                <div className="mb-2 border-b-[1.5px] border-border pb-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLibraryOpen(false);
-                      setCalendarOpen(true);
-                    }}
-                    className="flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 text-left text-sm font-medium hover:bg-accent/70"
-                  >
-                    <CalendarDays className="size-4.5 text-muted-foreground" /> Calendar
+              <>
+                {semester && (
+                  <div className="flex items-center">
+                    {" "}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLibraryOpen(false);
+                        setCalendarOpen(true);
+                      }}
+                      className="flex min-h-11 flex-1 cursor-pointer items-center gap-2.5 rounded-lg px-2 text-left text-sm font-medium hover:bg-accent/70"
+                    >
+                      <CalendarDays className="size-4.5 text-muted-foreground" /> Calendar
+                    </button>
+                    <button
+                      className="flex min-h-11 flex-1 items-center gap-2 px-2 text-sm font-medium"
+                      onClick={() => {
+                        setLibraryOpen(false);
+                        setCardsOpen(true);
+                      }}
+                    >
+                      <Layers className="size-4.5 text-muted-foreground" />
+                      Flashcards
+                    </button>
+                  </div>
+                )}
+                <div className="space-y-1 border-b border-border pb-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <strong>Available offline</strong>
+                    <span>
+                      {(pins.reduce((n, p) => n + p.bytes, 0) / 1048576).toFixed(1)} /{" "}
+                      {TOTAL_LIMIT / 1048576} MiB
+                    </span>
+                  </div>
+                  {!window.isSecureContext && <p>Keep this tab open to work offline.</p>}
+                  {pins.map((p) => (
+                    <div key={p.id} className="flex items-center">
+                      <button
+                        className="min-w-0 flex-1 truncate py-3 text-left"
+                        onClick={() => openPin(p.id)}
+                      >
+                        {p.title}
+                        {p.pending ? " · Waiting to sync" : ""}
+                      </button>
+                      <button
+                        className="p-2"
+                        aria-label={"Remove offline copy · " + p.title}
+                        onClick={() => {
+                          if (scope)
+                            void unpin(scope, p.id)
+                              .then(refreshPins)
+                              .catch((e) => setPinError(errorMessage(e)));
+                        }}
+                      >
+                        <PinOff className="size-4" />
+                      </button>
+                    </div>
+                  ))}
+                  <button className="py-2" onClick={() => newNotebook(undefined)}>
+                    New notebook
                   </button>
                   <button
-                    className="min-h-11 w-full px-2 text-left text-sm font-medium"
-                    onClick={() => {
-                      setLibraryOpen(false);
-                      setCardsOpen(true);
-                    }}
+                    className="ml-4 py-2 text-muted-foreground"
+                    onClick={() => setForget(!forget)}
                   >
-                    Flashcards
+                    Forget this device
                   </button>
-                  <TodayList
-                    semester={semester}
-                    today={today}
-                    nowMin={local.minutesOfDay}
-                    changes={changes}
-                  />
+                  {forget && (
+                    <button className="py-2" onClick={() => void onForgetDevice()}>
+                      Clear pairing, saved files and unsynced work
+                    </button>
+                  )}
+                  {pinError && <p role="alert">{pinError}</p>}
                 </div>
-              )
+                {semester && (
+                  <div className="mb-2 border-b-[1.5px] border-border pb-2">
+                    <TodayList
+                      semester={semester}
+                      today={today}
+                      nowMin={local.minutesOfDay}
+                      changes={changes}
+                    />
+                  </div>
+                )}
+              </>
             }
             onNewNotebook={(courseId, folderId) => newNotebook(courseId, folderId)}
             onNewFolder={(courseId) => setSheet({ kind: "folder", name: "", courseId })}

@@ -61,7 +61,7 @@ export function NotebookDocument({
   ...writing
 }: WritingProps & {
   readonly pages: ReadonlyArray<NotebookPage>;
-  readonly onAddPage: (paper: NotebookPaper) => void;
+  readonly onAddPage?: (paper: NotebookPaper) => void;
 }) {
   const [penDown, setPenDown] = useState(false);
   const byPage = useByPage(writing.annotations);
@@ -98,35 +98,38 @@ export function NotebookDocument({
           </div>
         );
       }}
-      footer={(width) => (
-        <div
-          className="flex flex-col items-center gap-2 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
-          style={{ width }}
-        >
-          <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            <Plus className="size-3.5" /> Add a page
-          </p>
-          <div className="flex gap-2.5">
-            {PAPERS.map((paper) => (
-              <button
-                key={paper}
-                type="button"
-                onClick={() => onAddPage(paper)}
-                className="group flex cursor-pointer flex-col items-center gap-1 text-[0.7rem] text-muted-foreground"
-              >
-                <span
-                  className={cx(
-                    "block h-[4.5rem] w-14 hz-paper rounded-[3px] shadow-sm ring-1 transition-transform group-active:scale-95",
-                    paper === lastPaper ? "ring-2 ring-primary" : "ring-black/10",
-                  )}
-                  style={paperBackground(paper, 56)}
-                />
-                {PAPER_LABEL[paper]}
-              </button>
-            ))}
+      footer={
+        onAddPage &&
+        ((width) => (
+          <div
+            className="flex flex-col items-center gap-2 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+            style={{ width }}
+          >
+            <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <Plus className="size-3.5" /> Add a page
+            </p>
+            <div className="flex gap-2.5">
+              {PAPERS.map((paper) => (
+                <button
+                  key={paper}
+                  type="button"
+                  onClick={() => onAddPage(paper)}
+                  className="group flex cursor-pointer flex-col items-center gap-1 text-[0.7rem] text-muted-foreground"
+                >
+                  <span
+                    className={cx(
+                      "block h-[4.5rem] w-14 hz-paper rounded-[3px] shadow-sm ring-1 transition-transform group-active:scale-95",
+                      paper === lastPaper ? "ring-2 ring-primary" : "ring-black/10",
+                    )}
+                    style={paperBackground(paper, 56)}
+                  />
+                  {PAPER_LABEL[paper]}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        ))
+      }
     />
   );
 }
@@ -142,7 +145,7 @@ export function MaterialDocument({
   return <PdfDocument fileUrl={fileUrl} {...writing} />;
 }
 
-function PdfDocument({ fileUrl, ...writing }: WritingProps & { readonly fileUrl: string }) {
+export function PdfDocument({ fileUrl, ...writing }: WritingProps & { readonly fileUrl: string }) {
   const pdf = usePdfDocument(fileUrl);
   const [aspects, setAspects] = useState<ReadonlyMap<number, number>>(new Map());
   const first = usePdfPage(pdf.doc, 1);

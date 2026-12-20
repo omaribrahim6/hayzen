@@ -200,6 +200,10 @@ export class OfflinePreviewTransport implements RpcTransport {
           origin: this.semester.origin,
           capabilities: { embeddedBrowser: false, safeStorage: false, mcp: false },
         };
+      case "notebooks.offlineBinding":
+      case "notebooks.offlineSnapshot":
+      case "notebooks.replayOfflineInk":
+        return this.unavailable("Paired device storage");
       case "terms.list":
         return [];
       case "terms.read":

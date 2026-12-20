@@ -35,6 +35,7 @@ export function needsDownload(m: CourseMaterial): boolean {
 }
 
 export interface LibraryActions {
+  readonly pinControl?: (m: CourseMaterial) => ReactNode;
   readonly onOpen: (m: CourseMaterial) => void;
   readonly onNewNotebook: (courseId: CourseId | undefined, folderId: FolderId | undefined) => void;
   readonly onNewFolder: (courseId: CourseId | undefined) => void;
@@ -198,6 +199,7 @@ export function Library({
                                 label={m.title}
                                 active={m.id === activeId}
                                 onClick={() => actions.onOpen(m)}
+                                extra={actions.pinControl?.(m)}
                                 onMore={() => actions.onEditNotebook(m)}
                               />
                             ))}
@@ -221,6 +223,7 @@ export function Library({
                         label={m.title}
                         active={m.id === activeId}
                         onClick={() => actions.onOpen(m)}
+                        extra={actions.pinControl?.(m)}
                         onMore={() => actions.onEditNotebook(m)}
                       />
                     ))}
@@ -242,13 +245,15 @@ export function Library({
                         {group.label}
                       </p>
                       {group.items.map((m) => (
-                        <FileRow
-                          key={m.id}
-                          material={m}
-                          active={m.id === activeId}
-                          downloading={downloading.has(m.id)}
-                          onOpen={() => actions.onOpen(m)}
-                        />
+                        <div key={m.id} className="flex items-center">
+                          <FileRow
+                            material={m}
+                            active={m.id === activeId}
+                            downloading={downloading.has(m.id)}
+                            onOpen={() => actions.onOpen(m)}
+                          />
+                          {m.mimeType === "application/pdf" && actions.pinControl?.(m)}
+                        </div>
                       ))}
                     </div>
                   ))}
@@ -293,6 +298,7 @@ function Row({
   chevron,
   onClick,
   onMore,
+  extra,
 }: {
   readonly icon: typeof Plus;
   readonly label: string;
@@ -301,6 +307,7 @@ function Row({
   readonly muted?: boolean;
   readonly chevron?: boolean;
   readonly onClick: () => void;
+  readonly extra?: ReactNode;
   readonly onMore?: () => void;
 }) {
   return (
@@ -330,6 +337,7 @@ function Row({
           />
         )}
       </button>
+      {extra}
       {onMore && (
         <button
           type="button"

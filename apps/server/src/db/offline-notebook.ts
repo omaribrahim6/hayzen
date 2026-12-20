@@ -80,8 +80,17 @@ export function replayOfflineInk(
   getRevision: () => number,
   input: OfflineInkReplay,
 ): { result: "applied" | "already_applied"; op?: AnnotationOp } {
-  const { material, notebook, pages, layout } = target(db, input.materialId);
-  if (layout !== input.layout || pages[input.page - 1]?.key !== input.pageKey)
+  const material = getMaterialDb(db, input.materialId);
+  const pdf = material?.mimeType === "application/pdf";
+  const book = pdf ? null : target(db, input.materialId);
+  if (
+    !material ||
+    (pdf
+      ? material.sha256 !== input.layout ||
+        input.pageKey !== "pdf_" + input.page ||
+        (material.pageCount && input.page > material.pageCount)
+      : book?.layout !== input.layout || book.pages[input.page - 1]?.key !== input.pageKey)
+  )
     throw new HayzenRpcError(
       "Conflict",
       "The notebook layout changed. Your draft ink is still on this device.",
@@ -101,7 +110,7 @@ export function replayOfflineInk(
       "An existing stroke has this ID. No saved ink was overwritten.",
     );
   }
-  const pageId = notebook.pages[input.page - 1]!.id;
+  const pageId = book?.notebook.pages[input.page - 1]!.id;
   const newInk = {
     id: input.id,
     materialId: material.id,

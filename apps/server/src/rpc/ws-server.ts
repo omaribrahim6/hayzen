@@ -1636,8 +1636,12 @@ async function dispatchUnary(
     case "lectureAudio.delete":
       return store.deleteLectureAudio(input.materialId as never, input.id as string);
 
-    case "notebooks.create":
+    case "notebooks.create": {
+      const offline = input.offline as { binding: string; id: string } | undefined;
+      if (offline && offline.binding !== (await offlineBinding()))
+        throw new HayzenRpcError("Conflict", "Workspace changed.");
       return createNotebook(store, input as never);
+    }
     case "notebooks.update":
       return updateNotebook(store, input as never);
     case "notebooks.offlineBinding":

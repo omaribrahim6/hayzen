@@ -58,7 +58,7 @@ function offlineCompanionShell(): Plugin {
         const chunk = bundle[file];
         if (chunk?.type !== "chunk") throw new Error("Missing companion dependency: " + file);
         retain(file);
-        for (const importName of chunk.imports) visit(importName);
+        for (const importName of [...chunk.imports, ...chunk.dynamicImports]) visit(importName);
         for (const asset of chunk.viteMetadata?.importedCss ?? []) retain(asset);
         for (const asset of chunk.viteMetadata?.importedAssets ?? []) retain(asset);
       };

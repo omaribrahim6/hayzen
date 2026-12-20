@@ -8,7 +8,6 @@ import {
   NormalizedRectSchema,
 } from "./materials.js";
 
-/** The companion can pin one handwritten notebook, never an unrestricted workspace snapshot. */
 import {
   MAX_OFFLINE_NOTEBOOK_PAGES,
   MAX_OFFLINE_SAVED_INK,
@@ -56,6 +55,7 @@ export const OfflineStrokeSchema = z.object({
 });
 export type OfflineStroke = z.infer<typeof OfflineStrokeSchema>;
 export const OfflineInkReplaySchema = OfflineStrokeSchema.extend({
+  page: z.number().int().min(1).max(100000),
   materialId: MaterialIdSchema,
   layout: fingerprint,
 });

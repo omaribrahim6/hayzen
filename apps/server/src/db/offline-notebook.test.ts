@@ -202,3 +202,30 @@ it("does not pin PDFs, and declines snapshots beyond the bounded ink budget", as
     await server.close();
   }
 });
+
+it("materializes a device-bound offline creation once even if the response was lost", async () => {
+  const server = await startTestServer();
+  const tablet = await connectRpc(server.rpc.wsUrl, pair(server, "Tablet"));
+  try {
+    const res = await tablet.call("notebooks.offlineBinding", {});
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const { binding } = res.result as { binding: string };
+    const id = "nb_off_" + "7".repeat(32);
+    const input = { title: "New", paper: "grid", offline: { binding, id } };
+    const created = await tablet.call("notebooks.create", input);
+    expect(created).toMatchObject({
+      ok: true,
+      result: { id, notebook: { pages: [{ id, paper: "grid" }] } },
+    });
+    const retry = await tablet.call("notebooks.create", input);
+    expect(retry.ok).toBe(true);
+    if (retry.ok && created.ok) expect(retry.result).toEqual(created.result);
+    await expect(
+      tablet.call("notebooks.create", { ...input, offline: { id, binding: "0".repeat(64) } }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "Conflict" } });
+  } finally {
+    tablet.close();
+    await server.close();
+  }
+});

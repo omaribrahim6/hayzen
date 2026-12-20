@@ -695,6 +695,12 @@ export const RPC_METHODS = {
       courseId: CourseIdSchema.optional(),
       folderId: FolderIdSchema.optional(),
       paper: NotebookPaperSchema.default("lined"),
+      offline: z
+        .object({
+          binding: z.string().regex(/^[a-f0-9]{64}$/),
+          id: MaterialIdSchema.refine((id) => /^nb_off_[a-f0-9]{32}$/.test(id)),
+        })
+        .optional(),
     }),
     output: CourseMaterialSchema,
   }),
