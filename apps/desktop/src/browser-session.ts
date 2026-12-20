@@ -70,9 +70,6 @@ function chromeUserAgent(nativeUserAgent: string, chromeVersion: string): string
  * Microsoft Entra passkeys, Windows Hello, 3rd-party IdP iframe storage access).
  */
 const ALLOWED_PERMISSIONS = new Set([
-  "clipboard-sanitized-write",
-  "fullscreen",
-  "notifications",
   "publickey-credentials-get",
   "publickey-credentials-create",
   "storage-access",
@@ -100,9 +97,9 @@ export function signInWindowTitle(baseTitle: string, pageUrl: string): string {
     if (url.protocol === "http:" && url.hostname)
       return `Not secure: ${url.hostname} · ${baseTitle}`;
   } catch {
-    // Not a web page (blank, data: error page): the plain title is right.
+    // No verified origin.
   }
-  return baseTitle;
+  return "Unverified page · " + baseTitle;
 }
 
 const ERR_CONNECTION_RESET = -101;
@@ -223,6 +220,7 @@ export function createElectronBrightspaceBridge(
   getParentWindow: () => BrowserWindow | null,
   cookieVault?: SessionCookieVault,
 ): BrightspaceBridge & { getReadySession: (id: UniversityId) => Promise<Session> } {
+  const signInPages = new WeakSet<Electron.WebContents>();
   const configuredPartitions = new Map<string, Session>();
   /** Resolves once the vault's saved session cookies are back in the partition. */
   const restoredPartitions = new Map<string, Promise<void>>();
@@ -242,7 +240,8 @@ export function createElectronBrightspaceBridge(
     `${PARTITION_PREFIX}${getUniversity(universityId).id}`;
 
   const getPersistentSession = (universityId: UniversityId): Session => {
-    const safeUniId = getUniversity(universityId).id;
+    const uni = getUniversity(universityId);
+    const safeUniId = uni.id;
     const partition = partitionOf(universityId);
     const cached = configuredPartitions.get(partition);
     if (cached) return cached;
@@ -269,12 +268,36 @@ export function createElectronBrightspaceBridge(
       },
     );
 
-    bsSession.setPermissionRequestHandler((_wc, permission, callback) => {
-      callback(ALLOWED_PERMISSIONS.has(permission));
+    const origins = new Set([
+      lmsOrigin(uni),
+      uni.sis?.origin,
+      uni.audit?.origin,
+      uni.ssoIdpHost && "https://" + uni.ssoIdpHost,
+    ]);
+    const trusted = (raw: string) => {
+      try {
+        const url = new URL(raw);
+        return url.protocol === "https:" && origins.has(url.origin);
+      } catch {
+        return false;
+      }
+    };
+    const canSignIn = (wc: Electron.WebContents | null, permission: string, url: string) =>
+      !!wc &&
+      signInPages.has(wc) &&
+      ALLOWED_PERMISSIONS.has(permission) &&
+      trusted(wc.getURL()) &&
+      trusted(url);
+    bsSession.setPermissionRequestHandler((wc, permission, reply, details) => {
+      reply(canSignIn(wc, permission, details.requestingUrl));
     });
-    bsSession.setPermissionCheckHandler((_wc, permission) => {
-      return ALLOWED_PERMISSIONS.has(permission);
-    });
+    bsSession.setPermissionCheckHandler(
+      (wc, permission, origin, details) =>
+        canSignIn(wc, permission, origin) &&
+        (!details.embeddingOrigin || trusted(details.embeddingOrigin)) &&
+        (!details.requestingUrl || trusted(details.requestingUrl)),
+    );
+    bsSession.on("will-download", (event) => event.preventDefault());
 
     configuredPartitions.set(partition, bsSession);
     restoredPartitions.set(partition, restoreSessionCookies(bsSession, partition, safeUniId));
@@ -427,6 +450,7 @@ export function createElectronBrightspaceBridge(
 
   const executeSameOriginFetch = async (
     win: BrowserWindow,
+    expectedOrigin: string,
     apiPath: string,
   ): Promise<BrightspaceFetchResult> => {
     if (win.isDestroyed()) {
@@ -437,8 +461,11 @@ export function createElectronBrightspaceBridge(
     }
     const script = `(async () => {
       try {
+        const expected = ${JSON.stringify(expectedOrigin)};
+        if (location.origin !== expected) throw new Error();
         const r = await fetch(${JSON.stringify(apiPath)}, {
           method: "GET",
+          mode: "same-origin",
           credentials: "include",
           redirect: "manual",
           headers: { accept: "application/json" },
@@ -447,6 +474,7 @@ export function createElectronBrightspaceBridge(
         if (r.type === "opaqueredirect" || (r.status >= 300 && r.status < 400)) {
           return { status: r.status || 302, data: null, isJson: false, redirectedToSso: true };
         }
+        if (new URL(r.url).origin !== expected) throw new Error();
         if (r.status === 401) {
           return { status: 401, data: null, isJson: false, redirectedToSso: true };
         }
@@ -466,7 +494,9 @@ export function createElectronBrightspaceBridge(
       }
     })()`;
     try {
-      return (await win.webContents.executeJavaScript(script, true)) as BrightspaceFetchResult;
+      return (await win.webContents.executeJavaScriptInIsolatedWorld(1001, [
+        { code: script },
+      ])) as BrightspaceFetchResult;
     } catch {
       return { status: 0, data: null, isJson: false, redirectedToSso: false };
     }
@@ -514,14 +544,17 @@ export function createElectronBrightspaceBridge(
     return result.status === 200 && result.isJson && Array.isArray(result.data);
   };
 
-  const verifyAuthenticatedInWindow = async (win: BrowserWindow): Promise<boolean> => {
-    const versions = await executeSameOriginFetch(win, "/d2l/api/versions/");
+  const verifyAuthenticatedInWindow = async (
+    win: BrowserWindow,
+    origin: string,
+  ): Promise<boolean> => {
+    const versions = await executeSameOriginFetch(win, origin, "/d2l/api/versions/");
     if (versions.status !== 200 || !versions.isJson || !Array.isArray(versions.data)) return false;
     const lp = (versions.data as Array<{ ProductCode?: string; LatestVersion?: string }>).find(
       (v) => v.ProductCode === "lp",
     )?.LatestVersion;
     if (!lp || !/^\d+\.\d+$/.test(lp)) return false;
-    const whoami = await executeSameOriginFetch(win, `/d2l/api/lp/${lp}/users/whoami`);
+    const whoami = await executeSameOriginFetch(win, origin, `/d2l/api/lp/${lp}/users/whoami`);
     return whoami.status === 200 && whoami.isJson && !whoami.redirectedToSso;
   };
 
@@ -772,7 +805,9 @@ export function createElectronBrightspaceBridge(
             if (opts.isBrightspace) {
               // Brightspace /d2l/home returns an HTTP 200 JS-redirect stub when unauthenticated.
               // Verify real API auth before accepting /d2l/home as landed.
-              const authed = await verifyAuthenticatedInWindow(win).catch(() => false);
+              const authed = await verifyAuthenticatedInWindow(win, opts.expectedOrigin).catch(
+                () => false,
+              );
               if (settled) return;
               if (opts.isCancelled() || win.isDestroyed()) {
                 finish("cancelled", "");
@@ -1107,7 +1142,7 @@ export function createElectronBrightspaceBridge(
       try {
         const res = !isBrightspaceLms(uni)
           ? await executeLmsFetch(win, uni, apiPath)
-          : await executeSameOriginFetch(win, apiPath);
+          : await executeSameOriginFetch(win, origin, apiPath);
         return { res, win };
       } finally {
         slot.inFlight = Math.max(0, slot.inFlight - 1);
@@ -1177,7 +1212,7 @@ export function createElectronBrightspaceBridge(
       try {
         return !isBrightspaceLms(uni)
           ? await verifyLmsSession(win, uni)
-          : await verifyAuthenticatedInWindow(win);
+          : await verifyAuthenticatedInWindow(win, lmsOrigin(uni));
       } finally {
         slot.inFlight = Math.max(0, slot.inFlight - 1);
       }
@@ -1263,6 +1298,7 @@ export function createElectronBrightspaceBridge(
           refresh();
         });
         target.webContents.on("did-navigate", refresh);
+        target.webContents.on("did-navigate-in-page", refresh);
         refresh();
       };
       // Allow Duo / Microsoft Entra / SSO popups in the same isolated persistent session.
@@ -1290,6 +1326,7 @@ export function createElectronBrightspaceBridge(
       };
       // Popups opened by popups get the same title bar and popup policy, at any depth.
       const guardWindow = (target: BrowserWindow) => {
+        signInPages.add(target.webContents);
         showSiteInTitle(target);
         target.webContents.setWindowOpenHandler(ssoPopupPolicy);
         target.webContents.on("did-create-window", guardWindow);
@@ -1346,7 +1383,7 @@ export function createElectronBrightspaceBridge(
             // (Brightspace /d2l/home returns an HTTP 200 JS-redirect stub before /d2l/login).
             const authenticated = !isBrightspaceLms(uni)
               ? await verifyLmsSession(win, uni)
-              : await verifyAuthenticatedInWindow(win);
+              : await verifyAuthenticatedInWindow(win, lmsOrigin(uni));
             if (authenticated) {
               void finish();
             }

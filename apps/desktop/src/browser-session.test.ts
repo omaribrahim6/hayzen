@@ -8,6 +8,10 @@ interface FakeWebContents extends EventEmitter {
   isLoading: () => boolean;
   stop: () => void;
   setWindowOpenHandler: ReturnType<typeof vi.fn>;
+  executeJavaScriptInIsolatedWorld: (
+    world: number,
+    scripts: { code: string }[],
+  ) => Promise<unknown>;
   executeJavaScript: Mock<(script: string) => Promise<unknown>>;
 }
 
@@ -49,6 +53,12 @@ class MockBrowserWindow extends EventEmitter {
         wc.loading = false;
       },
       setWindowOpenHandler: vi.fn(),
+      executeJavaScriptInIsolatedWorld: vi.fn(
+        async (world: number, scripts: { code: string }[]): Promise<unknown> => {
+          expect(world).toBe(1001);
+          return wc.executeJavaScript(scripts[0]!.code);
+        },
+      ),
       executeJavaScript: vi.fn(async (script: string) => {
         if (script.includes("/d2l/api/versions/")) {
           return {
@@ -104,6 +114,7 @@ class MockBrowserWindow extends EventEmitter {
 }
 
 const mockSession = {
+  on: vi.fn(),
   setUserAgent: vi.fn(),
   webRequest: { onBeforeSendHeaders: vi.fn() },
   setPermissionRequestHandler: vi.fn(),
@@ -200,6 +211,14 @@ describe("createElectronBrightspaceBridge hidden window lifecycle", () => {
     );
     const fetches = scripts.filter((script) => script.includes("await fetch("));
     expect(fetches.length).toBeGreaterThan(0);
+    expect(createdWindows[0]?.webContents.executeJavaScriptInIsolatedWorld).toHaveBeenCalledWith(
+      1001,
+      [expect.objectContaining({ code: expect.stringContaining("location.origin !== expected") })],
+    );
+    for (const script of fetches) {
+      expect(script).toContain('mode: "same-origin"');
+      expect(script).toContain("new URL(r.url).origin !== expected");
+    }
     for (const script of fetches) expect(script).toMatch(/signal: AbortSignal\.timeout\(\d+\)/);
     await bridge.endSync?.();
   });
@@ -328,15 +347,13 @@ describe("sign-in window title", () => {
     );
   });
 
-  it("flags plain http and leaves non-web pages alone", () => {
+  it("flags plain http and marks non-web pages unverified", () => {
     expect(signInWindowTitle(base, "http://login.example.edu/")).toBe(
       `Not secure: login.example.edu · ${base}`,
     );
-    expect(signInWindowTitle(base, "about:blank")).toBe(base);
-    expect(signInWindowTitle(base, "data:text/html;charset=utf-8,%3Ch1%3Ehi%3C%2Fh1%3E")).toBe(
-      base,
-    );
-    expect(signInWindowTitle(base, "")).toBe(base);
+    for (const url of ["about:blank", "data:text/html,hello", "blob:https://example.org/id", ""]) {
+      expect(signInWindowTitle(base, url)).toBe("Unverified page · " + base);
+    }
   });
 
   it("follows each navigation, ignores the page's own title, and covers SSO popups", async () => {
@@ -350,6 +367,18 @@ describe("sign-in window title", () => {
     win.webContents.url = "https://cufed.carleton.ca/adfs/ls/?SAMLRequest=abc";
     win.webContents.emit("did-navigate", {}, win.webContents.url);
     expect(win.title).toBe(`cufed.carleton.ca · ${base}`);
+
+    const check = mockSession.setPermissionCheckHandler.mock.calls.at(-1)![0];
+    expect(check(win.webContents, "storage-access", win.webContents.url, {})).toBe(true);
+    expect(check(win.webContents, "storage-access", "https://example.org", {})).toBe(false);
+    expect(
+      check(win.webContents, "storage-access", win.webContents.url, {
+        embeddingOrigin: "https://example.org",
+      }),
+    ).toBe(false);
+    expect(
+      check(new MockBrowserWindow().webContents, "storage-access", win.webContents.url, {}),
+    ).toBe(false);
 
     // The page asks to rename the window: refused, and the site name stays.
     const titleEvent = { preventDefault: vi.fn() };

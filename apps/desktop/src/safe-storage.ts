@@ -21,15 +21,24 @@ interface EncryptedSecretFile {
 const ENC_PREFIX = "enc:";
 const PLAIN_PREFIX = "plain:";
 
+function encryptionAvailable(): boolean {
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return false;
+    if (process.platform !== "linux") return true;
+    const backend = safeStorage.getSelectedStorageBackend();
+    return backend !== "basic_text" && backend !== "unknown";
+  } catch {
+    return false;
+  }
+}
+
+function seal(value: string): string {
+  return ENC_PREFIX + safeStorage.encryptString(value).toString("base64");
+}
+
 /** OS-backed cipher for the university session cookie vault. */
 export const electronSessionCookieCipher: SessionCookieCipher = {
-  isAvailable: () => {
-    try {
-      return safeStorage.isEncryptionAvailable();
-    } catch {
-      return false;
-    }
-  },
+  isAvailable: encryptionAvailable,
   encrypt: (plain) => safeStorage.encryptString(plain),
   decrypt: (data) => safeStorage.decryptString(data),
 };
@@ -89,12 +98,22 @@ export function createElectronSafeStorage(dataDir: string): SecretStore {
     }
   };
 
-  const encryptionAvailable = (): boolean => {
-    try {
-      return safeStorage.isEncryptionAvailable();
-    } catch {
-      return false;
+  const encryptedStore = (): EncryptedSecretFile => {
+    const store = readStore();
+    if (store.encrypted && Object.values(store.entries).every((v) => v.startsWith(ENC_PREFIX)))
+      return store;
+    const entries = Object.create(null) as Record<string, string>;
+    for (const [key, raw] of Object.entries(store.entries)) {
+      if (raw.startsWith(ENC_PREFIX)) entries[key] = raw;
+      else if (store.encrypted && !raw.startsWith(PLAIN_PREFIX)) entries[key] = ENC_PREFIX + raw;
+      else {
+        const data = raw.startsWith(PLAIN_PREFIX) ? raw.slice(PLAIN_PREFIX.length) : raw;
+        entries[key] = seal(Buffer.from(data, "base64").toString("utf8"));
+      }
     }
+    const next = { encrypted: true, entries };
+    writeStore(next);
+    return next;
   };
 
   const enqueueWrite = (fn: () => void): Promise<void> => {
@@ -110,34 +129,20 @@ export function createElectronSafeStorage(dataDir: string): SecretStore {
 
     async get(key) {
       await writeChain;
+      if (!encryptionAvailable()) return null;
       if (decryptedCache.has(key)) return decryptedCache.get(key) ?? null;
-      const store = readStore();
+      const store = encryptedStore();
       const raw = Object.hasOwn(store.entries, key) ? store.entries[key] : undefined;
       if (!raw) {
         decryptedCache.set(key, null);
         return null;
       }
 
-      let plain: string | null = null;
-      if (raw.startsWith(ENC_PREFIX)) {
-        if (!encryptionAvailable()) return null;
-        try {
-          plain = safeStorage.decryptString(Buffer.from(raw.slice(ENC_PREFIX.length), "base64"));
-        } catch {
-          return null;
-        }
-      } else if (raw.startsWith(PLAIN_PREFIX)) {
-        plain = Buffer.from(raw.slice(PLAIN_PREFIX.length), "base64").toString("utf8");
-      } else if (store.encrypted) {
-        // Legacy unprefixed entry: strictly obey store.encrypted and never return raw ciphertext as plaintext.
-        if (!encryptionAvailable()) return null;
-        try {
-          plain = safeStorage.decryptString(Buffer.from(raw, "base64"));
-        } catch {
-          return null;
-        }
-      } else {
-        plain = Buffer.from(raw, "base64").toString("utf8");
+      let plain: string;
+      try {
+        plain = safeStorage.decryptString(Buffer.from(raw.slice(ENC_PREFIX.length), "base64"));
+      } catch {
+        return null;
       }
       decryptedCache.set(key, plain);
       return plain;
@@ -145,19 +150,16 @@ export function createElectronSafeStorage(dataDir: string): SecretStore {
 
     async set(key, value) {
       await enqueueWrite(() => {
-        const canEncrypt = encryptionAvailable();
-        const store = readStore();
-        const encoded = canEncrypt
-          ? `${ENC_PREFIX}${safeStorage.encryptString(value).toString("base64")}`
-          : `${PLAIN_PREFIX}${Buffer.from(value, "utf8").toString("base64")}`;
+        if (!encryptionAvailable()) throw new Error("Enable an OS keyring to save credentials.");
+        const store = encryptedStore();
+        const encoded = seal(value);
         const nextEntries: Record<string, string> = Object.assign(
           Object.create(null) as Record<string, string>,
           store.entries,
           { [key]: encoded },
         );
         writeStore({
-          // Preserve store.encrypted for any remaining legacy unprefixed entries.
-          encrypted: store.encrypted,
+          encrypted: true,
           entries: nextEntries,
         });
         decryptedCache.set(key, value);

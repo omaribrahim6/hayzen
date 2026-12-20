@@ -201,6 +201,11 @@ const config = {
   generateUpdatesFilesForAllChannels: false,
   electronFuses: {
     // runAsNode stays on: Windows local AI CLIs run their JS entrypoint through this binary as Node.
+    enableCookieEncryption: true,
+    enableNodeOptionsEnvironmentVariable: false,
+    grantFileProtocolExtraPrivileges: false,
+    onlyLoadAppFromAsar: true,
+    enableEmbeddedAsarIntegrityValidation: platform === "win" || platform === "mac",
     enableNodeCliInspectArguments: false,
     // Nothing signs an unsigned macOS build after the fuse flip, which voids its ad hoc signature.
     resetAdHocDarwinSignature: platform === "mac" && !macSigned,

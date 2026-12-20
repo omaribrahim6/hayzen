@@ -299,34 +299,42 @@ async function createMainWindow(): Promise<BrowserWindow> {
 
   // Allow opted-in microphone use strictly for our own renderer origin; deny everything else.
   // Notifications come from the main process (showNotice), so the renderer never needs that permission.
-  win.webContents.session.setPermissionRequestHandler((_wc, permission, callback, details) => {
-    const reqUrl = details.requestingUrl || "";
-    if (!isTrustedRendererUrl(reqUrl)) {
-      callback(false);
-      return;
-    }
-    if (permission === "media") {
-      const mediaTypes = (details as { mediaTypes?: string[] }).mediaTypes;
-      const audioOnly = !mediaTypes || mediaTypes.every((t) => t === "audio");
-      callback(audioOnly);
-      return;
-    }
-    callback(false);
+  const allowAudio = (
+    wc: Electron.WebContents | null,
+    permission: string,
+    url: string,
+    types: readonly string[],
+  ) =>
+    wc === win.webContents &&
+    permission === "media" &&
+    isTrustedRendererUrl(url) &&
+    types.length === 1 &&
+    types[0] === "audio";
+  win.webContents.session.setPermissionRequestHandler((wc, permission, callback, details) => {
+    callback(
+      details.isMainFrame &&
+        allowAudio(
+          wc,
+          permission,
+          details.requestingUrl,
+          "mediaTypes" in details ? details.mediaTypes : [],
+        ),
+    );
   });
+  win.webContents.session.setPermissionCheckHandler(
+    (wc, permission, origin, details) =>
+      details.isMainFrame && allowAudio(wc, permission, origin, [details.mediaType ?? "unknown"]),
+  );
 
   // Never allow untrusted navigation or popups inside the app renderer
   win.webContents.on("will-navigate", (evt, navUrl) => {
     if (!isTrustedRendererUrl(navUrl)) {
       evt.preventDefault();
-      if (/^https?:\/\//i.test(navUrl)) {
-        void shell.openExternal(navUrl);
-      }
+      void openExternal(navUrl);
     }
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) {
-      void shell.openExternal(url);
-    }
+    void openExternal(url);
     return { action: "deny" };
   });
 
@@ -464,11 +472,7 @@ if (!gotLock) {
         workerScriptPath,
         secrets,
         bridge,
-        openExternal: async (url) => {
-          if (typeof url === "string" && /^https?:\/\//i.test(url)) {
-            await shell.openExternal(url);
-          }
-        },
+        openExternal,
         allowedOrigins,
         notifier: { show: showNotice },
         companionAppDir: resolve(resolveWebDistDir()),
@@ -493,7 +497,15 @@ if (!gotLock) {
     // loads HTML/CSS/JS while SQLite initializes instead of waiting serially.
     const initialServer = launchServer();
 
+    const assertTrustedSender = (evt: IpcMainInvokeEvent): void => {
+      const senderUrl = evt.senderFrame?.url ?? evt.sender.getURL();
+      if (!isTrustedRendererOrigin(senderUrl, isDev ? devUrl : undefined)) {
+        throw new Error("Unauthorized IPC sender.");
+      }
+    };
+
     startUpdateController({
+      assertTrustedSender,
       dataDir,
       // Close SQLite and the RPC server before the installer replaces the app files.
       beforeInstall: async () => {
@@ -508,16 +520,9 @@ if (!gotLock) {
         if (!serverInstance && !serverPromise) await launchServer();
       },
       openExternal: async (url) => {
-        if (/^https:\/\//i.test(url)) await shell.openExternal(url);
+        if (/^https:\/\//i.test(url)) await openExternal(url);
       },
     });
-
-    const assertTrustedSender = (evt: IpcMainInvokeEvent): void => {
-      const senderUrl = evt.senderFrame?.url ?? evt.sender.getURL();
-      if (!isTrustedRendererOrigin(senderUrl, isDev ? devUrl : undefined)) {
-        throw new Error("Unauthorized IPC sender.");
-      }
-    };
 
     ipcMain.handle("hayzen:browser", (evt, command: unknown) => {
       assertTrustedSender(evt);
@@ -554,10 +559,7 @@ if (!gotLock) {
 
     ipcMain.handle("hayzen:openExternal", async (evt, rawUrl: unknown) => {
       assertTrustedSender(evt);
-      const safeUrl = validateExternalHttpUrl(rawUrl);
-      if (safeUrl) {
-        await shell.openExternal(safeUrl);
-      }
+      await openExternal(rawUrl);
     });
 
     ipcMain.handle("hayzen:showDataFolder", async (evt) => {
@@ -607,4 +609,9 @@ if (!gotLock) {
       app.quit();
     }
   });
+}
+
+async function openExternal(raw: unknown) {
+  const url = validateExternalHttpUrl(raw);
+  if (url) await shell.openExternal(url);
 }

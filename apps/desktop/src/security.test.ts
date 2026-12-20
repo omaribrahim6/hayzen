@@ -54,6 +54,7 @@ describe("desktop security & bounds helpers", () => {
     expect(validateExternalHttpUrl("javascript:alert(1)")).toBeNull();
     expect(validateExternalHttpUrl("file:///C:/Windows/System32/calc.exe")).toBeNull();
     expect(validateExternalHttpUrl("https://example.edu/\r\ninjected")).toBeNull();
+    expect(validateExternalHttpUrl("http://127.0.0.1:5050/files/example?token=test")).toBeNull();
     expect(validateExternalHttpUrl("http://")).toBeNull();
   });
 

@@ -84,6 +84,12 @@ export function validateExternalHttpUrl(raw: unknown): string | null {
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (parsed.username || parsed.password) return null;
+    if (
+      /^(?:127.|localhost.?$|[::1]$)/i.test(parsed.hostname) &&
+      (parsed.pathname.startsWith("/files/") || parsed.searchParams.has("token"))
+    )
+      return null;
     return parsed.href;
   } catch {
     return null;

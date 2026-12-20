@@ -63,6 +63,7 @@ export interface UpdateControllerOptions {
   readonly beforeInstall: () => Promise<void>;
   /** Undo `beforeInstall` when the installer could not be started. */
   readonly afterInstallFailed: () => Promise<void>;
+  readonly assertTrustedSender: (event: Electron.IpcMainInvokeEvent) => void;
   readonly openExternal: (url: string) => Promise<void>;
 }
 
@@ -228,11 +229,17 @@ export function startUpdateController(options: UpdateControllerOptions): void {
     return state;
   }
 
-  ipcMain.handle("hayzen:getUpdateState", () => state);
-  ipcMain.handle("hayzen:checkForUpdate", () => check("manual"));
-  ipcMain.handle("hayzen:downloadUpdate", () => download());
-  ipcMain.handle("hayzen:installUpdate", () => install());
-  ipcMain.handle("hayzen:setUpdateChannel", (_evt, raw: unknown) => {
+  const handle = (channel: string, invoke: (value: unknown) => unknown) => {
+    ipcMain.handle(channel, (event, value: unknown) => {
+      options.assertTrustedSender(event);
+      return invoke(value);
+    });
+  };
+  handle("hayzen:getUpdateState", () => state);
+  handle("hayzen:checkForUpdate", () => check("manual"));
+  handle("hayzen:downloadUpdate", () => download());
+  handle("hayzen:installUpdate", () => install());
+  handle("hayzen:setUpdateChannel", (raw: unknown) => {
     const channel = parseChannel(raw);
     if (!channel) throw new Error("Unknown update track.");
     return setChannel(channel);
