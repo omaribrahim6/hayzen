@@ -70,9 +70,14 @@ export function todayLead({ next, today, nowMin, clock, dayName }: TodayLeadInpu
         ? `${what} until ${clock(toMinutes(next.meeting.endTime))}`
         : `${what} ${minutesLabel(next.minutesUntil ?? 0)}`;
     const examLine =
-      exam && `${examName} ${exam.startMin === null ? "today" : `at ${clock(exam.startMin)}`}`;
+      exam &&
+      (exam.startMin === null
+        ? `${examName} is also today.`
+        : exam.startMin < toMinutes(next.meeting.endTime)
+          ? `${examName} at ${clock(exam.startMin)} overlaps it.`
+          : `After that, ${examName} at ${clock(exam.startMin)}.`);
     const follow = [
-      examLine && `After that, ${examLine}.`,
+      examLine,
       dueLine && (examLine ? `${dueLine}.` : `After that, ${dueLine}.`),
       freeLine && `${freeLine}.`,
     ]

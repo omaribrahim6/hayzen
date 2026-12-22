@@ -71,6 +71,20 @@ describe("todayLead", () => {
     ).toBe("SYSC 2310 final exam in 10 min");
   });
 
+  it("doesn't say an exam follows a class it overlaps, or one whose time isn't known", () => {
+    const follow = (at: number | null) =>
+      todayLead({
+        next: next("upcoming", 25),
+        today: [exam("upcoming", at)],
+        nowMin: 580,
+        clock,
+        dayName,
+      }).follow;
+    expect(follow(640)).toBe("SYSC 2310 final exam at 10:40 overlaps it.");
+    expect(follow(685)).toBe("After that, SYSC 2310 final exam at 11:25.");
+    expect(follow(null)).toBe("SYSC 2310 final exam is also today.");
+  });
+
   it("leads with the next class and where it is", () => {
     const lead = todayLead({ next: next("upcoming", 25), today: [], nowMin: 580, clock, dayName });
     expect(lead).toEqual({
