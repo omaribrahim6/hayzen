@@ -373,10 +373,14 @@ export function classifyTermRelativeToDate(
       startDate = `${term.year}-09-01`;
       endDate = `${term.year}-12-31`;
       break;
-    case "spring":
     case "winter":
       startDate = `${term.year}-01-01`;
       endDate = `${term.year}-04-30`;
+      break;
+    case "spring":
+      // Covers both US Jan–May Spring semester and Canadian May–Jun Spring term
+      startDate = `${term.year}-01-01`;
+      endDate = `${term.year}-06-30`;
       break;
     case "summer":
       startDate = `${term.year}-05-01`;

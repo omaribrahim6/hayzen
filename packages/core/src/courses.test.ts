@@ -553,3 +553,13 @@ it("does not attach an ended Fall companion to a Winter retake", () => {
     selectCurrentTermCourseGroups([winter, fallLab], { now: new Date("2027-01-05T17:00Z") }),
   ).toEqual([{ primary: winter, companions: [] }]);
 });
+
+it("keeps a Spring course while its term is running, through June", () => {
+  const spring = makeEnrollment({ orgId: "4", code: "CS 201", term: "Spring 2027" });
+  const summer = makeEnrollment({ orgId: "5", code: "CS 305", term: "Summer 2027" });
+  for (const day of ["2027-02-10", "2027-05-06", "2027-05-28", "2027-06-20"]) {
+    const now = new Date(day + "T17:00Z");
+    expect(classifyTermRelativeToDate(parseAcademicTerm("Spring 2027")!, now)).toBe("current");
+    expect(selectCurrentTermCourses([spring, summer], { now })).toContainEqual(spring);
+  }
+});
