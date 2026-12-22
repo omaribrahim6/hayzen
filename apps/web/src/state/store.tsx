@@ -290,7 +290,7 @@ export interface SideTab {
   readonly pageNumber?: number;
   readonly sourceId?: SourceId;
   /** Flashcards tab: optional course filter it was opened with. */
-  readonly courseId?: CourseId;
+  readonly courseId?: CourseId | undefined;
 }
 
 export interface WindowRect {
@@ -654,7 +654,7 @@ function useStudyState(
           title: "Flashcards",
           ...(courseId ? { courseId } : {}),
         }),
-        courseId ? { courseId } : undefined,
+        { courseId },
       );
     },
     [upsertTab],

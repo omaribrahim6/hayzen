@@ -111,12 +111,26 @@ export interface NoteDraft {
   readonly text: string;
   readonly tag: AnnotationTag;
   readonly quote?: string;
+  /** The page the note was started on. It stays there when the student turns the page. */
+  readonly pageNumber: number;
   readonly pageId?: NotebookPageId | undefined;
+}
+
+/** Where a draft's page is now: notebook pages can move while the student writes. */
+export function noteDraftPage(
+  material: Pick<CourseMaterial, "notebook">,
+  { pageId, pageNumber }: Pick<NoteDraft, "pageId" | "pageNumber">,
+): number {
+  const at = material.notebook?.pages.findIndex(
+    (_, i) => pageIdentityAt(material, i + 1) === pageId,
+  );
+  return pageId && at !== undefined && at >= 0 ? at + 1 : pageNumber;
 }
 
 export function NoteComposer({
   note,
   page,
+  currentPage,
   busy,
   onChange,
   onCancel,
@@ -124,6 +138,7 @@ export function NoteComposer({
 }: {
   readonly note: NoteDraft;
   readonly page: number;
+  readonly currentPage: number;
   readonly busy: boolean;
   readonly onChange: (next: NoteDraft) => void;
   readonly onCancel: () => void;
@@ -148,6 +163,7 @@ export function NoteComposer({
         maxLength={8000}
         onChange={(e) => onChange({ ...note, text: e.target.value })}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
           if (e.key === "Escape") onCancel();
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit();
         }}
@@ -174,7 +190,9 @@ export function NoteComposer({
         ))}
       </div>
       <div className="mt-2 flex items-center justify-end gap-1" data-note-actions>
-        <span className="mr-auto text-[0.68rem] text-muted-foreground/70">{MOD_KEY}+Enter</span>
+        <span className="mr-auto text-[0.68rem] text-muted-foreground/70">
+          {page === currentPage ? `${MOD_KEY}+Enter` : `Saves to page ${page}`}
+        </span>
         <Button type="button" size="xs" variant="ghost-muted" onClick={onCancel}>
           Cancel
         </Button>
@@ -511,6 +529,12 @@ function AnnotationCard({
     const t = setTimeout(() => setAttached(false), 1400);
     return () => clearTimeout(t);
   }, [attached]);
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(false), 3000);
+    return () => clearTimeout(t);
+  }, [armed]);
   return (
     <li
       draggable
@@ -535,7 +559,12 @@ function AnnotationCard({
         {ann.kind === "ink" && <span className="text-muted-foreground">· Ink</span>}
         {ann.kind === "note" && <span className="text-muted-foreground">· Margin note</span>}
         <span className="tabular-nums text-muted-foreground">· p.{ann.pageNumber}</span>
-        <span className="ml-auto flex items-center gap-0.5 opacity-0 transition-opacity group-hover/ann:opacity-100 group-focus-within/ann:opacity-100 pointer-coarse:opacity-100">
+        <span
+          className={cx(
+            "ml-auto flex items-center gap-0.5 transition-opacity group-hover/ann:opacity-100 group-focus-within/ann:opacity-100 pointer-coarse:opacity-100",
+            !armed && "opacity-0",
+          )}
+        >
           <Button
             size="icon-xs"
             variant="ghost-muted"
@@ -563,16 +592,17 @@ function AnnotationCard({
             </Button>
           )}
           <Button
-            size="icon-xs"
+            size={armed ? "xs" : "icon-xs"}
             variant="ghost-destructive"
-            aria-label="Delete annotation"
-            title="Delete"
+            aria-label={armed ? "Confirm deleting annotation" : "Delete annotation"}
+            title={armed ? "Click again to delete" : "Delete"}
             onClick={(e) => {
               e.stopPropagation();
-              onDelete();
+              if (armed) onDelete();
+              else setArmed(true);
             }}
           >
-            <Trash2 />
+            <Trash2 /> {armed && "Delete?"}
           </Button>
         </span>
       </div>
@@ -937,6 +967,7 @@ export function MaterialViewer({
     readonly quote?: string;
     readonly comment?: string;
     readonly rects?: ReadonlyArray<NormalizedRect>;
+    readonly pageNumber: number;
     readonly pageId?: NotebookPageId | undefined;
   }) => {
     if (!material) return;
@@ -945,8 +976,8 @@ export function MaterialViewer({
     try {
       const created = transport.call("annotations.upsert", {
         materialId: material.id,
-        pageNumber: page,
-        pageId: input.pageId ?? pageIdentityAt(material, page),
+        pageNumber: input.pageNumber,
+        pageId: input.pageId ?? pageIdentityAt(material, input.pageNumber),
         kind: input.kind,
         tag: input.tag,
         color: TAG_COLOR[input.tag],
@@ -1100,6 +1131,15 @@ export function MaterialViewer({
   const textAnns = onPage.filter((a) => a.kind !== "ink");
   const inkAnns = onPage.filter((a) => a.strokes.length > 0);
 
+  const startNote = (quote?: string) =>
+    setNote({
+      text: "",
+      tag: "note",
+      pageNumber: page,
+      pageId: material && pageIdentityAt(material, page),
+      ...(quote ? { quote } : {}),
+    });
+
   const selectionPopover = selection && (
     <div
       data-selection-popover
@@ -1118,6 +1158,7 @@ export function MaterialViewer({
             void save({
               kind: "highlight",
               tag,
+              pageNumber: page,
               quote: selection.text,
               ...(showDocument ? { rects: selection.rects } : {}),
             })
@@ -1136,7 +1177,7 @@ export function MaterialViewer({
       <button
         type="button"
         onClick={() => {
-          setNote({ text: "", tag: "note", quote: selection.text });
+          startNote(selection.text);
           setSelection(null);
         }}
         className="flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -1600,9 +1641,7 @@ export function MaterialViewer({
                   size="xs"
                   variant="ghost-muted"
                   className="ml-auto"
-                  onClick={() =>
-                    setNote({ text: "", tag: "note", pageId: pageIdentityAt(material, page) })
-                  }
+                  onClick={() => startNote()}
                   disabled={needsDownload}
                 >
                   <MessageSquarePlus /> Note
@@ -1614,7 +1653,8 @@ export function MaterialViewer({
             {note && (
               <NoteComposer
                 note={note}
-                page={page}
+                page={noteDraftPage(material, note)}
+                currentPage={page}
                 busy={busy}
                 onChange={setNote}
                 onCancel={() => setNote(null)}
@@ -1622,6 +1662,7 @@ export function MaterialViewer({
                   void save({
                     kind: note.quote ? "highlight" : "note",
                     tag: note.tag,
+                    pageNumber: noteDraftPage(material, note),
                     pageId: note.pageId,
                     ...(note.quote ? { quote: note.quote } : {}),
                     ...(note.text.trim() ? { comment: note.text.trim() } : {}),
@@ -1639,7 +1680,7 @@ export function MaterialViewer({
                   void saveCard(card);
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === "Escape") setCard(null);
+                  if (e.key === "Escape" && !e.nativeEvent.isComposing) setCard(null);
                 }}
               >
                 <p className="flex items-center gap-1.5 text-[0.68rem] font-medium text-muted-foreground">
@@ -1661,6 +1702,7 @@ export function MaterialViewer({
                   maxLength={4000}
                   onChange={(e) => setCard({ ...card, back: e.target.value })}
                   onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing) return;
                     if (e.key === "Enter" && (e.metaKey || e.ctrlKey))
                       e.currentTarget.form?.requestSubmit();
                   }}

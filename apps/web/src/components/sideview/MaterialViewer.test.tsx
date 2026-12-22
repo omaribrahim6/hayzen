@@ -1,4 +1,4 @@
-import type { CourseId, MaterialId } from "@hayzen/contracts";
+import type { CourseId, MaterialId, NotebookPageId } from "@hayzen/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,14 +9,16 @@ import {
   AnnotationTagFilter,
   createMaterialFlashcard,
   NoteComposer,
+  noteDraftPage,
 } from "./MaterialViewer";
 
 describe("NoteComposer", () => {
   it("wraps tag chips and places Cancel/Save in their own action row so they fit inside the 300px panel", () => {
     const html = renderToStaticMarkup(
       createElement(NoteComposer, {
-        note: { text: "Check B+ tree split rule", tag: "note" },
+        note: { text: "Check B+ tree split rule", tag: "note", pageNumber: 2 },
         page: 2,
+        currentPage: 2,
         busy: false,
         onChange: () => undefined,
         onCancel: () => undefined,
@@ -40,6 +42,45 @@ describe("NoteComposer", () => {
     expect(actionsMatch).not.toBeNull();
     expect(actionsMatch?.[1]).toContain("Cancel");
     expect(actionsMatch?.[1]).toContain("Save");
+    expect(html).not.toContain("Saves to page");
+  });
+
+  const compose = (over: object) =>
+    NoteComposer({
+      note: { text: "Split rule", tag: "note", pageNumber: 2 },
+      page: 2,
+      currentPage: 5,
+      busy: false,
+      onChange: () => undefined,
+      onCancel: () => undefined,
+      onSubmit: () => undefined,
+      ...over,
+    });
+
+  it("says which page the note saves to after the student turns the page", () => {
+    const html = renderToStaticMarkup(compose({}));
+    expect(html).toContain("Saves to page 2");
+    expect(html).toContain("Margin note on page 2");
+  });
+
+  it("follows the page a note was started on when notebook pages move", () => {
+    const page = (id: string) => ({ id }) as never;
+    const material = { notebook: { pages: [page("new"), page("a"), page("b")] } } as never;
+    const draft = { pageId: "b" as NotebookPageId, pageNumber: 2 };
+    expect(noteDraftPage(material, draft)).toBe(3);
+    expect(noteDraftPage(material, { ...draft, pageId: "gone" as NotebookPageId })).toBe(2);
+    expect(noteDraftPage({}, { pageNumber: 2 })).toBe(2);
+  });
+
+  it("leaves Escape to an input method that is still composing", () => {
+    const onCancel = vi.fn();
+    const [, textarea] = compose({ onCancel }).props.children;
+    const escape = (isComposing: boolean) =>
+      textarea.props.onKeyDown({ key: "Escape", nativeEvent: { isComposing } });
+    escape(true);
+    expect(onCancel).not.toHaveBeenCalled();
+    escape(false);
+    expect(onCancel).toHaveBeenCalledOnce();
   });
 });
 

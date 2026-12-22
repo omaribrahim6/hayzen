@@ -34,6 +34,24 @@ function intervalLabel(fromMs: number, dueIso: string): string {
   return months < 12 ? `${months}mo` : `${(days / 365).toFixed(1)}y`;
 }
 
+/**
+ * What a key press means to the deck. Keys pressed elsewhere in the app belong to whatever has
+ * focus there, and Space or Enter on a button or link presses it.
+ */
+export function reviewKey(
+  key: string,
+  target: EventTarget | null,
+  deck: Pick<HTMLElement, "contains" | "ownerDocument">,
+  revealed: boolean,
+): "reveal" | FsrsRating | null {
+  if (isTypingTarget(target)) return null;
+  const el = target as HTMLElement | null;
+  if (!el || (el !== deck.ownerDocument.body && !deck.contains(el))) return null;
+  if (revealed) return /^[1-4]$/.test(key) ? (Number(key) as FsrsRating) : null;
+  if (key !== " " && key !== "Enter") return null;
+  return el.closest("button, a") ? null : "reveal";
+}
+
 function isTypingTarget(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   return Boolean(
@@ -64,9 +82,15 @@ export function FlashcardsTab({
   const [reviewedThisSession, setReviewed] = useState(0);
   const [clock, setClock] = useState(() => Date.now());
 
+  useEffect(() => setCourseFilter(tab.courseId ?? null), [tab.courseId]);
+
+  const deck = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (tab.courseId) setCourseFilter(tab.courseId);
-  }, [tab.courseId]);
+    // The button that opened the deck keeps focus, so its keys would miss the cards.
+    const focused = document.activeElement;
+    if (active && focused !== document.body && !isTypingTarget(focused))
+      deck.current?.focus({ preventScroll: true });
+  }, [active]);
 
   const aliveRef = useRef(true);
   useEffect(() => {
@@ -151,15 +175,12 @@ export function FlashcardsTab({
   useEffect(() => {
     if (!active || !current) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target))
-        return;
-      if (!revealed && (e.key === " " || e.key === "Enter")) {
-        e.preventDefault();
-        setRevealed(true);
-      } else if (revealed && /^[1-4]$/.test(e.key)) {
-        e.preventDefault();
-        void rate(Number(e.key) as FsrsRating);
-      }
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !deck.current) return;
+      const action = reviewKey(e.key, e.target, deck.current, revealed);
+      if (!action) return;
+      e.preventDefault();
+      if (action === "reveal") setRevealed(true);
+      else void rate(action);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -170,7 +191,7 @@ export function FlashcardsTab({
     : undefined;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div ref={deck} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">
       <div className="flex min-h-10 flex-none flex-wrap items-center gap-1.5 border-b border-border/70 px-3 py-1.5">
         <Layers className="size-3.5 text-muted-foreground" />
         <span className="text-[0.8125rem] font-medium">Review</span>
@@ -180,7 +201,7 @@ export function FlashcardsTab({
             : `${due.length} due · ${scoped.length} card${scoped.length === 1 ? "" : "s"}`}
           {reviewedThisSession > 0 ? ` · ${reviewedThisSession} done` : ""}
         </span>
-        {courseIds.length > 1 && (
+        {(courseIds.length > 1 || scoped.length < (cards?.length ?? 0)) && (
           <div
             role="radiogroup"
             aria-label="Course"
