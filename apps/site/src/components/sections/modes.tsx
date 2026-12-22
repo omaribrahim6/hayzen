@@ -37,7 +37,7 @@ const MODES = [
     title: "Answers grounded in your real semester.",
     body: "Every question runs deterministic tools against your local SQLite database. Numbers come from tested code and every claim links straight to its source.",
     points: [
-      "18 deterministic academic tools",
+      "Grade, GPA, and schedule math in tested code",
       "Server-verified [S:id] source citations",
       "Bring Claude, Codex, ChatGPT, or Ollama",
     ],

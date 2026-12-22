@@ -27,21 +27,22 @@ const ADAPTERS = [
       "Courses, assignments, quizzes, submission status, gradebook, announcements, files, and syllabus excerpts.",
   },
   {
-    name: "Banner SIS",
+    name: "Banner & PeopleSoft",
     status: "Built-in",
     detail:
-      "Weekly timetable, rooms, CRNs, final exam schedules with seat rows, official transcript, CGPA, and holds.",
+      "Weekly timetable, rooms, final exam schedules, official grades, and transcript records. Banner adds CRNs, seat rows, and holds.",
   },
   {
-    name: "uAchieve / Degree Audit",
+    name: "Degree audit",
     status: "Built-in",
-    detail: "Requirement blocks, completed credits, and open degree audit progress.",
+    detail:
+      "Requirement blocks, completed credits, and open progress from uAchieve or PeopleSoft Academic Requirements.",
   },
   {
-    name: "Canvas / Moodle / PeopleSoft",
-    status: "Contributor-ready",
+    name: "Canvas & Moodle",
+    status: "Needs a school",
     detail:
-      "Pluggable manifest architecture lets contributors add school URLs and portal adapters without rewriting core sync.",
+      "Read-only coursework sync is written. Each school still needs someone who studies there to add its URL and test it.",
   },
 ] as const;
 

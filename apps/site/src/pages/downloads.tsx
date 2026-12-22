@@ -29,7 +29,7 @@ const PLATFORM_META: Record<
     title: "macOS",
     subtitle: "Apple Silicon & Intel · Drag-to-Applications .dmg",
     note: "Separate native builds for Apple Silicon (arm64) and Intel (x64) with built-in auto-updates.",
-    tip: "If macOS says it cannot verify the developer on first open, right-click Hayzen in Applications and choose Open.",
+    tip: "If macOS says it cannot verify the developer on first open, go to System Settings → Privacy & Security and choose Open Anyway.",
   },
   linux: {
     title: "Linux",
@@ -252,7 +252,7 @@ export function DownloadsPage() {
                   Inspect and run it straight from Git.
                 </h2>
                 <p className="mt-4 text-[15px] leading-relaxed text-muted-foreground">
-                  Requires Node.js 22+ and pnpm. Every release binary is built from the exact same
+                  Requires Node.js 24+ and pnpm. Every release binary is built from the exact same
                   public repository.
                 </p>
                 <div className="mt-6 flex flex-wrap gap-3">

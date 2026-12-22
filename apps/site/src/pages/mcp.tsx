@@ -1,7 +1,7 @@
 import { ArrowUpRight, KeyRound, Lock, ShieldCheck, Terminal } from "lucide-react";
 import { CopyBlock } from "@/components/copy-block";
 import { Link } from "@/lib/router";
-import { MCP_TOOL_GROUPS, SECURITY_URL, USER_GUIDE_URL } from "@/lib/site";
+import { MCP_TOOL_COUNT, MCP_TOOL_GROUPS, SECURITY_URL, USER_GUIDE_URL } from "@/lib/site";
 
 const MCP_CONFIG_SNIPPET = `{
   "mcpServers": {
@@ -49,9 +49,8 @@ export function McpPage() {
                 Your semester, exposed over local MCP.
               </h1>
               <p className="mt-5 max-w-[58ch] text-[17px] leading-relaxed text-muted-foreground">
-                Every capability in Hayzen lives once on the local server. The built-in Ask
-                workspace, the iPad companion, and the optional local MCP server call the exact same
-                18 deterministic tools over your SQLite graph.
+                Hayzen's built-in Ask and the optional local MCP server share one set of tools over
+                your SQLite database. External clients get the {MCP_TOOL_COUNT} read-only ones.
               </p>
             </div>
             <div className="flex flex-wrap gap-3 lg:col-span-4 lg:justify-end">
@@ -105,9 +104,8 @@ export function McpPage() {
                 <li className="flex items-start gap-3">
                   <ShieldCheck className="mt-0.5 size-4 flex-none" aria-hidden />
                   <span className="text-muted-foreground">
-                    Read-only by default on your grades. Any suggested edit queues a pending{" "}
-                    <strong className="text-foreground">Change</strong> in your Inbox for explicit
-                    approval.
+                    Read-only. MCP clients can look things up and run what-ifs. Suggesting an edit
+                    is only possible from Ask inside Hayzen, and waits in your Inbox for approval.
                   </span>
                 </li>
                 <li className="flex items-start gap-3">
@@ -150,12 +148,11 @@ export function McpPage() {
           <div className="mt-16 border-t-[1.5px] border-border pt-14">
             <p className="eyebrow">Tool catalog</p>
             <h2 className="poster mt-3 text-[clamp(2rem,1.4rem+2.4vw,3.4rem)]">
-              18 deterministic tools, zero invented math.
+              {MCP_TOOL_COUNT} read-only tools, zero invented math.
             </h2>
             <p className="mt-4 max-w-[58ch] text-[15.5px] leading-relaxed text-muted-foreground">
-              Every response carries server-verified source IDs (
-              <code className="font-mono text-foreground">[S:id]</code>) so answers stay grounded in
-              your real synced syllabi, gradebook, and official SIS records.
+              Grades, CGPA, conflicts, and free time are calculated by tested code from your synced
+              syllabi, gradebook, and official records, so the model never does the arithmetic.
             </p>
 
             <div className="mt-10 grid gap-5 lg:grid-cols-2">

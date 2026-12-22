@@ -1,4 +1,5 @@
 import { useEffect, useState, type AnchorHTMLAttributes, type MouseEvent } from "react";
+import { MCP_TOOL_COUNT } from "./site";
 
 export type RoutePath =
   | "/"
@@ -42,8 +43,7 @@ const ROUTE_META: Record<RoutePath, { title: string; description: string }> = {
   },
   "/mcp": {
     title: "MCP & AI · Hayzen",
-    description:
-      "Connect Claude Code, Codex, Antigravity, Ollama, or any MCP client to your local Hayzen semester with 18 deterministic tools and server-verified citations.",
+    description: `Connect Claude Code, Codex, Antigravity, Ollama, or any MCP client to your local Hayzen semester with ${MCP_TOOL_COUNT} read-only tools.`,
   },
   "/universities": {
     title: "Universities · Hayzen",

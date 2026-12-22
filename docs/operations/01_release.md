@@ -26,7 +26,7 @@ After a Stable release, bump `version` in `apps/desktop/package.json` (and the o
 Without certificates the workflow still ships working unsigned installers:
 
 - **Windows** shows a SmartScreen warning on first install. Auto-updates work.
-- **macOS** needs right-click → **Open** the first time, and an unsigned app **cannot update itself in place** (Squirrel.Mac refuses). Unsigned builds still check for updates, and **Get the update** opens the release page instead.
+- **macOS** needs System Settings → **Privacy & Security** → **Open Anyway** the first time, and an unsigned app **cannot update itself in place** (Squirrel.Mac refuses). Unsigned builds still check for updates, and **Get the update** opens the release page instead.
 
 To sign, add these repository secrets (Settings → Secrets and variables → Actions). The workflow picks them up automatically:
 

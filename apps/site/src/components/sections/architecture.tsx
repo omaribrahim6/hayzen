@@ -25,7 +25,7 @@ const METRICS = [
     value: "100%",
     label: "Local & MIT open source",
     detail:
-      "Your courses, grades, and chats stay in ~/hayzen-data/hayzen.db. Demo mode lives in an isolated demo.db.",
+      "Your courses, grades, and chats live in hayzen.db on your own computer. Demo mode uses an isolated demo.db.",
   },
 ] as const;
 

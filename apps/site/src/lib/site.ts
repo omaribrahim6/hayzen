@@ -47,6 +47,7 @@ export const UNIVERSITIES = [
   },
 ] as const;
 
+/** The read-only tools external MCP clients get. tools.test.ts in apps/server checks this list. */
 export const MCP_TOOL_GROUPS = [
   {
     group: "Semester & Today",
@@ -64,10 +65,14 @@ export const MCP_TOOL_GROUPS = [
         name: "get_source",
         desc: "Read archived syllabus excerpts, notes, or synced documents by citation ID.",
       },
+      {
+        name: "tool_search",
+        desc: "Find the right specialized tool by keyword instead of loading them all.",
+      },
     ],
   },
   {
-    group: "Courses & Deterministic Grades",
+    group: "Courses & Grades",
     tools: [
       {
         name: "get_course",
@@ -78,17 +83,21 @@ export const MCP_TOOL_GROUPS = [
         desc: "Inspect one assignment, quiz, or exam with submission and availability windows.",
       },
       {
-        name: "consolidate_course",
-        desc: "Merge lecture, lab, and tutorial shells into one unified course picture.",
-      },
-      {
         name: "simulate_grade",
         desc: "Exact final-exam target and drop-lowest / hurdle math in tested code.",
+      },
+      {
+        name: "optimize_study_roi",
+        desc: "Rank open work across courses by grade leverage, urgency, and risk.",
+      },
+      {
+        name: "draft_professor_email",
+        desc: "Look up instructor contact details and course facts for an accurate email draft.",
       },
     ],
   },
   {
-    group: "Schedule, Exams & Study Slots",
+    group: "Schedule, Exams & Study Time",
     tools: [
       {
         name: "get_class_schedule",
@@ -99,13 +108,21 @@ export const MCP_TOOL_GROUPS = [
         desc: "Official final exam dates, times, rooms, and seat rows.",
       },
       {
+        name: "exam_conflict_check",
+        desc: "Flag overlapping exams, tight gaps, and three exams within 24 hours.",
+      },
+      {
         name: "find_study_slots",
         desc: "Deterministic free-block finder around classes, exams, and deadlines.",
+      },
+      {
+        name: "workload_heatmap",
+        desc: "Group upcoming work and exams by week to show crunch weeks early.",
       },
     ],
   },
   {
-    group: "Transcript, CGPA & Degree Audit",
+    group: "Transcript, CGPA & Degree",
     tools: [
       {
         name: "get_transcript_and_cgpa",
@@ -124,19 +141,44 @@ export const MCP_TOOL_GROUPS = [
         desc: "Check prerequisite chains against earned transcript credits.",
       },
       { name: "elective_gap_analyze", desc: "Identify remaining elective and breadth gaps." },
+      {
+        name: "university_guide",
+        desc: "Official guidance on exam deferrals, absences, and deadlines.",
+      },
     ],
   },
   {
-    group: "Inbox Proposals & Discovery",
+    group: "Files & Notes",
     tools: [
+      { name: "material_list", desc: "Find course files by course, title, or module." },
       {
-        name: "propose_change",
-        desc: "Queue a suggested deadline, weight, or task edit to the Inbox for student OK.",
+        name: "material_outline",
+        desc: "Headings per page, and where your highlights and notes are.",
       },
       {
-        name: "tool_search / tool_call",
-        desc: "Discover and invoke tools dynamically with minimal context overhead.",
+        name: "material_search",
+        desc: "Search inside every PDF, slide deck, and note, down to the page.",
+      },
+      {
+        name: "material_read_pages",
+        desc: "Read exact pages along with your highlights and margin notes.",
+      },
+      {
+        name: "annotations_list",
+        desc: "Your highlights, notes, and iPad handwriting by course or tag.",
+      },
+    ],
+  },
+  {
+    group: "Review",
+    tools: [
+      { name: "flashcard_due_list", desc: "Flashcards due now, with memory stability and dates." },
+      {
+        name: "compile_study_sheet",
+        desc: "Gather highlighted formulas and exam notes into one study sheet.",
       },
     ],
   },
 ] as const;
+
+export const MCP_TOOL_COUNT = MCP_TOOL_GROUPS.reduce((n, g) => n + g.tools.length, 0);

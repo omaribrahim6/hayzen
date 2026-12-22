@@ -1,5 +1,6 @@
 import { ArrowRight, KeyRound, ShieldCheck, Terminal } from "lucide-react";
 import { Link } from "@/lib/router";
+import { MCP_TOOL_COUNT } from "@/lib/site";
 
 const SAMPLE_CALL = `POST http://127.0.0.1:<port>/mcp
 Authorization: Bearer <local-token>
@@ -11,18 +12,22 @@ Authorization: Bearer <local-token>
   "params": {
     "name": "simulate_grade",
     "arguments": {
-      "courseCode": "COMP 3005",
-      "targetLetter": "B+"
+      "courseId": "course_demo_comp3005",
+      "targetPercent": 77
     }
   }
 }`;
 
 const SAMPLE_RESULT = `{
-  "earnedSoFar": 47.125,
-  "remainingWeight": 40,
-  "neededOnRemaining": 74.69,
-  "reachable": true,
-  "citations": ["S:syllabus-comp3005", "S:gradebook-2026f"]
+  "courseCode": "COMP 3005",
+  "targetLetter": "B+",
+  "summary": {
+    "earned": 33.4,
+    "remainingWeight": 60,
+    "requiredForTarget": 72.67,
+    "maximumPossible": 96
+  },
+  "examBlocked": false
 }`;
 
 export function McpSpotlight() {
@@ -37,17 +42,19 @@ export function McpSpotlight() {
             </h2>
             <p className="mt-5 text-[16px] leading-relaxed text-muted-foreground">
               Use Hayzen's built-in chat with your existing local CLI subscriptions, ChatGPT OAuth,
-              Ollama, or encrypted API keys. Or turn on the loopback MCP server to expose the exact
-              same 18 deterministic tools to external coding and research agents.
+              Ollama, or encrypted API keys. Or turn on the loopback MCP server to give external
+              coding and research agents read-only access to the same semester.
             </p>
 
             <ul className="mt-8 space-y-4 border-y border-border py-6 text-[14.5px]">
               <li className="flex items-start gap-3">
                 <Terminal className="mt-0.5 size-4 flex-none text-foreground" aria-hidden />
                 <span className="text-muted-foreground">
-                  <strong className="font-semibold text-foreground">18 shared tools:</strong>{" "}
-                  timetable, exam rooms, grade simulations, degree audit, study slots, and Inbox
-                  change proposals.
+                  <strong className="font-semibold text-foreground">
+                    {MCP_TOOL_COUNT} read-only tools:
+                  </strong>{" "}
+                  timetable, exam rooms, grade simulations, degree audit, study slots, and course
+                  files.
                 </span>
               </li>
               <li className="flex items-start gap-3">
@@ -69,7 +76,7 @@ export function McpSpotlight() {
 
             <div className="mt-7">
               <Link to="/mcp" className="btn-ghost">
-                Explore MCP &amp; all 18 tools
+                Explore MCP &amp; all {MCP_TOOL_COUNT} tools
                 <ArrowRight className="size-4" aria-hidden />
               </Link>
             </div>
@@ -88,8 +95,8 @@ export function McpSpotlight() {
 
             <div className="overflow-hidden rounded-2xl border-[1.5px] border-border bg-[#050505]">
               <div className="flex items-center justify-between border-b border-border px-5 py-3 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
-                <span>Response · Deterministic &amp; Cited</span>
-                <span>0 hallucinations</span>
+                <span>Response · Demo semester</span>
+                <span>Excerpt, rounded</span>
               </div>
               <pre className="overflow-x-auto p-5 font-mono text-[12.5px] leading-6 text-foreground/85">
                 {SAMPLE_RESULT}

@@ -217,6 +217,18 @@ describe("eager vs deferred exposure", () => {
       expect.arrayContaining(["prereq_chain_check", "elective_gap_analyze"]),
     );
   });
+
+  it("matches the MCP tool catalog published on hayzen.ca", async () => {
+    const site: { MCP_TOOL_GROUPS: { tools: { name: string }[] }[] } = await import(
+      new URL("../../../site/src/lib/site.ts", import.meta.url).href
+    );
+    const published = site.MCP_TOOL_GROUPS.flatMap((g) => g.tools.map((t) => t.name));
+    expect(published.toSorted()).toEqual(
+      getMcpToolDescriptors()
+        .map((d) => d.name)
+        .toSorted(),
+    );
+  });
 });
 
 describe("tool_call executes deferred tools against a real SQLite store", () => {

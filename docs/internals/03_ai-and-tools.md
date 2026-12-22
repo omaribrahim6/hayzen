@@ -15,9 +15,9 @@ Hayzen is **model-agnostic**: students can switch freely between local CLI subsc
 | `anthropic`     | Anthropic API (`@ai-sdk/anthropic`)                           | Yes          | Lazy-imported on first invocation.                                                                |
 | `gemini`        | Google AI Studio (`@ai-sdk/google`)                           | Yes          | Lazy-imported on first invocation.                                                                |
 
-## Shared 13-Tool Registry (`apps/server/src/tools/registry.ts`)
+## Shared Tool Registry (`apps/server/src/tools/registry.ts`)
 
-Both **Ask Hayzen** (`chat.send`) and the opt-in **local MCP server** (`/mcp`) share one tool catalog (`HAYZEN_TOOLS`). Read-only tools are exposed to MCP; `propose_change` (`readOnly: false`) is available only inside Hayzen chat and creates a pending Inbox `Change` rather than mutating directly.
+Both **Ask Hayzen** (`chat.send`) and the opt-in **local MCP server** (`/mcp`) share one tool catalog (`HAYZEN_TOOLS`). Read-only tools are exposed to MCP; `propose_change` (`readOnly: false`) is available only inside Hayzen chat and creates a pending Inbox `Change` rather than mutating directly. hayzen.ca/mcp publishes the MCP list from `apps/site/src/lib/site.ts`, and `tools.test.ts` fails when the two differ.
 
 Key tools:
 
