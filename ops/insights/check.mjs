@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { initialize, sql, save, stats, universities } from "./store.mjs";
 import { AnalyticsReport } from "./telemetry.ts";
+import { render } from "./page.mjs";
 
 try {
   await initialize();
@@ -36,6 +37,14 @@ try {
     assert.equal(s.activity.companion, "1");
     assert.equal(s.metrics[0].values.ok, 2);
     assert.equal(s.metrics[0].values.ms, 40);
+    const html = render(
+      { ...s, releases: [{ platform: "win32", version: "<script>", installs: "1" }] },
+      new Date(),
+    );
+    assert.match(html, /Active installs this month<\/dt><dd>1</);
+    assert.match(html, /<td>Carleton<\/td>/);
+    assert.match(html, /&lt;script&gt;/);
+    assert.doesNotMatch(html, /<script|undefined|NaN/);
     await tx`insert into directory select date_trunc('month',current_date)-interval '1 month',school,n
       from (values ('carleton',19),('uottawa',29)) as x(school,n)`;
     const visible = await universities(tx);
@@ -43,7 +52,9 @@ try {
     assert.equal(visible[0].installs, 20);
     assert.equal(AnalyticsReport.safeParse({ ...report, prompt: "excluded" }).success, false);
   });
-  console.log("Passed isolated aggregation, duplicate delivery, privacy and publication checks.");
+  console.log(
+    "Passed isolated aggregation, duplicate delivery, privacy, publication and page checks.",
+  );
 } finally {
   await sql.end();
 }
