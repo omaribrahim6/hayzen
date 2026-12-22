@@ -792,6 +792,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
         return;
       }
       void handleMcpHttpRequest(req, res, {
+        version: deps.version,
         store: deps.store,
         getToken: getOrCreateMcpToken,
       }).catch(() => {

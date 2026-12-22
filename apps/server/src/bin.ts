@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,7 +8,12 @@ const dataDir = process.env.HAYZEN_DATA_DIR ?? join(homedir(), ".hayzen-dev");
 const port = process.env.HAYZEN_PORT ? Number(process.env.HAYZEN_PORT) : 3793;
 const token = process.env.HAYZEN_TOKEN || undefined;
 
+const { version } = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+) as { version: string };
+
 const server = await createServer({
+  version,
   dataDir,
   port,
   ...(token ? { token } : {}),

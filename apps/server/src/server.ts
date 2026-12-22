@@ -9,6 +9,8 @@ import { startRpcServer, type StartedRpcServer } from "./rpc/ws-server.js";
 import { createNotificationScheduler, type DesktopNotifier } from "./notifications/scheduler.js";
 
 export interface CreateServerOptions {
+  /** App version reported to clients over RPC and MCP. */
+  readonly version: string;
   readonly analyticsVersion?: string | undefined;
   readonly dataDir: string;
   readonly workerScriptPath?: string | undefined;
@@ -109,7 +111,7 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
 
   const rpc = await startRpcServer({
     analytics,
-    version: "2.0.0-alpha.3",
+    version: options.version,
     dataDir: options.dataDir,
     store,
     secrets,

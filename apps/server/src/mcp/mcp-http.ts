@@ -116,6 +116,7 @@ export async function handleMcpHttpRequest(
   req: IncomingMessage,
   res: ServerResponse,
   deps: {
+    readonly version: string;
     readonly store: SemesterStore;
     readonly getToken: () => Promise<string>;
   },
@@ -137,7 +138,7 @@ export async function handleMcpHttpRequest(
   }
 
   await handleMcpJsonRpc(req, res, {
-    serverInfo: { name: "hayzen", version: "2.0.0-alpha.3" },
+    serverInfo: { name: "hayzen", version: deps.version },
     defaultProtocolVersion: "2024-11-05",
     listTools: getMcpToolDescriptors,
     async callTool(rawName, rawArgs) {

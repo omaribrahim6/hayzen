@@ -25,6 +25,8 @@ describe("MCP HTTP protocol compliance & read-only enforcement", () => {
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
       });
       expect(initRes.status).toBe(200);
+      const init = (await initRes.json()) as { result: { serverInfo: unknown } };
+      expect(init.result.serverInfo).toEqual({ name: "hayzen", version: "2.0.0-test" });
 
       // Standard MCP clients send notifications/initialized right after initialize
       const notifRes = await fetch(`${server.rpc.httpUrl}/mcp`, {

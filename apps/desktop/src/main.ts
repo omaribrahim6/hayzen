@@ -38,7 +38,7 @@ import {
   validateExternalHttpUrl,
   type WindowBounds,
 } from "./security.js";
-import { startUpdateController } from "./updates/controller.js";
+import { appVersion, startUpdateController } from "./updates/controller.js";
 
 const currentDir = __dirname;
 const bootStartMs = performance.now();
@@ -464,6 +464,7 @@ if (!gotLock) {
       const lanEnabled =
         process.env.HAYZEN_ALLOW_LAN === "1" || existsSync(join(dataDir, "lan-pairing.enabled"));
       return createServer({
+        version: appVersion(),
         analyticsVersion: app.isPackaged ? app.getVersion() : undefined,
         lanEnabled,
         companionTls: companionTlsFromEnv(process.env) ?? loadSavedCompanionTls(dataDir),

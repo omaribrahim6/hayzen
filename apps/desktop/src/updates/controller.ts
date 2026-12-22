@@ -67,9 +67,13 @@ export interface UpdateControllerOptions {
   readonly openExternal: (url: string) => Promise<void>;
 }
 
+/** The dev/start launchers pass the checkout's version; packaged builds fall back to the bundle's. */
+export function appVersion(): string {
+  return process.env.HAYZEN_BUILD_VERSION?.trim() || app.getVersion();
+}
+
 export function startUpdateController(options: UpdateControllerOptions): void {
-  // The dev/start launchers pass the checkout's version; packaged builds fall back to the bundle's.
-  const version = process.env.HAYZEN_BUILD_VERSION?.trim() || app.getVersion();
+  const version = appVersion();
   const buildInfo = readBuildInfo();
   const appUpdateYml = join(process.resourcesPath, "app-update.yml");
   let feedYml = "";
