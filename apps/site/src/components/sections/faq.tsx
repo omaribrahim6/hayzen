@@ -6,7 +6,7 @@ import { ISSUES_URL, SECURITY_URL } from "@/lib/site";
 const QA: readonly { q: string; a: ReactNode }[] = [
   {
     q: "Is it really free?",
-    a: "Yes. Hayzen is 100% free and MIT open source. There is no Hayzen account, no cloud backend, and no subscription. Bring your existing AI CLI subscription, ChatGPT plan, API key, or run Ollama locally for free.",
+    a: "Yes. Hayzen is 100% free and MIT open source. There is no Hayzen account, no cloud database for your data, and no subscription. Bring your existing AI CLI subscription, ChatGPT plan, API key, or run Ollama locally for free.",
   },
   {
     q: "Does Hayzen see my university password?",

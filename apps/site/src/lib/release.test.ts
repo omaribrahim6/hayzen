@@ -124,6 +124,7 @@ describe("detectPlatform", () => {
     ["Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)", 5, null],
     ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) iPadOS", 5, null],
     ["Mozilla/5.0 (Linux; Android 16; Pixel 10)", 5, null],
+    ["Mozilla/5.0 (X11; CrOS x86_64 16503.0.0) AppleWebKit/537.36", 0, null],
   ])("%s with %i touch points is %s", (userAgent, maxTouchPoints, expected) => {
     vi.stubGlobal("navigator", { userAgent, maxTouchPoints });
     expect(detectPlatform()).toBe(expected);

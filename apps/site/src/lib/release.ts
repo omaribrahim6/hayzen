@@ -345,12 +345,12 @@ export function useRepoStars(): number | null {
   return stars;
 }
 
-/** The visitor's desktop OS, or null on a phone or tablet, which cannot run the installers. */
+/** The visitor's desktop OS, or null on a phone, tablet or Chromebook, which cannot run the installers. */
 export function detectPlatform(): Platform | null {
   if (typeof navigator === "undefined") return "windows";
   const ua = navigator.userAgent;
   // iPadOS Safari calls itself a Mac; no Mac has a touch screen.
-  if (/android|iphone|ipad|ipod/i.test(ua)) return null;
+  if (/android|iphone|ipad|ipod|\bcros\b/i.test(ua)) return null;
   if (/mac/i.test(ua)) return navigator.maxTouchPoints > 1 ? null : "mac";
   if (/linux/i.test(ua)) return "linux";
   return "windows";

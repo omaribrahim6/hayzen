@@ -62,8 +62,8 @@ export function Architecture() {
             </h2>
           </div>
           <p className="text-[16px] leading-relaxed text-muted-foreground lg:col-span-5">
-            No cloud backend, no background scraping daemon, and no hidden subscription. Every
-            budget is benchmarked in the repository.
+            No cloud backend for your data, no background scraping daemon, and no hidden
+            subscription. Every budget is benchmarked in the repository.
           </p>
         </div>
 

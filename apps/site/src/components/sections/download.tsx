@@ -55,7 +55,7 @@ export function Download() {
               </a>
             </div>
             <p className="px-1 text-[13px] text-muted-foreground">
-              Looking for SHA-verified GitHub artifacts, nightly builds, or iPad setup?{" "}
+              Looking for all installers, nightly builds, or iPad setup?{" "}
               <Link to="/downloads" className="text-foreground underline underline-offset-4">
                 Open the full downloads page
               </Link>

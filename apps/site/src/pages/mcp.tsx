@@ -88,9 +88,9 @@ export function McpPage() {
               </h2>
               <p className="mt-4 text-[15.5px] leading-relaxed text-muted-foreground">
                 Turn on the local MCP server in{" "}
-                <strong className="text-foreground">Settings → MCP</strong> to get your loopback
-                endpoint and bearer token. Any MCP-compatible client can then query your courses,
-                timetable, exam rooms, and grade simulations directly.
+                <strong className="text-foreground">Settings → Local MCP</strong> to get your
+                loopback endpoint and bearer token. Any MCP-compatible client can then query your
+                courses, timetable, exam rooms, and grade simulations directly.
               </p>
 
               <ul className="mt-7 space-y-4 border-y border-border py-5 text-[14.5px]">

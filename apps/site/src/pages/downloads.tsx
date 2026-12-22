@@ -119,6 +119,9 @@ export function DownloadsPage() {
   const currentOs = detectPlatform();
 
   const activeRelease = channel === "nightly" && latestNightly ? latestNightly : latestStable;
+  const appImage =
+    activeRelease?.assets.find((a) => a.variant === "linux-appimage")?.filename ??
+    "Hayzen-x86_64.AppImage";
 
   return (
     <div className="pb-20">
@@ -236,10 +239,7 @@ export function DownloadsPage() {
                   label="Debian / Ubuntu (.deb)"
                   text="sudo apt install ./Hayzen-*-linux-amd64.deb"
                 />
-                <CopyBlock
-                  label="Portable AppImage"
-                  text={"chmod +x Hayzen-x86_64.AppImage\n./Hayzen-x86_64.AppImage"}
-                />
+                <CopyBlock label="Portable AppImage" text={`chmod +x ${appImage}\n./${appImage}`} />
               </div>
             </div>
           </div>

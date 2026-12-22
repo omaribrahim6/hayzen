@@ -23,7 +23,10 @@ const FACTS = [
     "Platforms",
     "Windows (x64), macOS (Apple Silicon & Intel), Linux (.deb & AppImage), iPad & Phone web companion",
   ],
-  ["Storage", "Local SQLite (node:sqlite worker thread, 4 MiB cache cap); zero cloud backend"],
+  [
+    "Storage",
+    "Local SQLite (node:sqlite worker thread, 4 MiB cache cap); no cloud storage for academic data",
+  ],
   [
     "Idle sync RAM",
     "0 MB (short-lived hidden Electron BrowserWindow destroyed immediately on endSync())",

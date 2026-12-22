@@ -132,8 +132,8 @@ export function DownloadPicker({ className }: { className?: string }) {
 
       {device === null && (
         <p className="mt-3 px-1 text-[13.5px] leading-relaxed text-foreground/85">
-          Hayzen installs on your computer first. Then pair this device from Settings → iPad &amp;
-          Mobile.
+          Hayzen installs on a Windows, macOS or Linux computer first. Then pair this device from
+          Settings → iPad &amp; Mobile.
         </p>
       )}
 
