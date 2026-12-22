@@ -20,14 +20,18 @@ interface Turn {
 }
 
 const CHAT_GONE = "This chat is no longer available. Ask again to start a new one.";
-const isGone = (code: string) => code === "Unauthorized" || code === "NotFound";
+/** The desktop refuses a chat it forgot in a restart; an answer that fails is about something else. */
+const isGone = (outcome: ChatEvent | HayzenRpcError) =>
+  "code" in outcome &&
+  (outcome.code === "NotFound" ||
+    (outcome instanceof HayzenRpcError && outcome.code === "Unauthorized"));
 
 /** The chat to continue next. One the desktop deleted, or forgot in a restart, can't be continued. */
 export function nextThread(
   current: ThreadId | null,
   outcome: ChatEvent | HayzenRpcError,
 ): ThreadId | null {
-  if ("code" in outcome && isGone(outcome.code)) return null;
+  if (isGone(outcome)) return null;
   if (outcome instanceof HayzenRpcError || outcome.threadId.startsWith("thr_unsaved_"))
     return current;
   return outcome.threadId;
@@ -110,7 +114,7 @@ export function AskPanel({
             }));
           } else if (e.type === "error")
             update(id, () => ({
-              error: threadId && isGone(e.code) ? CHAT_GONE : e.message,
+              error: threadId && isGone(e) ? CHAT_GONE : e.message,
               working: null,
               done: true,
             }));
@@ -118,7 +122,7 @@ export function AskPanel({
         onError: (err) => {
           setThreadId((current) => nextThread(current, err));
           update(id, () => ({
-            error: threadId && isGone(err.code) ? CHAT_GONE : errorMessage(err),
+            error: threadId && isGone(err) ? CHAT_GONE : errorMessage(err),
             working: null,
             done: true,
           }));

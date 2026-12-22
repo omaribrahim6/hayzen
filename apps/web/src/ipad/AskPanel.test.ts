@@ -14,6 +14,7 @@ const error = (code: string, threadId = old): ChatEvent => ({
 it("starts a new chat after the desktop deleted or forgot this one, and only then", () => {
   expect(nextThread(old, new HayzenRpcError("Unauthorized", "restarted"))).toBeNull();
   expect(nextThread(old, error("NotFound"))).toBeNull();
+  expect(nextThread(old, error("Unauthorized"))).toBe(old);
   expect(nextThread(old, new HayzenRpcError("Unavailable", "offline"))).toBe(old);
   expect(nextThread(old, error("ProviderError"))).toBe(old);
   expect(nextThread(null, error("ProviderError"))).toBe(old);
