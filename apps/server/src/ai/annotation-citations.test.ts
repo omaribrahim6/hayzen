@@ -152,6 +152,16 @@ it("keeps annotation citations a tool returned text for this turn and flags the 
     );
     expect(reread.content).toBe(`Both notes ${visible} ${other} and the handout ${page}.`);
     expect(reread.unverifiedClaims).toBe(false);
+
+    const sheet = await turn(
+      "Make a study sheet.",
+      {
+        name: "tool_call",
+        args: { name: "compile_study_sheet", arguments: { courseId: course.id } },
+      },
+      `From the handout ${page}, not [M:${material.id}:p2].`,
+    );
+    expect(sheet.content).toBe(`From the handout ${page}, not (page reference not verified).`);
   } finally {
     await store.close();
   }

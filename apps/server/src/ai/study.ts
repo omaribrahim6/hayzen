@@ -65,12 +65,20 @@ export function rememberPages(pages: Set<string>, name: string, args: unknown, r
     hits?: { materialId: string; pageNumber: number }[];
     material?: { id: string };
     pages?: { pageNumber: number }[];
+    firstRead?: { materialId: string; pages: { page: number; text: string }[] };
+    excerpts?: { materialId: string; pageNumber: number; preview: string }[];
   };
   if (!data) return;
   if (tool === "material_search")
     for (const hit of data.hits ?? []) pages.add(hit.materialId + ":" + hit.pageNumber);
   if (tool === "material_read_pages" && data.material)
     for (const p of data.pages ?? []) pages.add(data.material.id + ":" + p.pageNumber);
+  if (tool === "get_course" && data.firstRead)
+    for (const p of data.firstRead.pages)
+      if (p.text.trim()) pages.add(data.firstRead.materialId + ":" + p.page);
+  if (tool === "compile_study_sheet")
+    for (const e of data.excerpts ?? [])
+      if (e.preview.trim()) pages.add(e.materialId + ":" + e.pageNumber);
 }
 
 const teaching = [

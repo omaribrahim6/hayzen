@@ -130,6 +130,22 @@ it("limits figures to material evidence from the same turn", () => {
     { material: { id: "m" }, pages: [{ pageNumber: 4 }] },
   );
   expect(parseLesson(body, pages).study?.blocks[0]).toMatchObject({ type: "figure", page: 4 });
+  const outline = new Set<string>();
+  rememberPages(
+    outline,
+    "get_course",
+    {},
+    {
+      firstRead: {
+        materialId: "o",
+        pages: [
+          { page: 1, text: "Grading" },
+          { page: 2, text: " " },
+        ],
+      },
+    },
+  );
+  expect([...outline]).toEqual(["o:1"]);
   expect(
     parseLesson(
       fence({
