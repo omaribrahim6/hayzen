@@ -1,6 +1,6 @@
 import type { ClassMeeting } from "@hayzen/contracts";
 import type { DayEntry } from "@hayzen/core";
-import { minutesLabel, type NextClassInfo } from "./schedule";
+import { examLabel, minutesLabel, type NextClassInfo } from "./schedule";
 
 const KIND_WORD: Readonly<Record<ClassMeeting["kind"], string>> = {
   Lecture: "lecture",
@@ -13,7 +13,7 @@ const KIND_WORD: Readonly<Record<ClassMeeting["kind"], string>> = {
 export interface TodayLead {
   /** The one sentence that answers "what's next". */
   readonly headline: string;
-  /** Where, when it's a class. */
+  /** Where, when it's a class or an exam. */
   readonly place: string | null;
   /** What follows it: the next deadline today and the next free stretch. */
   readonly follow: string | null;
@@ -50,22 +50,60 @@ export function todayLead({ next, today, nowMin, clock, dayName }: TodayLeadInpu
     ? `You're free ${clock(Math.max(free.startMin, nowMin))} to ${clock(free.endMin)}`
     : null;
 
-  if (next && next.status !== "later") {
+  const exam = today.find(
+    (e): e is DayEntry & { kind: "exam" } => e.kind === "exam" && e.status !== "done",
+  );
+  const examName =
+    exam &&
+    `${exam.course?.code ?? exam.exam.courseCode} ${exam.exam.deferral?.status === "submitted" ? "tentative " : ""}${examLabel(exam.exam).toLowerCase()}`;
+  const classFirst =
+    next &&
+    next.status !== "later" &&
+    (next.status === "in_progress" ||
+      (exam?.startMin ?? 24 * 60) >= toMinutes(next.meeting.startTime));
+
+  if (classFirst) {
     const code = next.course?.code ?? next.meeting.courseCode ?? "Class";
     const what = `${code} ${KIND_WORD[next.meeting.kind]}`;
     const headline =
       next.status === "in_progress"
         ? `${what} until ${clock(toMinutes(next.meeting.endTime))}`
         : `${what} ${minutesLabel(next.minutesUntil ?? 0)}`;
-    const follow = [dueLine && `After that, ${dueLine}.`, freeLine && `${freeLine}.`]
+    const examLine =
+      exam && `${examName} ${exam.startMin === null ? "today" : `at ${clock(exam.startMin)}`}`;
+    const follow = [
+      examLine && `After that, ${examLine}.`,
+      dueLine && (examLine ? `${dueLine}.` : `After that, ${dueLine}.`),
+      freeLine && `${freeLine}.`,
+    ]
       .filter(Boolean)
       .join(" ");
     return { headline, place: next.meeting.location ?? null, follow: follow || null };
   }
 
   const laterClass = next
-    ? `Next class: ${next.course?.code ?? next.meeting.courseCode ?? "Class"} ${KIND_WORD[next.meeting.kind]}, ${dayName(next.date)} at ${clock(toMinutes(next.meeting.startTime))}.`
+    ? `Next class: ${next.course?.code ?? next.meeting.courseCode ?? "Class"} ${KIND_WORD[next.meeting.kind]}, ${next.status === "later" ? `${dayName(next.date)} ` : ""}at ${clock(toMinutes(next.meeting.startTime))}.`
     : null;
+  if (exam) {
+    const when =
+      exam.startMin === null || exam.endMin === null
+        ? "today"
+        : exam.status === "in_progress"
+          ? `until ${clock(exam.endMin)}`
+          : minutesLabel(exam.startMin - nowMin);
+    const follow = [
+      exam.startMin === null && "Its time is still to be announced.",
+      dueLine && `${dueLine}.`,
+      laterClass,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    return {
+      headline: `${examName} ${when}`,
+      place: exam.exam.location ?? null,
+      follow: follow || null,
+    };
+  }
   if (dueLine) return { headline: dueLine, place: null, follow: laterClass };
   return {
     headline: next ? "No more classes today" : "Nothing scheduled this week",

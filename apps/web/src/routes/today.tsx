@@ -44,7 +44,7 @@ import {
   clockLabel,
   dueLabel,
 } from "~/lib/format";
-import { findNextClass, minutesLabel, upcomingExams } from "~/lib/schedule";
+import { examLabel, findNextClass, minutesLabel, upcomingExams } from "~/lib/schedule";
 import { todayLead, type TodayLead } from "~/lib/todayLead";
 import { openExternal } from "~/lib/external";
 import { toast } from "~/lib/toast";
@@ -447,7 +447,12 @@ function ComingUpMargin({ after }: { readonly after: string }) {
     }
     return out.sort((x, y) => x.date.localeCompare(y.date)).slice(0, 6);
   }, [semester, now, tz, today, after]);
-  if (items.length === 0) return null;
+  if (items.length === 0)
+    return (
+      <div className="mb-7 empty:hidden">
+        <ExamConflictAlert />
+      </div>
+    );
   return (
     <section className="mb-7">
       <h2 className={cx(MARGIN_LABEL, "flex items-center")}>
@@ -811,6 +816,43 @@ function ClassBody({
   );
 }
 
+function ExamBody({
+  entry,
+  nowMin,
+}: {
+  readonly entry: DayEntry & { kind: "exam" };
+  readonly nowMin: number | null;
+}) {
+  const { exam, course, status, startMin } = entry;
+  const soon =
+    nowMin !== null && startMin !== null && status === "upcoming" && startMin - nowMin <= 60
+      ? minutesLabel(startMin - nowMin)
+      : null;
+  return (
+    <div className={cx(status === "done" && "opacity-50")}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <CourseTag course={course} code={exam.courseCode} />
+        <span className="text-[0.875rem] font-medium">{examLabel(exam)}</span>
+        {status === "in_progress" && <span className="chip bg-brand-soft text-brand-ink">Now</span>}
+        {soon && <span className="chip bg-warn-soft text-warn">{soon}</span>}
+        {exam.deferral?.status === "submitted" && (
+          <span className="chip bg-surface-3 text-fg-muted">Tentative</span>
+        )}
+      </div>
+      {status !== "done" && (
+        <div className="nums mt-0.5 flex flex-wrap gap-x-3 text-[0.75rem] text-fg-muted">
+          {startMin !== null && (
+            <span>
+              {clockLabel(exam.startTime)} – {clockLabel(exam.endTime)}
+            </span>
+          )}
+          {exam.location && <span className="font-medium text-fg">{exam.location}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function DueBody({
   entry,
   overdue,
@@ -907,12 +949,12 @@ function DayTimeline({
     </TimelineRow>
   );
   entries.forEach((e, i) => {
-    const at = e.kind === "due" ? (e.atMin ?? 24 * 60) : e.startMin;
+    const at = (e.kind === "due" ? e.atMin : e.startMin) ?? 24 * 60;
     if (
       !nowShown &&
       nowMin !== null &&
       at > nowMin &&
-      !(e.kind === "class" && e.status === "in_progress")
+      !((e.kind === "class" || e.kind === "exam") && e.status === "in_progress")
     ) {
       rows.push(nowRow("now"));
       nowShown = true;
@@ -927,6 +969,17 @@ function DayTimeline({
           last={last}
         >
           <ClassBody entry={e} nowMin={nowMin} />
+        </TimelineRow>,
+      );
+    } else if (e.kind === "exam") {
+      rows.push(
+        <TimelineRow
+          key={e.exam.id}
+          time={e.startMin === null ? "Time TBA" : clockLabel(e.exam.startTime)}
+          dot={<RailDot entry={e} />}
+          last={last}
+        >
+          <ExamBody entry={e} nowMin={nowMin} />
         </TimelineRow>,
       );
     } else if (e.kind === "due") {
@@ -965,7 +1018,7 @@ function DayTimeline({
         <span className="text-[0.75rem] text-fg-subtle">{note}</span>
       </h2>
       {entries.length === 0 ? (
-        <p className="text-[0.8125rem] text-fg-muted">No classes or deadlines.</p>
+        <p className="text-[0.8125rem] text-fg-muted">No classes, exams or deadlines.</p>
       ) : (
         <ol>{rows}</ol>
       )}
@@ -977,8 +1030,12 @@ function dayNote(entries: ReadonlyArray<DayEntry>, nowMin: number | null): strin
   const classes = entries.filter(
     (e) => e.kind === "class" && (nowMin === null || e.status !== "done"),
   ).length;
+  const exams = entries.filter(
+    (e) => e.kind === "exam" && (nowMin === null || e.status !== "done"),
+  ).length;
   const due = entries.filter((e) => e.kind === "due").length;
   const parts = [
+    exams > 0 ? `${exams} exam${exams === 1 ? "" : "s"}` : null,
     classes > 0
       ? `${classes} class${classes === 1 ? "" : "es"}${nowMin === null ? "" : " left"}`
       : null,

@@ -22,7 +22,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { HayzenMark } from "~/components/HayzenMark";
 import { COURSE_COLOR, cx, dueLabel, formatDay } from "~/lib/format";
-import { findNextClass } from "~/lib/schedule";
+import { examLabel, findNextClass } from "~/lib/schedule";
 import { todayLead } from "~/lib/todayLead";
 import { type LiveRpcClient, type TransportStatus } from "~/rpc/client";
 import { AskPanel } from "./AskPanel";
@@ -289,7 +289,9 @@ function DayList({
   readonly entries: ReadonlyArray<DayEntry>;
   readonly isToday: boolean;
 }) {
-  const shown = entries.filter((e) => !(e.kind === "class" && e.status === "done"));
+  const shown = entries.filter(
+    (e) => !((e.kind === "class" || e.kind === "exam") && e.status === "done"),
+  );
   return (
     <section className="mt-4">
       <h2 className="mb-1 text-xs font-medium text-muted-foreground">{title}</h2>
@@ -304,9 +306,11 @@ function DayList({
               key={
                 e.kind === "class"
                   ? e.meeting.id
-                  : e.kind === "due"
-                    ? e.assessment.id
-                    : `free-${e.startMin}`
+                  : e.kind === "exam"
+                    ? e.exam.id
+                    : e.kind === "due"
+                      ? e.assessment.id
+                      : `free-${e.startMin}`
               }
               className="flex items-baseline gap-3 py-2.5 text-sm"
             >
@@ -315,7 +319,9 @@ function DayList({
                   ? e.atMin === null
                     ? ""
                     : clockOf(e.atMin)
-                  : clockOf(e.startMin)}
+                  : e.startMin === null
+                    ? "TBA"
+                    : clockOf(e.startMin)}
               </span>
               <EntryBody entry={e} isToday={isToday} />
             </li>
@@ -335,6 +341,18 @@ function EntryBody({ entry: e, isToday }: { readonly entry: DayEntry; readonly i
       {e.course.code}
     </span>
   );
+  if (e.kind === "exam") {
+    return (
+      <span className="min-w-0">
+        {code || e.exam.courseCode} <span className="font-medium">{examLabel(e.exam)}</span>
+        {e.status === "in_progress" && <span className="text-foreground"> · now</span>}
+        {e.exam.deferral?.status === "submitted" && " · tentative"}
+        {e.exam.location && (
+          <span className="block truncate text-xs text-muted-foreground">{e.exam.location}</span>
+        )}
+      </span>
+    );
+  }
   if (e.kind === "class") {
     return (
       <span className="min-w-0">

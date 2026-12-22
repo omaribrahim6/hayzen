@@ -3,6 +3,7 @@ import {
   addCalendarDays,
   clockToMinutes,
   computeCgpaSummary,
+  examCourse,
   getUniversity,
   getLocalParts,
   selectToday,
@@ -67,18 +68,12 @@ export interface UpcomingExam {
 
 /** Official exams from today onwards, soonest first. */
 export function upcomingExams(semester: SemesterView, today: IsoDate): UpcomingExam[] {
-  const courses = new Map(semester.courses.map((c) => [c.id, c]));
-  const byCode = new Map(
-    semester.courses.map((c) => [c.code.replace(/\s+/g, "").toUpperCase(), c]),
-  );
   return (semester.exams ?? [])
     .filter((e) => e.date >= today)
     .map((exam) => ({
       exam,
       days: daysBetween(today, exam.date),
-      course:
-        (exam.courseId ? courses.get(exam.courseId) : undefined) ??
-        byCode.get(exam.courseCode.replace(/\s+/g, "").toUpperCase()),
+      course: examCourse(semester, exam),
     }))
     .sort(
       (a, b) =>
@@ -86,13 +81,8 @@ export function upcomingExams(semester: SemesterView, today: IsoDate): UpcomingE
     );
 }
 
-export function examCourse(semester: SemesterView, exam: ExamEvent): Course | undefined {
-  if (exam.courseId) {
-    const c = semester.courses.find((x) => x.id === exam.courseId);
-    if (c) return c;
-  }
-  const code = exam.courseCode.replace(/\s+/g, "").toUpperCase();
-  return semester.courses.find((c) => c.code.replace(/\s+/g, "").toUpperCase() === code);
+export function examLabel(exam: ExamEvent): string {
+  return exam.examType === "Other" ? "Exam" : `${exam.examType} exam`;
 }
 
 /** CGPA from the official profile, else computed deterministically from the transcript. */

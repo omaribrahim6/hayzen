@@ -1,0 +1,115 @@
+import type { ExamEvent, IsoDate, SemesterView, Task } from "@hayzen/contracts";
+import { createDemoSemester } from "@hayzen/core";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import TodayPage, { partitionTasks } from "./today";
+
+const view = vi.hoisted(() => ({}) as { now: Date; semester: SemesterView });
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
+  useNavigate: () => vi.fn(),
+}));
+vi.mock("~/state/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/state/store")>()),
+  useSemester: () => view.semester,
+  useNow: () => view.now,
+  useHayzen: () => ({
+    settings: { timezone: "America/Toronto" },
+    mode: "live",
+    semester: view.semester,
+  }),
+  useUi: () => ({}),
+}));
+
+function makeTask(partial: Omit<Partial<Task>, "id"> & { id: string; title: string }): Task {
+  return {
+    done: false,
+    createdAt: "2026-12-10T12:00:00.000Z",
+    ...partial,
+    id: partial.id as Task["id"],
+  };
+}
+
+describe("partitionTasks", () => {
+  it("separates open and completed tasks with due-soonest open order and most-recently-completed done order", () => {
+    const tasks: Task[] = [
+      makeTask({
+        id: "t_done_old",
+        title: "Old done",
+        done: true,
+        completedAt: "2026-12-15T10:00:00.000Z",
+      }),
+      makeTask({
+        id: "t_open_nodue",
+        title: "No due date",
+        createdAt: "2026-12-12T10:00:00.000Z",
+      }),
+      makeTask({
+        id: "t_open_soon",
+        title: "Due soon",
+        due: {
+          instant: "2026-12-19T22:00:00.000Z",
+          date: "2026-12-19" as IsoDate,
+          tz: "America/Toronto",
+          dateOnly: false,
+        },
+      }),
+      makeTask({
+        id: "t_done_new",
+        title: "Just completed",
+        done: true,
+        completedAt: "2026-12-18T18:00:00.000Z",
+      }),
+    ];
+
+    const { open, done } = partitionTasks(tasks);
+    expect(open.map((t) => t.id)).toEqual(["t_open_soon", "t_open_nodue"]);
+    expect(done.map((t) => t.id)).toEqual(["t_done_new", "t_done_old"]);
+  });
+});
+
+describe("exams on Today", () => {
+  const now = new Date("2026-12-15T15:00:00.000Z");
+  const exam = (location: string, date: string, startTime: string, endTime: string): ExamEvent => ({
+    id: `exam_${location}` as ExamEvent["id"],
+    courseCode: "TEST 1000",
+    title: "Exam",
+    examType: "Final",
+    date,
+    startTime,
+    endTime,
+    location,
+    delivery: "in_person",
+    alternate: false,
+    sourceIds: [],
+  });
+  const render = (exams: ExamEvent[]) => {
+    view.now = now;
+    view.semester = { ...createDemoSemester(now), assessments: [], changes: [], tasks: [], exams };
+    const [timeline = "", margin = ""] = renderToStaticMarkup(<TodayPage />).split("<aside");
+    return { timeline, margin };
+  };
+
+  it("shows today's and tomorrow's exams on the day, and later ones under Coming up", () => {
+    const { timeline, margin } = render([
+      exam("Gym B", "2026-12-15", "14:00", "16:00"),
+      exam("Gym A", "2026-12-16", "09:00", "11:00"),
+      exam("Gym C", "2026-12-17", "09:00", "11:00"),
+    ]);
+    expect(timeline).toContain("Gym A");
+    expect(timeline).toContain("Gym B");
+    expect(timeline).not.toContain("Gym C");
+    expect(margin).toContain("Gym C");
+    expect(margin).not.toMatch(/Gym [AB]/);
+  });
+
+  it("warns about conflicting exams tomorrow when nothing is coming up after", () => {
+    const { margin } = render([
+      exam("Gym A", "2026-12-16", "09:00", "11:00"),
+      exam("Gym B", "2026-12-16", "10:00", "12:00"),
+    ]);
+    expect(margin).toContain("Exam conflict to check");
+    expect(margin).not.toContain("Coming up");
+  });
+});

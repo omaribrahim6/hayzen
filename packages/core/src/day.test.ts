@@ -4,6 +4,7 @@ import type {
   AssessmentId,
   ClassMeeting,
   CourseId,
+  ExamEvent,
   MeetingId,
   SemesterView,
 } from "@hayzen/contracts";
@@ -58,6 +59,22 @@ function semester(meetings: ClassMeeting[], assessments: Assessment[] = []): Sem
   };
 }
 
+function exam(id: string, start: string, end: string, extra: Partial<ExamEvent> = {}): ExamEvent {
+  return {
+    id: id as ExamEvent["id"],
+    courseCode: "X",
+    title: "Exam",
+    examType: "Final",
+    date: "2026-11-18",
+    startTime: start,
+    endTime: end,
+    delivery: "in_person",
+    alternate: false,
+    sourceIds: [],
+    ...extra,
+  };
+}
+
 describe("weekdayOfDate", () => {
   it("names the weekday of a calendar date", () => {
     expect(weekdayOfDate("2026-11-18")).toBe("Wed");
@@ -107,6 +124,66 @@ describe("buildDayTimeline", () => {
       "a-date",
     ]);
     expect(day[0]).toMatchObject({ kind: "due", atMin: 12 * 60 });
+  });
+
+  it("puts the day's exams in place, and never calls exam time free", () => {
+    const s = {
+      ...semester([meeting("m1", "09:50", "10:30"), meeting("m2", "16:00", "17:00")]),
+      exams: [
+        exam("e-tba", "09:00", "11:00", {
+          deferral: { originalDate: "2026-11-01", status: "submitted", timeTba: true },
+        }),
+        exam("e-mid", "13:00", "14:30"),
+        exam("e-early", "08:00", "09:00"),
+        exam("e-tomorrow", "13:00", "14:30", { date: "2026-11-19" }),
+      ],
+    };
+    const day = buildDayTimeline(s, "2026-11-18", NOW, TZ);
+    expect(day.map((e) => (e.kind === "exam" ? [e.exam.id, e.status] : e.kind))).toEqual([
+      ["e-early", "done"],
+      "class",
+      "free",
+      ["e-mid", "upcoming"],
+      "free",
+      "class",
+      ["e-tba", "upcoming"],
+    ]);
+    expect(day.filter((e) => e.kind === "free")).toEqual([
+      { kind: "free", startMin: 10 * 60 + 30, endMin: 13 * 60 },
+      { kind: "free", startMin: 14 * 60 + 30, endMin: 16 * 60 },
+    ]);
+  });
+
+  it("does not offer a gap inside a longer booking", () => {
+    const s = {
+      ...semester([meeting("m1", "11:00", "11:30"), meeting("m2", "15:00", "16:00")]),
+      exams: [exam("e", "10:00", "14:30")],
+    };
+    expect(buildDayTimeline(s, "2026-11-18", NOW, TZ).some((e) => e.kind === "free")).toBe(false);
+  });
+
+  it("finds an exam's course by id, or by code when the school sent no id", () => {
+    const s = semester([]);
+    const course = s.courses[0]!;
+    const code = course.code.toLowerCase().replace(/\s+/g, "");
+    const day = buildDayTimeline(
+      {
+        ...s,
+        exams: [
+          exam("by-id", "10:00", "11:00", { courseId: course.id }),
+          exam("by-code", "12:00", "13:00", { courseCode: code }),
+          exam("neither", "14:00", "15:00"),
+        ],
+      },
+      "2026-11-18",
+      NOW,
+      TZ,
+    );
+    expect(day.flatMap((e) => (e.kind === "exam" ? [e.course?.id] : []))).toEqual([
+      course.id,
+      course.id,
+      undefined,
+    ]);
   });
 
   it("skips meetings outside their term dates or on other weekdays", () => {

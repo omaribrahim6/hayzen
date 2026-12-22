@@ -1,6 +1,7 @@
 import type { Change, Course, SemesterView } from "@hayzen/contracts";
 import type { DayEntry } from "@hayzen/core";
 import { COURSE_COLOR, cx } from "~/lib/format";
+import { examLabel } from "~/lib/schedule";
 import { clockOf } from "./classMode";
 import { Mascot } from "~/components/Mascot";
 
@@ -17,7 +18,7 @@ export function TodayList({
   readonly changes: ReadonlyArray<Change>;
 }) {
   const rest = today.filter((e) =>
-    e.kind === "class"
+    e.kind === "class" || e.kind === "exam"
       ? e.status !== "done"
       : e.kind === "due" && (e.atMin === null || e.atMin >= nowMin),
   );
@@ -35,7 +36,13 @@ export function TodayList({
         {rest.map((e) => (
           <li
             key={
-              e.kind === "class" ? e.meeting.id : e.kind === "due" ? e.assessment.id : e.startMin
+              e.kind === "class"
+                ? e.meeting.id
+                : e.kind === "exam"
+                  ? e.exam.id
+                  : e.kind === "due"
+                    ? e.assessment.id
+                    : e.startMin
             }
             className="flex items-baseline gap-3 py-2"
           >
@@ -49,17 +56,26 @@ export function TodayList({
                 ? e.atMin === null
                   ? "Today"
                   : clockOf(e.atMin)
-                : e.kind === "class" && e.status === "in_progress"
-                  ? "Now"
-                  : e.kind === "class"
-                    ? clockOf(e.startMin)
-                    : ""}
+                : e.kind === "free"
+                  ? ""
+                  : e.status === "in_progress"
+                    ? "Now"
+                    : e.startMin === null
+                      ? "TBA"
+                      : clockOf(e.startMin)}
             </span>
             <span className="min-w-0 flex-1">
               {e.kind === "class" && (
                 <>
                   <Code course={e.course} /> {e.meeting.kind}
                   {e.meeting.location ? ` · ${e.meeting.location}` : ""}
+                </>
+              )}
+              {e.kind === "exam" && (
+                <>
+                  {e.course ? <Code course={e.course} /> : e.exam.courseCode} {examLabel(e.exam)}
+                  {e.exam.deferral?.status === "submitted" ? " · tentative" : ""}
+                  {e.exam.location ? ` · ${e.exam.location}` : ""}
                 </>
               )}
               {e.kind === "due" && (

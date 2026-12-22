@@ -8,6 +8,7 @@ import type {
   SemesterView,
 } from "@hayzen/contracts";
 import {
+  examCourse,
   addCalendarDays,
   classifyUrgency,
   clockToMinutes,
@@ -28,7 +29,6 @@ import {
   submittedLabel,
 } from "~/lib/format";
 import { monthWeeks } from "~/lib/month";
-import { examCourse } from "~/lib/schedule";
 
 export interface DayPlan {
   readonly date: IsoDate;

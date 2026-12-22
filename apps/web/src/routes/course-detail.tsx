@@ -8,6 +8,7 @@ import type {
   SourceKind,
 } from "@hayzen/contracts";
 import {
+  examCourse,
   brightspaceQuizzesListUrl,
   classifyMaterialCategory,
   classifyUrgency,
@@ -73,7 +74,7 @@ import {
   submittedLabel,
 } from "~/lib/format";
 import { openExternal } from "~/lib/external";
-import { examCourse, findNextClass, minutesLabel } from "~/lib/schedule";
+import { findNextClass, minutesLabel } from "~/lib/schedule";
 import { errorMessage } from "~/rpc/client";
 import {
   defaultGroupOpen,

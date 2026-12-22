@@ -2,6 +2,7 @@ import type {
   Assessment,
   ClassMeeting,
   Course,
+  ExamEvent,
   IsoDate,
   SemesterView,
   Weekday,
@@ -26,6 +27,15 @@ export type DayEntry =
       readonly status: "done" | "in_progress" | "upcoming";
     }
   | {
+      readonly kind: "exam";
+      /** Both null while the school has not set a time. */
+      readonly startMin: number | null;
+      readonly endMin: number | null;
+      readonly exam: ExamEvent;
+      readonly course: Course | undefined;
+      readonly status: "done" | "in_progress" | "upcoming";
+    }
+  | {
       readonly kind: "due";
       /** Minutes of the local day it is due at; null when only the date is known. */
       readonly atMin: number | null;
@@ -35,13 +45,25 @@ export type DayEntry =
   | { readonly kind: "free"; readonly startMin: number; readonly endMin: number };
 
 export interface DayTimelineOptions {
-  /** Gaps between classes shorter than this aren't worth offering. Default 60. */
+  /** Gaps between classes and exams shorter than this aren't worth offering. Default 60. */
   readonly minFreeMinutes?: number;
 }
 
+/** An exam's course by ID, or by code when the school's schedule has no ID for it. */
+export function examCourse(
+  semester: Pick<SemesterView, "courses">,
+  exam: ExamEvent,
+): Course | undefined {
+  const plain = (code: string) => code.replace(/\s+/g, "").toUpperCase();
+  return (
+    semester.courses.find((c) => c.id === exam.courseId) ??
+    semester.courses.find((c) => plain(c.code) === plain(exam.courseCode))
+  );
+}
+
 /**
- * One local day in time order: its classes, the unfinished work due that day, and the free gaps
- * between classes that are still ahead of `now`. Work due on a date with no clock time sorts last.
+ * One local day in time order: its classes and exams, the unfinished work due that day, and the
+ * free gaps between them that are still ahead of `now`. Anything with no clock time sorts last.
  */
 export function buildDayTimeline(
   semester: SemesterView,
@@ -57,6 +79,8 @@ export function buildDayTimeline(
   const nowMin = isToday ? local.minutesOfDay : isPast ? 24 * 60 : -1;
   const courses = new Map(semester.courses.map((c) => [c.id, c]));
   const weekday = weekdayOfDate(date);
+  const statusOf = (startMin: number, endMin: number) =>
+    nowMin >= endMin ? "done" : nowMin >= startMin ? "in_progress" : "upcoming";
 
   const classes = semester.meetings
     .filter(
@@ -68,17 +92,31 @@ export function buildDayTimeline(
     .map((meeting): DayEntry & { kind: "class" } => {
       const startMin = clockToMinutes(meeting.startTime);
       const endMin = clockToMinutes(meeting.endTime);
-      const status = nowMin >= endMin ? "done" : nowMin >= startMin ? "in_progress" : "upcoming";
       return {
         kind: "class",
         startMin,
         endMin,
         meeting,
         course: courses.get(meeting.courseId),
-        status,
+        status: statusOf(startMin, endMin),
       };
-    })
-    .sort((a, b) => a.startMin - b.startMin);
+    });
+
+  const exams = (semester.exams ?? [])
+    .filter((e) => e.date === date)
+    .map((exam): DayEntry & { kind: "exam" } => {
+      const timed = !exam.deferral?.timeTba;
+      const startMin = timed ? clockToMinutes(exam.startTime) : null;
+      const endMin = timed ? clockToMinutes(exam.endTime) : null;
+      return {
+        kind: "exam",
+        startMin,
+        endMin,
+        exam,
+        course: examCourse(semester, exam),
+        status: statusOf(startMin ?? 24 * 60, endMin ?? 24 * 60),
+      };
+    });
 
   const due = semester.assessments
     .filter(
@@ -98,12 +136,18 @@ export function buildDayTimeline(
     });
 
   const free: Array<DayEntry & { kind: "free" }> = [];
-  for (let i = 0; i + 1 < classes.length; i++) {
-    const start = Math.max(classes[i]!.endMin, nowMin);
-    const end = classes[i + 1]!.startMin;
-    if (end - start >= minFree) free.push({ kind: "free", startMin: start, endMin: end });
+  const busy = [...classes, ...exams]
+    .flatMap(({ startMin, endMin }) =>
+      startMin === null || endMin === null ? [] : [{ startMin, endMin }],
+    )
+    .sort((a, b) => a.startMin - b.startMin);
+  let busyUntil = busy[0]?.endMin ?? 0;
+  for (const { startMin, endMin } of busy.slice(1)) {
+    const start = Math.max(busyUntil, nowMin);
+    if (startMin - start >= minFree) free.push({ kind: "free", startMin: start, endMin: startMin });
+    busyUntil = Math.max(busyUntil, endMin);
   }
 
-  const at = (e: DayEntry) => (e.kind === "due" ? (e.atMin ?? 24 * 60) : e.startMin);
-  return [...classes, ...due, ...free].sort((a, b) => at(a) - at(b));
+  const at = (e: DayEntry) => (e.kind === "due" ? e.atMin : e.startMin) ?? 24 * 60;
+  return [...classes, ...exams, ...due, ...free].sort((a, b) => at(a) - at(b));
 }

@@ -1,5 +1,6 @@
 import type { Course, IsoDate } from "@hayzen/contracts";
 import {
+  examCourse,
   addCalendarDays,
   classifyUrgency,
   computeWorkloadHeatmap,
@@ -34,7 +35,6 @@ import {
 import { useCalendarExport } from "~/lib/calendarExport";
 import { monthStart } from "~/lib/month";
 import { workloadNote } from "~/lib/workload";
-import { examCourse } from "~/lib/schedule";
 import { useHayzen, useNow, useSemester } from "~/state/store";
 import {
   agendaEntries,

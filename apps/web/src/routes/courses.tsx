@@ -1,4 +1,5 @@
 import {
+  examCourse,
   classifyUrgency,
   dueSortKeyMs,
   evaluateCourseGrades,
@@ -24,7 +25,6 @@ import {
   clockLabel,
   dueLabel,
 } from "~/lib/format";
-import { examCourse } from "~/lib/schedule";
 import { courseContextItem, setDragContext } from "~/lib/studyContext";
 import { errorMessage } from "~/rpc/client";
 import { useHayzen, useNow, useSemester, useStudy, useUi } from "~/state/store";

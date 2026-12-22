@@ -1,4 +1,4 @@
-import type { Assessment, ClassMeeting, Course } from "@hayzen/contracts";
+import type { Assessment, ClassMeeting, Course, ExamEvent } from "@hayzen/contracts";
 import type { DayEntry } from "@hayzen/core";
 import { describe, expect, it } from "vitest";
 import type { NextClassInfo } from "./schedule";
@@ -19,7 +19,58 @@ function next(status: NextClassInfo["status"], minutesUntil: number | null = nul
   return { meeting, course, date: "2026-11-18", status, minutesUntil };
 }
 
+const exam = (status: "in_progress" | "upcoming" | "done", at: number | null): DayEntry => ({
+  kind: "exam",
+  startMin: at,
+  endMin: at === null ? null : at + 120,
+  exam: { courseCode: "SYSC 2310", examType: "Final", location: "Gym B" } as ExamEvent,
+  course,
+  status,
+});
+
 describe("todayLead", () => {
+  it("leads with today's exam when no class comes first", () => {
+    const base = { nowMin: 720, clock, dayName };
+    const lead = todayLead({ ...base, next: next("later"), today: [exam("upcoming", 840)] });
+    expect(lead).toEqual({
+      headline: "SYSC 2310 final exam in 2 h",
+      place: "Gym B",
+      follow: "Next class: SYSC 2310 lecture, Friday at 10:05.",
+    });
+    expect(todayLead({ ...base, next: null, today: [exam("in_progress", 660)] }).headline).toBe(
+      "SYSC 2310 final exam until 13:00",
+    );
+    expect(todayLead({ ...base, next: null, today: [exam("upcoming", null)] })).toEqual({
+      headline: "SYSC 2310 final exam today",
+      place: "Gym B",
+      follow: "Its time is still to be announced.",
+    });
+    expect(todayLead({ ...base, next: null, today: [exam("done", 480)] }).headline).toBe(
+      "Nothing scheduled this week",
+    );
+  });
+
+  it("keeps a class that comes before the exam in the lead, and says the exam follows", () => {
+    const lead = todayLead({
+      next: next("upcoming", 25),
+      today: [exam("upcoming", 840)],
+      nowMin: 580,
+      clock,
+      dayName,
+    });
+    expect(lead.headline).toBe("SYSC 2310 lecture in 25 min");
+    expect(lead.follow).toBe("After that, SYSC 2310 final exam at 14:00.");
+    expect(
+      todayLead({
+        next: next("upcoming", 25),
+        today: [exam("upcoming", 590)],
+        nowMin: 580,
+        clock,
+        dayName,
+      }).headline,
+    ).toBe("SYSC 2310 final exam in 10 min");
+  });
+
   it("leads with the next class and where it is", () => {
     const lead = todayLead({ next: next("upcoming", 25), today: [], nowMin: 580, clock, dayName });
     expect(lead).toEqual({
