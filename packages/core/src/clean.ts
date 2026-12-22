@@ -41,7 +41,7 @@ export function cleanCourseTitle(raw: string, code = ""): string {
     .replace(/\s+/g, " ")
     .trim();
   t = t.replace(
-    /\s*\(?\b(?:Fall|Winter|Summer|Spring|Automne|Hiver|Été|Printemps)\s+(?:Term\s+)?\d{4}\b\)?(?:\s*[-–,:([].*)?$/i,
+    /\s*\(?(?<![\p{L}\p{N}])(?:Fall|Winter|Summer|Spring|Automne|Hiver|Été|Printemps)\s+(?:Term\s+)?\d{4}(?![\p{L}\p{N}])\)?(?:\s*[-–,:([].*)?$/iu,
     "",
   );
   // Drop a trailing "(2026 ...)" annotation without a whitespace-heavy suffix regex.
@@ -78,7 +78,7 @@ const NUMBERED =
   /\b(assignment|assn|lab(?:oratory)?|quiz|project|report|homework|hw|problem set|pset|test|midterm|deliverable|milestone|tutorial|devoir|laboratoire|examen)\s*(?:#\s*)?(\d+[a-z]?)\b/i;
 // Every quantifier is bounded or disjoint so untrusted LMS titles cannot trigger backtracking blowups.
 const TERM_TAG =
-  /(?:[ _]{0,8}[([]?\b(?:[FWS][23]\d\b|(?:Fall|Winter|Summer|Spring|Automne|Hiver|Été)[ _]{0,2}(?:20)?[23]\d\b)[)\]]?|[ _]{0,8}[(_][ _]{0,2}20[23]\d\)?)[ ._\-–]{0,4}$/i;
+  /(?:[ _]{0,8}[([]?(?<![\p{L}\p{N}])(?:[FWS][23]\d(?![\p{L}\p{N}])|(?:Fall|Winter|Summer|Spring|Automne|Hiver|Été)[ _]{0,2}(?:20)?[23]\d(?![\p{L}\p{N}]))[)\]]?|[ _]{0,8}[(_][ _]{0,2}20[23]\d\)?)[ ._\-–]{0,4}$/iu;
 
 const EDGE_PUNCTUATION = new Set(["-", "–", ":", "·"]);
 const COURSE_EDGE_PUNCTUATION = new Set([...EDGE_PUNCTUATION, ",", ";"]);

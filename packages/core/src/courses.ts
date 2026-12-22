@@ -256,7 +256,7 @@ export function parseAcademicTerm(text: string): ParsedAcademicTerm | null {
 
   // 2. Explicit season + year (English / French)
   const seasonFirst = text.match(
-    /\b(Fall|Autumn|Automne|Winter|Hiver|Spring|Printemps|Summer|Été|Ete)\s+(?:Term\s+|Semester\s+)?(20\d{2})\b/i,
+    /(?<![\p{L}\p{N}])(Fall|Autumn|Automne|Winter|Hiver|Spring|Printemps|Summer|Été|Ete)\s+(?:Term\s+|Semester\s+)?(20\d{2})(?![\p{L}\p{N}])/iu,
   );
   if (seasonFirst) {
     const season = SEASON_WORD_MAP[seasonFirst[1]!.toLowerCase()];
@@ -268,7 +268,7 @@ export function parseAcademicTerm(text: string): ParsedAcademicTerm | null {
 
   // 3. Reversed year + season ("2026 Fall", "2026-Winter")
   const yearFirst = text.match(
-    /\b(20\d{2})[\s_-]+(Fall|Autumn|Automne|Winter|Hiver|Spring|Printemps|Summer|Été|Ete)\b/i,
+    /(?<![\p{L}\p{N}])(20\d{2})[\s_-]+(Fall|Autumn|Automne|Winter|Hiver|Spring|Printemps|Summer|Été|Ete)(?![\p{L}\p{N}])/iu,
   );
   if (yearFirst) {
     const year = Number(yearFirst[1]);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ClassMeeting, CourseId, ExamEvent, ExamId, MeetingId } from "@hayzen/contracts";
-import { cleanCourseTitle } from "./clean.js";
+import { cleanCourseTitle, tidyTitle } from "./clean.js";
 import {
   classifyDateWindow,
   classifyTermRelativeToDate,
@@ -512,4 +512,12 @@ describe("term ownership across New Year", () => {
       winter,
     ]);
   });
+});
+
+it.each(["Été 2026", "Session d'été 2026", "2026 Été"])("recognizes %s", (term) => {
+  expect(parseAcademicTerm(term)?.label).toBe("Summer 2026");
+});
+it("removes French summer tags from course and activity titles", () => {
+  expect(cleanCourseTitle("BIO 1130 Biologie cellulaire (Été 2026)")).toBe("Biologie cellulaire");
+  expect(tidyTitle("Devoir 1 Été 2026")).toBe("Devoir 1");
 });
