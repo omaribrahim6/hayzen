@@ -87,6 +87,32 @@ describe("syncAll", () => {
     void syncAll();
     expect(syncs()).toBe(3);
   });
+
+  it("starts a new sync after signing in, once the one that missed the sign-in ends", async () => {
+    const finish: Array<(value: unknown) => void> = [];
+    vi.spyOn(LiveRpcClient.prototype, "call").mockImplementation(
+      (method) =>
+        new Promise((resolve) => {
+          if (method === "university.syncAll") finish.push(resolve);
+        }) as never,
+    );
+    let syncAll!: ReturnType<typeof useHayzen>["syncAll"];
+    function Probe() {
+      ({ syncAll } = useHayzen());
+      return null;
+    }
+    renderToStaticMarkup(createElement(HayzenProvider, null, createElement(Probe)));
+
+    void syncAll();
+    const signedIn = [syncAll({ fresh: true }), syncAll({ fresh: true })];
+    expect(finish).toHaveLength(1);
+    finish[0]!({ coursesSynced: 1, connections: [] });
+    await vi.waitFor(() => expect(finish).toHaveLength(2));
+    finish[1]!({ coursesSynced: 4, connections: [] });
+    for (const summary of await Promise.all(signedIn))
+      expect(summary).toMatchObject({ coursesSynced: 4 });
+    expect(finish).toHaveLength(2);
+  });
 });
 
 describe("requestNewChat", () => {

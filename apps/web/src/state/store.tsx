@@ -73,7 +73,8 @@ export interface HayzenStore {
   readonly renameThread: (threadId: ThreadId, title: string) => Promise<void>;
   readonly pinThread: (threadId: ThreadId, pinned: boolean) => Promise<void>;
   /** One click: sync every platform of the student's university (auto-prompts sign-in once if SSO expired). */
-  readonly syncAll: () => Promise<SyncSummary>;
+  /** Joins a running sync, unless `fresh`: then it starts a new one after it, to include a new sign-in. */
+  readonly syncAll: (options?: { readonly fresh?: boolean }) => Promise<SyncSummary>;
   /** One click: open university sign-in and immediately sync all platforms once authenticated. */
   readonly signInAndSync: (universityId?: UniversityId) => Promise<SyncSummary | null>;
   readonly syncing: boolean;
@@ -1288,10 +1289,12 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
 
   const syncInFlight = useRef<Promise<SyncSummary> | null>(null);
   const syncAll = useCallback(
-    () =>
-      (syncInFlight.current ??= runSync().finally(() => {
+    async (options?: { readonly fresh?: boolean }) => {
+      if (options?.fresh) await syncInFlight.current?.catch(() => undefined);
+      return (syncInFlight.current ??= runSync().finally(() => {
         syncInFlight.current = null;
-      })),
+      }));
+    },
     [runSync],
   );
 
@@ -1304,7 +1307,7 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
       );
       await refresh();
       if (conn.state !== "connected") return null;
-      return syncAll();
+      return syncAll({ fresh: true });
     },
     [transport, settings?.universityId, refresh, syncAll],
   );

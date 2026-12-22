@@ -297,7 +297,7 @@ export function ConnectSheet() {
     }
     // Seamless 1-click flow: once sign-in succeeds, immediately sync all platforms automatically.
     if (signedIn) {
-      await sync();
+      await sync({ fresh: true });
     }
   };
 
@@ -315,11 +315,11 @@ export function ConnectSheet() {
     }
   };
 
-  const sync = async () => {
+  const sync = async (options?: { readonly fresh?: boolean }) => {
     setError(null);
     setOutcome(null);
     try {
-      const s = await syncAll();
+      const s = await syncAll(options);
       const updatedConns = s.connections ?? [];
       const problemPlatforms = supportedProviders
         .map((p) => ({ p, conn: updatedConns.find((c) => c.provider === p) }))

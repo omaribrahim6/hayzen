@@ -805,7 +805,7 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
       const conn = await transport.call("brightspace.connect", { universityId: current, platform });
       await refresh();
       if (conn.state === "connected") {
-        await syncAll();
+        await syncAll({ fresh: true });
       }
     } catch (e) {
       setLocalError(errorMessage(e));
