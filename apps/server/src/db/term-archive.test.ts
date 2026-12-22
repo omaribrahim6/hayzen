@@ -350,3 +350,91 @@ it.each([false, true])("retains manual due and live category on resync (retired 
     engine.close();
   }
 });
+
+const sis = {
+  universityId: synthetic.universityId,
+  meetings: [],
+  exams: [],
+  holds: [],
+  sources: [],
+  transcript: [],
+  syncedAt: timestamp,
+};
+
+it("merges partial profile pages and clears explicitly empty windows", () => {
+  const engine = new SqliteEngine(makeTempDir());
+  try {
+    const registrationWindows = [{ from: "2026-03-01", beginTime: "10:00" }];
+    engine.applySisSync({ ...sis, profile: { major: "Computing", registrationWindows } });
+    engine.applySisSync({ ...sis, profile: { level: "Undergraduate" } });
+    expect(engine.getSemester().profile).toMatchObject({
+      major: "Computing",
+      level: "Undergraduate",
+      registrationWindows,
+    });
+    engine.applySisSync({ ...sis, profile: { registrationWindows: [] } });
+    expect(engine.getSemester().profile).toMatchObject({
+      major: "Computing",
+      registrationWindows: [],
+    });
+  } finally {
+    engine.close();
+  }
+});
+
+it("keeps an instructor already set on the course", () => {
+  const engine = new SqliteEngine(makeTempDir());
+  try {
+    const data = feed("Fall 2026");
+    engine.applyBrightspaceSync({
+      ...data,
+      courses: [{ ...data.courses[0]!, instructor: "Manual instructor" }],
+    });
+    engine.applySisSync({
+      ...sis,
+      meetings: [{ ...synthetic.meetings[0]!, courseId: id, instructor: "Schedule instructor" }],
+    });
+    expect(engine.getSemester().courses[0]?.instructor).toBe("Manual instructor");
+  } finally {
+    engine.close();
+  }
+});
+
+it.each([true, false])(
+  "moves notes and cards with a material (replace pages %s)",
+  (replacePages) => {
+    const dir = makeTempDir();
+    const engine = new SqliteEngine(dir);
+    try {
+      engine.applyBrightspaceSync(feed("Fall 2026"));
+      const pages = [{ pageNumber: 1, textContent: "Practice" }];
+      engine.upsertMaterial(notebook, pages);
+      engine.upsertAnnotation({ materialId, pageNumber: 1, kind: "highlight", quote: "Practice" });
+      engine.createFlashcards([{ materialId, courseId: id, front: "Review", back: "Answer" }]);
+      const { courseId: _old, ...unfiled } = notebook;
+      for (const courseId of ["course_bs_synth" as CourseId, undefined]) {
+        engine.upsertMaterial(
+          { ...unfiled, ...(courseId ? { courseId } : {}) },
+          replacePages ? pages : undefined,
+        );
+        const db = new DatabaseSync(join(dir, "hayzen.db"), { readOnly: true });
+        try {
+          for (const table of ["annotations", "flashcards"]) {
+            const row = db
+              .prepare(`SELECT course_id,json FROM ${table} WHERE material_id=?`)
+              .get(materialId)!;
+            expect(row.course_id).toBe(courseId ?? null);
+            expect(JSON.parse(String(row.json)).courseId).toBe(courseId);
+          }
+        } finally {
+          db.close();
+        }
+      }
+      engine.applyBrightspaceSync(feed("Winter 2027"));
+      expect(engine.listFlashcards()).toHaveLength(1);
+      expect(engine.listAnnotations({ materialId })).toHaveLength(1);
+    } finally {
+      engine.close();
+    }
+  },
+);

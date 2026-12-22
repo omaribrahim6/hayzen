@@ -466,6 +466,16 @@ export function upsertMaterialDb(
       }
     }
 
+    if (prev && prev.courseId !== material.courseId) {
+      for (const table of ["annotations", "flashcards"]) {
+        stmt(
+          db,
+          `UPDATE ${table} SET course_id=$course,
+          json=json_patch(json,json_object('courseId',$course)) WHERE material_id=$material`,
+        ).run({ course: material.courseId ?? null, material: material.id });
+      }
+    }
+
     const revision = bumpRevision();
     db.exec("COMMIT;");
     return { material, revision };

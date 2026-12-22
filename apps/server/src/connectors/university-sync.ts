@@ -494,8 +494,7 @@ export async function syncUniversityAll(deps: {
             }
 
             // Official Final Grades (up to 6 recent completed terms for CGPA & transcript)
-            let profileMerged: StudentProfile = { registrationWindows: [] };
-            let hasProfileData = false;
+            let profileMerged: Partial<StudentProfile> = {};
             let bannerExpiredMidSync = false;
             const transcript: TranscriptCourse[] = [];
             const gradesTermProc = sis.gradesTermProc ?? "bwskogrd.P_ViewTermGrde";
@@ -510,7 +509,7 @@ export async function syncUniversityAll(deps: {
             const gradesTermRes = await portal(gradesTermProc);
             if (gradesTermRes.redirectedToSso || isBannerSessionExpired(gradesTermRes.html)) {
               bannerExpiredMidSync = true;
-            } else {
+            } else if (gradesTermRes.status === 200) {
               const gradeTerms = parseBannerTermOptions(gradesTermRes.html).slice(0, 6);
               const cachedByTerm = new Map<string, TranscriptCourse[]>();
               if (semester.origin === "real") {
@@ -547,14 +546,13 @@ export async function syncUniversityAll(deps: {
                   bannerExpiredMidSync = true;
                   break;
                 }
+                if (grRes.status !== 200) continue;
                 const parsed = parseBannerFinalGrades(grRes.html, gt.code, gt.label);
-                if (Object.keys(parsed.profile).length > 0) hasProfileData = true;
                 profileMerged = { ...profileMerged, ...parsed.profile };
                 transcript.push(...parsed.courses);
               }
               if (transcript.length > 0 && !bannerExpiredMidSync) {
                 const cgpa = computeCgpaSummary(transcript, universityId);
-                hasProfileData = true;
                 profileMerged = {
                   ...profileMerged,
                   ...(cgpa.cumulativeGpa !== null ? { cumulativeGpa: cgpa.cumulativeGpa } : {}),
@@ -593,10 +591,9 @@ export async function syncUniversityAll(deps: {
               });
               if (regRes.redirectedToSso || isBannerSessionExpired(regRes.html)) {
                 bannerExpiredMidSync = true;
-              } else {
+              } else if (regRes.status === 200) {
                 const regProfile = parseBannerRegStatus(regRes.html);
-                if (Object.keys(regProfile).length > 0) hasProfileData = true;
-                profileMerged = { ...profileMerged, ...regProfile };
+                profileMerged = { ...profileMerged, registrationWindows: [], ...regProfile };
               }
             }
             let holds: StudentHold[] = [];
@@ -648,7 +645,7 @@ export async function syncUniversityAll(deps: {
                 transcript,
                 holds,
                 holdsSynced,
-                ...(hasProfileData ? { profile: profileMerged } : {}),
+                ...(Object.keys(profileMerged).length ? { profile: profileMerged } : {}),
                 sources,
                 termLabel,
                 syncedAt,

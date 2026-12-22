@@ -261,7 +261,7 @@ export interface SemesterStore {
     holds: ReadonlyArray<StudentHold>;
     /** When false, preserves existing holds (e.g. holds fetch failed or expired mid-sync). Defaults to true. */
     holdsSynced?: boolean | undefined;
-    profile?: StudentProfile | undefined;
+    profile?: Partial<StudentProfile> | undefined;
     sources: ReadonlyArray<Source>;
     termLabel?: string | undefined;
     syncedAt: string;

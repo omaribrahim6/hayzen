@@ -1587,7 +1587,7 @@ export class SqliteEngine {
     transcript: ReadonlyArray<TranscriptCourse>;
     holds: ReadonlyArray<StudentHold>;
     holdsSynced?: boolean | undefined;
-    profile?: StudentProfile | undefined;
+    profile?: Partial<StudentProfile> | undefined;
     sources: ReadonlyArray<Source>;
     termLabel?: string | undefined;
     syncedAt: string;
@@ -1638,7 +1638,7 @@ export class SqliteEngine {
           const matched =
             instrByCourseId.get(course.id)?.instructor ??
             instrByCode.get(normCode(course.code))?.instructor;
-          if (matched && course.instructor !== matched) {
+          if (matched && !course.instructor?.trim()) {
             updCourse.run(JSON.stringify({ ...course, instructor: matched }), course.id);
           }
         }
@@ -1685,7 +1685,19 @@ export class SqliteEngine {
       }
 
       if (payload.profile) {
-        this.setMeta(this.activeDb, "student_profile_json", JSON.stringify(payload.profile));
+        const stored = this.getMeta(this.activeDb, "student_profile_json");
+        const fields = Object.fromEntries(
+          Object.entries(payload.profile).filter(([, value]) => value !== undefined),
+        );
+        this.setMeta(
+          this.activeDb,
+          "student_profile_json",
+          JSON.stringify({
+            registrationWindows: [],
+            ...(stored ? JSON.parse(stored) : {}),
+            ...fields,
+          }),
+        );
       }
       if (sisTerm) {
         this.setMeta(this.activeDb, "term_label", sisTerm);
