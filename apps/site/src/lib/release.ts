@@ -221,92 +221,77 @@ const FALLBACK_RELEASES: readonly ReleaseEntry[] = [
   },
 ];
 
+const FALLBACK_STATE: ReleasesState = {
+  status: "fallback",
+  releases: FALLBACK_RELEASES,
+  latestStable: FALLBACK_RELEASES[0] ?? null,
+  latestNightly: null,
+};
+
+async function getGithub(path: string): Promise<unknown> {
+  const res = await fetch(`https://api.github.com/repos/${REPO}${path}`, {
+    headers: { Accept: "application/vnd.github+json" },
+  });
+  if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+  return res.json();
+}
+
+function toEntry(r: GithubRelease): ReleaseEntry | null {
+  if (r.draft || !isSafeReleaseUrl(r.html_url)) return null;
+  const assets: ReleaseAsset[] = [];
+  for (const a of r.assets ?? []) {
+    const kind = classifyAsset(a.name);
+    if (kind && isSafeReleaseUrl(a.browser_download_url)) {
+      assets.push({
+        ...kind,
+        filename: a.name,
+        url: a.browser_download_url,
+        sizeMb: Math.round(a.size / 1e5) / 10,
+      });
+    }
+  }
+  const body = r.body ?? "";
+  return {
+    id: r.id,
+    tag: r.tag_name,
+    name: r.name || r.tag_name,
+    prerelease: r.prerelease || /nightly/i.test(r.tag_name),
+    url: r.html_url,
+    publishedAt: r.published_at,
+    body,
+    changes: parseReleaseBody(body),
+    assets,
+  };
+}
+
+export async function loadReleases(): Promise<ReleasesState> {
+  try {
+    const raw = (await getGithub("/releases?per_page=30")) as GithubRelease[];
+    const entries = raw.map(toEntry).filter((e) => e !== null);
+    // Nightlies ship daily, so a quiet month can push the stable release off this page.
+    if (!entries.some((e) => !e.prerelease)) {
+      const stable = toEntry((await getGithub("/releases/latest")) as GithubRelease);
+      if (stable) entries.push(stable);
+    }
+    const newest = (prerelease: boolean) => {
+      const channel = entries.filter((e) => e.prerelease === prerelease);
+      return channel.find((e) => e.assets.length > 0) ?? channel[0] ?? null;
+    };
+    return {
+      status: "ready",
+      releases: entries,
+      latestStable: newest(false),
+      latestNightly: newest(true),
+    };
+  } catch {
+    return FALLBACK_STATE;
+  }
+}
+
 let releasesPromise: Promise<ReleasesState> | null = null;
 
 function fetchReleases(): Promise<ReleasesState> {
-  releasesPromise ??= fetch(`https://api.github.com/repos/${REPO}/releases?per_page=30`, {
-    headers: { Accept: "application/vnd.github+json" },
-  })
-    .then(async (res): Promise<ReleasesState> => {
-      if (!res.ok) {
-        return {
-          status: "fallback",
-          releases: FALLBACK_RELEASES,
-          latestStable: FALLBACK_RELEASES[0] ?? null,
-          latestNightly: null,
-        };
-      }
-      const raw = (await res.json()) as GithubRelease[];
-      if (!Array.isArray(raw)) {
-        return {
-          status: "fallback",
-          releases: FALLBACK_RELEASES,
-          latestStable: FALLBACK_RELEASES[0] ?? null,
-          latestNightly: null,
-        };
-      }
-
-      const entries: ReleaseEntry[] = [];
-      for (const r of raw) {
-        if (r.draft || !isSafeReleaseUrl(r.html_url)) continue;
-        const assets: ReleaseAsset[] = [];
-        for (const a of r.assets ?? []) {
-          const kind = classifyAsset(a.name);
-          if (kind && isSafeReleaseUrl(a.browser_download_url)) {
-            assets.push({
-              ...kind,
-              filename: a.name,
-              url: a.browser_download_url,
-              sizeMb: Math.round(a.size / 1e5) / 10,
-            });
-          }
-        }
-        const body = r.body ?? "";
-        entries.push({
-          id: r.id,
-          tag: r.tag_name,
-          name: r.name || r.tag_name,
-          prerelease: r.prerelease || /nightly/i.test(r.tag_name),
-          url: r.html_url,
-          publishedAt: r.published_at,
-          body,
-          changes: parseReleaseBody(body),
-          assets,
-        });
-      }
-
-      if (entries.length === 0) {
-        return {
-          status: "fallback",
-          releases: FALLBACK_RELEASES,
-          latestStable: FALLBACK_RELEASES[0] ?? null,
-          latestNightly: null,
-        };
-      }
-
-      const latestStable =
-        entries.find((e) => !e.prerelease && e.assets.length > 0) ??
-        entries.find((e) => !e.prerelease) ??
-        entries[0] ??
-        null;
-      const latestNightly =
-        entries.find((e) => e.prerelease && e.assets.length > 0) ??
-        entries.find((e) => e.prerelease) ??
-        null;
-
-      return {
-        status: "ready",
-        releases: entries,
-        latestStable,
-        latestNightly,
-      };
-    })
-    .catch((): ReleasesState => ({
-      status: "fallback",
-      releases: FALLBACK_RELEASES,
-      latestStable: FALLBACK_RELEASES[0] ?? null,
-      latestNightly: null,
-    }));
+  releasesPromise ??= loadReleases();
   return releasesPromise;
 }
 
@@ -360,11 +345,14 @@ export function useRepoStars(): number | null {
   return stars;
 }
 
-export function detectPlatform(): Platform {
+/** The visitor's desktop OS, or null on a phone or tablet, which cannot run the installers. */
+export function detectPlatform(): Platform | null {
   if (typeof navigator === "undefined") return "windows";
-  const ua = `${navigator.userAgent} ${(navigator as { userAgentData?: { platform?: string } }).userAgentData?.platform ?? ""}`;
-  if (/mac/i.test(ua)) return "mac";
-  if (/linux/i.test(ua) && !/android/i.test(ua)) return "linux";
+  const ua = navigator.userAgent;
+  // iPadOS Safari calls itself a Mac; no Mac has a touch screen.
+  if (/android|iphone|ipad|ipod/i.test(ua)) return null;
+  if (/mac/i.test(ua)) return navigator.maxTouchPoints > 1 ? null : "mac";
+  if (/linux/i.test(ua)) return "linux";
   return "windows";
 }
 

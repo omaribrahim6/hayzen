@@ -27,7 +27,8 @@ const VARIANT_OPTIONS: Record<Platform, readonly { id: AssetVariant; label: stri
 
 export function DownloadPicker({ className }: { className?: string }) {
   const { status, latestStable } = useReleases();
-  const [platform, setPlatform] = useState<Platform>(detectPlatform);
+  const [device] = useState(detectPlatform);
+  const [platform, setPlatform] = useState<Platform>(device ?? "windows");
   const [variants, setVariants] = useState<Record<Platform, AssetVariant>>({
     windows: "win-x64",
     mac: "mac-arm64",
@@ -128,6 +129,13 @@ export function DownloadPicker({ className }: { className?: string }) {
           )}
         </div>
       </div>
+
+      {device === null && (
+        <p className="mt-3 px-1 text-[13.5px] leading-relaxed text-foreground/85">
+          Hayzen installs on your computer first. Then pair this device from Settings → iPad &amp;
+          Mobile.
+        </p>
+      )}
 
       <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-[13px] text-muted-foreground">
         <Link to="/downloads" className="transition-colors hover:text-foreground">

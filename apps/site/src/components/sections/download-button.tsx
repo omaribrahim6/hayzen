@@ -1,7 +1,4 @@
-import { useEffect, useState } from "react";
-import { ArrowDown, Download } from "lucide-react";
-import { detectPlatform, PLATFORM_NAME, useReleases, type Platform } from "@/lib/release";
-import { Link } from "@/lib/router";
+import type { Platform } from "@/lib/release";
 import { cn } from "@/lib/utils";
 
 export function OsIcon({ platform, className }: { platform: Platform; className?: string }) {
@@ -24,36 +21,5 @@ export function OsIcon({ platform, className }: { platform: Platform; className?
     <svg viewBox="0 0 24 24" className={cls} aria-hidden fill="currentColor">
       <path d="M3 5.1 10.4 4v7.2H3V5.1Zm8.3-1.2L21 2.5v8.7h-9.7V3.9ZM3 12.8h7.4V20L3 18.9v-6.1Zm8.3 0H21v8.7l-9.7-1.4v-7.3Z" />
     </svg>
-  );
-}
-
-export function DownloadButton({ className = "" }: { className?: string }) {
-  const [platform, setPlatform] = useState<Platform>("windows");
-  const { status, latestStable } = useReleases();
-  useEffect(() => setPlatform(detectPlatform()), []);
-
-  const asset =
-    latestStable?.assets.find((a) => a.platform === platform) ?? latestStable?.assets[0] ?? null;
-
-  if (status === "ready" && asset) {
-    return (
-      <a href={asset.url} className={cn("btn-primary", className)}>
-        <OsIcon platform={asset.platform} />
-        Download for {PLATFORM_NAME[asset.platform]}
-        <span className="font-mono text-xs text-black/55">{latestStable?.tag}</span>
-      </a>
-    );
-  }
-
-  return (
-    <Link to="/downloads" className={cn("btn-primary", className)}>
-      {status === "loading" ? (
-        <Download className="size-4" aria-hidden />
-      ) : (
-        <OsIcon platform={platform} />
-      )}
-      Get Hayzen for {PLATFORM_NAME[platform]}
-      <ArrowDown className="size-4 opacity-60" aria-hidden />
-    </Link>
   );
 }
