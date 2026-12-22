@@ -80,6 +80,10 @@ The desktop server and collector validate the [same strict schema](packages/cont
 
 The official public Carleton and uOttawa policy pages are exact URL exceptions for research tabs. Wikimedia Commons is available for requested image searches. Search text reaches the public site. The assistant can request a local exam change for review. The university application and the local approval have separate effects.
 
+### hayzen.ca forms (2026-12-22)
+
+The feedback and university forms on hayzen.ca post to a [small relay](apps/site/deploy/feedback/server.mjs) that emails the maintainer through Gmail. It is separate from the desktop app and stores nothing. The email carries only what the visitor typed, not their IP address; nginx access logs do record it. Submissions are untrusted text: header values lose control characters, bodies are sent as base64 plain text, and the reply address must be a plain ASCII email. Limits are per visitor, taken from `X-Forwarded-For` only across the Docker and Cloudflare hops [nginx trusts](apps/site/deploy/nginx.conf), plus a daily cap on mail sent. The Gmail app password lives only in `/var/www/hayzen/.env` on the server.
+
 ## Offline companion data and HTTPS (2026-12-20)
 
 A paired browser automatically saves current term details, courses, assessments and grades, tasks, meetings, exams, proposed changes and flashcards in IndexedDB. Pinning saves notebook paper and visible ink or a PDF and student ink. Draft strokes, locally created notebooks and review ratings wait there for replay. The browser profile can read this unencrypted data. The cache excludes credentials, device tokens, AI configuration, chat, university cookies and authenticated URLs. The device token remains in the existing pairing store. The secure-context service worker caches only a public shell and build assets, including the PDF renderer. It never caches authenticated responses, pairing requests or file downloads.
