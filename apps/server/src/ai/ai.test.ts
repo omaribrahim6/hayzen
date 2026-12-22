@@ -100,6 +100,9 @@ function fakeStore() {
       t.messageCount++;
       return message;
     },
+    async deleteThread(id: ThreadId) {
+      return threads.delete(id);
+    },
     async truncateThread(id: ThreadId, fromMessageId: string) {
       const t = threads.get(id);
       const at = t?.messages.findIndex((m) => m.id === fromMessageId) ?? -1;
@@ -690,6 +693,33 @@ describe("AiService chat", () => {
       expect(done.message.content).toBe("Start by ");
     }
     expect(threads.get(done!.threadId)!.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+  });
+
+  it("drops a new chat stopped before anything arrived, but never an existing one", async () => {
+    const { store, threads } = fakeStore();
+    let controller = new AbortController();
+    const answer = textModel(["Hi."]);
+    const ai = createAiService({
+      store,
+      secrets: memorySecrets(),
+      modelFactory: async (...args) => {
+        controller.abort();
+        return answer(...args);
+      },
+    });
+    await ai.saveProvider({ id: "anthropic", apiKey: "sk-test" });
+    const events = await collect(ai.streamChat({ prompt: "Never mind" }, controller.signal));
+    expect(events).toMatchObject([{ type: "error", code: "Cancelled" }]);
+    expect(events[0]!.threadId).toMatch(/^thr_unsaved_/);
+    expect(threads.size).toBe(0);
+
+    controller = new AbortController();
+    const { id: threadId } = await store.createThread("Kept");
+    const kept = await collect(
+      ai.streamChat({ threadId, prompt: "Never mind" }, controller.signal),
+    );
+    expect(kept).toMatchObject([{ type: "error", code: "Cancelled", threadId }]);
+    expect(threads.get(threadId)!.messages.map((m) => m.role)).toEqual(["user"]);
   });
 });
 

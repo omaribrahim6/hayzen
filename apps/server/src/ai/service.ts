@@ -326,6 +326,8 @@ function safeErrorMessage(err: unknown, credential?: string): string {
   return "The AI provider request failed. Check your connection and provider settings.";
 }
 
+const unsavedThreadId = () => `thr_unsaved_${randomUUID()}` as ThreadId;
+
 export function createAiService(deps: AiServiceDeps): AiService {
   const { store, secrets } = deps;
   const modelFactory = deps.modelFactory ?? createLanguageModel;
@@ -575,8 +577,18 @@ export function createAiService(deps: AiServiceDeps): AiService {
       return status;
     },
 
-    streamChat(input, signal, options) {
-      return runChat(input, signal, options?.browser === true);
+    async *streamChat(input, signal, options) {
+      const turn: { newThread?: ThreadId } = {};
+      for await (const event of runChat(input, signal, options?.browser === true, turn)) {
+        // Stopped before the student saw anything of this chat: leave no empty thread behind.
+        if (turn.newThread && event.type === "error" && event.code === "Cancelled") {
+          await store.deleteThread(turn.newThread);
+          yield { ...event, threadId: unsavedThreadId() };
+          return;
+        }
+        delete turn.newThread;
+        yield event;
+      }
     },
 
     cancelChat(threadId) {
@@ -597,12 +609,13 @@ export function createAiService(deps: AiServiceDeps): AiService {
     input: Parameters<AiService["streamChat"]>[0],
     signal: AbortSignal,
     allowBrowser: boolean,
+    turn: { newThread?: ThreadId },
   ): AsyncGenerator<ChatEvent> {
     const providerId = await pickProvider(input.providerId);
     if (!providerId) {
       yield {
         type: "error",
-        threadId: input.threadId ?? (`thr_unsaved_${randomUUID()}` as ThreadId),
+        threadId: input.threadId ?? unsavedThreadId(),
         code: "NoProvider",
         message: input.providerId
           ? `${PROVIDER_CATALOG[input.providerId].label} isn't connected yet. Open Settings → AI to finish setting it up.`
@@ -645,7 +658,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
     } else if (input.replaceFromMessageId) {
       yield {
         type: "error",
-        threadId: `thr_unsaved_${randomUUID()}` as ThreadId,
+        threadId: unsavedThreadId(),
         code: "Invalid",
         message: "Replacing a message needs its conversation.",
       };
@@ -653,6 +666,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
     } else {
       const title = input.prompt.replace(/\s+/g, " ").trim().slice(0, 60) || "New chat";
       threadId = (await store.createThread(title)).id;
+      turn.newThread = threadId;
     }
 
     await store.appendMessage({
