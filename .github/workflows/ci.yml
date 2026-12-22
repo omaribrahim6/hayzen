@@ -58,3 +58,6 @@ jobs:
 
       - name: Build packages, web, and desktop bundles
         run: pnpm build
+
+      - name: Build hayzen.ca
+        run: pnpm build:site
