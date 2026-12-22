@@ -295,6 +295,10 @@ describe("deterministic grade engine drop-lowest with missed & unattempted work"
     ];
 
     const rules = parseSyllabusDropRules("Labs: 20% (best 4 of 5 labs count). Final Exam: 80%.");
+    expect(
+      applyDropRulesToCourse(flatCourse, flatAssessments, [{ ...rules[0]!, weight: 30 }]).course
+        .grading,
+    ).toBeUndefined();
     const applied = applyDropRulesToCourse(flatCourse, flatAssessments, rules);
     expect(applied.course.grading?.categories).toHaveLength(1);
     expect(applied.course.grading?.categories[0]).toMatchObject({
@@ -311,4 +315,20 @@ describe("deterministic grade engine drop-lowest with missed & unattempted work"
     expect(grades.summary.earned).toBeCloseTo(86, 5);
     expect(grades.simulation.projectedFinal).toBeCloseTo(86, 5);
   });
+});
+
+it("scopes category names and percentages to their drop rule", () => {
+  expect(
+    parseSyllabusDropRules("Final exam 55%, assignments 30%, quizzes 15% (lowest quiz dropped)."),
+  ).toMatchObject([{ kind: "Quiz", weight: 15 }]);
+  expect(parseSyllabusDropRules("Lab reports: best 5 out of 6, 25%.")).toMatchObject([
+    { kind: "Lab", dropLowest: 1, expectedItems: 6, weight: 25 },
+  ]);
+  const rules = parseSyllabusDropRules("Final exam 40%, assignments 30%, lowest quiz dropped.");
+  expect(rules).toMatchObject([{ kind: "Quiz" }]);
+  expect(rules[0]?.weight).toBeUndefined();
+  expect(parseSyllabusDropRules("Assignments and quizzes: lowest dropped.")).toEqual([]);
+  const two = parseSyllabusDropRules("The lowest two quiz grades are dropped");
+  expect(two).toMatchObject([{ dropLowest: 2 }]);
+  expect(two[0]?.expectedItems).toBeUndefined();
 });

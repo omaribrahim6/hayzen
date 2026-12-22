@@ -94,6 +94,49 @@ export function inferCategoryKind(
   return null;
 }
 
+function splitCategorySegments(line: string): string[] {
+  const result: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i <= line.length; i++) {
+    const ch = line[i];
+    if (ch === "(") depth++;
+    if (ch === ")") depth = Math.max(0, depth - 1);
+    if (i === line.length || (depth === 0 && (ch === "," || ch === ";"))) {
+      const segment = line.slice(start, i).trim();
+      if (result.length && /^\d+(?:\.\d+)?\s*%[.!]?$/.test(segment))
+        result[result.length - 1] += ", " + segment;
+      else result.push(segment);
+      start = i + 1;
+    }
+  }
+  return result;
+}
+
+function uniqueCategory(clause: string) {
+  const matches = KIND_SPECS.flatMap((spec) =>
+    [...clause.matchAll(new RegExp(spec.pattern.source, "gi"))].map((m) => ({
+      spec,
+      start: m.index,
+      end: m.index + m[0].length,
+    })),
+  );
+  const kinds = new Set(
+    matches
+      .filter(
+        (m) =>
+          !matches.some(
+            (other) =>
+              other.start <= m.start &&
+              other.end >= m.end &&
+              other.end - other.start > m.end - m.start,
+          ),
+      )
+      .map((m) => m.spec),
+  );
+  return kinds.size === 1 ? [...kinds][0] : undefined;
+}
+
 function extractClauseWeight(clause: string): number | undefined {
   // Prefer explicit weight percentages like "(20%)", "20% total", "worth 25%", ": 15%"
   const matches = [...clause.matchAll(/(\d{1,2}(?:\.\d{1,2})?|100)\s*%/g)];
@@ -143,7 +186,7 @@ export function parseSyllabusDropRules(text: string): ParsedDropRule[] {
   // Split into logical clauses by newline, pipe, or sentence boundary (keep semicolons inside parentheticals)
   const clauses = text
     .split(/\r?\n|\||(?<=[.!?])\s+(?=[A-Z0-9-])/)
-    .map((c) => c.trim())
+    .flatMap(splitCategorySegments)
     .filter((c) => c.length >= 6);
 
   const byKind = new Map<AssessmentKind, ParsedDropRule>();
@@ -184,24 +227,6 @@ export function parseSyllabusDropRules(text: string): ParsedDropRule[] {
     "i",
   );
 
-  const inferClosestCategoryKind = (
-    clause: string,
-    anchorIndex: number,
-  ): { readonly kind: AssessmentKind; readonly categoryName: string } | null => {
-    let best: { kind: AssessmentKind; categoryName: string; dist: number } | null = null;
-    for (const spec of KIND_SPECS) {
-      const re = new RegExp(spec.pattern.source, "gi");
-      let m: RegExpExecArray | null;
-      while ((m = re.exec(clause)) !== null) {
-        const dist = Math.abs(m.index - anchorIndex);
-        if (!best || dist < best.dist) {
-          best = { kind: spec.kind, categoryName: spec.categoryName, dist };
-        }
-      }
-    }
-    return best ? { kind: best.kind, categoryName: best.categoryName } : inferCategoryKind(clause);
-  };
-
   const NEGATION_BEFORE_RE =
     /\b(?:no|not|never|without|cannot|can't|won't|don't|doesn't|isn't|aren't)\s+(?:a\s+|an\s+|any\s+|be\s+)?$/i;
   const NEGATION_INSIDE_RE = /\b(?:not|never|no|cannot|can't|won't|isn't|aren't)\b/i;
@@ -217,7 +242,7 @@ export function parseSyllabusDropRules(text: string): ParsedDropRule[] {
     // 1. "best N of M" / "top N out of M"
     const bestOf = clause.match(bestOfRe);
     if (bestOf) {
-      const kindInfo = inferClosestCategoryKind(clause, bestOf.index ?? 0);
+      const kindInfo = uniqueCategory(clause);
       if (kindInfo) {
         const weight = extractClauseWeight(clause);
         const keep = parseSmallInt(bestOf[1]);
@@ -239,7 +264,7 @@ export function parseSyllabusDropRules(text: string): ParsedDropRule[] {
     // 2. "5 Labs (20%, best 4 count)"
     const bestCount = clause.match(bestCountRe);
     if (bestCount) {
-      const kindInfo = inferClosestCategoryKind(clause, bestCount.index ?? 0);
+      const kindInfo = uniqueCategory(clause);
       if (kindInfo) {
         const kindSpec = KIND_SPECS.find((s) => s.kind === kindInfo.kind)!;
         const weight = extractClauseWeight(clause);
@@ -267,11 +292,11 @@ export function parseSyllabusDropRules(text: string): ParsedDropRule[] {
     const mSimple = clause.match(dropLowestSimpleRe);
     const match = mDropVerb ?? mLowestDropped ?? mSimple;
     if (match && !isNegatedDropMatch(clause, match.index ?? 0, match[0])) {
-      const kindInfo = inferClosestCategoryKind(clause, match.index ?? 0);
+      const kindInfo = uniqueCategory(clause);
       if (kindInfo) {
         const kindSpec = KIND_SPECS.find((s) => s.kind === kindInfo.kind)!;
         const weight = extractClauseWeight(clause);
-        const clauseCount = extractClauseItemCount(clause, kindSpec);
+        const clauseCount = extractClauseItemCount(clause.replace(match[0], " "), kindSpec);
         const n = parseSmallInt(match[1]) ?? parseSmallInt(match[2]) ?? 1;
         if (n >= 1 && (clauseCount === undefined || clauseCount > n)) {
           consider({
@@ -371,6 +396,12 @@ export function applyDropRulesToCourse(
       }
     }
     if (categoryWeight === undefined || categoryWeight <= 0) continue;
+
+    const otherFlat = nextAssessments
+      .filter((a) => a.courseId === course.id && !a.categoryId && a.kind !== rule.kind)
+      .reduce((sum, a) => sum + (a.weight ?? 0), 0);
+    if (nextCategories.reduce((sum, c) => sum + c.weight, otherFlat) + categoryWeight > 105)
+      continue;
 
     const catId = `cat_syllabus_${course.id}_${rule.kind.toLowerCase()}` as CategoryId;
     nextCategories.push({
