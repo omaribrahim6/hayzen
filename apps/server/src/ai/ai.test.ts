@@ -730,6 +730,64 @@ it("accepts only standalone structured local tool requests", () => {
 });
 
 describe("local CLI streaming", () => {
+  const askAntigravity = async () => {
+    for await (const _ of streamLocalCliChat({
+      id: "agy_cli",
+      model: "default",
+      systemPrompt: "",
+      contextText: "",
+      history: [],
+      prompt: "hi",
+      signal: AbortSignal.timeout(10_000),
+    })) {
+      // no output expected
+    }
+  };
+
+  it("tells the student when the CLI is missing", async () => {
+    const home = mkdtempSync(join(tmpdir(), "hayzen-cli-home-"));
+    for (const name of ["HOME", "USERPROFILE", "LOCALAPPDATA", "PATH"]) vi.stubEnv(name, home);
+    try {
+      await expect(askAntigravity()).rejects.toMatchObject({
+        code: "Unavailable",
+        message: expect.stringContaining("Could not find `agy`"),
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "tells the student to sign in, but not what else the CLI printed",
+    async () => {
+      const home = mkdtempSync(join(tmpdir(), "hayzen-cli-home-"));
+      const bin = join(home, ".local", "bin");
+      mkdirSync(bin, { recursive: true });
+      const script = join(bin, "agy");
+      const prints = (text: string) => {
+        writeFileSync(
+          script,
+          `#!${process.execPath}\nconsole.error(${JSON.stringify(text)});\nprocess.exitCode = 1;\n`,
+        );
+        chmodSync(script, 0o755);
+      };
+      vi.stubEnv("HOME", home);
+      try {
+        prints("Authentication required");
+        await expect(askAntigravity()).rejects.toMatchObject({
+          code: "Unavailable",
+          message: expect.stringContaining("needs sign-in"),
+        });
+        prints("private path");
+        await expect(askAntigravity()).rejects.not.toHaveProperty("code");
+      } finally {
+        vi.unstubAllEnvs();
+        rmSync(home, { recursive: true, force: true });
+      }
+    },
+  );
+
   it.skipIf(process.platform === "win32")(
     "ends the turn promptly when cancelled even if the CLI ignores SIGTERM",
     async () => {

@@ -4,7 +4,12 @@ import { randomUUID } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import type { ChatMessage, ReasoningEffort, SourceId } from "@hayzen/contracts";
+import {
+  HayzenRpcError,
+  type ChatMessage,
+  type ReasoningEffort,
+  type SourceId,
+} from "@hayzen/contracts";
 import {
   computeCgpaSummary,
   describeAvailabilityWindow,
@@ -224,16 +229,17 @@ function codexTurnArgs(transport: CodexTurnTransport): string[] {
   ];
 }
 
+function missingCliMessage(id: LocalCliProviderId): string {
+  const name = id === "claude_cli" ? "claude" : id === "agy_cli" ? "agy" : "codex";
+  return `Could not find \`${name}\` on this computer. Install and sign in to ${name} first.`;
+}
+
 export async function probeLocalCli(
   id: LocalCliProviderId,
 ): Promise<{ ok: boolean; message: string; models?: string[] }> {
   const bin = await resolveLocalCliBinary(id);
   if (!bin) {
-    const name = id === "claude_cli" ? "claude" : id === "agy_cli" ? "agy" : "codex";
-    return {
-      ok: false,
-      message: `Could not find \`${name}\` on this computer. Install and sign in to ${name} first.`,
-    };
+    return { ok: false, message: missingCliMessage(id) };
   }
   const res = await execProbe(bin.command, [...bin.prefixArgs, "--version"], {
     timeout: 5000,
@@ -619,11 +625,14 @@ export async function* streamLocalCliChat(
 ): AsyncGenerator<string> {
   const bin = await resolveLocalCliBinary(input.id);
   if (!bin) {
-    throw new Error(`Local CLI for ${input.id} is not installed or not on PATH.`);
+    throw new HayzenRpcError("Unavailable", missingCliMessage(input.id));
   }
 
   if (codexTurn && (input.id !== "codex_cli" || bin.shell)) {
-    throw new Error("Codex native tools require a shell-free Codex executable.");
+    throw new HayzenRpcError(
+      "Unavailable",
+      "Codex native tools require a shell-free Codex executable.",
+    );
   }
 
   const historyBlock =
@@ -670,7 +679,8 @@ export async function* streamLocalCliChat(
     ];
   } else if (input.id === "agy_cli") {
     if (bin.shell) {
-      throw new Error(
+      throw new HayzenRpcError(
+        "Unavailable",
         "Refusing to pass prompt arguments through a shell wrapper for agy_cli. Install the native agy executable.",
       );
     }
@@ -784,12 +794,12 @@ export async function* streamLocalCliChat(
 
   let stderrBuf = "";
   let jsonErrorMsg = "";
+  let needsSignIn = false;
   child.stderr.setEncoding("utf8");
   child.stderr.on("data", (chunk: string) => {
     if (stderrBuf.length < 4000) stderrBuf += chunk;
     if (input.id === "agy_cli" && /Authentication required/i.test(stderrBuf)) {
-      jsonErrorMsg =
-        "Antigravity CLI (`agy`) needs sign-in. Run `agy` once in your terminal to log in with Google.";
+      needsSignIn = true;
       stopChild();
     }
   });
@@ -861,7 +871,12 @@ export async function* streamLocalCliChat(
       queue.push(fallbackResultText);
       emittedAny = true;
     }
-    if ((code !== 0 || jsonErrorMsg) && !input.signal.aborted) {
+    if (needsSignIn && !input.signal.aborted) {
+      exitErr = new HayzenRpcError(
+        "Unavailable",
+        "Antigravity CLI (`agy`) needs sign-in. Run `agy` once in your terminal to log in with Google.",
+      );
+    } else if ((code !== 0 || jsonErrorMsg) && !input.signal.aborted) {
       const detail =
         jsonErrorMsg || stderrBuf.trim().split(/\r?\n/).slice(-3).join(" ").slice(0, 300);
       exitErr = new Error(detail || `${input.id} exited with code ${String(code)}.`);
