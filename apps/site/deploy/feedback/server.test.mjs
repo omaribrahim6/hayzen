@@ -1,16 +1,134 @@
+import { request } from "node:http";
+import net from "node:net";
 import { describe, expect, it } from "vitest";
 import {
   createFeedbackServer,
   createRateLimiter,
   sanitizeHeader,
+  sendViaSmtp,
   validatePayload,
 } from "./server.mjs";
+
+const env = {
+  GMAIL_USER: "relay@example.com",
+  GMAIL_APP_PASSWORD: "abcd efgh ijkl mnop",
+  FEEDBACK_TO: "inbox@example.com",
+};
+
+async function withServer(options, run) {
+  const server = createFeedbackServer({ env, ...options });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const post = (body, ip = "203.0.113.9") =>
+    fetch(`http://127.0.0.1:${port}/api/feedback`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://hayzen.ca",
+        "X-Real-IP": ip,
+      },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+  try {
+    await run({ port, post });
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+}
+
+/** Plain-TCP stand-in for Gmail. `onQuit` decides what happens once the message is accepted. */
+async function withSmtp(onQuit, run) {
+  const received = { message: "" };
+  const server = net.createServer((socket) => {
+    let inData = false;
+    let buffer = "";
+    socket.on("error", () => {});
+    socket.write("220 ready\r\n");
+    socket.on("data", (chunk) => {
+      buffer += chunk.toString("latin1");
+      if (inData) {
+        if (!buffer.endsWith("\r\n.\r\n")) return;
+        received.message = buffer.slice(0, -5);
+        buffer = "";
+        inData = false;
+        socket.write("250 accepted\r\n");
+        return;
+      }
+      if (!buffer.endsWith("\r\n")) return;
+      const command = buffer;
+      buffer = "";
+      if (command.startsWith("AUTH")) socket.write("235 ok\r\n");
+      else if (command.startsWith("DATA")) {
+        inData = true;
+        socket.write("354 go\r\n");
+      } else if (command.startsWith("QUIT")) onQuit(socket);
+      else socket.write("250 ok\r\n");
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    await run({
+      received,
+      send: (mail) =>
+        sendViaSmtp({
+          host: "127.0.0.1",
+          port: server.address().port,
+          user: env.GMAIL_USER,
+          password: env.GMAIL_APP_PASSWORD,
+          to: env.FEEDBACK_TO,
+          connect: net.connect,
+          ...mail,
+        }),
+    });
+  } finally {
+    server.close();
+  }
+}
+
+describe("sendViaSmtp", () => {
+  it("reports success once Gmail accepts the message, even if QUIT is never answered", async () => {
+    await withSmtp(
+      (socket) => socket.destroy(),
+      async ({ send }) => {
+        await expect(send({ subject: "Hi", text: "Body" })).resolves.toHaveProperty("messageId");
+      },
+    );
+  });
+
+  it("encodes accented names, long lines and leading dots so the mail survives transit", async () => {
+    await withSmtp(
+      (socket) => socket.end("221 bye\r\n"),
+      async ({ send, received }) => {
+        const subject = `[Hayzen University] Université Laval, École d'été ${"é".repeat(40)}`;
+        const text = `.leading dot\n${"a".repeat(2500)}\nQuébec 🎓`;
+        await send({ subject, text });
+
+        expect(received.message).toMatch(/^[\x20-\x7e\r\n]*$/);
+        for (const line of received.message.split("\r\n")) {
+          expect(line.length).toBeLessThanOrEqual(998);
+        }
+        const [head, body] = received.message.split("\r\n\r\n");
+        const words = /^Subject: (.*(?:\r\n .*)*)/m.exec(head)[1].split("\r\n ");
+        for (const word of words) expect(word.length).toBeLessThanOrEqual(75);
+        expect(
+          words
+            .map((w) => Buffer.from(/^=\?UTF-8\?B\?(.+)\?=$/.exec(w)[1], "base64").toString())
+            .join(""),
+        ).toBe(subject);
+        expect(head).toContain("Content-Transfer-Encoding: base64");
+        expect(Buffer.from(body, "base64").toString()).toBe(text.replaceAll("\n", "\r\n"));
+      },
+    );
+  });
+});
 
 describe("sanitizeHeader", () => {
   it("strips CRLF and control characters to prevent header injection", () => {
     expect(sanitizeHeader("Hello\r\nBcc: evil@example.com\nWorld")).toBe(
       "Hello Bcc: evil@example.com World",
     );
+    expect(sanitizeHeader("a\u001b[31mb\u007fc")).toBe("a [31mb c");
   });
 });
 
@@ -66,63 +184,70 @@ describe("createRateLimiter", () => {
 });
 
 describe("createFeedbackServer HTTP integration", () => {
-  it("delivers validated requests and enforces rate limits", async () => {
+  const bug = (extra = {}) => ({
+    kind: "bug",
+    subject: "Sync button froze",
+    platform: "Windows",
+    message: "Clicked sync twice and the progress spinner stayed up.",
+    startedAt: Date.now() - 5000,
+    ...extra,
+  });
+
+  it("delivers validated requests without the sender's IP and enforces rate limits", async () => {
     const sent = [];
-    const server = createFeedbackServer({
-      limiter: createRateLimiter({ ipMax: 1, ipWindowMs: 60_000 }),
-      env: {
-        GMAIL_USER: "omarmgmi051@gmail.com",
-        GMAIL_APP_PASSWORD: "abcd efgh ijkl mnop",
-        FEEDBACK_TO: "omarmgmi051@gmail.com",
+    await withServer(
+      {
+        limiter: createRateLimiter({ ipMax: 1, ipWindowMs: 60_000 }),
+        sendMail: async (mail) => sent.push(mail),
       },
-      sendMail: async (mail) => {
-        sent.push(mail);
-        return { messageId: "<test@hayzen.ca>" };
+      async ({ post }) => {
+        expect((await post(bug({ email: "student@carleton.ca" }))).status).toBe(200);
+        expect(sent).toHaveLength(1);
+        expect(sent[0].subject).toBe("[Hayzen Bug] Sync button froze");
+        expect(sent[0].replyTo).toBe("student@carleton.ca");
+        expect(sent[0].text).not.toContain("203.0.113.9");
+
+        expect((await post(bug())).status).toBe(429);
+        expect((await post(bug(), "198.51.100.7")).status).toBe(200);
       },
+    );
+  });
+
+  it("does not spend anyone's quota on rejected submissions", async () => {
+    await withServer(
+      {
+        limiter: createRateLimiter({ ipMax: 1, globalMax: 1 }),
+        sendMail: async () => {},
+      },
+      async ({ post }) => {
+        for (let i = 0; i < 3; i++) {
+          expect((await post(bug({ email: "not-an-email" }))).status).toBe(400);
+          expect((await post(bug({ website: "http://spam.invalid" }))).status).toBe(200);
+        }
+        expect((await post(bug())).status).toBe(200);
+      },
+    );
+  });
+
+  it("answers an oversized body with 413 instead of dropping the connection", async () => {
+    await withServer({ sendMail: async () => {} }, async ({ post }) => {
+      expect((await post(bug({ message: "x".repeat(200_000) }))).status).toBe(413);
     });
+  });
 
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address();
-    const base = `http://127.0.0.1:${port}`;
-
-    try {
-      const okRes = await fetch(`${base}/api/feedback`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Origin: "https://hayzen.ca",
-          "X-Real-IP": "203.0.113.9",
-        },
-        body: JSON.stringify({
-          kind: "bug",
-          subject: "Sync button froze",
-          platform: "Windows",
-          message: "Clicked sync twice and the progress spinner stayed up.",
-          email: "student@carleton.ca",
-          startedAt: Date.now() - 5000,
-        }),
+  it("survives a request path that is not a valid URL", async () => {
+    await withServer({ sendMail: async () => {} }, async ({ port, post }) => {
+      const status = await new Promise((resolve, reject) => {
+        request({ port, host: "127.0.0.1", path: "//", timeout: 2000 }, (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        })
+          .on("timeout", () => reject(new Error("no response")))
+          .on("error", reject)
+          .end();
       });
-      expect(okRes.status).toBe(200);
-      expect(sent.length).toBe(1);
-      expect(sent[0].subject).toBe("[Hayzen Bug] Sync button froze");
-      expect(sent[0].replyTo).toBe("student@carleton.ca");
-
-      const limited = await fetch(`${base}/api/feedback`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Origin: "https://hayzen.ca",
-          "X-Real-IP": "203.0.113.9",
-        },
-        body: JSON.stringify({
-          kind: "bug",
-          message: "Second request should hit rate limit.",
-          startedAt: Date.now() - 5000,
-        }),
-      });
-      expect(limited.status).toBe(429);
-    } finally {
-      server.close();
-    }
+      expect(status).toBe(404);
+      expect((await post(bug())).status).toBe(200);
+    });
   });
 });

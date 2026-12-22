@@ -11,7 +11,7 @@ const GLOBAL_MAX_REQUESTS = Number(process.env.RATE_LIMIT_PER_DAY || 100);
 const MIN_FILL_MS = 1500;
 
 const ALLOWED_KINDS = new Set(["university", "bug", "idea", "general"]);
-const EMAIL_RE = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"']+\.[^\s@<>()[\]\\,;:"']{2,}$/;
+const EMAIL_RE = /^[\w.!#$%&'*+/=?^`{|}~-]+@(?:[a-z0-9-]+\.)+[a-z0-9-]{2,}$/i;
 
 const ALLOWED_ORIGINS = new Set(
   (process.env.ALLOWED_ORIGINS || "https://hayzen.ca,https://www.hayzen.ca")
@@ -23,8 +23,7 @@ const ALLOWED_ORIGINS = new Set(
 /** Strip CR/LF and control characters to prevent SMTP header injection. */
 export function sanitizeHeader(value, maxLen = 160) {
   return String(value ?? "")
-    .replace(/[\r\n\0]+/g, " ")
-    .replace(/\s+/g, " ")
+    .replace(/[\p{Cc}\s]+/gu, " ")
     .trim()
     .slice(0, maxLen);
 }
@@ -36,6 +35,17 @@ export function sanitizeBodyText(value, maxLen = 3000) {
     .replace(/\0/g, "")
     .trim()
     .slice(0, maxLen);
+}
+
+/** RFC 2047: non-ASCII header text becomes UTF-8 base64 words of at most 75 characters. */
+function encodeHeaderText(value) {
+  if (/^[\x20-\x7e]*$/.test(value)) return value;
+  const words = [""];
+  for (const char of value) {
+    if (Buffer.byteLength(words.at(-1) + char) > 45) words.push("");
+    words[words.length - 1] += char;
+  }
+  return words.map((w) => `=?UTF-8?B?${Buffer.from(w).toString("base64")}?=`).join("\r\n ");
 }
 
 /** Validate and normalize an incoming feedback submission payload. */
@@ -173,7 +183,7 @@ export function sendViaSmtp({
   replyTo,
   subject,
   text,
-  tlsOptions = {},
+  connect = tls.connect,
 }) {
   const cleanUser = sanitizeHeader(user, 160);
   const cleanPass = String(password ?? "").replace(/\s+/g, "");
@@ -186,12 +196,7 @@ export function sendViaSmtp({
   }
 
   return new Promise((resolve, reject) => {
-    const socket = tls.connect({
-      host,
-      port,
-      servername: host,
-      ...tlsOptions,
-    });
+    const socket = connect({ host, port, servername: host });
 
     socket.setTimeout(15000);
     let buffer = "";
@@ -267,33 +272,28 @@ export function sendViaSmtp({
         `From: Hayzen Website <${cleanUser}>`,
         `To: <${cleanTo}>`,
         cleanReplyTo ? `Reply-To: <${cleanReplyTo}>` : null,
-        `Subject: ${cleanSubject}`,
+        `Subject: ${encodeHeaderText(cleanSubject)}`,
         `Date: ${new Date().toUTCString()}`,
         `Message-ID: ${messageId}`,
         "MIME-Version: 1.0",
         "Content-Type: text/plain; charset=utf-8",
-        "Content-Transfer-Encoding: 8bit",
+        "Content-Transfer-Encoding: base64",
       ]
         .filter(Boolean)
         .join("\r\n");
 
-      // RFC 5321 dot-stuffing for lines beginning with "."
-      const stuffedBody = sanitizeBodyText(text, 6000)
-        .split("\n")
-        .map((line) => (line.startsWith(".") ? `.${line}` : line))
-        .join("\r\n");
+      // Base64 keeps every line short and dot-free, so no RFC 5321 line limit or dot-stuffing applies.
+      const encodedBody = Buffer.from(sanitizeBodyText(text, 6000).replace(/\n/g, "\r\n"))
+        .toString("base64")
+        .replace(/.{76}(?=.)/g, "$&\r\n");
 
       const waitData = expect(250);
-      socket.write(`${headers}\r\n\r\n${stuffedBody}\r\n.\r\n`);
+      socket.write(`${headers}\r\n\r\n${encodedBody}\r\n.\r\n`);
       await waitData;
 
-      try {
-        await sendCmd("QUIT", 221);
-      } catch {
-        // Mail is already accepted by Gmail after 250.
-      }
+      // Gmail owns the message after this 250; nothing that happens to the socket can undo that.
       finished = true;
-      socket.end();
+      socket.end("QUIT\r\n");
       resolve({ messageId });
     };
 
@@ -318,8 +318,8 @@ function readJsonBody(req) {
     req.on("data", (chunk) => {
       total += chunk.length;
       if (total > MAX_BODY_BYTES) {
+        chunks.length = 0;
         reject(Object.assign(new Error("Payload too large."), { status: 413 }));
-        req.destroy();
         return;
       }
       chunks.push(chunk);
@@ -351,17 +351,14 @@ export function createFeedbackServer({
   env = process.env,
 } = {}) {
   return createServer(async (req, res) => {
-    const url = new URL(req.url || "/", "http://127.0.0.1");
+    const path = (req.url || "/").split("?")[0];
 
-    if (req.method === "GET" && url.pathname === "/health") {
+    if (req.method === "GET" && path === "/health") {
       const configured = Boolean(env.GMAIL_USER && env.GMAIL_APP_PASSWORD && env.FEEDBACK_TO);
       return sendJson(res, 200, { ok: true, configured });
     }
 
-    if (
-      req.method !== "POST" ||
-      (url.pathname !== "/api/feedback" && url.pathname !== "/feedback")
-    ) {
+    if (req.method !== "POST" || (path !== "/api/feedback" && path !== "/feedback")) {
       return sendJson(res, 404, { ok: false, error: "Not found." });
     }
 
@@ -372,17 +369,6 @@ export function createFeedbackServer({
       !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
     ) {
       return sendJson(res, 403, { ok: false, error: "Origin not allowed." });
-    }
-
-    const ip = getClientIp(req);
-    const rate = limiter.check(ip);
-    if (!rate.allowed) {
-      return sendJson(
-        res,
-        429,
-        { ok: false, error: "Too many submissions from your connection. Please try again later." },
-        { "Retry-After": String(rate.retryAfterSec) },
-      );
     }
 
     let raw;
@@ -408,8 +394,22 @@ export function createFeedbackServer({
       });
     }
 
+    // Counted last, so typos and bot traffic never use up a visitor's or the day's allowance.
+    const rate = limiter.check(getClientIp(req));
+    if (!rate.allowed) {
+      return sendJson(
+        res,
+        429,
+        {
+          ok: false,
+          error: "Too many submissions right now. Please try again later or use GitHub.",
+        },
+        { "Retry-After": String(rate.retryAfterSec) },
+      );
+    }
+
     try {
-      const metaFooter = `\n\n---\nSource: hayzen.ca\nTime (UTC): ${new Date().toISOString()}\nIP: ${ip}`;
+      const metaFooter = `\n\n---\nSource: hayzen.ca\nTime (UTC): ${new Date().toISOString()}`;
       await sendMail({
         user: env.GMAIL_USER,
         password: env.GMAIL_APP_PASSWORD,
