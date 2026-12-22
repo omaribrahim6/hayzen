@@ -306,6 +306,9 @@ describe("current-term course selection", () => {
     ];
 
     const registered = extractRegisteredCourseCodes({ meetings, exams, now: DEC_5_2026 });
+    expect([
+      ...extractRegisteredCourseCodes({ meetings, exams, now: new Date("2027-01-01T17:00Z") }),
+    ]).toEqual([]);
     expect([...registered].sort()).toEqual(["CS201", "MATH210"]);
 
     const enrollments: EnrollmentCandidate[] = [
@@ -461,5 +464,52 @@ describe("current-term course selection", () => {
     expect(groups).toHaveLength(1);
     expect(groups[0]!.primary.orgId).toBe("9002");
     expect(groups[0]!.companions.map((c) => c.orgId)).toEqual(["9001"]);
+  });
+});
+
+describe("term ownership across New Year", () => {
+  const fall = makeEnrollment({ orgId: "1", semesterId: "f" });
+  const winter = makeEnrollment({
+    orgId: "2",
+    code: "CS 201",
+    term: "Winter 2027",
+    semesterId: "w",
+  });
+  const annual = makeEnrollment({ orgId: "3", code: "CS 301", term: "2026-2027", semesterId: "a" });
+  for (const day of [
+    "2026-12-15",
+    "2026-12-22",
+    "2026-12-31",
+    "2027-01-01",
+    "2027-01-05",
+    "2027-01-19",
+  ]) {
+    it(day, () => {
+      const now = new Date(day + "T17:00:00Z");
+      const owner = day.startsWith("2026") ? fall : winter;
+      for (const semesters of [
+        [],
+        [
+          { orgId: "f", name: fall.term },
+          { orgId: "w", name: winter.term },
+        ],
+      ]) {
+        for (const registeredCourseCodes of [[], [fall.code], [winter.code]]) {
+          for (const shell of [fall, { ...fall, endDate: "2026-12-31" }]) {
+            const selected = selectCurrentTermCourses([shell, winter, annual], {
+              now,
+              semesters,
+              registeredCourseCodes,
+            });
+            expect(selected.map((c) => c.orgId).sort()).toEqual([owner.orgId, "3"]);
+          }
+        }
+      }
+    });
+  }
+  it("uses buffered winter when no fall offering exists", () => {
+    expect(selectCurrentTermCourses([winter], { now: new Date("2026-12-31T17:00Z") })).toEqual([
+      winter,
+    ]);
   });
 });
