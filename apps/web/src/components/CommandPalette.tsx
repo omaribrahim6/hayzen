@@ -93,7 +93,8 @@ export function CommandPalette({
     setConnectOpen,
     setAddDialog,
   } = useUi();
-  const { semester, threads, pinThread, syncAll, mode, updateSettings, settings } = useHayzen();
+  const { semester, threads, pinThread, syncAll, syncing, mode, updateSettings, settings } =
+    useHayzen();
   const { toggleSideView, openFlashcardsTab } = useStudy();
   const now = useNow();
   const navigate = useNavigate();
@@ -168,7 +169,7 @@ export function CommandPalette({
             },
           ]
         : []),
-      ...(mode === "live" && anyConnected
+      ...(mode === "live" && anyConnected && !syncing
         ? [
             {
               id: "sync",
@@ -433,6 +434,7 @@ export function CommandPalette({
     setAddDialog,
     setPaletteOpen,
     syncAll,
+    syncing,
     toggleSidebar,
     toggleSideView,
     openFlashcardsTab,

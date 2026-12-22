@@ -1234,7 +1234,7 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
     }
   }, [transport]);
 
-  const syncAll = useCallback(async (): Promise<SyncSummary> => {
+  const runSync = useCallback(async (): Promise<SyncSummary> => {
     setSyncing(true);
     setSyncProgress(null);
     setSyncLog([]);
@@ -1285,6 +1285,15 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
       void refresh();
     }
   }, [transport, refresh, runSyncOnce, settings?.universityId]);
+
+  const syncInFlight = useRef<Promise<SyncSummary> | null>(null);
+  const syncAll = useCallback(
+    () =>
+      (syncInFlight.current ??= runSync().finally(() => {
+        syncInFlight.current = null;
+      })),
+    [runSync],
+  );
 
   const signInAndSync = useCallback(
     async (universityId?: UniversityId): Promise<SyncSummary | null> => {
