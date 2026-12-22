@@ -234,8 +234,7 @@ const config = {
     category: "public.app-category.education",
     hardenedRuntime: true,
     extendInfo: {
-      NSMicrophoneUsageDescription:
-        "Hayzen uses your microphone when you start lecture recording or dictation.",
+      NSMicrophoneUsageDescription: "Hayzen uses your microphone when you start lecture recording.",
     },
     ...(macSigned ? { notarize: canNotarize } : { identity: null }),
   },

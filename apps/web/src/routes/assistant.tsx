@@ -75,6 +75,7 @@ import {
 import { ScrollToEndButton, useTimelineFollow } from "~/components/chat/TimelineFollow";
 import { ChangeCard } from "~/components/ChangeCard";
 import { ProviderLogo } from "~/components/ProviderLogo";
+import { isElectron } from "~/env";
 import { cx, formatDay } from "~/lib/format";
 import { recordAnswer } from "~/lib/starPrompt";
 import { upcomingExams } from "~/lib/schedule";
@@ -1347,18 +1348,20 @@ export default function AssistantPage() {
                         state={providerState}
                         disabled={running || providerState.offline}
                       />
-                      <DictateButton
-                        disabled={running || providerReady === false || providerState.offline}
-                        disabledReason={
-                          providerReady === false ? "Choose an AI provider first" : undefined
-                        }
-                        onTranscript={(spoken) => {
-                          setDraft((prev) =>
-                            prev.trim() ? `${prev.trimEnd()} ${spoken}` : spoken,
-                          );
-                          inputRef.current?.focus();
-                        }}
-                      />
+                      {!isElectron && (
+                        <DictateButton
+                          disabled={running || providerReady === false || providerState.offline}
+                          disabledReason={
+                            providerReady === false ? "Choose an AI provider first" : undefined
+                          }
+                          onTranscript={(spoken) => {
+                            setDraft((prev) =>
+                              prev.trim() ? `${prev.trimEnd()} ${spoken}` : spoken,
+                            );
+                            inputRef.current?.focus();
+                          }}
+                        />
+                      )}
                       {running ? (
                         <StopButton onStop={stop} stopping={turn?.stopping ?? false} />
                       ) : (
