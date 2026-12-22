@@ -1,4 +1,5 @@
-import type { ChatContextItem, ChatMessage, ThreadId } from "@hayzen/contracts";
+import type { ChatContextItem, ChatEvent, ChatMessage, ThreadId } from "@hayzen/contracts";
+import { HayzenRpcError } from "@hayzen/contracts/protocol";
 import { ArrowUp, Loader2, Sparkles, Square, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ChatMarkdown, type ChatMarkdownRenderers } from "~/components/chat/ChatMarkdown";
@@ -16,6 +17,20 @@ interface Turn {
   working: string | null;
   error: string | null;
   done: boolean;
+}
+
+const CHAT_GONE = "This chat is no longer available. Ask again to start a new one.";
+const isGone = (code: string) => code === "Unauthorized" || code === "NotFound";
+
+/** The chat to continue next. One the desktop deleted, or forgot in a restart, can't be continued. */
+export function nextThread(
+  current: ThreadId | null,
+  outcome: ChatEvent | HayzenRpcError,
+): ThreadId | null {
+  if ("code" in outcome && isGone(outcome.code)) return null;
+  if (outcome instanceof HayzenRpcError || outcome.threadId.startsWith("thr_unsaved_"))
+    return current;
+  return outcome.threadId;
 }
 
 const QUICK = ["Explain this", "Summarize this", "Quiz me on this"] as const;
@@ -80,7 +95,7 @@ export function AskPanel({
       { prompt, ...(threadId ? { threadId } : {}), ...(item ? { contextItems: [item] } : {}) },
       {
         onEvent: (e) => {
-          if (!e.threadId.startsWith("thr_unsaved_")) setThreadId(e.threadId);
+          setThreadId((current) => nextThread(current, e));
           if (e.type === "text-delta")
             update(id, (t) => ({ answer: t.answer + e.delta, working: null }));
           else if (e.type === "tool-call")
@@ -94,10 +109,20 @@ export function AskPanel({
               done: true,
             }));
           } else if (e.type === "error")
-            update(id, () => ({ error: e.message, working: null, done: true }));
+            update(id, () => ({
+              error: threadId && isGone(e.code) ? CHAT_GONE : e.message,
+              working: null,
+              done: true,
+            }));
         },
-        onError: (err) =>
-          update(id, () => ({ error: errorMessage(err), working: null, done: true })),
+        onError: (err) => {
+          setThreadId((current) => nextThread(current, err));
+          update(id, () => ({
+            error: threadId && isGone(err.code) ? CHAT_GONE : errorMessage(err),
+            working: null,
+            done: true,
+          }));
+        },
         onEnd: () =>
           update(id, (t) => ({
             done: true,
