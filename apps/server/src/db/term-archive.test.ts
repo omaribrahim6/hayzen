@@ -306,3 +306,47 @@ it.each(["incomplete", "filtered", "dropped"] as const)(
     }
   },
 );
+
+it.each([false, true])("retains manual due and live category on resync (retired %s)", (retired) => {
+  const engine = new SqliteEngine(makeTempDir());
+  try {
+    const input = feed("Fall 2026");
+    const categoryId = "cat_manual" as import("@hayzen/contracts").CategoryId;
+    const category = {
+      id: categoryId,
+      name: "Work",
+      weight: 25,
+      dropLowest: 0,
+      itemWeighting: "weighted" as const,
+    };
+    const courses = [{ ...input.courses[0]!, grading: { categories: [category] } }];
+    const original = input.assessments[0]!;
+    const { due, ...undated } = original;
+    const fresh = { ...undated, id: retired ? ("asmt_bs_survivor" as AssessmentId) : assessmentId };
+    engine.applyBrightspaceSync({
+      ...input,
+      courses,
+      assessments: [{ ...original, categoryId, categoryWeight: 20 }, ...(retired ? [fresh] : [])],
+    });
+    const next = {
+      ...input,
+      courses,
+      assessments: [fresh],
+      retiredAssessments: retired ? [{ id: assessmentId, into: fresh.id }] : [],
+    };
+    engine.applyBrightspaceSync(next);
+    expect(engine.getSemester().assessments[0]).toMatchObject({
+      due,
+      categoryId,
+      categoryWeight: 20,
+    });
+    engine.applyBrightspaceSync({
+      ...next,
+      courses: [{ ...courses[0]!, grading: { categories: [] } }],
+    });
+    expect(engine.getSemester().assessments[0]?.categoryId).toBeUndefined();
+    expect(engine.getSemester().assessments[0]?.categoryWeight).toBeUndefined();
+  } finally {
+    engine.close();
+  }
+});

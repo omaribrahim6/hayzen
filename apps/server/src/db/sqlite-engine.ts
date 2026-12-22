@@ -1331,6 +1331,7 @@ export class SqliteEngine {
           ...(prev?.instructor ? { instructor: prev.instructor } : {}),
           ...(prev?.email ? { email: prev.email } : {}),
         };
+        existingCourses.set(merged.id, merged);
         insCourse.run(merged.id, JSON.stringify(merged));
       }
 
@@ -1379,8 +1380,13 @@ export class SqliteEngine {
         ]
           .join("\n\n")
           .slice(0, 4000);
+        const categories = existingCourses.get(fresh.courseId)?.grading?.categories;
+        const categorized = earlier.find((a) => categories?.some((c) => c.id === a.categoryId));
         const prev: Assessment | undefined = base && {
           ...base,
+          due: earlier.find((a) => a.due)?.due,
+          categoryId: categorized?.categoryId,
+          categoryWeight: categorized?.categoryWeight,
           score: earlier.find((x) => x.score !== null)?.score ?? null,
           weight: earlier.find((x) => x.weight !== null)?.weight ?? null,
           ...(earlier.some((x) => x.state === "excused") ? { state: "excused" as const } : {}),

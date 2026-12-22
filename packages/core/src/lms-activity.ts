@@ -489,6 +489,10 @@ export function mergeSyncedAssessment(prev: Assessment | undefined, fresh: Asses
     score,
     state,
     weight: fresh.weight ?? prev.weight,
+    ...(!fresh.due && prev.due ? { due: prev.due } : {}),
+    ...(!fresh.categoryId && prev.categoryId
+      ? { categoryId: prev.categoryId, categoryWeight: prev.categoryWeight }
+      : {}),
     ...(prev.notes !== undefined ? { notes: prev.notes } : {}),
   };
 }
