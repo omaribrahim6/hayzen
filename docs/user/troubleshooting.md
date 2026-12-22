@@ -22,7 +22,7 @@ See [Install & Update](./README.md#install--update) in the user guide.
 
 ## Where is my data?
 
-Everything stays on your computer, in:
+Your academic data stays on your computer, in:
 
 - **Windows:** `%APPDATA%\@hayzen\desktop\hayzen-data\`
 - **macOS:** `~/Library/Application Support/@hayzen/desktop/hayzen-data/`

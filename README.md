@@ -20,7 +20,7 @@
   <img src="./.github/readme/hero.png" width="100%" alt="Hayzen on desktop answering whether you're on track for an A- in a course, with the folder mascot thinking about a follow-up" />
 </p>
 
-Hayzen brings your courses, grades, timetable, exams, course files and degree audit onto your own laptop, then lets any AI model you already use answer questions about them. Sign in once through your university's own login. Nothing leaves your computer unless you send it to a model.
+Hayzen brings your courses, grades, timetable, exams, course files and degree audit onto your own laptop, then lets any AI model you already use answer questions about them. Sign in once through your university's own login. Your academic data stays on your computer unless you send it to a model. Installed builds ask once whether to share usage statistics; you can change that in **Settings → Privacy** ([privacy policy](https://analytics.hayzen.ca/privacy)).
 
 On an iPad it becomes a notebook: the class you're in opens its lecture beside today's notes, and you write on both with Apple Pencil.
 
@@ -46,7 +46,7 @@ Then:
 
 1. **Connect your university.** Open **Settings → University**, pick your school and click **Sign in & sync**.
 2. **Ask something.** Connect an AI provider in **Settings → AI providers**, then try "What's due this week?"
-3. **Pair an iPad (optional).** Open **Settings → iPad & Tablets**, click **Show QR code**, scan it with the iPad's Camera, and tap **Share → Add to Home Screen** in Safari. The default link isn't encrypted, so pair on a network you trust. Advanced setups can [configure verified HTTPS](docs/operations/02_companion-tls.md).
+3. **Pair an iPad (optional).** Open **Settings → iPad & Mobile**, click **Show QR code**, scan it with the iPad's Camera, and tap **Share → Add to Home Screen** in Safari. The default link isn't encrypted, so pair on a network you trust. Advanced setups can [configure verified HTTPS](docs/operations/02_companion-tls.md).
 
 The [User guide](./docs/user/README.md) walks through each step.
 

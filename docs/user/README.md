@@ -131,7 +131,8 @@ Every grade and CGPA number is calculated deterministically by code, every citat
 
 ## 7. Privacy, Export & Wipe
 
-- Everything is stored locally on your computer (`hayzen-data/`).
+- Your academic data is stored locally on your computer (`hayzen-data/`).
+- **Usage statistics are your choice.** Installed builds show a notice with sharing switched on, and send nothing until you click **Continue**. It covers your synced university, app version, OS family, AI provider and model, token counts, timings and errors, never messages, files or grades. Turn it off in the notice or in **Settings → Privacy** ([privacy policy](https://analytics.hayzen.ca/privacy)).
 - Demo mode runs in a separate `demo.db` file and never touches your real semester.
 - Open **Settings → Your data** at any time to **Export JSON** or **Wipe all data**.
 
