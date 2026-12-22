@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type {
   ArchivedTerm,
   CourseMaterial,
+  Course,
   Flashcard,
   MaterialAnnotation,
   MaterialId,
@@ -132,6 +133,74 @@ function archiveBeforeSync(
   for (const table of [...CLEARED_ACADEMIC, "receipts"]) db.exec(`DELETE FROM ${table}`);
   db.exec(`DELETE FROM tasks WHERE ${TERM_TASKS_WHERE}`);
   db.exec(`DELETE FROM sources WHERE ${LIVE_SOURCES_DELETE_WHERE}`);
+}
+
+export function pruneDroppedCourse(
+  db: DatabaseSync,
+  course: Course,
+  syncedAt: string,
+  revision: number,
+) {
+  const owned = "course_id = $course";
+  const materials = "SELECT id FROM materials WHERE " + owned;
+  const assessments = "SELECT id FROM assessments WHERE " + owned;
+  const tasks = `json_extract(json,'$.courseId') = $course OR json_extract(json,'$.assessmentId') IN (${assessments})`;
+  const study = `material_id IN (${materials}) OR (material_id IS NULL AND ${owned})`;
+  const rows: Array<[string, string]> = [
+    [
+      "changes",
+      `status = 'pending' AND (json_extract(json,'$.courseId') = $course OR json_extract(json,'$.entityId') = $course OR json_extract(json,'$.entityId') IN (${assessments}) OR json_extract(json,'$.entityId') IN (SELECT id FROM tasks WHERE ${tasks}))`,
+    ],
+    ["tasks", tasks],
+    ["annotations", study],
+    ["flashcards", study],
+    ["note_folders", owned],
+    ["materials", owned],
+    ["announcements", owned],
+    ["sources", owned],
+    ["assessments", owned],
+    ["courses", "id = $course"],
+  ];
+  const work = [
+    ["annotations", study],
+    ["flashcards", study],
+    ["note_folders", owned],
+    ["tasks", tasks],
+    [
+      "materials",
+      `${owned} AND (json_extract(json,'$.sourceKind') <> 'brightspace_content' OR sha256 IS NOT NULL OR json_extract(json,'$.downloadState') IN ('cached','indexed'))`,
+    ],
+    [
+      "assessments",
+      `${owned} AND (json_extract(json,'$.score') IS NOT NULL OR length(json_extract(json,'$.notes')) > 0)`,
+    ],
+  ];
+  const params = { course: course.id };
+  if (
+    work.some(([table, where]) =>
+      db.prepare(`SELECT 1 FROM ${table} WHERE ${where} LIMIT 1`).get(params),
+    )
+  ) {
+    const id = randomUUID();
+    db.prepare("INSERT INTO archived_terms VALUES (?,?,?,?,?)").run(
+      id,
+      course.term + " (dropped)",
+      course.universityId,
+      syncedAt,
+      revision,
+    );
+    for (const [table, where] of rows) {
+      db.prepare(
+        `INSERT INTO term_archive_rows SELECT $id,$table,id,json FROM ${table} WHERE ${where}`,
+      ).run({ ...params, id, table });
+    }
+    db.prepare(
+      `INSERT INTO term_archive_pages SELECT $id,material_id,page_number,heading,text_content FROM material_pages WHERE material_id IN (${materials})`,
+    ).run({ ...params, id });
+  }
+  db.prepare(`DELETE FROM material_chunks_fts WHERE material_id IN (${materials})`).run(params);
+  db.prepare(`DELETE FROM annotation_ops WHERE material_id IN (${materials})`).run(params);
+  for (const [table, where] of rows) db.prepare(`DELETE FROM ${table} WHERE ${where}`).run(params);
 }
 
 export function archiveBeforeBrightspaceSync(

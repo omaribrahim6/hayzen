@@ -267,3 +267,42 @@ describe("term archive", () => {
     }
   });
 });
+
+it.each(["incomplete", "filtered", "dropped"] as const)(
+  "preserves work for a %s enrollment",
+  (mode) => {
+    const engine = new SqliteEngine(makeTempDir());
+    try {
+      const old = feed("Fall 2026");
+      engine.applyBrightspaceSync(old);
+      engine.upsertMaterial(notebook, [{ pageNumber: 1, textContent: "Saved worksheet" }]);
+      engine.upsertAnnotation({ materialId, pageNumber: 1, kind: "highlight", quote: "Saved" });
+      engine.createFlashcards([{ materialId, front: "Question", back: "Answer" }]);
+      engine.createTask({ title: "Read", assessmentId });
+      const other = feed("Fall 2026", "Other", "course_bs_other" as CourseId);
+      engine.applyBrightspaceSync({
+        ...other,
+        assessments: [],
+        ...(mode === "incomplete"
+          ? {}
+          : { completeEnrollmentOrgIds: mode === "filtered" ? ["other", "reused"] : ["other"] }),
+      });
+      if (mode === "dropped") {
+        const archive = engine.listArchivedTerms()[0];
+        expect(archive?.label).toBe("Fall 2026 (dropped)");
+        expect(
+          engine.getArchivedPage({ termId: archive!.id, materialId, pageNumber: 1 }),
+        ).toMatchObject({ text: "Saved worksheet", annotations: [{ quote: "Saved" }] });
+        expect(engine.getArchivedStudy(archive!.id).flashcards).toHaveLength(1);
+        expect(engine.listMaterials()).toEqual([]);
+        expect(engine.listFlashcards()).toEqual([]);
+        expect(engine.getSemester().tasks).toEqual([]);
+      } else {
+        expect(engine.getSemester().courses.map((c) => c.id)).toContain(id);
+        expect(engine.listArchivedTerms()).toEqual([]);
+      }
+    } finally {
+      engine.close();
+    }
+  },
+);

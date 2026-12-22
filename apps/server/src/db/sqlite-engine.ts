@@ -69,6 +69,7 @@ import { configureSqliteDatabase, migrateSqliteDatabase } from "./schema.js";
 import {
   archiveBeforeBrightspaceSync,
   archiveBeforeSisSync,
+  pruneDroppedCourse,
   archiveList,
   archivedMaterialByHash,
   incomingCourseTerm,
@@ -1282,6 +1283,7 @@ export class SqliteEngine {
   applyBrightspaceSync(payload: {
     universityId: UniversityId;
     lmsDriver?: "canvas_lms" | "moodle_lms";
+    completeEnrollmentOrgIds?: readonly string[];
     courses: ReadonlyArray<Course>;
     assessments: ReadonlyArray<Assessment>;
     announcements?: ReadonlyArray<Announcement> | undefined;
@@ -1306,35 +1308,11 @@ export class SqliteEngine {
         : incomingCourseTerm(payload.courses);
       const existingCourses = new Map(this.readAllJson<Course>("courses").map((c) => [c.id, c]));
 
-      // Prune stale Brightspace-synced courses (old terms, clubs, previous retake attempts)
-      // when a non-empty current-term course set arrives from Brightspace.
-      if (shouldPruneBrightspace && payload.courses.length > 0 && detectedTerm) {
-        const keepIds = new Set<string>(payload.courses.map((c) => c.id));
-        const delCourse = this.activeDb.prepare("DELETE FROM courses WHERE id = ?");
-        const delCourseAsmts = this.activeDb.prepare(
-          "DELETE FROM assessments WHERE course_id = ? AND id LIKE 'asmt_bs_%'",
-        );
-        const delCourseMatsFts = this.stmt(
-          this.activeDb,
-          "DELETE FROM material_chunks_fts WHERE rowid IN (SELECT mp.rowid FROM material_pages mp JOIN materials m ON m.id = mp.material_id WHERE m.course_id = ? AND m.id LIKE 'mat_bs_%')",
-        );
-        const delCourseMats = this.activeDb.prepare(
-          "DELETE FROM materials WHERE course_id = ? AND id LIKE 'mat_bs_%'",
-        );
-        const delCourseSources = this.activeDb.prepare(
-          "DELETE FROM sources WHERE course_id = ? AND id LIKE 'src_bs_%'",
-        );
-        const delCourseAnnouncements = this.activeDb.prepare(
-          "DELETE FROM announcements WHERE course_id = ? AND id LIKE 'ann_bs_%'",
-        );
-        for (const [id] of existingCourses) {
-          if (id.startsWith("course_bs_") && !keepIds.has(id)) {
-            delCourseAsmts.run(id);
-            delCourseMatsFts.run(id);
-            delCourseMats.run(id);
-            delCourseSources.run(id);
-            delCourseAnnouncements.run(id);
-            delCourse.run(id);
+      if (shouldPruneBrightspace && payload.completeEnrollmentOrgIds) {
+        const enrolled = new Set(payload.completeEnrollmentOrgIds.map((id) => "course_bs_" + id));
+        for (const course of existingCourses.values()) {
+          if (course.id.startsWith("course_bs_") && !enrolled.has(course.id)) {
+            pruneDroppedCourse(this.activeDb, course, payload.syncedAt, this.getRevision());
           }
         }
       }

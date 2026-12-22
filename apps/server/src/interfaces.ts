@@ -240,6 +240,7 @@ export interface SemesterStore {
   readonly applyBrightspaceSync: (payload: {
     universityId: UniversityId;
     lmsDriver?: "canvas_lms" | "moodle_lms";
+    completeEnrollmentOrgIds?: readonly string[];
     courses: ReadonlyArray<Course>;
     assessments: ReadonlyArray<Assessment>;
     announcements?: ReadonlyArray<Announcement> | undefined;

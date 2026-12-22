@@ -516,6 +516,7 @@ export function createBrightspaceService(deps: {
             total: 1,
           });
           const allEnrollments = [];
+          let complete = false;
           let bookmark = "";
           const seenBookmarks = new Set<string>();
           for (let page = 0; page < 8; page++) {
@@ -526,7 +527,8 @@ export function createBrightspaceService(deps: {
             );
             const parsed = parseBrightspaceEnrollments(raw);
             allEnrollments.push(...parsed.enrollments);
-            if (!parsed.hasMore || !parsed.bookmark || seenBookmarks.has(parsed.bookmark)) break;
+            complete = !parsed.hasMore;
+            if (complete || !parsed.bookmark || seenBookmarks.has(parsed.bookmark)) break;
             seenBookmarks.add(parsed.bookmark);
             bookmark = parsed.bookmark;
           }
@@ -837,6 +839,13 @@ export function createBrightspaceService(deps: {
             materials: allMaterials,
             proposedChanges,
             retiredAssessments,
+            ...(complete
+              ? {
+                  completeEnrollmentOrgIds: allEnrollments
+                    .filter((e) => e.isActive !== false)
+                    .map((e) => e.orgId),
+                }
+              : {}),
             syncedAt: observedAt,
           });
 
