@@ -521,3 +521,35 @@ it("removes French summer tags from course and activity titles", () => {
   expect(cleanCourseTitle("BIO 1130 Biologie cellulaire (Été 2026)")).toBe("Biologie cellulaire");
   expect(tidyTitle("Devoir 1 Été 2026")).toBe("Devoir 1");
 });
+
+it("uses the buffered offering even when the empty in-session parent semester is listed", () => {
+  const winter = makeEnrollment({
+    orgId: "2",
+    code: "CS 201",
+    term: "Winter 2027",
+    semesterId: "w",
+  });
+  expect(
+    selectCurrentTermCourses([winter], {
+      now: new Date("2026-12-31T17:00Z"),
+      semesters: [
+        { orgId: "f", name: "Fall 2026" },
+        { orgId: "w", name: "Winter 2027" },
+      ],
+      registeredCourseCodes: [winter.code],
+    }),
+  ).toEqual([winter]);
+});
+
+it("does not attach an ended Fall companion to a Winter retake", () => {
+  const winter = makeEnrollment({ orgId: "2", code: "CS 201", term: "Winter 2027" });
+  const fallLab = makeEnrollment({
+    orgId: "3",
+    code: "CS 201",
+    rawName: "CS201L4E Fall 2026",
+    term: "Fall 2026",
+  });
+  expect(
+    selectCurrentTermCourseGroups([winter, fallLab], { now: new Date("2027-01-05T17:00Z") }),
+  ).toEqual([{ primary: winter, companions: [] }]);
+});

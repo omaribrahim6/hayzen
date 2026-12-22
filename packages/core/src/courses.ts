@@ -847,6 +847,15 @@ export function selectCurrentTermCourseGroups<T extends EnrollmentCandidate>(
 
     const code = getEnrollmentNormalizedCode(e);
     const parent = code ? primaryByCode.get(code) : undefined;
+    const parentTerm = parent && getEnrollmentTerm(parent.primary);
+    if (
+      term &&
+      parentTerm &&
+      term.season !== "full_year" &&
+      parentTerm.season !== "full_year" &&
+      term.label !== parentTerm.label
+    )
+      continue;
     if (parent && !parent.companions.some((c) => c.orgId === e.orgId)) {
       parent.companions.push(e);
     }

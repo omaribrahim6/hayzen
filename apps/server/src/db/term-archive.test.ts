@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { selectToday } from "@hayzen/core";
+import { selectToday, selectCurrentTermCourses } from "@hayzen/core";
 import { createDemoSemester } from "@hayzen/core/demo";
 import type { AssessmentId, CourseId, CourseMaterial, MaterialId } from "@hayzen/contracts";
 import { cleanupTempDirs, makeTempDir } from "../test-support.js";
@@ -438,3 +438,51 @@ it.each([true, false])(
     }
   },
 );
+
+it("commits only the owning season and archives Fall on January 1", () => {
+  const engine = new SqliteEngine(makeTempDir());
+  try {
+    const shells = ["Fall 2026", "Winter 2027", "2026-2027"].map((term, i) => ({
+      orgId: String(i),
+      term,
+      name: term,
+      code: "BIO " + (1000 + i),
+      canAccess: true,
+    }));
+    for (const day of [
+      "2026-12-15",
+      "2026-12-22",
+      "2026-12-31",
+      "2027-01-01",
+      "2027-01-05",
+      "2027-01-19",
+    ]) {
+      const now = new Date(day + "T12:00Z");
+      const selected = selectCurrentTermCourses(shells, { now });
+      const input = feed(selected[0]!.term);
+      const courses = selected.map((s) => ({
+        ...input.courses[0]!,
+        id: ("course_bs_" + s.orgId) as CourseId,
+        code: s.code,
+        term: s.term,
+      }));
+      engine.applyBrightspaceSync({
+        ...input,
+        courses,
+        assessments: [],
+        syncedAt: now.toISOString(),
+      });
+      expect(engine.listArchivedTerms().map((t) => t.label)).toEqual(
+        day.startsWith("2027") ? ["Fall 2026"] : [],
+      );
+      expect(
+        engine
+          .getSemester()
+          .courses.map((c) => c.term)
+          .sort(),
+      ).toEqual(["2026-2027", day.startsWith("2027") ? "Winter 2027" : "Fall 2026"]);
+    }
+  } finally {
+    engine.close();
+  }
+});
