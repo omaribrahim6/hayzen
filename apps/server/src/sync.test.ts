@@ -1537,6 +1537,18 @@ it.each([true, false])(
                 OrgUnit: { Id: 1234, Name: "Student orientation", Code: "ORIENT" },
                 Access: { CanAccess: true, IsActive: true },
               },
+              {
+                OrgUnit: { Id: 1235, Name: "SYSC2310A Digital Systems (LEC)", Code: "1235" },
+                Access: { CanAccess: true, IsActive: true },
+              },
+              {
+                OrgUnit: { Id: 1236, Name: "SYSC2310L4E Digital Systems (LAB)", Code: "1236" },
+                Access: { CanAccess: true, IsActive: true },
+              },
+              {
+                OrgUnit: { Id: 1237, Name: "MATH1004B Calculus (LEC)", Code: "1237" },
+                Access: { CanAccess: false, IsActive: false },
+              },
             ],
           },
         };
@@ -1544,9 +1556,10 @@ it.each([true, false])(
     };
     try {
       await createBrightspaceService({ store, bridge }).syncNow("carleton");
-      expect(apply.mock.calls[0]?.[0].courses).toEqual([]);
+      expect(apply.mock.calls[0]?.[0].courses.map((c) => c.id)).toEqual(["course_bs_1235"]);
+      // A closed course is still an enrollment.
       expect(apply.mock.calls[0]?.[0].completeEnrollmentOrgIds).toEqual(
-        hasMore ? undefined : ["1234"],
+        hasMore ? undefined : ["1234", "1235", "1236", "1237"],
       );
     } finally {
       await store.close();

@@ -113,6 +113,8 @@ const MyEnrollmentsPageSchema = z.object({
 
 export function parseBrightspaceEnrollments(raw: unknown): {
   readonly enrollments: ParsedEnrollment[];
+  /** Every org unit on the page, including closed courses the student is still enrolled in. */
+  readonly orgIds: string[];
   readonly bookmark: string;
   readonly hasMore: boolean;
 } {
@@ -142,6 +144,7 @@ export function parseBrightspaceEnrollments(raw: unknown): {
 
   return {
     enrollments,
+    orgIds: page.Items.map((item) => item.OrgUnit.Id),
     bookmark: page.PagingInfo.Bookmark || "",
     hasMore: page.PagingInfo.HasMoreItems,
   };
