@@ -332,3 +332,37 @@ it("scopes category names and percentages to their drop rule", () => {
   expect(two).toMatchObject([{ dropLowest: 2 }]);
   expect(two[0]?.expectedItems).toBeUndefined();
 });
+
+it("keeps a rule together when commas only separate its count, drop and weight", () => {
+  for (const [line, rule] of [
+    ["Quizzes: 10 quizzes, best 8 count.", { kind: "Quiz", dropLowest: 2, expectedItems: 10 }],
+    ["5 labs, best 4 count.", { kind: "Lab", dropLowest: 1, expectedItems: 5 }],
+    [
+      "Assignments: 6 assignments, lowest 2 dropped, 30%.",
+      { kind: "Assignment", dropLowest: 2, expectedItems: 6, weight: 30 },
+    ],
+    [
+      "There will be 10 quizzes, the lowest 2 will be dropped, worth 10%.",
+      { kind: "Quiz", dropLowest: 2, expectedItems: 10, weight: 10 },
+    ],
+    ["Best 4 of 5 labs, worth 20%.", { kind: "Lab", dropLowest: 1, weight: 20 }],
+    [
+      "5 lab reports (20%); lowest lab report dropped.",
+      { kind: "Lab", dropLowest: 1, expectedItems: 5, weight: 20 },
+    ],
+    ["Labs 20%, best 4 of 5, final exam 40%.", { kind: "Lab", dropLowest: 1, weight: 20 }],
+  ] as const)
+    expect(parseSyllabusDropRules(line), line).toMatchObject([rule]);
+});
+
+it("does not take a weight from a neighbouring component", () => {
+  for (const line of [
+    "Participation 10%, best 4 of 5 labs.",
+    "Labs, participation 10%, best 4 of 5 labs.",
+    "Midterm 20%, final exam 40%, lowest midterm dropped.",
+  ]) {
+    const rules = parseSyllabusDropRules(line);
+    expect(rules, line).toHaveLength(1);
+    expect(rules[0]?.weight, line).toBeUndefined();
+  }
+});

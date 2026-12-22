@@ -94,6 +94,19 @@ export function inferCategoryKind(
   return null;
 }
 
+const WEIGHT_ONLY_RE =
+  /^(?:(?:worth|weighted|counts?|for|is|are|at|a|the|total|of|together)\s+)*\d+(?:\.\d+)?\s*%/i;
+
+/** Whether a comma- or semicolon-separated segment still describes the component before it. */
+function continuesComponent(group: string, segment: string): boolean {
+  const kind = uniqueCategory(group)?.kind;
+  if (!kind) return false;
+  if (!inferCategoryKind(segment)) return !segment.includes("%") || WEIGHT_ONLY_RE.test(segment);
+  // A midterm and a final share a kind but are separate components.
+  if (kind === "Exam" || uniqueCategory(segment)?.kind !== kind) return false;
+  return !(group.includes("%") && segment.includes("%"));
+}
+
 function splitCategorySegments(line: string): string[] {
   const result: string[] = [];
   let depth = 0;
@@ -104,8 +117,9 @@ function splitCategorySegments(line: string): string[] {
     if (ch === ")") depth = Math.max(0, depth - 1);
     if (i === line.length || (depth === 0 && (ch === "," || ch === ";"))) {
       const segment = line.slice(start, i).trim();
-      if (result.length && /^\d+(?:\.\d+)?\s*%[.!]?$/.test(segment))
-        result[result.length - 1] += ", " + segment;
+      const group = result.at(-1);
+      if (group !== undefined && continuesComponent(group, segment))
+        result[result.length - 1] = `${group}, ${segment}`;
       else result.push(segment);
       start = i + 1;
     }
