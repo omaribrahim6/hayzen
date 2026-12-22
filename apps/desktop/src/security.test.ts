@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  ensureVisibleBounds,
   isTrustedRendererOrigin,
   parseWindowBounds,
   resolveAppProtocolPath,
@@ -33,6 +34,20 @@ describe("desktop security & bounds helpers", () => {
       maximized: true,
     });
     expect(parseWindowBounds("not-json")).toEqual({ width: 1240, height: 820 });
+  });
+
+  it("drops only the position when the title bar is out of reach", () => {
+    const primary = { x: 0, y: 25, width: 1440, height: 875 };
+    const left = { ...primary, x: -1440 };
+    const size = { width: 1000, height: 700, maximized: true };
+    const saved = { ...size, x: -1300, y: 25 };
+    expect(ensureVisibleBounds(saved, [primary])).toEqual(size);
+    expect(ensureVisibleBounds(saved, [primary, left])).toEqual(saved);
+    expect(ensureVisibleBounds({ ...size, x: 0, y: 24 }, [primary])).toEqual(size);
+    expect(ensureVisibleBounds({ ...size, x: 0, y: 900 }, [primary])).toEqual(size);
+    expect(ensureVisibleBounds({ ...size, x: 1341, y: 25 }, [primary])).toEqual(size);
+    const edge = { ...size, x: 1340, y: 25 };
+    expect(ensureVisibleBounds(edge, [primary])).toEqual(edge);
   });
 
   it("restricts trusted renderer origins to app://hayzen (and exact devUrl in dev)", () => {

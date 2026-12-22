@@ -11,6 +11,7 @@ import {
   net,
   Notification,
   protocol,
+  screen,
   shell,
   type IpcMainInvokeEvent,
 } from "electron";
@@ -32,6 +33,7 @@ import { createElectronBrightspaceBridge } from "./browser-session.js";
 import { createElectronSafeStorage, electronSessionCookieCipher } from "./safe-storage.js";
 import { createSessionCookieVault } from "./session-cookie-vault.js";
 import {
+  ensureVisibleBounds,
   isTrustedRendererOrigin,
   parseWindowBounds,
   resolveAppProtocolPath,
@@ -241,7 +243,10 @@ function registerAppProtocol(): void {
 }
 
 async function createMainWindow(): Promise<BrowserWindow> {
-  const bounds = loadBounds();
+  const bounds = ensureVisibleBounds(
+    loadBounds(),
+    screen.getAllDisplays().map((display) => display.workArea),
+  );
   const icon = resolveIconPath();
 
   const win = new BrowserWindow({

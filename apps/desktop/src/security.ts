@@ -53,6 +53,19 @@ export function parseWindowBounds(raw: string): WindowBounds {
   }
 }
 
+export function ensureVisibleBounds(
+  bounds: WindowBounds,
+  workAreas: readonly Electron.Rectangle[],
+): WindowBounds {
+  const { x, y, ...size } = bounds;
+  if (x === undefined || y === undefined) return size;
+  const reachable = workAreas.some((area) => {
+    const overlap = Math.min(x + bounds.width, area.x + area.width) - Math.max(x, area.x);
+    return y >= area.y && y < area.y + area.height && overlap >= 100;
+  });
+  return reachable ? bounds : size;
+}
+
 export function isTrustedRendererOrigin(candidate: string | undefined, devUrl?: string): boolean {
   if (!candidate) return false;
   try {
