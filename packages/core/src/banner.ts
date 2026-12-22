@@ -1004,8 +1004,8 @@ export function parseUAchieveAuditHtml(html: string, sourceId?: SourceId): Degre
   const overallGpaMatch =
     text.match(/Overall\s+CGPA[:\s]+(\d+\.\d{1,3})/i) ?? text.match(/GPA[:\s]+(\d+\.\d{1,3})/i);
   const majorGpaMatch = text.match(/Major\s+CGPA[:\s]+(\d+\.\d{1,3})/i);
-  const earnedMatch = text.match(/(\d+(?:\.\d+)?)\s*(?:credits?\s+)?earned/i);
-  const reqCreditsMatch = text.match(/(\d+(?:\.\d+)?)\s*credits?\s+required/i);
+  const earnedMatch = text.match(/(?<!\d)(\d+(?:\.\d+)?)\s*(?:credits?\s+)?earned/i);
+  const reqCreditsMatch = text.match(/(?<!\d)(\d+(?:\.\d+)?)\s*credits?\s+required/i);
   const parseBoundedGpa = (raw: string | undefined): number | undefined => {
     if (!raw) return undefined;
     const n = Number.parseFloat(raw);

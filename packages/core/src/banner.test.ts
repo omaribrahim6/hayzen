@@ -22,6 +22,14 @@ describe("Banner SSB & Carleton parsers", () => {
     expect(inspectBannerPageStructure("<table>".repeat(50000)).tableCount).toBe(0);
   });
 
+  it("reads audit credits in linear time past a huge digit run", { timeout: 2000 }, () => {
+    const audit = parseUAchieveAuditHtml(
+      `<p>${"9".repeat(200000)}</p><p>12.5 credits earned 20.0 credits required</p>`,
+    );
+    expect(audit.earnedCredits).toBe(12.5);
+    expect(audit.requiredCredits).toBe(20);
+  });
+
   it("parses term selector options", () => {
     const html = `<select name="term_in"><option value="202710">Winter 2027</option><option value="202630">Fall 2026</option></select>`;
     expect(parseBannerTermOptions(html)).toEqual([
