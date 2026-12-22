@@ -120,6 +120,7 @@ const devUrl = process.env.HAYZEN_DEV_URL;
 
 let mainWindow: BrowserWindow | null = null;
 let serverInstance: HayzenServerInstance | null = null;
+let quitting = false;
 
 // Windows attributes toasts to the AppUserModelId; installers register "ca.hayzen.desktop" (the
 // electron-builder appId) on the Start Menu shortcut. Dev runs use the exe path so toasts still show.
@@ -482,6 +483,10 @@ if (!gotLock) {
     let serverPromise: Promise<HayzenServerInstance> | null = null;
     const launchServer = () => {
       const p = startServer().then((srv) => {
+        if (quitting) {
+          void srv.close();
+          throw new Error("Hayzen is quitting.");
+        }
         serverInstance = srv;
         return srv;
       });
@@ -598,6 +603,7 @@ if (!gotLock) {
   });
 
   app.on("before-quit", () => {
+    quitting = true;
     const srv = serverInstance;
     serverInstance = null;
     if (srv) {

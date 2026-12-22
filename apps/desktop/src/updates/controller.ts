@@ -4,7 +4,8 @@
 // only when the student asks; never offers a downgrade.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { app, BrowserWindow, ipcMain, powerMonitor } from "electron";
+import { setImmediate } from "node:timers/promises";
+import { app, autoUpdater, BrowserWindow, ipcMain, powerMonitor } from "electron";
 import type {
   DesktopUpdateActionResult,
   DesktopUpdateChannel,
@@ -118,6 +119,10 @@ export function startUpdateController(options: UpdateControllerOptions): void {
   let busy: "check" | "download" | "install" | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let quitting = false;
+  let onInstallError: ((err: unknown) => void) | null = null;
+  const markQuitting = () => {
+    quitting = true;
+  };
 
   const broadcast = () => {
     for (const win of BrowserWindow.getAllWindows()) {
@@ -133,6 +138,7 @@ export function startUpdateController(options: UpdateControllerOptions): void {
   const loadEngine = async (): Promise<UpdaterEngine> => {
     if (engine) return engine;
     const { createUpdaterEngine } = await import("./engine.js");
+    autoUpdater.on("before-quit-for-update", markQuitting);
     engine = createUpdaterEngine({
       onAvailable: (v) => setState(onUpdateAvailable(state, v, releaseUrlFor(feed, v), now())),
       onNotAvailable: () => setState(onNoUpdate(state, now())),
@@ -141,8 +147,8 @@ export function startUpdateController(options: UpdateControllerOptions): void {
         setState(onDownloadProgress(state, percent), notify);
       },
       onDownloaded: (v) => setState(onDownloadComplete(state, v || state.availableVersion || "")),
-      // Failures also reject the awaited call; the caller records them with context.
-      onError: () => undefined,
+      // Check and download reject their promises. Install can fail by event alone.
+      onError: (err) => onInstallError?.(err),
     });
     engine.applyChannel(feedChannelOf(state.channel));
     return engine;
@@ -203,19 +209,30 @@ export function startUpdateController(options: UpdateControllerOptions): void {
     if (!state.enabled || quitting || busy !== null || state.status !== "downloaded" || !engine)
       return result(false);
     busy = "install";
-    quitting = true;
+    let recovery: Promise<void> | undefined;
+    const fail = (err: unknown) => {
+      recovery ??= recover(err);
+    };
+    async function recover(err: unknown) {
+      // BaseUpdater queues quit with setImmediate even if NSIS reports a spawn error.
+      await setImmediate();
+      if (quitting) return;
+      await options.afterInstallFailed().catch(() => undefined);
+      if (quitting) return;
+      onInstallError = null;
+      busy = null;
+      setState(onInstallFailure(state, `Couldn't start the installer: ${redactMessage(err)}`));
+    }
     try {
       await options.beforeInstall();
+      if (quitting) return result(false);
+      onInstallError = fail;
       engine.quitAndInstall();
-      return result(true);
     } catch (err) {
-      quitting = false;
-      await options.afterInstallFailed().catch(() => undefined);
-      setState(onInstallFailure(state, `Couldn't start the installer: ${redactMessage(err)}`));
-      return result(true);
-    } finally {
-      busy = null;
+      fail(err);
     }
+    await recovery;
+    return result(true);
   }
 
   async function setChannel(channel: DesktopUpdateChannel): Promise<DesktopUpdateState> {
@@ -249,9 +266,7 @@ export function startUpdateController(options: UpdateControllerOptions): void {
     return setChannel(channel);
   });
 
-  app.on("before-quit", () => {
-    quitting = true;
-  });
+  app.on("before-quit", markQuitting);
 
   if (!state.enabled) return;
 
