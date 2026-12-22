@@ -494,7 +494,7 @@ describe("term ownership across New Year", () => {
           { orgId: "w", name: winter.term },
         ],
       ]) {
-        for (const registeredCourseCodes of [[], [fall.code], [winter.code]]) {
+        for (const registeredCourseCodes of [[], [fall.code], [winter.code], [annual.code]]) {
           for (const shell of [fall, { ...fall, endDate: "2026-12-31" }]) {
             const selected = selectCurrentTermCourses([shell, winter, annual], {
               now,

@@ -738,29 +738,15 @@ export function selectCurrentTermCourses<T extends EnrollmentCandidate>(
       )
     );
   });
-  const candidates = strict.some((e) => termOf(e)?.season !== "full_year")
-    ? academic.filter((e) => !termOf(e) || strict.includes(e))
-    : academic;
-  // 2. If authoritative Banner SIS registered codes exist and match eligible offerings, prefer them
-  let pool: T[];
-  if (registeredSet.size > 0) {
-    const matchedRegistered = candidates.filter(
-      (e) =>
-        registeredSet.has(getEnrollmentNormalizedCode(e)) &&
-        !isExplicitlyPastOrFuture(e) &&
-        isLikelyAcademicCourse(e),
-    );
-    if (matchedRegistered.length > 0) {
-      pool = matchedRegistered;
-    } else {
-      pool = [];
-    }
-  } else {
-    pool = [];
-  }
+  const hasSeason = strict.some((e) => termOf(e)?.season !== "full_year");
+  const inSession = new Set(strict);
+  const candidates = hasSeason ? academic.filter((e) => !termOf(e) || inSession.has(e)) : academic;
+  let pool = candidates.filter(
+    (e) => registeredSet.has(getEnrollmentNormalizedCode(e)) && !isExplicitlyPastOrFuture(e),
+  );
 
-  // 3. Brightspace-only path (or fallback when Banner has no matching active offerings)
-  if (pool.length === 0) {
+  // An annual registration alone cannot identify the incoming season for rollover.
+  if (!pool.length || (hasSeason && pool.every((e) => termOf(e)?.season === "full_year"))) {
     const currentExplicit = candidates.filter((e) => isExplicitlyCurrent(e));
 
     if (currentExplicit.length > 0) {
