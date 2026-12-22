@@ -827,6 +827,7 @@ export function createBrightspaceService(deps: {
             total: courses.length,
           });
 
+          if (signal?.aborted) throw new HayzenRpcError("Unavailable", "Sync cancelled.");
           const saved = await deps.store.applyBrightspaceSync({
             universityId,
             courses,

@@ -918,8 +918,12 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
         const universityId = requested ?? (await store.getSettings()).universityId;
         if (controller.signal.aborted) return;
         if (refresh) {
-          const sync = () => brightspace.syncNow(universityId, controller.signal);
-          await (brightspace.runExclusiveOperation?.(sync) ?? sync());
+          await store.runSync(async (signal) => {
+            const sync = () =>
+              brightspace.syncNow(universityId, AbortSignal.any([signal, controller.signal]));
+            await (brightspace.runExclusiveOperation?.(sync) ?? sync());
+          });
+          if (controller.signal.aborted) return;
         }
         if (dataDir && isBrightspaceLms(getUniversity(universityId))) {
           await prefetchBrightspacePdfs(dataDir, store, bridge, universityId, controller.signal);
@@ -1495,33 +1499,34 @@ async function dispatchUnary(
 
     case "university.list":
       return listUniversitySummaries();
-    case "university.syncAll": {
-      await ctx.cancelPrefetch();
-      const result = await syncUniversityAll({
-        store,
-        bridge,
-        brightspace,
-        universityId: input.universityId as never,
-        onProgress: brightspace.emitProgress,
+    case "university.syncAll":
+    case "brightspace.syncNow":
+    case "brightspace.connect":
+      return store.runSync(async (signal) => {
+        await ctx.cancelPrefetch();
+        if (signal.aborted) throw new HayzenRpcError("Unavailable", "Sync cancelled.");
+        const universityId = input.universityId as UniversityId | undefined;
+        if (method === "brightspace.connect")
+          return brightspace.connect(
+            universityId,
+            input.platform as ConnectionProvider | undefined,
+          );
+        const result =
+          method === "university.syncAll"
+            ? await syncUniversityAll({
+                store,
+                bridge,
+                brightspace,
+                universityId,
+                signal,
+                onProgress: brightspace.emitProgress,
+              })
+            : await brightspace.syncNow(universityId, signal);
+        if (!signal.aborted) ctx.schedulePrefetch(universityId);
+        return result;
       });
-      ctx.schedulePrefetch(input.universityId as UniversityId | undefined);
-      return result;
-    }
-
     case "brightspace.status":
       return brightspace.status();
-    case "brightspace.connect":
-      await ctx.cancelPrefetch();
-      return brightspace.connect(
-        input.universityId as never,
-        input.platform as ConnectionProvider | undefined,
-      );
-    case "brightspace.syncNow": {
-      await ctx.cancelPrefetch();
-      const result = await brightspace.syncNow(input.universityId as never);
-      ctx.schedulePrefetch(input.universityId as UniversityId | undefined);
-      return result;
-    }
     case "brightspace.disconnect":
       await ctx.cancelPrefetch();
       return brightspace.disconnect();
@@ -1594,7 +1599,8 @@ async function dispatchUnary(
         settings: await store.getSettings(),
       };
     case "data.wipeAll": {
-      await ctx.cancelPrefetch();
+      store.abortSyncs();
+      void ctx.cancelPrefetch();
       // Sign out of every connected/configured university too: wiping data must not leave a saved session behind.
       const [{ universityId }, semester] = await Promise.all([
         store.getSettings(),

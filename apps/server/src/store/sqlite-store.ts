@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { Worker } from "node:worker_threads";
 import { HayzenRpcError, type AnnotationOp, type SemesterOrigin } from "@hayzen/contracts";
 import { KeyedLock } from "@hayzen/core";
@@ -34,6 +35,18 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
   const annotationListeners = new Set<(op: AnnotationOp) => void>();
   const lock = new KeyedLock();
 
+  let wipeEpoch = 0;
+  const epoch = new AsyncLocalStorage<number>();
+  const controllers = new Set<AbortController>();
+  const checkEpoch = () => {
+    const captured = epoch.getStore();
+    if (captured !== undefined && captured !== wipeEpoch)
+      throw new HayzenRpcError("Unavailable", "Sync cancelled.");
+  };
+  const abortSyncs = () => {
+    wipeEpoch++;
+    for (const controller of controllers) controller.abort();
+  };
   let worker: Worker | null = null;
   let directEngine: SqliteEngine | null = null;
   let closed = false;
@@ -190,6 +203,20 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
   };
 
   return {
+    abortSyncs,
+    async runSync(fn) {
+      const controller = new AbortController();
+      controllers.add(controller);
+      try {
+        return await epoch.run(wipeEpoch, async () => {
+          const result = await fn(controller.signal);
+          checkEpoch();
+          return result;
+        });
+      } finally {
+        controllers.delete(controller);
+      }
+    },
     async getOrigin() {
       if (cachedOrigin) return cachedOrigin;
       const origin = await call<SemesterOrigin>("getOrigin");
@@ -275,6 +302,7 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
 
     getSource: (id) => call("getSource", id),
     async upsertSources(sources) {
+      checkEpoch();
       const revision = await call<number>("upsertSources", sources);
       void notify(revision);
     },
@@ -311,6 +339,7 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
 
     getConnection: () => call("getConnection"),
     async saveConnection(connection) {
+      checkEpoch();
       const res = await call<{ connection: typeof connection; revision: number }>(
         "saveConnection",
         connection,
@@ -319,6 +348,7 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
       return res.connection;
     },
     async applyBrightspaceSync(payload) {
+      checkEpoch();
       const res = await call<{ coursesSynced: number; changesProposed: number; revision: number }>(
         "applyBrightspaceSync",
         payload,
@@ -327,6 +357,7 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
       return { coursesSynced: res.coursesSynced, changesProposed: res.changesProposed };
     },
     async applySisSync(payload) {
+      checkEpoch();
       const res = await call<{
         meetingsSynced: number;
         examsSynced: number;
@@ -341,6 +372,7 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
       };
     },
     async applyAuditSync(payload) {
+      checkEpoch();
       const res = await call<{ revision: number }>("applyAuditSync", payload);
       void notify(res.revision, "real");
     },
@@ -359,6 +391,7 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
     getSettings: () => call("getSettings"),
     updateSettings: (patch) => call("updateSettings", patch),
     async wipeAll() {
+      abortSyncs();
       await call("wipeAll");
       void notify(1, "real");
     },

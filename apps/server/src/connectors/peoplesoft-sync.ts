@@ -320,6 +320,7 @@ export async function syncPeopleSoftSis(
     const center = await portal(sis.studentCenter);
     const holds = center.status === 200 ? parsePeopleSoftStudentCenterHolds(center.html) : null;
 
+    if (ctx.signal?.aborted) throw new HayzenRpcError("Unavailable", "Sync cancelled.");
     const saved = await store.applySisSync({
       universityId,
       meetings,
@@ -425,6 +426,7 @@ export async function syncPeopleSoftAudit(
         2,
       );
     }
+    if (ctx.signal?.aborted) throw new HayzenRpcError("Unavailable", "Sync cancelled.");
     await store.applyAuditSync({
       universityId,
       degreeAudit: summary,

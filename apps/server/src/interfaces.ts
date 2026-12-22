@@ -161,6 +161,8 @@ export interface ProposeChangeInput {
 }
 
 export interface SemesterStore {
+  runSync<T>(fn: (signal: AbortSignal) => Promise<T>): Promise<T>;
+  abortSyncs(): void;
   readonly getOrigin: () => Promise<SemesterOrigin>;
   readonly getSemester: () => Promise<SemesterView>;
   readonly listArchivedTerms: () => Promise<RpcOutput<"terms.list">>;

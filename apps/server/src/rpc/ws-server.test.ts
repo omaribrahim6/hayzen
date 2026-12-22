@@ -1,3 +1,5 @@
+import { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AnnotationOp, CourseId, CourseMaterial, MaterialId } from "@hayzen/contracts";
 import type { BrightspaceService } from "../brightspace/sync.js";
@@ -504,3 +506,72 @@ it("wipes saved host identity, outstanding grants, install tickets and devices",
     await store.close();
   }
 });
+
+it.each(["brightspace.syncNow", "university.syncAll"])(
+  "invalidates an in-flight %s across wipe",
+  async (method) => {
+    const dir = makeTempDir();
+    const store = createSqliteSemesterStore({ dataDir: dir });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const bridge: BrightspaceBridge = {
+      openSignInWindow: async () => {},
+      checkSession: async () => true,
+      clearSession: async () => {},
+      fetchJson: async (_uni, path) => {
+        if (path.includes("versions"))
+          return {
+            status: 200,
+            isJson: true,
+            redirectedToSso: false,
+            data: ["lp", "le"].map((ProductCode) => ({ ProductCode, LatestVersion: "1.0" })),
+          };
+        entered();
+        await gate;
+        return {
+          status: 200,
+          isJson: true,
+          redirectedToSso: false,
+          data: { Items: [], PagingInfo: { HasMoreItems: false } },
+        };
+      },
+    };
+    const rpc = await startRpcServer({
+      version: "test",
+      dataDir: dir,
+      store,
+      secrets: createDevFileSecretStore(dir),
+      brightspace: createBrightspaceService({ store, bridge }),
+      bridge,
+      ai: stubAi,
+    });
+    const client = await connectRpc(rpc.wsUrl, rpc.token);
+    try {
+      const syncing = client.call(method, { universityId: "carleton" });
+      await started;
+      expect((await client.call("data.wipeAll", { confirm: "DELETE_MY_DATA" })).ok).toBe(true);
+      const list = vi.spyOn(store, "listMaterials");
+      release();
+      expect(await syncing).toMatchObject({ ok: false, error: { code: "Unavailable" } });
+      expect((await store.getSemester()).courses).toEqual([]);
+      const db = new DatabaseSync(join(dir, "hayzen.db"), { readOnly: true });
+      try {
+        expect(db.prepare("SELECT provider FROM connections").all()).toEqual([]);
+      } finally {
+        db.close();
+      }
+      expect(list).not.toHaveBeenCalled();
+    } finally {
+      release();
+      client.close();
+      await rpc.close();
+      await store.close();
+    }
+  },
+);

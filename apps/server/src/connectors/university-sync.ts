@@ -824,6 +824,8 @@ export async function syncUniversityAll(deps: {
               } else {
                 const auditSourceId = "src_uachieve_latest" as SourceId;
                 const summary = parseUAchieveAuditHtml(readRes.html, auditSourceId);
+                if (deps.signal?.aborted)
+                  throw new HayzenRpcError("Unavailable", "Sync cancelled.");
                 await deps.store.applyAuditSync({
                   universityId,
                   degreeAudit: summary,
