@@ -1,5 +1,5 @@
 import type { SemesterView } from "@hayzen/contracts";
-import { access, purgeCompanionOfflineSession, scoped, type Scope } from "./offline-notebook-vault";
+import { access, clearCompanionOfflineCache, scoped, type Scope } from "./offline-notebook-vault";
 export { scoped, type Scope };
 export interface Snapshot {
   semester: SemesterView;
@@ -23,6 +23,8 @@ export function readSession() {
   );
 }
 
+class WorkspaceChanged extends Error {}
+
 export async function bindSession(epoch: number, binding: string): Promise<Scope> {
   if (!/^[a-f0-9]{64}$/.test(binding)) throw new Error("Could not verify the workspace.");
   const match = await access<boolean>("readwrite", (store, done, fail) => {
@@ -38,10 +40,21 @@ export async function bindSession(epoch: number, binding: string): Promise<Scope
     };
   });
   if (!match) {
-    await purgeCompanionOfflineSession();
-    throw new Error("Workspace changed. Pair again.");
+    await clearCompanionOfflineCache();
+    throw new WorkspaceChanged("Workspace changed.");
   }
   return { epoch, binding };
+}
+
+/** Binds to the desktop's workspace, starting over with an empty cache when it switched. */
+export async function bindWorkspace(epoch: number, binding: string): Promise<Scope> {
+  try {
+    return await bindSession(epoch, binding);
+  } catch (err) {
+    if (!(err instanceof WorkspaceChanged)) throw err;
+    // Clearing moved the epoch on by one. Any other epoch means the device was forgotten meanwhile.
+    return await bindSession(epoch + 1, binding);
+  }
 }
 
 export function saveSemester(scope: Scope, view: SemesterView) {

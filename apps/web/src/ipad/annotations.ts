@@ -8,7 +8,7 @@ import type {
 } from "@hayzen/contracts";
 import { HayzenRpcError } from "@hayzen/contracts/protocol";
 import { useCallback, useSyncExternalStore } from "react";
-import { COMPANION_OFFLINE_PURGED } from "./offline-notebook-vault";
+import { COMPANION_CACHE_CLEARED, COMPANION_OFFLINE_PURGED } from "./offline-notebook-vault";
 import { isUnavailable, type RpcTransport } from "~/rpc/client";
 
 type UpsertInput = RpcInput<"annotations.upsert">;
@@ -60,6 +60,9 @@ export class AnnotationSync {
   private offStatus: (() => void) | undefined;
   private readonly forgetSession = () => {
     this.forgotten = true;
+    this.clearSession();
+  };
+  private readonly clearSession = () => {
     this.queue = [];
     for (const [id, doc] of this.docs) {
       doc.items.clear();
@@ -79,15 +82,19 @@ export class AnnotationSync {
         for (const id of this.docs.keys()) void this.reload(id);
       }
     });
-    if (typeof window !== "undefined")
+    if (typeof window !== "undefined") {
       window.addEventListener(COMPANION_OFFLINE_PURGED, this.forgetSession);
+      window.addEventListener(COMPANION_CACHE_CLEARED, this.clearSession);
+    }
   }
 
   close() {
     this.offStatus?.();
     this.offStatus = undefined;
-    if (typeof window !== "undefined")
+    if (typeof window !== "undefined") {
       window.removeEventListener(COMPANION_OFFLINE_PURGED, this.forgetSession);
+      window.removeEventListener(COMPANION_CACHE_CLEARED, this.clearSession);
+    }
     for (const doc of this.docs.values()) {
       doc.stop?.();
       doc.stop = null;
@@ -278,7 +285,7 @@ export class AnnotationSync {
           if (
             item.op === "upsert" &&
             err instanceof HayzenRpcError &&
-            (err.code === "Conflict" || (err.code === "NotFound" && Boolean(item.params.pageId)))
+            (err.code === "Conflict" || err.code === "NotFound")
           ) {
             retain = true;
             const doc = this.doc(item.params.materialId);

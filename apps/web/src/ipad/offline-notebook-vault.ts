@@ -20,6 +20,8 @@ const RECORD = "pinned-notebook";
 const EPOCH = "epoch";
 const scopedShell = "hayzen-ipad-public-";
 export const COMPANION_OFFLINE_PURGED = "hayzen:companion-offline-purged";
+export const COMPANION_CACHE_CLEARED = "hayzen:companion-cache-cleared";
+const WORKSPACE_KEYS = ["hayzen.ipad.pendingInk", "hayzen.ipad.open", "hayzen.ipad.openRight"];
 
 const DRAFT_LIMIT = OFFLINE_NOTEBOOK_BYTE_LIMIT;
 export interface Scope {
@@ -378,6 +380,19 @@ async function removePublicOfflineShell() {
 export async function forgetOfflineNotebook(): Promise<void> {
   await Promise.all([clearOfflineNotebook(), clearPdfDocumentCache()]);
   if (typeof window !== "undefined") await removePublicOfflineShell();
+}
+
+/** The desktop switched workspaces: drop the old one's data but keep this device paired. */
+export async function clearCompanionOfflineCache(): Promise<void> {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(COMPANION_CACHE_CLEARED));
+    try {
+      for (const key of WORKSPACE_KEYS) localStorage.removeItem(key);
+    } catch {
+      /* IndexedDB is still cleared. */
+    }
+  }
+  await Promise.all([clearOfflineNotebook(), clearPdfDocumentCache()]);
 }
 
 export async function purgeCompanionOfflineSession(): Promise<void> {

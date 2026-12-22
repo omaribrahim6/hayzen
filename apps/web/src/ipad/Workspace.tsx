@@ -907,7 +907,7 @@ export function Workspace({
       {body}
       {openedPin && scope && (
         <OfflineNotebookDesk
-          key={openedPin}
+          key={`${scope.epoch}:${openedPin}`}
           id={openedPin}
           scope={scope}
           transport={transport}

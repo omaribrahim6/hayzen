@@ -1,9 +1,10 @@
 import { HayzenRpcError } from "@hayzen/contracts/protocol";
 import type { MaterialId } from "@hayzen/contracts";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RpcTransport, TransportStatus } from "~/rpc/client";
 import { AnnotationSync } from "./annotations";
 import { eraserHits } from "./ink";
+import { clearCompanionOfflineCache } from "./offline-notebook-vault";
 
 /** A transport the test switches on and off, recording what reached the "desktop". */
 function fakeTransport(rejectOldInk = false) {
@@ -95,6 +96,47 @@ describe("AnnotationSync", () => {
     expect(reopened.recoveryCount).toBe(0);
     expect(new AnnotationSync(fake.transport).recoveryCount).toBe(0);
   });
+  it("keeps ink for a file the desktop deleted, so the student can still export it", async () => {
+    const fake = fakeTransport();
+    const call = fake.transport.call.bind(fake.transport);
+    fake.transport.call = (async (method: string, params: never) => {
+      if (method === "annotations.upsert") throw new HayzenRpcError("NotFound", "Deleted.");
+      return call(method as never, params);
+    }) as never;
+    const sync = new AnnotationSync(fake.transport);
+    sync.start();
+    const { id } = sync.add({ materialId: mat, pageNumber: 1, kind: "ink", strokes: [stroke] });
+    fake.setOnline(true);
+    await flush();
+    expect(sync.recoveryCount).toBe(1);
+    expect(JSON.parse(sync.recoveryJson()).ink[0]).toMatchObject({ id });
+  });
+
+  it("drops the old workspace's ink when the desktop switches, and keeps syncing new ink", async () => {
+    vi.stubGlobal("window", new EventTarget());
+    vi.stubGlobal("indexedDB", undefined);
+    const fake = fakeTransport();
+    const sync = new AnnotationSync(fake.transport);
+    sync.start();
+    sync.watch(mat, () => undefined);
+    localStorage.setItem("hayzen.ipad.deviceToken", "paired");
+    sync.add({ materialId: mat, pageNumber: 1, kind: "ink", strokes: [stroke] });
+    await clearCompanionOfflineCache();
+    expect(sync.pending).toBe(0);
+    expect(sync.snapshot(mat)).toEqual([]);
+    expect(localStorage.getItem("hayzen.ipad.pendingInk")).toBeNull();
+    expect(localStorage.getItem("hayzen.ipad.deviceToken")).toBe("paired");
+
+    const fresh = sync.add({ materialId: mat, pageNumber: 1, kind: "ink", strokes: [stroke] });
+    fake.setOnline(true);
+    await flush();
+    await flush();
+    const sent = fake.sent.filter((s) => s.method === "annotations.upsert");
+    expect(sent.map((s) => (s.params as { id: string }).id)).toEqual([fresh.id]);
+    sync.close();
+    vi.unstubAllGlobals();
+  });
+
   it("keeps ink written offline on the page and sends it, in order, when the desktop is back", async () => {
     const fake = fakeTransport();
     const sync = new AnnotationSync(fake.transport);
