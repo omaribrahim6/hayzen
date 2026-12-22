@@ -121,20 +121,16 @@ function uniqueCategory(clause: string) {
       end: m.index + m[0].length,
     })),
   );
-  const kinds = new Set(
-    matches
-      .filter(
-        (m) =>
-          !matches.some(
-            (other) =>
-              other.start <= m.start &&
-              other.end >= m.end &&
-              other.end - other.start > m.end - m.start,
-          ),
-      )
-      .map((m) => m.spec),
-  );
-  return kinds.size === 1 ? [...kinds][0] : undefined;
+  matches.sort((a, b) => a.start - b.start || b.end - a.end);
+  let kind: (typeof KIND_SPECS)[number] | undefined;
+  let end = -1;
+  for (const match of matches) {
+    if (match.end <= end) continue;
+    if (kind && kind !== match.spec) return undefined;
+    kind = match.spec;
+    end = match.end;
+  }
+  return kind;
 }
 
 function extractClauseWeight(clause: string): number | undefined {
