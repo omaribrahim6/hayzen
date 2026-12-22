@@ -172,8 +172,9 @@ export function pruneDroppedCourse(
     ],
     [
       "assessments",
-      `${owned} AND (json_extract(json,'$.score') IS NOT NULL OR length(json_extract(json,'$.notes')) > 0)`,
+      `${owned} AND (id NOT LIKE 'asmt_bs_%' OR json_extract(json,'$.score') IS NOT NULL OR length(json_extract(json,'$.notes')) > 0)`,
     ],
+    ["courses", "id = $course AND json_extract(json,'$.syllabus') IS NOT NULL"],
   ];
   const params = { course: course.id };
   if (

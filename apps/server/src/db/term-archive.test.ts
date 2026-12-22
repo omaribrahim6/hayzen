@@ -307,6 +307,78 @@ it.each(["incomplete", "filtered", "dropped"] as const)(
   },
 );
 
+it("leaves courses alone when the enrollment feed selects none", () => {
+  const engine = new SqliteEngine(makeTempDir());
+  try {
+    engine.applyBrightspaceSync(feed("Fall 2026"));
+    for (const completeEnrollmentOrgIds of [[], ["orientation"]])
+      engine.applyBrightspaceSync({
+        ...feed("Fall 2026"),
+        courses: [],
+        assessments: [],
+        completeEnrollmentOrgIds,
+      });
+    expect(engine.getSemester().courses).toHaveLength(1);
+    expect(engine.getSemester().assessments).toHaveLength(1);
+  } finally {
+    engine.close();
+  }
+});
+
+it.each(["added item", "outline"])(
+  "archives a dropped course when the only work in it is an %s",
+  (work) => {
+    const engine = new SqliteEngine(makeTempDir());
+    const base = feed("Fall 2026");
+    const syllabus = {
+      materialId,
+      contentHash: hash,
+      consolidatedAt: timestamp,
+      schemaVersion: 1 as const,
+      facts: [],
+    };
+    try {
+      engine.applyBrightspaceSync(
+        work === "outline" ? { ...base, courses: [{ ...base.courses[0]!, syllabus }] } : base,
+      );
+      if (work === "added item")
+        engine.createAssessment({
+          courseId: id,
+          title: "Reading group",
+          kind: "Assignment",
+          weight: null,
+        });
+      engine.applyBrightspaceSync({
+        ...feed("Fall 2026", "Other", "course_bs_other" as CourseId),
+        assessments: [],
+        completeEnrollmentOrgIds: ["other"],
+      });
+      expect(engine.listArchivedTerms().map((t) => t.label)).toEqual(["Fall 2026 (dropped)"]);
+    } finally {
+      engine.close();
+    }
+  },
+);
+
+it("keeps an item live when its old lab shell is dropped after the item moved to the lecture", () => {
+  const engine = new SqliteEngine(makeTempDir());
+  const lecture = "course_bs_lecture" as CourseId;
+  try {
+    engine.applyBrightspaceSync(feed("Fall 2026"));
+    engine.applyBrightspaceSync(feed("Fall 2026", "Lecture", lecture));
+    engine.updateAssessment({ id: assessmentId, notes: "Bring goggles" });
+    engine.applyBrightspaceSync({
+      ...feed("Fall 2026", "Lecture", lecture),
+      completeEnrollmentOrgIds: ["lecture"],
+    });
+    expect(engine.getSemester().assessments).toMatchObject([
+      { courseId: lecture, notes: "Bring goggles" },
+    ]);
+  } finally {
+    engine.close();
+  }
+});
+
 it.each([false, true])("retains manual due and live category on resync (retired %s)", (retired) => {
   const engine = new SqliteEngine(makeTempDir());
   try {

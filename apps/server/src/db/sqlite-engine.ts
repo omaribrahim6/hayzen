@@ -1308,7 +1308,12 @@ export class SqliteEngine {
         : incomingCourseTerm(payload.courses);
       const existingCourses = new Map(this.readAllJson<Course>("courses").map((c) => [c.id, c]));
 
-      if (shouldPruneBrightspace && payload.completeEnrollmentOrgIds) {
+      // A feed that selects no current course is no evidence that every course was dropped.
+      if (
+        shouldPruneBrightspace &&
+        payload.courses.length > 0 &&
+        payload.completeEnrollmentOrgIds
+      ) {
         const enrolled = new Set(payload.completeEnrollmentOrgIds.map((id) => "course_bs_" + id));
         for (const course of existingCourses.values()) {
           if (course.id.startsWith("course_bs_") && !enrolled.has(course.id)) {
@@ -1336,7 +1341,7 @@ export class SqliteEngine {
       }
 
       const insAsmt = this.activeDb.prepare(
-        "INSERT INTO assessments (id, course_id, json) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json",
+        "INSERT INTO assessments (id, course_id, json) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET course_id = excluded.course_id, json = excluded.json",
       );
       const prevAssessments = new Map(
         this.readAllJson<Assessment>("assessments").map((a) => [a.id, a]),
