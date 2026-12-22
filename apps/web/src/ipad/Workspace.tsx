@@ -1,4 +1,5 @@
 import {
+  COMPANION_CACHE_CLEARED,
   createOfflineNotebook,
   listPins,
   unpin,
@@ -537,6 +538,15 @@ export function Workspace({
   // The ink's undo is mirrored into iPadOS's, so the system gestures and the Pencil palette work.
   const systemUndo = useRef<{ record: () => void } | null>(null);
   const ink = useInkActions(sync, () => systemUndo.current?.record());
+  const resetInk = ink.reset;
+  useEffect(() => {
+    const switched = () => {
+      resetInk();
+      setOpenedPin(undefined);
+    };
+    window.addEventListener(COMPANION_CACHE_CLEARED, switched);
+    return () => window.removeEventListener(COMPANION_CACHE_CLEARED, switched);
+  }, [resetInk]);
   const liveOnlyUndo = () => {
     if (statusRef.current.kind === "open") ink.undo();
   };
@@ -907,7 +917,7 @@ export function Workspace({
       {body}
       {openedPin && scope && (
         <OfflineNotebookDesk
-          key={`${scope.epoch}:${openedPin}`}
+          key={openedPin}
           id={openedPin}
           scope={scope}
           transport={transport}

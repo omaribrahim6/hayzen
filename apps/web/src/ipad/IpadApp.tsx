@@ -3,6 +3,7 @@ import {
   COMPANION_OFFLINE_PURGED,
   installPublicOfflineShell,
   purgeCompanionOfflineSession,
+  relayWorkspaceClear,
 } from "./offline-notebook-vault";
 import { Loader2, Share, SquarePlus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -146,9 +147,11 @@ function Session({
       }
     };
     window.addEventListener("storage", changed);
+    window.addEventListener("storage", relayWorkspaceClear);
     return () => {
       window.removeEventListener(COMPANION_OFFLINE_PURGED, purged);
       window.removeEventListener("storage", changed);
+      window.removeEventListener("storage", relayWorkspaceClear);
       probe?.abort();
       off();
       transport.stop();

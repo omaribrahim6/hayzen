@@ -19,6 +19,11 @@ export function useInkActions(sync: AnnotationSync, onStep?: () => void) {
   const [undo, setUndo] = useState<ReadonlyArray<Step>>([]);
   const [redo, setRedo] = useState<ReadonlyArray<Step>>([]);
   const erased = useRef(new Set<string>());
+  const reset = useCallback(() => {
+    setUndo([]);
+    setRedo([]);
+    erased.current.clear();
+  }, []);
 
   const stroke = useCallback(
     (
@@ -111,6 +116,7 @@ export function useInkActions(sync: AnnotationSync, onStep?: () => void) {
   };
 
   return {
+    reset,
     stroke,
     erase,
     undo: doUndo,

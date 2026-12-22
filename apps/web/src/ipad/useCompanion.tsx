@@ -3,7 +3,7 @@ import { relativeTime } from "~/lib/format";
 import { errorMessage, type LiveRpcClient } from "~/rpc/client";
 import { useClock } from "./classMode";
 import {
-  bindWorkspace,
+  bindSession,
   readSession,
   saveSemester,
   type Scope,
@@ -32,7 +32,7 @@ export function useCompanion(transport: LiveRpcClient, online: boolean) {
       const connection = transport.status;
       const { binding } = await transport.call("notebooks.offlineBinding", {});
       if (request !== latest.current) return;
-      const verified = local && (await bindWorkspace(local.epoch, binding));
+      const verified = local && (await bindSession(local.epoch, binding));
       if (request !== latest.current) return;
       if (connection !== transport.status) return;
       if (verified) updateScope(verified);

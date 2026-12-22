@@ -23,38 +23,32 @@ export function readSession() {
   );
 }
 
-class WorkspaceChanged extends Error {}
-
+/** Binds to the desktop's workspace, starting over with an empty cache when it switched. */
 export async function bindSession(epoch: number, binding: string): Promise<Scope> {
   if (!/^[a-f0-9]{64}$/.test(binding)) throw new Error("Could not verify the workspace.");
-  const match = await access<boolean>("readwrite", (store, done, fail) => {
-    const current = store.get("epoch"),
-      saved = store.get("binding");
+  const { switched, ...scope } = await access<Scope & { switched: boolean }>(
+    "readwrite",
+    (store, done, fail) => {
+      const current = store.get("epoch"),
+        saved = store.get("binding");
 
-    saved.onsuccess = () => {
-      if ((current.result ?? 0) !== epoch) return fail(new Error("Session cleared."));
-      const previous = saved.result;
-      if (previous && previous !== binding) return done(false);
-      store.put(binding, "binding");
-      done(true);
-    };
-  });
-  if (!match) {
-    await clearCompanionOfflineCache();
-    throw new WorkspaceChanged("Workspace changed.");
-  }
-  return { epoch, binding };
-}
-
-/** Binds to the desktop's workspace, starting over with an empty cache when it switched. */
-export async function bindWorkspace(epoch: number, binding: string): Promise<Scope> {
-  try {
-    return await bindSession(epoch, binding);
-  } catch (err) {
-    if (!(err instanceof WorkspaceChanged)) throw err;
-    // Clearing moved the epoch on by one. Any other epoch means the device was forgotten meanwhile.
-    return await bindSession(epoch + 1, binding);
-  }
+      saved.onsuccess = () => {
+        const now = current.result ?? 0;
+        // An overlapping load may have moved this device to the same workspace already.
+        if (saved.result === binding) return done({ epoch: now, binding, switched: false });
+        if (now !== epoch) return fail(new Error("Session cleared."));
+        const switched = saved.result !== undefined;
+        if (switched) {
+          store.clear();
+          store.put(epoch + 1, "epoch");
+        }
+        store.put(binding, "binding");
+        done({ epoch: switched ? epoch + 1 : epoch, binding, switched });
+      };
+    },
+  );
+  if (switched) await clearCompanionOfflineCache();
+  return scope;
 }
 
 export function saveSemester(scope: Scope, view: SemesterView) {

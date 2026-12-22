@@ -382,17 +382,23 @@ export async function forgetOfflineNotebook(): Promise<void> {
   if (typeof window !== "undefined") await removePublicOfflineShell();
 }
 
-/** The desktop switched workspaces: drop the old one's data but keep this device paired. */
+/** The desktop switched workspaces: drop what this device kept outside the store, but stay paired. */
 export async function clearCompanionOfflineCache(): Promise<void> {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(COMPANION_CACHE_CLEARED));
     try {
       for (const key of WORKSPACE_KEYS) localStorage.removeItem(key);
     } catch {
-      /* IndexedDB is still cleared. */
+      /* Storage is unavailable, so nothing was kept there. */
     }
   }
-  await Promise.all([clearOfflineNotebook(), clearPdfDocumentCache()]);
+  await clearPdfDocumentCache();
+}
+
+/** Another tab dropped the old workspace's ink; this tab holds its own copy in memory. */
+export function relayWorkspaceClear(e: Pick<StorageEvent, "key" | "newValue">): void {
+  if (e.key === WORKSPACE_KEYS[0] && e.newValue === null)
+    window.dispatchEvent(new Event(COMPANION_CACHE_CLEARED));
 }
 
 export async function purgeCompanionOfflineSession(): Promise<void> {

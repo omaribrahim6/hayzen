@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RpcTransport, TransportStatus } from "~/rpc/client";
 import { AnnotationSync } from "./annotations";
 import { eraserHits } from "./ink";
-import { clearCompanionOfflineCache } from "./offline-notebook-vault";
+import { clearCompanionOfflineCache, relayWorkspaceClear } from "./offline-notebook-vault";
 
 /** A transport the test switches on and off, recording what reached the "desktop". */
 function fakeTransport(rejectOldInk = false) {
@@ -110,6 +110,17 @@ describe("AnnotationSync", () => {
     await flush();
     expect(sync.recoveryCount).toBe(1);
     expect(JSON.parse(sync.recoveryJson()).ink[0]).toMatchObject({ id });
+  });
+
+  it("drops the old workspace's ink when another tab saw the switch first", () => {
+    vi.stubGlobal("window", new EventTarget());
+    const sync = new AnnotationSync(fakeTransport().transport);
+    sync.start();
+    sync.add({ materialId: mat, pageNumber: 1, kind: "ink", strokes: [stroke] });
+    relayWorkspaceClear({ key: "hayzen.ipad.pendingInk", newValue: "[]" });
+    expect(sync.pending).toBe(1);
+    relayWorkspaceClear({ key: "hayzen.ipad.pendingInk", newValue: null });
+    expect(sync.pending).toBe(0);
   });
 
   it("drops the old workspace's ink when the desktop switches, and keeps syncing new ink", async () => {
