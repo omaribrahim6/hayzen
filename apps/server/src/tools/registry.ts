@@ -242,6 +242,12 @@ const BASE_TOOLS = [
             reason: c.reason,
             sourceIds: c.sourceIds,
           })),
+          openTasks: today.openTasks.slice(0, 20).map((t) => ({
+            id: t.id,
+            title: t.title,
+            courseCode: t.courseId && courseMap.get(t.courseId)?.code,
+            dueLabel: formatDueLabel(t.due, now, settings.timezone),
+          })),
           openTasksCount: today.openTasks.length,
         },
         sourceIds: [...sourceIds],
@@ -296,8 +302,23 @@ const BASE_TOOLS = [
       const transcript = (semester.transcript ?? [])
         .filter((t) => matches(`${t.courseCode} ${t.title} ${t.termLabel} ${t.finalGrade}`))
         .slice(0, 12);
+      const tasks = (semester.tasks ?? [])
+        .filter((t) =>
+          matches(`${(t.courseId && courseMap.get(t.courseId)?.code) ?? ""} ${t.title}`),
+        )
+        .slice(0, 15);
+      const pendingChanges = (semester.changes ?? [])
+        .filter(
+          (c) =>
+            c.status === "pending" &&
+            matches(
+              `${(c.courseId && courseMap.get(c.courseId)?.code) ?? ""} ${c.entityTitle} ${c.oldDisplay} ${c.newDisplay} ${c.reason}`,
+            ),
+        )
+        .slice(0, 10);
 
       const sourceIds = new Set<SourceId>();
+      for (const c of pendingChanges) c.sourceIds.forEach((id) => sourceIds.add(id));
       for (const a of assessments) a.sourceIds.forEach((id) => sourceIds.add(id));
       for (const e of exams) e.sourceIds.forEach((id) => sourceIds.add(id));
       for (const s of sources) sourceIds.add(s.id);
@@ -339,6 +360,22 @@ const BASE_TOOLS = [
           })),
           exams,
           transcript,
+          tasks: tasks.map((t) => ({
+            id: t.id,
+            title: t.title,
+            courseCode: t.courseId && courseMap.get(t.courseId)?.code,
+            due: t.due,
+            done: t.done,
+          })),
+          pendingChanges: pendingChanges.map((c) => ({
+            id: c.id,
+            courseCode: c.courseId && courseMap.get(c.courseId)?.code,
+            entityTitle: c.entityTitle,
+            oldDisplay: c.oldDisplay,
+            newDisplay: c.newDisplay,
+            reason: c.reason,
+            sourceIds: c.sourceIds,
+          })),
           sources: sources.map(compactSourceSummary),
         }),
         sourceIds: termId ? [] : [...sourceIds],

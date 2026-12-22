@@ -430,6 +430,54 @@ describe("tool_call executes deferred tools against a real SQLite store", () => 
     }
   });
 
+  it("returns open tasks and pending changes from today and search", async () => {
+    const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+    const run = async (name: string, input: object) => {
+      const res = await HAYZEN_TOOLS.find((t) => t.name === name)!.execute(input as never, store);
+      return res as ToolExecutionResult & {
+        data: { openTasksCount: number; openTasks: unknown[]; tasks: unknown[] } & {
+          pendingChanges: Array<{ id: string; sourceIds: string[] }>;
+        };
+      };
+    };
+    try {
+      const semester = await store.getSemester();
+      const course = semester.courses[0]!;
+      const task = await store.createTask({
+        title: "Return the zebra textbook",
+        courseId: course.id,
+        due: { date: "2020-01-02", tz: "America/Toronto", dateOnly: true },
+      });
+      const done = await store.createTask({ title: "Finished zebra errand" });
+      await store.toggleTask(done.id, true);
+
+      const today = await run("get_today", {});
+      expect(today.data.openTasks[0]).toMatchObject({
+        id: task.id,
+        title: task.title,
+        courseCode: course.code,
+        dueLabel: expect.any(String),
+      });
+      for (let i = 0; i < 25; i++) await store.createTask({ title: `Errand ${i}` });
+      const busy = await run("get_today", {});
+      expect(busy.data.openTasks).toHaveLength(20);
+      expect(busy.data.openTasksCount).toBe(today.data.openTasksCount + 25);
+
+      const found = await run("search_semester", { query: "zebra" });
+      expect(found.data.tasks).toMatchObject([
+        { id: task.id, courseCode: course.code, done: false },
+        { id: done.id, done: true },
+      ]);
+
+      const change = semester.changes.find((c) => c.status === "pending" && c.sourceIds.length)!;
+      const changes = await run("search_semester", { query: change.entityTitle });
+      expect(changes.data.pendingChanges.map((c) => c.id)).toContain(change.id);
+      expect(changes.sourceIds).toEqual(expect.arrayContaining(change.sourceIds));
+    } finally {
+      await store.close();
+    }
+  });
+
   it("caps source fullText, long quotes, ink strokes, and oversized material pages in tool outputs", async () => {
     const dir = makeTempDir();
     const store = createSqliteSemesterStore({ dataDir: dir });
