@@ -276,6 +276,13 @@ export function parseCanvasGroups(data: unknown): CanvasGroup[] {
 
 type CategoryLink = Pick<Assessment, "weight" | "categoryId" | "categoryWeight">;
 
+const CATEGORY_PREFIX = "cat_canvas_";
+
+/** True for a grading category imported from Canvas, rather than one the student or an outline set up. */
+export function isCanvasCategory(id: string | undefined): boolean {
+  return id?.startsWith(CATEGORY_PREFIX) ?? false;
+}
+
 /**
  * Canvas's "current" total from the parsed work: graded items only, each group on its points after drops, groups by
  * weight. Null when nothing is graded.
@@ -339,7 +346,7 @@ export function canvasGrading(
       pool.dropLowest > 0 && items.every((r) => r.countedPoints === items[0]!.countedPoints);
     const slots = Math.max(1, items.length - pool.dropLowest);
     const categoryId =
-      `cat_canvas_${course.course.universityId}_${course.canvasId}_${pool.id}` as CategoryId;
+      `${CATEGORY_PREFIX}${course.course.universityId}_${course.canvasId}_${pool.id}` as CategoryId;
     categories.push({
       id: categoryId,
       name: pool.name,
@@ -363,11 +370,24 @@ export function canvasGrading(
   }
   if (links.size === 0 || bonus > 50) return null;
   // Work that does not count still belongs somewhere, or the engine reads the setup as unfinished.
-  const home = categories.find((c) => c.itemWeighting === "weighted");
-  if (home)
-    for (const { assessment } of active)
-      if (!links.has(assessment.id))
-        links.set(assessment.id, { categoryId: home.id, categoryWeight: 0, weight: 0 });
+  const uncounted = active.filter((r) => !links.has(r.assessment.id));
+  if (uncounted.length > 0) {
+    const home = categories.find((c) => c.itemWeighting === "weighted");
+    // An equal-weight category would count it as one more item, so without another it gets its own.
+    const categoryId =
+      home?.id ??
+      (`${CATEGORY_PREFIX}${course.course.universityId}_${course.canvasId}_uncounted` as CategoryId);
+    if (!home)
+      categories.push({
+        id: categoryId,
+        name: "Not weighted",
+        weight: 0,
+        dropLowest: 0,
+        itemWeighting: "equal",
+      });
+    for (const { assessment } of uncounted)
+      links.set(assessment.id, { categoryId, ...(home ? { categoryWeight: 0 } : {}), weight: 0 });
+  }
   const bonusPoints = round(bonus);
   return { grading: { categories, ...(bonusPoints > 0 ? { bonusPoints } : {}) }, links };
 }

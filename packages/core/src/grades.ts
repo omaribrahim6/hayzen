@@ -213,19 +213,24 @@ function evaluateEqualCategoryStanding(
   return { gradedWeight, earned, droppedIds };
 }
 
+/** A score the student typed in: on work they added, or on synced work the LMS has not posted a grade for. */
+const isTypedScore = (a: Assessment): boolean =>
+  a.score !== null && (a.sourceIds.length === 0 || a.displayedGrade === undefined);
+
 /**
  * The LMS's own total, when it is the better answer for "my current grade". Ours can differ: Canvas counts a group in
- * full once one item in it is graded, and it knows extra credit. A confirmed plan, a what-if, or a score the student
- * typed in for work the LMS does not have all ask a question only our calculation answers.
+ * full once one item in it is graded, and it knows extra credit. Only our calculation answers a confirmed plan, a
+ * what-if, or a typed-in score, and the last only when it has a weight for every graded item.
  */
-export function officialPercent(
+function officialPercent(
   course: Course,
   assessments: ReadonlyArray<Assessment>,
-  scenario: Readonly<Record<string, number | null | undefined>> = {},
+  scenario: Readonly<Record<string, number | null | undefined>>,
+  own: GradeSummary,
 ): number | null {
   if (!course.lmsGrade || course.syllabus?.plan || Object.keys(scenario).length > 0) return null;
-  if (assessments.some((a) => a.score !== null && a.sourceIds.length === 0)) return null;
-  return course.lmsGrade.percent;
+  const ownCoversAll = own.currentPercent !== null && own.unweightedGradedCount === 0;
+  return ownCoversAll && assessments.some(isTypedScore) ? null : course.lmsGrade.percent;
 }
 
 /** Letter for the current grade: the LMS's own when it totals this very percent, else the school's cutoffs. */
@@ -244,7 +249,7 @@ export function evaluateCourseGrades(
   scenario: Readonly<Record<string, number | null | undefined>> = {},
 ): CourseGradesResult {
   const result = evaluateGradingRules(course, assessments, target, scenario);
-  const official = officialPercent(course, assessments, scenario);
+  const official = officialPercent(course, assessments, scenario, result.summary);
   return official === null
     ? result
     : { ...result, summary: { ...result.summary, currentPercent: official } };

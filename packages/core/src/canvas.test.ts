@@ -300,6 +300,20 @@ describe("Canvas grades", () => {
     expect([...result!.links.values()].map((l) => l.weight)).toEqual([20, 20, 20, 12, 48, 0]);
   });
 
+  it("can still project when every weighted group drops scores and some work does not count", () => {
+    const course = courseWith({
+      apply_assignment_group_weights: true,
+      enrollments: enrollment(90),
+    });
+    const { own, linked } = setup(
+      course,
+      [group(1, 100, { drop_lowest: 1 }), group(2, 0)],
+      [work(1, 1, 10, 5), work(2, 1, 10, 9), work(3, 1, 10, null), work(4, 2, 10, 10)],
+    );
+    expect(own.summary).toMatchObject({ complete: true, totalWeight: 100 });
+    expect(linked[3]!.weight).toBe(0);
+  });
+
   it("totals points when groups are not weighted, with zero-point work as extra credit", () => {
     const course = courseWith({
       apply_assignment_group_weights: false,
@@ -344,6 +358,7 @@ describe("Canvas grades", () => {
         kind: "Quiz",
         weight: 100,
         score: 60,
+        displayedGrade: "60",
         state: "graded",
         sourceIds: ["s"],
         ...extra,
@@ -351,7 +366,12 @@ describe("Canvas grades", () => {
     const current = (a: Assessment, scenario = {}) =>
       evaluateCourseGrades(course, [a], 85, scenario).summary.currentPercent;
     expect(current(item({}))).toBe(91.37);
-    expect(current(item({ sourceIds: [] }))).toBe(60); // a score the student added
+    const typed = { displayedGrade: undefined };
+    expect(current(item({ ...typed, sourceIds: [] }))).toBe(60); // work the student added
+    expect(current(item(typed))).toBe(60); // a score the student typed in before Canvas posts one
+    const unweighted = [item({ weight: null }), item({ ...typed, id: "b", sourceIds: [] })];
+    // Our math cannot see all the graded work here, so Canvas's total is still the better answer.
+    expect(evaluateCourseGrades(course, unweighted).summary.currentPercent).toBe(91.37);
     expect(current(item({}), { b: 100 })).toBe(60); // a what-if
     expect(currentLetterGrade(course, 91.37)).toBe("A-");
     expect(currentLetterGrade(course, 60)).not.toBe("A-");
