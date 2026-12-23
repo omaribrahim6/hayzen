@@ -484,6 +484,12 @@ describe("mergeSyncedAssessment", () => {
       submittable: true,
     });
   });
+
+  it("applies an excusal the LMS adds after a zero was already synced", () => {
+    const zero: Assessment = { ...base, submissionTracked: true, score: 0, state: "graded" };
+    const excused: Assessment = { ...base, submissionTracked: true, state: "excused" };
+    expect(mergeSyncedAssessment(zero, excused)).toMatchObject({ score: null, state: "excused" });
+  });
 });
 
 describe("isSubmittedLate", () => {

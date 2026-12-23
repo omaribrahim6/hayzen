@@ -477,9 +477,10 @@ export function isSubmittedLate(a: Pick<Assessment, "submittedAt" | "due">): boo
 export function mergeSyncedAssessment(prev: Assessment | undefined, fresh: Assessment): Assessment {
   if (!prev) return fresh;
   const lmsGraded = fresh.score !== null || fresh.state === "graded";
-  const score = fresh.score ?? prev.score;
+  const lmsExcused = fresh.state === "excused";
+  const score = lmsExcused ? fresh.score : (fresh.score ?? prev.score);
   let state = fresh.state;
-  if (!lmsGraded) {
+  if (!lmsGraded && !lmsExcused) {
     if (prev.state === "excused") state = "excused";
     else if (score !== null) state = "graded";
     else if (!fresh.submissionTracked && prev.state === "submitted") state = "submitted";
