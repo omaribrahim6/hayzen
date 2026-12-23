@@ -478,7 +478,10 @@ export function mergeSyncedAssessment(prev: Assessment | undefined, fresh: Asses
   if (!prev) return fresh;
   const lmsGraded = fresh.score !== null || fresh.state === "graded";
   const lmsExcused = fresh.state === "excused";
-  const score = lmsExcused ? fresh.score : (fresh.score ?? prev.score);
+  // Canvas sends each assignment with its grade, so a posted grade that is gone was taken back.
+  const lmsRetracted =
+    fresh.id.startsWith("asmt_canvas_") && prev.displayedGrade !== undefined && !lmsGraded;
+  const score = lmsExcused || lmsRetracted ? fresh.score : (fresh.score ?? prev.score);
   let state = fresh.state;
   if (!lmsGraded && !lmsExcused) {
     if (prev.state === "excused") state = "excused";

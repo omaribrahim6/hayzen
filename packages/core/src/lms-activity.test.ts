@@ -490,6 +490,25 @@ describe("mergeSyncedAssessment", () => {
     const excused: Assessment = { ...base, submissionTracked: true, state: "excused" };
     expect(mergeSyncedAssessment(zero, excused)).toMatchObject({ score: null, state: "excused" });
   });
+
+  it("drops a Canvas grade the instructor took back, but not one the student typed", () => {
+    const canvas: Assessment = {
+      ...base,
+      id: "asmt_canvas_uiuc_1_5" as AssessmentId,
+      submissionTracked: true,
+    };
+    const hidden: Assessment = { ...canvas, state: "submitted" };
+    const posted: Assessment = { ...canvas, score: 40, displayedGrade: "4", state: "graded" };
+    expect(mergeSyncedAssessment(posted, hidden)).toMatchObject({
+      score: null,
+      state: "submitted",
+    });
+    const typed: Assessment = { ...canvas, score: 80, state: "graded" };
+    expect(mergeSyncedAssessment(typed, hidden)).toMatchObject({ score: 80, state: "graded" });
+    // Brightspace can refuse the grades request, so a grade missing there proves nothing.
+    const brightspace: Assessment = { ...base, score: 40, displayedGrade: "4", state: "graded" };
+    expect(mergeSyncedAssessment(brightspace, base)).toMatchObject({ score: 40, state: "graded" });
+  });
 });
 
 describe("isSubmittedLate", () => {
