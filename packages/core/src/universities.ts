@@ -169,6 +169,23 @@ const UIUC_GRADE_POINTS: Readonly<Record<string, number>> = {
   F: 0,
 };
 
+/** U of T's undergraduate scale: A+ and A are both worth 4. */
+const UTORONTO_GRADE_POINTS: Readonly<Record<string, number>> = {
+  "A+": 4,
+  A: 4,
+  "A-": 3.7,
+  "B+": 3.3,
+  B: 3,
+  "B-": 2.7,
+  "C+": 2.3,
+  C: 2,
+  "C-": 1.7,
+  "D+": 1.3,
+  D: 1,
+  "D-": 0.7,
+  F: 0,
+};
+
 const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
   Object.create(null) as Record<string, UniversityProfile>,
   {
@@ -319,6 +336,41 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
         listPath: "/uachieve_uiuc/audit/list.html",
         createPath: "/uachieve_uiuc/audit/create.html",
       },
+    },
+    utoronto: {
+      id: "utoronto",
+      name: "University of Toronto",
+      shortName: "U of T",
+      domain: "utoronto.ca",
+      portalName: "ACORN",
+      portalUrl: "https://acorn.utoronto.ca/",
+      gpaMaximum: 4,
+      courseExample: "CSC148H1",
+      // Quercus signs in with a UTORid through the university's Shibboleth IdP, then UTORMFA.
+      ssoIdpHost: "idpz.utorauth.utoronto.ca",
+      letterGrades: [
+        ["A+", 90],
+        ["A", 85],
+        ["A-", 80],
+        ["B+", 77],
+        ["B", 73],
+        ["B-", 70],
+        ["C+", 67],
+        ["C", 63],
+        ["C-", 60],
+        ["D+", 57],
+        ["D", 53],
+        ["D-", 50],
+      ],
+      gradePoints: UTORONTO_GRADE_POINTS,
+      lms: {
+        driver: "canvas_lms",
+        origin: "https://q.utoronto.ca",
+        timeZone: "America/Toronto",
+        // Program and community sites, not classes.
+        skipTerms: ["Default Term"],
+      },
+      // No `sis` or `audit`: there are no drivers for ACORN or Degree Explorer.
     },
   },
 );
