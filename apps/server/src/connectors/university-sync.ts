@@ -496,7 +496,7 @@ export async function syncUniversityAll(deps: {
               }
             }
 
-            // Official Final Grades (up to 6 recent completed terms for CGPA & transcript)
+            // Official Final Grades (every graded term, since the CGPA is cumulative)
             let profileMerged: Partial<StudentProfile> = {};
             let bannerExpiredMidSync = false;
             const transcript: TranscriptCourse[] = [];
@@ -513,7 +513,7 @@ export async function syncUniversityAll(deps: {
             if (gradesTermRes.redirectedToSso || isBannerSessionExpired(gradesTermRes.html)) {
               bannerExpiredMidSync = true;
             } else if (gradesTermRes.status === 200) {
-              const gradeTerms = parseBannerTermOptions(gradesTermRes.html).slice(0, 6);
+              const gradeTerms = parseBannerTermOptions(gradesTermRes.html);
               const cachedByTerm = new Map<string, TranscriptCourse[]>();
               if (semester.origin === "real") {
                 for (const c of semester.transcript ?? []) {
