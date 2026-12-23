@@ -54,7 +54,7 @@ Open **Settings → Data → Preview campus exports**. The preview reads only wh
 
 ### Browse an earlier semester
 
-After a sync identifies a later semester, open **Courses → Viewing term** and select the earlier term. Expand a course to see its grades, saved outline, materials, annotations and flashcards. The archive is read-only: returning to Today, checking notifications or syncing still uses the current semester. Chat history and unfiled personal notebooks stay on your desk. You can also ask “How did I do in COMP 1001 in Fall 2026?”; include the term when asking about a retake.
+After a sync identifies a later semester, open **Courses → Viewing term** and select the earlier term. At a Canvas school that happens once Canvas stops listing the earlier semester's courses, so both can show for a few weeks. Expand a course to see its grades, saved outline, materials, annotations and flashcards. The archive is read-only: returning to Today, checking notifications or syncing still uses the current semester. Chat history and unfiled personal notebooks stay on your desk. You can also ask “How did I do in COMP 1001 in Fall 2026?”; include the term when asking about a retake.
 
 A transcript update or an empty enrollment list alone does not trigger rollover. If the previous and incoming terms cannot be distinguished reliably, Hayzen will not automatically move your data. Archives begin with semesters stored when you upgrade; a previously deleted semester cannot be recovered by this feature.
 

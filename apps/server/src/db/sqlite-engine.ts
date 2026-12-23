@@ -71,10 +71,10 @@ import { configureSqliteDatabase, migrateSqliteDatabase } from "./schema.js";
 import {
   archiveBeforeBrightspaceSync,
   archiveBeforeSisSync,
+  archiveFinishedCanvasTerms,
   pruneDroppedCourse,
   archiveList,
   archivedMaterialByHash,
-  incomingCourseTerm,
   readArchive,
   readArchivePage,
   readArchiveStudy,
@@ -1351,7 +1351,13 @@ export class SqliteEngine {
             payload.syncedAt,
             this.getRevision(),
           )
-        : incomingCourseTerm(payload.courses);
+        : archiveFinishedCanvasTerms(
+            this.activeDb,
+            payload.courses,
+            payload.universityId,
+            payload.syncedAt,
+            this.getRevision(),
+          );
       const existingCourses = new Map(this.readAllJson<Course>("courses").map((c) => [c.id, c]));
 
       // A feed that selects no current course is no evidence that every course was dropped.
