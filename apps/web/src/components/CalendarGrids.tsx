@@ -505,12 +505,13 @@ export function MonthGrid({
                       const chipTitle = [it.code, it.label].filter(Boolean).join(" ");
                       const chipClass = cx(
                         "block rounded px-1 py-0.5 text-[0.6875rem] leading-snug",
-                        it.exam
-                          ? "bg-warn-soft font-semibold text-warn"
-                          : it.course
-                            ? COURSE_COLOR[it.course.color].chip
-                            : "bg-surface-2 text-fg-muted",
-                        it.done && "line-through opacity-50",
+                        it.done
+                          ? "bg-surface-2 text-fg-subtle line-through"
+                          : it.exam
+                            ? "bg-warn-soft font-semibold text-warn"
+                            : it.course
+                              ? COURSE_COLOR[it.course.color].chip
+                              : "bg-surface-2 text-fg-muted",
                       );
                       const content = (
                         <span className="line-clamp-2 break-words">
