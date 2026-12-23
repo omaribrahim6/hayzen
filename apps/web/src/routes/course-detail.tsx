@@ -1176,7 +1176,7 @@ function AnnouncementsSection({
                 </span>
               </div>
               {ann.body && (
-                <p className="mt-0.5 line-clamp-2 whitespace-pre-line text-[0.74rem] leading-snug text-fg-muted">
+                <p className="mt-0.5 line-clamp-2 text-[0.74rem] leading-snug text-fg-muted">
                   {ann.body}
                 </p>
               )}
