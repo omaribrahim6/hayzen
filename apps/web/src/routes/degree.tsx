@@ -33,7 +33,7 @@ import { Select } from "~/components/controls";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { connectionOf } from "~/lib/connections";
 import { openExternal } from "~/lib/external";
-import { cx } from "~/lib/format";
+import { cx, formatDay } from "~/lib/format";
 import { cgpaOf } from "~/lib/schedule";
 import { useHayzen, useSemester, useUi } from "~/state/store";
 
@@ -44,6 +44,13 @@ function fmtGpa(v: number | null | undefined): string {
 function fmtCredits(v: number | null | undefined): string {
   if (v === null || v === undefined) return "—";
   return Number.isInteger(v) ? v.toFixed(1) : String(Math.round(v * 100) / 100);
+}
+
+/** Synced dates arrive as each school writes them; plain ISO ones are shown like the rest of the app. */
+export function recordDate(text: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(text)
+    ? formatDay(text, { month: "short", day: "numeric", year: "numeric" })
+    : text;
 }
 
 // ── Holds ────────────────────────────────────────────────────────────────────
@@ -70,7 +77,8 @@ function HoldsBanner({ holds }: { readonly holds: ReadonlyArray<StudentHold> }) 
               )}
               {(h.fromDate || h.toDate) && (
                 <span className="nums ml-auto text-[0.7rem] text-fg-subtle">
-                  {h.fromDate ?? "—"} → {h.toDate ?? "open"}
+                  {h.fromDate ? recordDate(h.fromDate) : "—"} →{" "}
+                  {h.toDate ? recordDate(h.toDate) : "open"}
                 </span>
               )}
             </div>
@@ -192,7 +200,7 @@ function ProfileCard() {
           <span className="eyebrow mr-2 text-[0.6rem]">Registration opens</span>
           {profile.registrationWindows.map((w) => (
             <span key={`${w.from}-${w.beginTime}`} className="nums mr-3 text-fg-muted">
-              {w.from} · {w.beginTime}
+              {recordDate(w.from)} · {w.beginTime}
             </span>
           ))}
         </div>
@@ -689,7 +697,7 @@ function DegreeAudit() {
       aside={
         <span className="flex items-center gap-2">
           {audit.sourceId && <SourceChip sourceId={audit.sourceId} label="Audit report" />}
-          {audit.runDate && <span className="nums">Run {audit.runDate}</span>}
+          {audit.runDate && <span className="nums">Run {recordDate(audit.runDate)}</span>}
         </span>
       }
     >
