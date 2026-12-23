@@ -50,6 +50,30 @@ describe("course code & academic term extraction", () => {
     expect(extractCourseCode("CLUB_ROBOTICS_2026")).toBeNull();
   });
 
+  it("reads U of T codes from every campus, not the section that follows them", () => {
+    expect(
+      [
+        "CSC148H1 S LEC0101",
+        "CSC207H1Y LEC5101",
+        "ECO101H5 F LEC0201",
+        "CSC148H5 Y All Sections",
+        "ENV100Y5 Y LEC9999",
+        "CSC108H1S 20241 (All Sections)",
+        "CSCB09H3 S 20261",
+      ].map(extractCourseCode),
+    ).toEqual(["CSC148H1", "CSC207H1", "ECO101H5", "CSC148H5", "ENV100Y5", "CSC108H1", "CSCB09H3"]);
+  });
+
+  it("reads a U of T Fall-Winter session as running into the next year", () => {
+    expect(parseAcademicTerm("2026 Fall-Winter")).toEqual({
+      season: "full_year",
+      year: 2026,
+      endYear: 2027,
+      label: "2026-2027",
+    });
+    expect(parseAcademicTerm("2026 Winter")?.label).toBe("Winter 2026");
+  });
+
   it("parses English, French, shorthand, Banner, and full-year term labels", () => {
     expect(parseAcademicTerm("COMP 2401 Fall 2026")).toMatchObject({
       season: "fall",

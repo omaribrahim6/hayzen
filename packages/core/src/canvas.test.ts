@@ -514,6 +514,28 @@ describe("Canvas API request boundary", () => {
     });
   });
 
+  it("ships a U of T manifest for Quercus that leaves out non-class sites", () => {
+    const uoft = getUniversity("utoronto");
+    if (uoft.lms?.driver !== "canvas_lms") throw new Error("U of T runs Canvas");
+    expect(() => registerUniversity(uoft)).not.toThrow();
+    const site = (id: number, course_code: string, term: string) => ({
+      id,
+      course_code,
+      name: `Synthetic ${id}`,
+      term: { name: term },
+    });
+    const parsed = parseCanvasCourses(
+      [
+        site(1, "CSC148H1 S LEC0101", "2026 Winter"),
+        site(2, "2026-SYNTHETIC-PROGRAM", "Default Term"),
+      ],
+      { ...uoft.lms, universityId: "utoronto" },
+    );
+    expect(parsed.map((c) => c.course.code)).toEqual(["CSC148H1"]);
+    const awarded = [...uoft.letterGrades.map(([letter]) => letter), "F"].sort();
+    expect(Object.keys(uoft.gradePoints).sort()).toEqual(awarded);
+  });
+
   it("follows the opaque next Link while keeping the exact course and selection filters", () => {
     const path = canvasAssignmentsPath(id);
     const link = `${context.origin}${path}&page=token%2C1`;

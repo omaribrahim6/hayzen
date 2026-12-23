@@ -129,6 +129,13 @@ const STRONG_NON_COURSE_NAME_RE =
 const WEAK_NON_COURSE_NAME_RE =
   /\b(?:club|society|association|council|committee|union|training|workshop|module|handbook|community|portal|advising|library|wellness|accessibility|mentorship|volunteer|intramural|athletics|residence|housing|co-op\s+prep|career|help\s*desk|info\s+hub|announcements\s+hub)\b/i;
 
+/**
+ * U of T codes: "CSC148H1" (St. George), "CSC148H5" (Mississauga), "CSCB09H3" (Scarborough). H is a half
+ * course and Y a full one, the digit is the campus, and Quercus can glue the session on ("CSC108H1S").
+ */
+const UTORONTO_CODE_RE =
+  /(?:^|[^A-Za-z0-9])([A-Z]{3}(?:\d{3}|[A-D]\d{2})[HY][135])(?=[FSY]?(?:$|[^A-Za-z0-9]))/;
+
 /** Normalize a course code like `"COMP 3005"` or `"comp-3005"` to `"COMP3005"`. */
 export function normalizeCourseCode(code: string): string {
   return code.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
@@ -178,6 +185,9 @@ export function extractCompanionShellInfo(text: string): CompanionShellInfo | nu
  */
 export function extractCourseCode(text: string): string | null {
   if (!text) return null;
+  // Checked first: the pattern below would read the section in "CSC207H1Y LEC5101" as the course.
+  const utoronto = text.match(UTORONTO_CODE_RE);
+  if (utoronto) return utoronto[1]!;
   // Match 2-5 letter department code + 4-digit course number (ignoring glued section/lab suffix like COMP3005A, SYSC2310L4E, COMP2401T2)
   // OR 3-digit course number with optional single letter suffix (e.g. PHYS 201A, CS 101).
   const re =
@@ -232,7 +242,7 @@ function capitalizeSeason(season: AcademicSeason): string {
 /**
  * Parse an academic term from a course name, org unit code, or semester title across university formats:
  * - `"Fall 2026"`, `"Winter Term 2026"`, `"Automne 2026"`, `"2026 Fall"`
- * - `"Fall/Winter 2026-2027"`, `"2026-2027"`
+ * - `"Fall/Winter 2026-2027"`, `"2026-2027"`, `"2026 Fall-Winter"`
  * - Compact codes: `"F26"`, `"W26"`, `"FA26"`, `"2026F"`, `"2026W"`
  * - Banner 6-digit term codes: `"202630"` (Fall), `"202620"` (Summer), `"202610"` (Winter), `"202609"`, `"202605"`, `"202601"`
  */
@@ -252,6 +262,14 @@ export function parseAcademicTerm(text: string): ParsedAcademicTerm | null {
         label: `${startYear}-${endYear}`,
       };
     }
+  }
+
+  // 1b. U of T names a Fall-Winter session by the year it starts ("2026 Fall-Winter").
+  const fallWinter = text.match(/(?<![A-Za-z0-9])(20\d{2})\s+Fall[-/]Winter(?![A-Za-z0-9])/i);
+  if (fallWinter) {
+    const startYear = Number(fallWinter[1]);
+    const endYear = startYear + 1;
+    return { season: "full_year", year: startYear, endYear, label: `${startYear}-${endYear}` };
   }
 
   // 2. Explicit season + year (English / French)
