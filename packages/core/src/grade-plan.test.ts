@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GradePlanSchema } from "@hayzen/contracts";
-import { evaluateGradePlan } from "./grade-plan.js";
+import { evaluateGradePlan, relinkGradePlan } from "./grade-plan.js";
 
 const category = (name: string, weight: number, count = 1, keepBest = count) => ({
   name,
@@ -82,5 +82,33 @@ describe("syllabus scenarios", () => {
       GradePlanSchema.safeParse({ components: [category("Exam", 50), category("Exam", 50)] })
         .success,
     ).toBe(false);
+  });
+});
+
+describe("relinkGradePlan", () => {
+  const labs = GradePlanSchema.parse({
+    components: [
+      {
+        name: "Labs",
+        weight: 40,
+        items: [{ title: "Lab 1", assessmentId: "old1" }, { title: "Lab 2" }],
+      },
+      { name: "Final", weight: 60, items: [{ title: "Final", assessmentId: "exam" }] },
+    ],
+  });
+  const ids = (p: typeof labs) => p.components.flatMap((c) => c.items.map((i) => i.assessmentId));
+  const link = (id: string, into: string, title?: string) =>
+    ({ id, into, ...(title ? { title } : {}) }) as never;
+
+  it("moves linked items and fills in the ones named after a replaced row", () => {
+    const next = relinkGradePlan(labs, [link("old1", "new1"), link("old2", "new2", "Lab 2")], []);
+    expect(ids(next)).toEqual(["new1", "new2", "exam"]);
+    expect(GradePlanSchema.safeParse(next).success).toBe(true);
+  });
+
+  it("never links one assessment twice or overrides a synced title", () => {
+    expect(relinkGradePlan(labs, [link("old1", "exam")], [])).toBe(labs);
+    const listed = [{ id: "real", title: "lab 2" }] as never;
+    expect(relinkGradePlan(labs, [link("old2", "new2", "Lab 2")], listed)).toBe(labs);
   });
 });

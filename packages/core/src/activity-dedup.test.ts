@@ -2,6 +2,7 @@ import type { Assessment, AssessmentId, CourseId, SourceId } from "@hayzen/contr
 import { describe, expect, it } from "vitest";
 import {
   activityIdentity,
+  categoryNamesItem,
   mergeActivityDuplicates,
   type ActivityCandidate,
 } from "./activity-dedup.js";
@@ -160,5 +161,20 @@ describe("mergeActivityDuplicates", () => {
       candidate("quiz", "q2", "Quiz 1", { due: due("2026-10-01T03:59:00.000Z") }),
     ]);
     expect(assessments.map((a) => a.id)).toEqual(["asmt_d1", "asmt_d2", "asmt_q1", "asmt_q2"]);
+  });
+});
+
+describe("categoryNamesItem", () => {
+  it("accepts a category that wraps one piece of work", () => {
+    expect(categoryNamesItem("Lab 6", "Lab 6 - autograder")).toBe(true);
+    expect(categoryNamesItem("Lab 3", "Lab Quiz 3")).toBe(true);
+    expect(categoryNamesItem("Midterm", "Midterm-Nov8")).toBe(true);
+  });
+
+  it("rejects a pool that has one item so far, and other work", () => {
+    expect(categoryNamesItem("Quizzes", "Quiz 1")).toBe(false);
+    expect(categoryNamesItem("Quiz", "Quiz 1")).toBe(false);
+    expect(categoryNamesItem("Lab 1", "Lab 10")).toBe(false);
+    expect(categoryNamesItem("", "Lab 1")).toBe(false);
   });
 });

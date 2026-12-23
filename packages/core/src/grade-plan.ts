@@ -5,6 +5,44 @@ const EPSILON = 1e-12;
 
 export class InvalidGradeScenario extends Error {}
 
+export interface GradePlanLink {
+  readonly id: AssessmentId;
+  readonly into: AssessmentId;
+  /** Also links plan items that carry this name and no assessment. */
+  readonly title?: string | undefined;
+}
+
+/**
+ * Point a plan at the assessments that replaced the ones it was linked to. An assessment already in the
+ * plan is never linked twice, and an item whose title names a synced assessment keeps that match.
+ */
+export function relinkGradePlan(
+  plan: GradePlan,
+  links: readonly GradePlanLink[],
+  assessments: readonly Assessment[],
+): GradePlan {
+  const byId = new Map(links.map((l) => [l.id, l.into]));
+  const byTitle = new Map(
+    links.flatMap((l) => (l.title ? [[l.title.trim().toLowerCase(), l.into] as const] : [])),
+  );
+  for (const a of assessments) byTitle.delete(a.title.trim().toLowerCase());
+  const used = new Set(plan.components.flatMap((c) => c.items.map((i) => i.assessmentId)));
+  let changed = false;
+  const components = plan.components.map((c) => ({
+    ...c,
+    items: c.items.map((item) => {
+      const into = item.assessmentId
+        ? byId.get(item.assessmentId)
+        : byTitle.get(item.title.trim().toLowerCase());
+      if (!into || used.has(into)) return item;
+      used.add(into);
+      changed = true;
+      return { ...item, assessmentId: into };
+    }),
+  }));
+  return changed ? { ...plan, components } : plan;
+}
+
 export function evaluateGradePlan(
   plan: GradePlan,
   assessments: readonly Assessment[],

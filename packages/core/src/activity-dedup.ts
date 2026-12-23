@@ -303,3 +303,23 @@ export function mergeActivityDuplicates(items: ReadonlyArray<ActivityCandidate>)
   }
   return { assessments, absorbed };
 }
+
+const titleWords = (title: string): string[] =>
+  title
+    .normalize("NFKC")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+
+/**
+ * Whether a gradebook category names the same work as its only item: "Lab 6" holding "Lab 6 - autograder".
+ * A pool with one item so far ("Quizzes" or "Quiz" holding "Quiz 1") does not.
+ */
+export function categoryNamesItem(category: string, item: string): boolean {
+  const names = titleWords(category);
+  const words = titleWords(item);
+  const numbers = (list: string[]) => list.filter((w) => /^\d+$/.test(w)).join(" ");
+  return (
+    names.length > 0 && names.every((w) => words.includes(w)) && numbers(names) === numbers(words)
+  );
+}
