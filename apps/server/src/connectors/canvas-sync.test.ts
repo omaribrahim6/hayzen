@@ -127,6 +127,63 @@ describe("Canvas grades", () => {
       await store.close();
     }
   });
+
+  it("removes imported weights once they stop matching Canvas, but not when Canvas refuses them", async () => {
+    let score = 90;
+    let refused = false;
+    const { store, sync } = await setup(async (_id, path) => {
+      if (path === canvasCoursesPath)
+        return response([
+          {
+            ...canvasCourse,
+            apply_assignment_group_weights: true,
+            enrollments: [{ type: "student", computed_current_score: score }],
+          },
+        ]);
+      if (path === assignmentPath) return response([{ ...row, assignment_group_id: "5" }]);
+      if (path === canvasGroupsPath("9102"))
+        return refused
+          ? response(null, { status: 403, isJson: false })
+          : response([{ id: "5", name: "Memos", group_weight: 100, rules: {} }]);
+      return response([]);
+    });
+    try {
+      await sync();
+      refused = true;
+      await sync();
+      let semester = await store.getSemester();
+      expect(semester.courses[0]!.grading?.categories).toHaveLength(1);
+      expect(semester.assessments[0]!.weight).toBe(100);
+
+      refused = false;
+      score = 60; // the same work no longer adds up to Canvas's total
+      await sync();
+      semester = await store.getSemester();
+      expect(semester.courses[0]!.lmsGrade).toEqual({ percent: 60 });
+      expect(semester.courses[0]!.grading?.categories ?? []).toEqual([]);
+      expect(semester.assessments[0]).toMatchObject({ weight: null, score: 90 });
+      expect(semester.assessments[0]!.categoryId).toBeUndefined();
+    } finally {
+      await store.close();
+    }
+  });
+
+  it("has room to read weights for the most courses a sync accepts", async () => {
+    const many = Array.from({ length: 50 }, (_, i) => ({
+      ...canvasCourse,
+      id: String(1000 + i),
+      apply_assignment_group_weights: true,
+    }));
+    const { store, sync } = await setup(async (_id, path) =>
+      response(path === canvasCoursesPath ? many : []),
+    );
+    try {
+      await sync();
+      expect((await store.getSemester()).courses).toHaveLength(50);
+    } finally {
+      await store.close();
+    }
+  });
 });
 
 describe("Canvas via university.syncAll", () => {

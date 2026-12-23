@@ -3,6 +3,7 @@ import {
   HayzenRpcError,
   type Announcement,
   type Assessment,
+  type GradeCategory,
   type Source,
   type SyncProgressEvent,
   type UniversityId,
@@ -15,6 +16,7 @@ import {
   canvasGrading,
   canvasGroupsPath,
   canvasNextPath,
+  isCanvasCategory,
   parseCanvasAnnouncements,
   parseCanvasAssignments,
   parseCanvasCourses,
@@ -24,7 +26,7 @@ import {
 import type { BrightspaceBridge, ProposeChangeInput, SemesterStore } from "../interfaces.js";
 
 const MAX_PAGES = 12;
-const MAX_REQUESTS = 150;
+const MAX_REQUESTS = 200;
 const MAX_COURSES = 50;
 const MAX_INLINE_RETRY_MS = 3000;
 const DEFAULT_RETRY_MS = 1000;
@@ -156,6 +158,10 @@ export async function syncCanvasLms(params: {
     prev.origin === "real"
       ? new Map(prev.assessments.map((assessment) => [assessment.id, assessment]))
       : new Map<Assessment["id"], Assessment>();
+  const previousCategories =
+    prev.origin === "real"
+      ? new Map(prev.courses.map((course) => [course.id, course.grading?.categories ?? []]))
+      : new Map<string, GradeCategory[]>();
   const assessments = new Map<Assessment["id"], Assessment>();
   const announcements = new Map<Announcement["id"], Announcement>();
   const sources = new Map<Source["id"], Source>();
@@ -172,10 +178,17 @@ export async function syncCanvasLms(params: {
         ? []
         : await collect(canvasGroupsPath(canvasCourse.canvasId), parseCanvasGroups, true);
     const weights = canvasGrading(canvasCourse, groups, assignmentRows);
-    if (weights) {
+    const stored = previousCategories.get(canvasCourse.course.id) ?? [];
+    // Weights that no longer match Canvas are removed. A refused request (no groups) is no evidence, so it keeps them.
+    const grading =
+      weights?.grading ??
+      (groups.length > 0 && stored.some((c) => isCanvasCategory(c.id))
+        ? { categories: stored.filter((c) => !isCanvasCategory(c.id)) }
+        : undefined);
+    if (grading) {
       courses.set(canvasCourse.canvasId, {
         ...canvasCourse,
-        course: { ...canvasCourse.course, grading: weights.grading },
+        course: { ...canvasCourse.course, grading },
       });
     }
     for (const { assessment: read, source } of assignmentRows) {

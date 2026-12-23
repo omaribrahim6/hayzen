@@ -57,6 +57,7 @@ import type {
 } from "@hayzen/contracts";
 import { createDemoSemester } from "@hayzen/core/demo";
 import { mergeSyncedAssessment } from "@hayzen/core/lms-activity";
+import { isCanvasCategory } from "@hayzen/core/canvas";
 import { recordStudyAnswer } from "@hayzen/core/study";
 import {
   canScanSyllabus,
@@ -1387,13 +1388,17 @@ export class SqliteEngine {
           .slice(0, 4000);
         const categories = existingCourses.get(fresh.courseId)?.grading?.categories;
         const categorized = earlier.find((a) => categories?.some((c) => c.id === a.categoryId));
+        // A weight imported with a Canvas category goes when that category does.
+        const weighted = earlier.find(
+          (x) => x.weight !== null && (x === categorized || !isCanvasCategory(x.categoryId)),
+        );
         const prev: Assessment | undefined = base && {
           ...base,
           due: earlier.find((a) => a.due)?.due,
           categoryId: categorized?.categoryId,
           categoryWeight: categorized?.categoryWeight,
           score: earlier.find((x) => x.score !== null)?.score ?? null,
-          weight: earlier.find((x) => x.weight !== null)?.weight ?? null,
+          weight: weighted?.weight ?? null,
           ...(earlier.some((x) => x.state === "excused") ? { state: "excused" as const } : {}),
           ...(notes ? { notes } : {}),
         };
