@@ -1337,6 +1337,16 @@ describe("Banner sync with failed or partial pages", () => {
     const { semester } = await syncBanner();
     expect(semester.profile?.academicStanding).toBe("Academic Warning");
   }, 30_000);
+
+  it("never saves a GPA from a transcript with a term missing", async () => {
+    const oneTermFails = (opts: PortalFetchOptions) =>
+      opts.path.includes("P_ViewGrde") && Boolean(opts.body?.includes(gradeTerms[1]!.code));
+    const { semester, banner } = await syncBanner([oneTermFails]);
+    expect(banner).toMatchObject({ state: "error", error: expect.stringMatching(/HTTP 500/) });
+    expect(semester.profile?.cumulativeGpa).toBeUndefined();
+    expect(semester.transcript ?? []).toEqual([]);
+    expect(semester.meetings.length).toBeGreaterThan(0);
+  }, 30_000);
 });
 
 describe("UIUC (Canvas + uAchieve under its own path) sync", () => {
