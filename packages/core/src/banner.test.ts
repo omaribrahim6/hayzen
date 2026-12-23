@@ -634,4 +634,28 @@ describe("hostile portal HTML", () => {
       { code: "202710", label: "Winter 2027" },
     ]);
   });
+
+  it("leaves withdrawn and waitlisted courses off the timetable", () => {
+    const course = (code: string, crn: string, status: string) => `
+      <table class="datadisplaytable">
+        <caption class="captiontext">Synthetic Course - ${code} - A</caption>
+        <tr><th class="ddlabel">CRN:</th><td class="dddefault">${crn}</td></tr>
+        <tr><th class="ddlabel">Status:</th><td class="dddefault">${status}</td></tr>
+      </table>
+      <table class="datadisplaytable">
+        <caption class="captiontext">Scheduled Meeting Times</caption>
+        <tr><th>Type</th><th>Time</th><th>Days</th><th>Where</th><th>Date Range</th><th>Schedule Type</th><th>Instructors</th></tr>
+        <tr><td>Class</td><td>2:35 pm - 3:55 pm</td><td>T</td><td>ME 3275</td><td>Sep 09, 2026 - Dec 08, 2026</td><td>Lecture</td><td>TBA</td></tr>
+      </table>`;
+    const parsed = parseBannerDetailSchedule(
+      course("SYNT 1001", "1", "**Web Registered** on Aug 01, 2026") +
+        course("SYNT 1002", "2", "Web Withdrawn on Oct 10, 2026") +
+        course("SYNT 1003", "3", "Waitlisted on Aug 01, 2026"),
+    );
+    expect(parsed.map((c) => [c.courseCode, c.meetings.length])).toEqual([
+      ["SYNT 1001", 1],
+      ["SYNT 1002", 0],
+      ["SYNT 1003", 0],
+    ]);
+  });
 });

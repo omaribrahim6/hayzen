@@ -631,8 +631,10 @@ export function parseBannerDetailSchedule(
         break;
       }
     }
+    // Banner keeps a withdrawn or waitlisted course's meeting times on the page; the student does not attend them.
+    const attending = !/\b(?:withdr|drop|wait[- ]?list)/i.test(status);
     if (nextTbl) {
-      const mRows = extractRows(nextTbl);
+      const mRows = attending ? extractRows(nextTbl) : [];
       const headerRowIdx = Math.max(
         0,
         mRows.findIndex((r) => {
