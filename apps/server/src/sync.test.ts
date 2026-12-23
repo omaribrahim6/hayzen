@@ -1332,6 +1332,11 @@ describe("Banner sync with failed or partial pages", () => {
     expect(semester.profile).toMatchObject({ cumulativeGpa: 5.88, totalEarnedCredits: 4 });
     expect(semester.transcript).toHaveLength(8);
   }, 30_000);
+
+  it("shows the newest term's academic standing", async () => {
+    const { semester } = await syncBanner();
+    expect(semester.profile?.academicStanding).toBe("Academic Warning");
+  }, 30_000);
 });
 
 describe("UIUC (Canvas + uAchieve under its own path) sync", () => {

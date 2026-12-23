@@ -551,7 +551,8 @@ export async function syncUniversityAll(deps: {
                 }
                 if (grRes.status !== 200) continue;
                 const parsed = parseBannerFinalGrades(grRes.html, gt.code, gt.label);
-                profileMerged = { ...profileMerged, ...parsed.profile };
+                // Terms are read newest first, so an older term only fills what newer ones left out.
+                profileMerged = { ...parsed.profile, ...profileMerged };
                 transcript.push(...parsed.courses);
               }
               if (transcript.length > 0 && !bannerExpiredMidSync) {
