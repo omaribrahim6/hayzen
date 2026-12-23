@@ -486,7 +486,9 @@ if (!gotLock) {
       });
     };
     let serverPromise: Promise<HayzenServerInstance> | null = null;
+    let launchFailed = false;
     const launchServer = () => {
+      launchFailed = false;
       const p = startServer().then((srv) => {
         if (quitting) {
           void srv.close();
@@ -496,11 +498,17 @@ if (!gotLock) {
         return srv;
       });
       serverPromise = p;
+      p.catch(() => {
+        serverPromise = null;
+        launchFailed = !quitting;
+      });
       return p;
     };
     const ensureServer = async (): Promise<HayzenServerInstance> => {
       if (serverInstance) return serverInstance;
       if (serverPromise) return await serverPromise;
+      // The renderer asks again on every reconnect, with backoff.
+      if (launchFailed) return await launchServer();
       throw new Error("Local server is temporarily unavailable.");
     };
 
@@ -524,6 +532,7 @@ if (!gotLock) {
           serverInstance ?? (serverPromise ? await serverPromise.catch(() => null) : null);
         serverInstance = null;
         serverPromise = null;
+        launchFailed = false;
         await srv?.close();
       },
       // The renderer re-runs bootstrap on reconnect, so a fresh server is picked up transparently.
