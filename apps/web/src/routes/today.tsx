@@ -681,7 +681,7 @@ function ViewSwitch() {
 function AskLine() {
   const { setPaletteOpen } = useUi();
   return (
-    <div className="sticky bottom-0 -mx-1 mt-4 bg-gradient-to-t xl:col-start-1 from-bg via-bg to-transparent px-1 pb-4 pt-6">
+    <div className="sticky bottom-0 -mx-1 mt-4 bg-gradient-to-t @min-[58rem]/page:col-start-1 from-bg via-bg to-transparent px-1 pb-4 pt-6">
       <button
         type="button"
         data-focus-fallback
@@ -716,7 +716,7 @@ function Lead({ lead, date }: { readonly lead: TodayLead; readonly date: string 
       </h1>
       <div className="mt-2 flex flex-wrap items-start gap-x-6 gap-y-3">
         {lead.follow && (
-          <p className="min-w-0 max-w-[62ch] flex-1 text-[0.9375rem] leading-relaxed text-fg-muted">
+          <p className="min-w-0 max-w-[62ch] flex-1 basis-72 text-[0.9375rem] leading-relaxed text-fg-muted">
             {lead.follow}
           </p>
         )}
@@ -1111,7 +1111,7 @@ export default function TodayPage() {
   }
 
   return (
-    <div className="enter grid gap-x-10 xl:grid-cols-[minmax(0,1fr)_340px]">
+    <div className="enter grid grid-cols-1 gap-x-10 @min-[58rem]/page:grid-cols-[minmax(0,1fr)_340px]">
       <div className="min-w-0">
         <Lead
           lead={lead}
@@ -1153,7 +1153,7 @@ export default function TodayPage() {
           </p>
         )}
       </div>
-      <aside className="min-w-0 xl:border-l xl:border-line xl:pl-8">
+      <aside className="min-w-0 @min-[58rem]/page:border-l @min-[58rem]/page:border-line @min-[58rem]/page:pl-8">
         <NeedsYourOk />
         <ComingUpMargin after={tomorrow} />
         <YourTasks />

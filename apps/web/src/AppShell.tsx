@@ -428,7 +428,7 @@ export function AppShell() {
             {isAssistant || isDesk ? (
               <Outlet />
             ) : (
-              <div className="mx-auto w-full max-w-[1120px] px-5 pb-16 pt-7 md:px-8">
+              <div className="@container/page mx-auto w-full max-w-[1120px] px-5 pb-16 pt-7 md:px-8">
                 <Outlet />
               </div>
             )}
