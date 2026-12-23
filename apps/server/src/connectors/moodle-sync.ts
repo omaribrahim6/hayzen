@@ -88,7 +88,8 @@ export async function syncMoodleLms(
         proposedBy: "moodle_sync",
         sourceIds: [source.id],
       });
-      assessments.push(prior);
+      const { due: _freshDue, ...unchanged } = assessment;
+      assessments.push({ ...unchanged, ...(prior.due ? { due: prior.due } : {}) });
     } else assessments.push(assessment);
   }
   check();

@@ -73,6 +73,14 @@ it("imports only current Moodle deadlines, proposes changes, and treats expired 
       "2027-01-29 09:56",
       "2027-01-30 09:56",
     ]);
+    await store.dismissChange(change.id);
+    item.activityname = "First essay (revised)";
+    await svc.syncNow(id);
+    const updated = (await store.getSemester()).assessments[0];
+    expect(updated).toMatchObject({
+      title: "First essay (revised)",
+      due: first.assessments[0]?.due,
+    });
     expired = true;
     await expect(svc.syncNow(id)).rejects.toMatchObject({ code: "Unauthorized" });
     expect((await store.getConnection()).state).toBe("needs_reauth");
