@@ -46,7 +46,7 @@ function isRateLimited(status: number, remaining: string | undefined): boolean {
 }
 
 const dueKey = (due: Assessment["due"]): string => due?.instant ?? due?.date ?? "";
-function dueDisplay(due: Assessment["due"]): string {
+export function dueDisplay(due: Assessment["due"]): string {
   if (!due) return "No due date";
   if (!due.instant || due.dateOnly) return due.date ?? "No due date";
   const local = getLocalParts(new Date(due.instant), due.tz);

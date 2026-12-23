@@ -68,6 +68,11 @@ it("imports only current Moodle deadlines, proposes changes, and treats expired 
     item.timesort += 86400;
     expect((await svc.syncNow(id)).changesProposed).toBe(1);
     expect((await store.getSemester()).assessments[0]?.due).toEqual(first.assessments[0]?.due);
+    const change = (await store.getSemester()).changes[0]!;
+    expect([change.oldDisplay, change.newDisplay]).toEqual([
+      "2027-01-29 09:56",
+      "2027-01-30 09:56",
+    ]);
     expired = true;
     await expect(svc.syncNow(id)).rejects.toMatchObject({ code: "Unauthorized" });
     expect((await store.getConnection()).state).toBe("needs_reauth");

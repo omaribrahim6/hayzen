@@ -8,6 +8,7 @@ import {
   parseMoodleEvents,
 } from "@hayzen/core/moodle";
 import type { BrightspaceBridge, ProposeChangeInput, SemesterStore } from "../interfaces.js";
+import { dueDisplay } from "./canvas-sync.js";
 
 export async function syncMoodleLms(
   config: MoodleDriverConfig,
@@ -81,8 +82,8 @@ export async function syncMoodleLms(
         field: "due",
         oldValue: prior.due ?? null,
         newValue: assessment.due ?? null,
-        oldDisplay: prior.due?.instant ?? "No due date",
-        newDisplay: assessment.due?.instant ?? "No due date",
+        oldDisplay: dueDisplay(prior.due),
+        newDisplay: dueDisplay(assessment.due),
         reason: "Moodle published a new due date.",
         proposedBy: "moodle_sync",
         sourceIds: [source.id],
