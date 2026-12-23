@@ -45,7 +45,7 @@ export function Nav() {
           <Logo />
         </Link>
 
-        <ul className="hidden items-center gap-1 md:flex">
+        <ul className="hidden items-center gap-1 lg:flex">
           {LINKS.map((l) => {
             const active = route === l.to;
             return (
@@ -91,7 +91,7 @@ export function Nav() {
           </Link>
           <button
             type="button"
-            className="inline-flex size-9 items-center justify-center rounded-lg border border-border text-muted-foreground hover:text-foreground md:hidden"
+            className="inline-flex size-9 items-center justify-center rounded-lg border border-border text-muted-foreground hover:text-foreground lg:hidden"
             aria-expanded={open}
             aria-label={open ? "Close menu" : "Open menu"}
             onClick={() => setOpen((v) => !v)}
@@ -102,7 +102,7 @@ export function Nav() {
       </nav>
 
       {open && (
-        <div className="border-t border-border bg-black px-4 pb-4 pt-2 md:hidden">
+        <div className="border-t border-border bg-black px-4 pb-4 pt-2 lg:hidden">
           <div className="space-y-1">
             {LINKS.map((l) => (
               <Link
