@@ -1727,7 +1727,9 @@ async function dispatchUnary(
     case "materials.delete": {
       const existing = await store.getMaterial(input.id as never);
       const deleted = await store.deleteMaterial(input.id as never);
-      if (deleted && existing?.sha256 && ctx.deps.dataDir) {
+      // Demo and real files share one blob folder, and only the active workspace can be checked here.
+      const real = (await store.getOrigin()) === "real";
+      if (deleted && real && existing?.sha256 && ctx.deps.dataDir) {
         const stillReferenced = await store.getMaterialBySha256(existing.sha256);
         if (!stillReferenced && !(await store.archivedBlobReference(existing.sha256))) {
           const blobPath = resolveBlobPath(ctx.deps.dataDir, existing.sha256);

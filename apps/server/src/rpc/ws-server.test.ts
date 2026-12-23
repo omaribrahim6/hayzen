@@ -11,6 +11,7 @@ import type {
 } from "@hayzen/contracts";
 import type { BrightspaceService } from "../brightspace/sync.js";
 import { createAiService } from "../ai/service.js";
+import { resolveBlobPath } from "../materials/blob-store.js";
 import { pageTreeFixture } from "../materials/pdf-fixture.test-support.js";
 import type { BrightspaceBridge } from "../interfaces.js";
 import { createDevFileSecretStore } from "../secrets/file-secret-store.js";
@@ -456,6 +457,37 @@ describe("loopback RPC frame handling", () => {
       await vi.waitFor(() =>
         expect(client.events.map((e) => (e.event as AnnotationOp).seq)).toEqual(seqs),
       );
+    } finally {
+      client.close();
+      await server.close();
+    }
+  });
+
+  it("keeps a real file when the same file is deleted from the demo", async () => {
+    const server = await startTestServer();
+    const client = await connectRpc(server.rpc.wsUrl, server.rpc.token);
+    try {
+      const file = {
+        fileName: "notes.txt",
+        mimeType: "text/plain",
+        content: Buffer.from("lecture notes").toString("base64"),
+      };
+      const add = async () => {
+        const res = await client.call("materials.import", file);
+        return (res as { result: { id: string; sha256: string } }).result;
+      };
+      await client.call("demo.clear");
+      const real = await add();
+      await client.call("demo.load");
+      const demo = await add();
+      expect(demo.id).not.toBe(real.id);
+      expect(await client.call("materials.delete", { id: demo.id })).toMatchObject({
+        result: { deleted: true },
+      });
+      await client.call("demo.clear");
+      expect(resolveBlobPath(server.dir, real.sha256)).not.toBeNull();
+      await client.call("materials.delete", { id: real.id });
+      expect(resolveBlobPath(server.dir, real.sha256)).toBeNull();
     } finally {
       client.close();
       await server.close();
