@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import type { CourseId } from "@hayzen/contracts";
+import type { CourseId, MaterialId } from "@hayzen/contracts";
 import type { SemesterStore } from "../interfaces.js";
 import { importLocalMaterial } from "../materials/service.js";
 import { createSqliteSemesterStore } from "../store/sqlite-store.js";
@@ -737,6 +737,44 @@ it("consolidates a course only once per outline and restores the previous rules 
     await store.undoChange(change.id);
     expect((await read()).syllabus).toBeUndefined();
     expect((await propose.execute(input, store)).proposedChangeId).toBeUndefined();
+  } finally {
+    await store.close();
+  }
+});
+
+it("outlines a long file past the page range one read returns", async () => {
+  const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+  try {
+    const id = "mat_textbook" as MaterialId;
+    const at = "2026-10-01T12:00:00.000Z";
+    await store.upsertMaterial(
+      {
+        id,
+        courseId: (await store.getSemester()).courses[0]!.id,
+        sourceKind: "local_import",
+        modulePath: "",
+        title: "Textbook",
+        fileName: "textbook.pdf",
+        mimeType: "application/pdf",
+        byteSize: 1,
+        pageCount: 120,
+        downloadState: "indexed",
+        createdAt: at,
+        updatedAt: at,
+      },
+      Array.from({ length: 120 }, (_, i) => ({
+        materialId: id,
+        pageNumber: i + 1,
+        heading: `Section ${i + 1}`,
+        textContent: "Text",
+      })),
+    );
+    const outline = HAYZEN_TOOLS.find((t) => t.name === "material_outline")!;
+    const { data, summary } = await outline.execute({ materialId: id }, store);
+    const pages = (data as { outline: Array<{ heading: string }> }).outline;
+    expect(pages).toHaveLength(120);
+    expect(pages.at(-1)?.heading).toBe("Section 120");
+    expect(summary).toContain("120 indexed page(s)");
   } finally {
     await store.close();
   }

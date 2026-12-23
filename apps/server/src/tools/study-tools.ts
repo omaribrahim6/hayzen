@@ -12,6 +12,7 @@ import {
   FlashcardIdSchema,
   FsrsRatingSchema,
   MaterialIdSchema,
+  type MaterialPage,
 } from "@hayzen/contracts";
 import {
   deferralGuides,
@@ -226,11 +227,14 @@ export const STUDY_TOOLS = [
           sourceIds: [],
           summary: "Material not found",
         };
-      const pages = await store.readMaterialPages(
-        materialId,
-        1,
-        Math.max(1, Math.min(200, mat.pageCount || 60)),
-      );
+      const lastPage = Math.max(1, Math.min(200, mat.pageCount || 60));
+      const pages: MaterialPage[] = [];
+      // One read returns a bounded range, so a long file takes several.
+      for (let next = 1; next <= lastPage; next = pages.at(-1)!.pageNumber + 1) {
+        const batch = await store.readMaterialPages(materialId, next, lastPage);
+        if (batch.length === 0) break;
+        pages.push(...batch);
+      }
       const annByPage = new Map<number, { count: number; tags: Set<string> }>();
       for (const a of anns) {
         const entry = annByPage.get(a.pageNumber) ?? { count: 0, tags: new Set<string>() };
