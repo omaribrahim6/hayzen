@@ -1347,6 +1347,21 @@ describe("Banner sync with failed or partial pages", () => {
     expect(semester.transcript ?? []).toEqual([]);
     expect(semester.meetings.length).toBeGreaterThan(0);
   }, 30_000);
+
+  it("reports a failed timetable page as an error and keeps the last good timetable", async () => {
+    const { semester, banner } = await syncBanner([
+      () => false,
+      (opts) => opts.path.includes("P_StoreTerm"),
+    ]);
+    expect(banner).toMatchObject({ state: "error", error: expect.stringMatching(/HTTP 500/) });
+    expect(banner?.lastSuccessAt).toBeDefined();
+    expect(semester.meetings.length).toBeGreaterThan(0);
+  }, 30_000);
+
+  it("reports a failed exam schedule page as an error", async () => {
+    const { banner } = await syncBanner([(opts) => opts.path.includes("p_exam_list")]);
+    expect(banner).toMatchObject({ state: "error", error: expect.stringMatching(/HTTP 500/) });
+  }, 30_000);
 });
 
 describe("UIUC (Canvas + uAchieve under its own path) sync", () => {

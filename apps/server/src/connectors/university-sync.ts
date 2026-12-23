@@ -382,6 +382,7 @@ export async function syncUniversityAll(deps: {
                   lastSchedDiag = `post=${termPostTarget} status=${schedRes.status} redirected=${schedRes.redirectedToSso} expired=${isBannerSessionExpired(schedRes.html)}`;
                   continue;
                 }
+                const postStatus = schedRes.status;
                 // If Banner used bwcklibs.P_StoreTerm and returned a meta-refresh to the schedule proc, follow it once.
                 const refreshTarget = parseBannerMetaRefresh(schedRes.html);
                 if (refreshTarget) {
@@ -427,7 +428,14 @@ export async function syncUniversityAll(deps: {
                     authority: "official",
                   });
                   break;
-                } else if (!lastSchedDiag) {
+                }
+                const failedStatus = postStatus !== 200 ? postStatus : schedRes.status;
+                if (failedStatus !== 200) {
+                  // An earlier term must not stand in for one that failed to load.
+                  notePageError("your timetable", failedStatus);
+                  break;
+                }
+                if (!lastSchedDiag) {
                   const info = inspectBannerPageStructure(schedRes.html);
                   lastSchedDiag = `post=${termPostTarget} status=${schedRes.status} title="${info.title}" tables=${info.tableCount} dd=${info.dataTableCount} mtgText=${info.hasMeetingTimesText} courses=${parsedCourses.length} termSelect=${info.hasTermSelect}`;
                 }
@@ -478,6 +486,9 @@ export async function syncUniversityAll(deps: {
                       });
                     }
                   }
+                }
+                if (exams.length === 0 && examRes.status !== 200) {
+                  notePageError("your exam schedule", examRes.status);
                 }
                 if (exams.length > 0) {
                   sources.push({
