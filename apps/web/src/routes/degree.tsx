@@ -174,9 +174,9 @@ function ProfileCard() {
         </div>
       )}
       {shown.length > 0 && (
-        <dl className="grid grid-cols-2 gap-px border-t border-line bg-line sm:grid-cols-4">
+        <dl className="grid grid-cols-2 border-t border-line sm:grid-cols-4">
           {shown.map(([k, v]) => (
-            <div key={k} className="bg-surface px-4 py-2">
+            <div key={k} className="-mb-px -mr-px border-b border-r border-line px-4 py-2">
               <dt className="text-[0.62rem] font-medium uppercase tracking-[0.06em] text-fg-subtle">
                 {k}
               </dt>
