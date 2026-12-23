@@ -145,6 +145,7 @@ export async function renderLassoImage({
   ctx.save();
   ctx.translate(-box.x * pageW, -box.y * pageH);
   drawAnnotations(ctx, annotations, pageW, pageH);
+  ctx.globalCompositeOperation = "destination-in";
   ctx.beginPath();
   for (const [x, y] of polygon) ctx.lineTo(x * pageW, y * pageH);
   ctx.fill("evenodd");

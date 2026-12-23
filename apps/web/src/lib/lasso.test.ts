@@ -1,6 +1,7 @@
-import type { CourseId, MaterialId } from "@hayzen/contracts";
+import type { CourseId, MaterialAnnotation, MaterialId } from "@hayzen/contracts";
 import { CONTEXT_EXCERPT_MAX_CHARS } from "@hayzen/contracts/protocol";
-import { describe, expect, it } from "vitest";
+import { createRequire } from "node:module";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   isLassoSelection,
   lassoBounds,
@@ -108,5 +109,60 @@ describe("lasso selection", () => {
       ),
     ).toBe(false);
     expect(isLassoSelection(square.slice(0, 2), 1.3)).toBe(false);
+  });
+});
+
+describe("lasso picture", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps the ink inside the loop and whites out everything around it", async () => {
+    // The real canvas PDF.js uses in Node, so the blend modes are the browser's.
+    const fromPdfjs = createRequire(createRequire(import.meta.url).resolve("pdfjs-dist"));
+    const { createCanvas } = fromPdfjs("@napi-rs/canvas") as {
+      createCanvas: (w: number, h: number) => HTMLCanvasElement;
+    };
+    const canvas = createCanvas(1, 1);
+    vi.stubGlobal("document", { createElement: () => canvas });
+    vi.stubGlobal("HTMLImageElement", class {});
+
+    // A diamond, so the corners of its bounding box are outside it. The ink runs right across.
+    const polygon: LassoPoint[] = [
+      [0.5, 0.2],
+      [0.8, 0.5],
+      [0.5, 0.8],
+      [0.2, 0.5],
+    ];
+    const line = (y: number): MaterialAnnotation["strokes"][number] => ({
+      color: "#000000",
+      width: 0.02,
+      points: [
+        [0, y],
+        [1, y],
+      ],
+    });
+    const url = await renderLassoImage({
+      page: null,
+      annotations: [
+        { kind: "ink", rects: [], strokes: [line(0.5), line(0.25)] },
+      ] as unknown as MaterialAnnotation[],
+      polygon,
+      aspect: 1,
+    });
+    expect(url).toMatch(/^data:image\/jpeg/);
+
+    const box = lassoBounds(polygon);
+    const pixel = (x: number, y: number) => [
+      ...canvas
+        .getContext("2d")!
+        .getImageData(
+          Math.floor(((x - box.x) / box.w) * canvas.width),
+          Math.floor(((y - box.y) / box.h) * canvas.height),
+          1,
+          1,
+        ).data,
+    ];
+    expect(pixel(0.5, 0.5), "circled ink").toEqual([0, 0, 0, 255]);
+    expect(pixel(0.5, 0.4), "circled paper").toEqual([255, 255, 255, 255]);
+    expect(pixel(0.22, 0.25), "ink outside the loop").toEqual([255, 255, 255, 255]);
   });
 });
