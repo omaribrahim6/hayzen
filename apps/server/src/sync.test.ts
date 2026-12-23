@@ -1243,6 +1243,74 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
   }, 30_000);
 });
 
+describe("Brightspace companion lab shells", () => {
+  const LECTURE = 77001;
+  const LAB = 77002;
+  const day = 86_400_000;
+  const iso = (offset: number) => new Date(Date.now() + offset * day).toISOString();
+  const grade = (id: number, name: string, points: number) => ({
+    GradeObjectType: 1,
+    GradeObjectIdentifier: String(id),
+    GradeObjectName: name,
+    PointsNumerator: points,
+    PointsDenominator: 10,
+  });
+
+  async function syncShells(rows: Readonly<Record<string, unknown[]>>) {
+    const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+    const shell = (id: number, name: string) => ({
+      OrgUnit: { Id: id, Name: name, Code: String(id), Type: { Id: 3 } },
+      Access: { CanAccess: true, IsActive: true, StartDate: iso(-60), EndDate: iso(20) },
+    });
+    const ok = (data: unknown) => ({ status: 200, isJson: true, redirectedToSso: false, data });
+    const base = makeWorkingBrightspaceJsonHandler();
+    const bridge: BrightspaceBridge = {
+      openSignInWindow: async () => undefined,
+      checkSession: async () => true,
+      clearSession: async () => undefined,
+      fetchJson: async (uni, path) => {
+        if (path.includes("/enrollments/myenrollments/"))
+          return ok({
+            Items: [
+              shell(LECTURE, "SYSC2310A Intro to Digital Systems (LEC)"),
+              shell(LAB, "SYSC2310L4E Intro to Digital Systems"),
+            ],
+            PagingInfo: { Bookmark: null, HasMoreItems: false },
+          });
+        const hit = Object.entries(rows).find(([part]) => path.includes(part));
+        return hit ? ok(hit[1]) : base(uni, path);
+      },
+    };
+    try {
+      await createBrightspaceService({ store, bridge }).syncNow("carleton");
+      return (await store.getSemester()).assessments;
+    } finally {
+      await store.close();
+    }
+  }
+
+  it("takes the grade from the lab shell when the lecture shell lists the same lab ungraded", async () => {
+    const assessments = await syncShells({
+      [`/${LECTURE}/dropbox/folders/`]: [
+        { Id: 11, Name: "Lab 1", DueDate: iso(-30), Availability: { EndDate: iso(-29) } },
+      ],
+      [`/${LAB}/grades/values/myGradeValues/`]: [grade(1, "Lab 1", 9)],
+    });
+    expect(assessments).toHaveLength(1);
+    expect(assessments[0]).toMatchObject({ title: "Lab 1", state: "graded", score: 90 });
+  }, 30_000);
+
+  it("keeps two items of one lab shell whose titles clean to the same name", async () => {
+    const assessments = await syncShells({
+      [`/${LAB}/grades/values/myGradeValues/`]: [
+        grade(1, "Lab 1 Prelab Submission", 10),
+        grade(2, "Lab 1 Report Submission", 5),
+      ],
+    });
+    expect(assessments.map((a) => a.score).sort()).toEqual([100, 50]);
+  }, 30_000);
+});
+
 describe("Banner sync with failed or partial pages", () => {
   const year = new Date().getFullYear();
   const month = new Date().getMonth() + 1;

@@ -61,6 +61,20 @@ function dueDisplay(due: DueAt | undefined): string {
   return due.date ?? due.instant ?? "";
 }
 
+/** One lab listed in two shells is often graded in only one of them; the listed item takes that grade. */
+function withShellGrade(listed: Assessment, other: Assessment): Assessment {
+  if (listed.score !== null || other.score === null) return listed;
+  return {
+    ...listed,
+    score: other.score,
+    state: other.state,
+    weight: listed.weight ?? other.weight,
+    ...(other.displayedGrade ? { displayedGrade: other.displayedGrade } : {}),
+    ...(other.feedback ? { feedback: other.feedback } : {}),
+    sourceIds: [...listed.sourceIds, ...other.sourceIds],
+  };
+}
+
 class SsoReauthRequiredError extends Error {
   constructor() {
     super("Brightspace session expired — please sign in again.");
@@ -731,9 +745,14 @@ export function createBrightspaceService(deps: {
               courseAnnouncements.map((a) => `${a.title.trim().toLowerCase()}|${a.postedAt}`),
             );
             const courseAssessments: Assessment[] = [...parsed.assessments];
-            const primaryTitles = new Set(
-              courseAssessments.map((a) => a.title.trim().toLowerCase()),
-            );
+            const byTitle = new Map<string, number>();
+            const indexTitles = (from: number) => {
+              for (let j = from; j < courseAssessments.length; j++) {
+                const key = courseAssessments[j]!.title.trim().toLowerCase();
+                if (!byTitle.has(key)) byTitle.set(key, j);
+              }
+            };
+            indexTitles(0);
             const primaryWeightSum = courseAssessments.reduce((sum, a) => sum + (a.weight ?? 0), 0);
 
             // Merge companion Lab/Tutorial Brightspace shells (e.g. SYSC2310L4E) cleanly under the parent course
@@ -772,9 +791,14 @@ export function createBrightspaceService(deps: {
               );
               // Only preserve companion weights if combining with parent does not inflate total weight past 105%
               const preserveWeights = primaryWeightSum + compWeightSum <= 105;
+              // Titles are matched against the other shells only: one shell can hold two items named alike.
+              const shellStart = courseAssessments.length;
               for (const a of compParsed.assessments) {
-                if (primaryTitles.has(a.title.trim().toLowerCase())) continue;
-                primaryTitles.add(a.title.trim().toLowerCase());
+                const twin = byTitle.get(a.title.trim().toLowerCase());
+                if (twin !== undefined) {
+                  courseAssessments[twin] = withShellGrade(courseAssessments[twin]!, a);
+                  continue;
+                }
                 const noteSuffix = `From ${compLabel}`;
                 courseAssessments.push({
                   ...a,
@@ -783,6 +807,7 @@ export function createBrightspaceService(deps: {
                   notes: a.notes ? `${a.notes} · ${noteSuffix}` : noteSuffix,
                 });
               }
+              indexTitles(shellStart);
             }
 
             courseAnnouncements.sort((a, b) => Date.parse(b.postedAt) - Date.parse(a.postedAt));
