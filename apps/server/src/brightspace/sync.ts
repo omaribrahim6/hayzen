@@ -794,16 +794,20 @@ export function createBrightspaceService(deps: {
               // Titles are matched against the other shells only: one shell can hold two items named alike.
               const shellStart = courseAssessments.length;
               for (const a of compParsed.assessments) {
+                const weight = preserveWeights ? a.weight : null;
                 const twin = byTitle.get(a.title.trim().toLowerCase());
                 if (twin !== undefined) {
-                  courseAssessments[twin] = withShellGrade(courseAssessments[twin]!, a);
+                  courseAssessments[twin] = withShellGrade(courseAssessments[twin]!, {
+                    ...a,
+                    weight,
+                  });
                   continue;
                 }
                 const noteSuffix = `From ${compLabel}`;
                 courseAssessments.push({
                   ...a,
                   id: `${a.id}_c${comp.orgId}` as Assessment["id"],
-                  weight: preserveWeights ? a.weight : null,
+                  weight,
                   notes: a.notes ? `${a.notes} · ${noteSuffix}` : noteSuffix,
                 });
               }
