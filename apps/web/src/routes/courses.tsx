@@ -7,7 +7,12 @@ import {
   currentLetterGrade,
 } from "@hayzen/core";
 import { Link } from "@tanstack/react-router";
-import type { Course, MaterialSearchHit, MaterialsMeaningSearch } from "@hayzen/contracts";
+import type {
+  ClassMeeting,
+  Course,
+  MaterialSearchHit,
+  MaterialsMeaningSearch,
+} from "@hayzen/contracts";
 import { Loader2, MapPin, MessageSquareText, Plus, Search, Timer, X } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CourseTag, EmptyNote, PageHeader, Progress, UrgencyTag } from "~/components/bits";
@@ -29,6 +34,16 @@ import { gradeBasis } from "~/lib/gradeBasis";
 import { courseContextItem, setDragContext } from "~/lib/studyContext";
 import { errorMessage } from "~/rpc/client";
 import { useHayzen, useNow, useSemester, useStudy, useUi } from "~/state/store";
+
+/** "Tue/Thu 11:35 AM, Fri 2:35 PM": days that share a start time are listed together. */
+export function meetingTimes(
+  meetings: ReadonlyArray<Pick<ClassMeeting, "day" | "startTime">>,
+): string {
+  const byTime = new Map<string, Set<string>>();
+  for (const m of meetings)
+    byTime.set(m.startTime, (byTime.get(m.startTime) ?? new Set()).add(m.day));
+  return [...byTime].map(([time, days]) => `${[...days].join("/")} ${clockLabel(time)}`).join(", ");
+}
 
 /** FTS5 snippets mark matched terms with [brackets]; render them as highlights. */
 function Snippet({ text }: { readonly text: string }): ReactNode {
@@ -326,7 +341,6 @@ function LiveCourses() {
               const current = s.currentPercent;
               const urgency = next ? classifyUrgency(next, now, tz) : null;
               const unreadFeedback = course.lmsUpdates?.unreadFeedback ?? 0;
-              const days = Array.from(new Set(meetings.map((m) => m.day)));
               return (
                 <li key={course.id} className="min-w-0">
                   <Link
@@ -353,14 +367,10 @@ function LiveCourses() {
                         >
                           {course.name}
                         </h2>
-                        <p className="mt-0.5 truncate text-[0.72rem] text-fg-subtle">
+                        <p className="mt-0.5 text-[0.72rem] text-fg-subtle">
                           {course.instructor ?? "Instructor not listed"}
-                          {days.length > 0 && (
-                            <span className="font-mono">
-                              {" "}
-                              · {days.join("/")}{" "}
-                              {meetings[0] ? clockLabel(meetings[0].startTime) : ""}
-                            </span>
+                          {meetings.length > 0 && (
+                            <span className="font-mono"> · {meetingTimes(meetings)}</span>
                           )}
                         </p>
                       </div>
