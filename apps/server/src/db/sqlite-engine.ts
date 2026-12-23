@@ -1377,6 +1377,7 @@ export class SqliteEngine {
           if (target) updChange.run(JSON.stringify({ ...change, entityId: target }), change.id);
         }
       }
+      const dueReported = new Set<string>();
       for (const fresh of payload.assessments) {
         const own = prevAssessments.get(fresh.id);
         const retired = retiredInto.get(fresh.id) ?? [];
@@ -1405,6 +1406,7 @@ export class SqliteEngine {
         };
         const a = mergeSyncedAssessment(prev, fresh);
         insAsmt.run(a.id, a.courseId, JSON.stringify(a));
+        if (fresh.due || !a.due) dueReported.add(a.id);
       }
 
       const insSrc = this.activeDb.prepare(
@@ -1526,24 +1528,31 @@ export class SqliteEngine {
         "INSERT INTO changes (id, status, created_at, json) VALUES (?, ?, ?, ?)",
       );
       // The stored value stays put until the student approves, so every later sync sees the same
-      // difference. Propose it once: skip it while it is pending, and after it was dismissed or undone.
-      const proposalKey = (entityId: string, field: string, newValue: unknown) =>
-        `${entityId}|${field}|${JSON.stringify(newValue ?? null)}`;
-      const alreadyProposed = new Set(
-        (
-          this.activeDb
-            .prepare("SELECT json FROM changes WHERE status IN ('pending', 'dismissed', 'undone')")
-            .all() as Array<{ json: string }>
-        ).map((r) => {
-          const c = JSON.parse(r.json) as Change;
-          return proposalKey(c.entityId, c.field, c.newValue);
-        }),
-      );
+      // difference. Propose it once: skip it while it is pending, and after it was dismissed or undone,
+      // until the LMS moves to another value. A pending proposal the LMS no longer backs is withdrawn.
+      const fieldKey = (c: Pick<Change, "entityId" | "field">) => `${c.entityId}|${c.field}`;
+      const sameValue = (c: Pick<Change, "field">, x: unknown, y: unknown) =>
+        assessmentFieldKey(c.field, x) === assessmentFieldKey(c.field, y);
+      const proposals = new Map(payload.proposedChanges.map((p) => [fieldKey(p), p]));
+      const latest = new Map<string, Change>();
+      const delChg = this.activeDb.prepare("DELETE FROM changes WHERE id = ?");
+      for (const row of this.activeDb
+        .prepare("SELECT json FROM changes ORDER BY created_at, rowid")
+        .all() as Array<{ json: string }>) {
+        const c = JSON.parse(row.json) as Change;
+        const p = proposals.get(fieldKey(c));
+        const outdated = p
+          ? !sameValue(c, c.oldValue, p.oldValue) || !sameValue(c, c.newValue, p.newValue)
+          : c.field === "due" && dueReported.has(c.entityId);
+        const fromSync = c.proposedBy.endsWith("_sync");
+        if (c.status === "pending" && fromSync && outdated) delChg.run(c.id);
+        else if (fromSync || (p && sameValue(c, c.newValue, p.newValue)))
+          latest.set(fieldKey(c), c);
+      }
       let changesProposed = 0;
-      for (const p of payload.proposedChanges) {
-        const key = proposalKey(p.entityId, p.field, p.newValue);
-        if (alreadyProposed.has(key)) continue;
-        alreadyProposed.add(key);
+      for (const p of proposals.values()) {
+        const last = latest.get(fieldKey(p));
+        if (last && last.status !== "approved" && sameValue(p, last.newValue, p.newValue)) continue;
         changesProposed += 1;
         const chg: Change = {
           id: `chg_${randomUUID().slice(0, 12)}` as ChangeId,

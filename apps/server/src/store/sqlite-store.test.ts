@@ -1,6 +1,7 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import type { AssessmentId, Course, CourseId } from "@hayzen/contracts";
 import { cleanupTempDirs, makeTempDir } from "../test-support.js";
 import { createSqliteSemesterStore } from "./sqlite-store.js";
 
@@ -185,6 +186,143 @@ describe("Assessment change conflicts", () => {
       await store.undoChange(second.id);
       await store.undoChange(first.id);
       expect(await weightNow()).toBe(7);
+    } finally {
+      await store.close();
+    }
+  });
+});
+
+describe("LMS due date proposals", () => {
+  const due = (date: string) => ({ date, tz: "America/Toronto", dateOnly: true });
+
+  /** Syncs one Canvas item with the given date, proposing a change the way the connectors do. */
+  async function lms() {
+    const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+    const course: Course = {
+      id: "course_canvas_1" as CourseId,
+      code: "HIST 1001",
+      name: "History",
+      color: "moss",
+      universityId: "carleton",
+      term: "Fall 2026",
+    };
+    const id = "asmt_canvas_1" as AssessmentId;
+    const stored = async () => (await store.getSemester()).assessments.find((a) => a.id === id);
+    const sync = async (date: string) => {
+      const old = (await stored())?.due;
+      const moved = old !== undefined && old.date !== date;
+      return store.applyBrightspaceSync({
+        universityId: "carleton",
+        lmsDriver: "canvas_lms",
+        courses: [course],
+        assessments: [
+          {
+            id,
+            courseId: course.id,
+            title: "Essay",
+            kind: "Assignment",
+            due: moved ? old : due(date),
+            weight: null,
+            score: null,
+            state: "upcoming",
+            sourceIds: [],
+          },
+        ],
+        sources: [],
+        proposedChanges: moved
+          ? [
+              {
+                courseId: course.id,
+                entityType: "assessment",
+                entityId: id,
+                entityTitle: "Essay",
+                field: "due",
+                oldValue: old,
+                newValue: due(date),
+                oldDisplay: old.date ?? "",
+                newDisplay: date,
+                reason: "Canvas published a new due date.",
+                proposedBy: "canvas_sync",
+                sourceIds: [],
+              },
+            ]
+          : [],
+        syncedAt: new Date().toISOString(),
+      });
+    };
+    const pending = async () =>
+      (await store.getSemester()).changes.filter((c) => c.status === "pending");
+    const dates = async () => (await pending()).map((c) => c.newDisplay);
+    return { store, id, sync, stored, pending, dates };
+  }
+
+  it("proposes a dismissed date again once the school has moved to another date and back", async () => {
+    const { store, sync, pending, dates } = await lms();
+    try {
+      await sync("2026-11-10");
+      await sync("2026-11-12");
+      await store.dismissChange((await pending())[0]!.id);
+      await sync("2026-11-12");
+      expect(await dates()).toEqual([]);
+
+      await sync("2026-11-14");
+      await store.approveChange((await pending())[0]!.id);
+      await sync("2026-11-12");
+      expect(await dates()).toEqual(["2026-11-12"]);
+    } finally {
+      await store.close();
+    }
+  });
+
+  it("replaces a pending date when the school moves it again, and withdraws it when it moves back", async () => {
+    const { store, sync, dates } = await lms();
+    try {
+      await sync("2026-11-10");
+      await sync("2026-11-12");
+      await sync("2026-11-14");
+      expect(await dates()).toEqual(["2026-11-14"]);
+      await sync("2026-11-10");
+      expect(await dates()).toEqual([]);
+    } finally {
+      await store.close();
+    }
+  });
+
+  it("keeps the school's date approvable after the student edits the date themselves", async () => {
+    const { store, id, sync, stored, pending } = await lms();
+    try {
+      await sync("2026-11-10");
+      await sync("2026-11-12");
+      await store.updateAssessment({ id, due: due("2026-11-20") });
+      await sync("2026-11-12");
+      await store.approveChange((await pending())[0]!.id);
+      expect((await stored())?.due?.date).toBe("2026-11-12");
+    } finally {
+      await store.close();
+    }
+  });
+
+  it("leaves an assistant's pending date alone and doesn't repeat the school's beside it", async () => {
+    const { store, id, sync, stored, dates } = await lms();
+    try {
+      await sync("2026-11-10");
+      await sync("2026-11-12");
+      await store.proposeChange({
+        entityType: "assessment",
+        entityId: id,
+        entityTitle: "Essay",
+        field: "due",
+        oldValue: (await stored())!.due,
+        newValue: due("2026-11-18"),
+        oldDisplay: "2026-11-10",
+        newDisplay: "2026-11-18",
+        reason: "Extension",
+        proposedBy: "ai_assistant",
+        sourceIds: [],
+      });
+      await sync("2026-11-12");
+      await sync("2026-11-12");
+      expect((await dates()).sort()).toEqual(["2026-11-12", "2026-11-18"]);
     } finally {
       await store.close();
     }
