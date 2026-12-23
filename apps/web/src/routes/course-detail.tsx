@@ -617,50 +617,53 @@ function AssessmentTable(props: {
                 )}
               >
                 <td className="min-w-0 py-2 pl-4 pr-2">
-                  <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex min-w-0 items-start gap-2">
                     <AssessmentActions a={a} demo={props.demo} />
-                    <button
-                      type="button"
-                      onClick={() => setAddDialog({ kind: "assessment", assessmentId: a.id })}
-                      title={a.title}
-                      className={cx(
-                        "min-w-0 cursor-pointer truncate text-left font-medium hover:text-brand-ink",
-                        dropped && "line-through decoration-muted-foreground/60",
-                      )}
-                    >
-                      {a.title}
-                    </button>
-                    {dropped && (
-                      <Badge
-                        variant="secondary"
-                        size="sm"
-                        title="Dropped under course drop-lowest rule"
+                    {/* The title keeps at least 10rem; badges and the source wrap below it first. */}
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                      <button
+                        type="button"
+                        onClick={() => setAddDialog({ kind: "assessment", assessmentId: a.id })}
+                        title={a.title}
+                        className={cx(
+                          "min-w-[min(100%,10rem)] flex-1 cursor-pointer text-left font-medium hover:text-brand-ink",
+                          dropped && "line-through decoration-muted-foreground/60",
+                        )}
                       >
-                        Dropped
-                      </Badge>
-                    )}
-                    {isMissed && !dropped && (
-                      <Badge variant="secondary" size="sm">
-                        Missed
-                      </Badge>
-                    )}
-                    {a.state === "missing" && !isMissed && (
-                      <Badge variant="error" size="sm">
-                        Missing
-                      </Badge>
-                    )}
-                    {a.state === "excused" && (
-                      <Badge variant="secondary" size="sm">
-                        Excused
-                      </Badge>
-                    )}
-                    {a.sourceIds[0] && (
-                      <SourceChip
-                        sourceId={a.sourceIds[0]}
-                        label="Source"
-                        className="ml-auto flex-none"
-                      />
-                    )}
+                        <span className="line-clamp-3 break-words">{a.title}</span>
+                      </button>
+                      {dropped && (
+                        <Badge
+                          variant="secondary"
+                          size="sm"
+                          title="Dropped under course drop-lowest rule"
+                        >
+                          Dropped
+                        </Badge>
+                      )}
+                      {isMissed && !dropped && (
+                        <Badge variant="secondary" size="sm">
+                          Missed
+                        </Badge>
+                      )}
+                      {a.state === "missing" && !isMissed && (
+                        <Badge variant="error" size="sm">
+                          Missing
+                        </Badge>
+                      )}
+                      {a.state === "excused" && (
+                        <Badge variant="secondary" size="sm">
+                          Excused
+                        </Badge>
+                      )}
+                      {a.sourceIds[0] && (
+                        <SourceChip
+                          sourceId={a.sourceIds[0]}
+                          label="Source"
+                          className="flex-none"
+                        />
+                      )}
+                    </div>
                   </div>
                   <AssessmentDetails a={a} category={cat?.name} />
                 </td>
