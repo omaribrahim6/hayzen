@@ -50,7 +50,8 @@ mcgill: {
 For a PeopleSoft Campus Solutions school, copy the `uottawa` entry instead: `sis` and `audit` take the
 `peoplesoft_cs` driver with your school's `origin`, `componentBase` (the `/psc/<site>/EMPLOYEE/SA/c/`
 prefix you see in Student Center URLs) and component names. Set `failingGrades` / `zeroPointGrades`
-if your school has non-letter failing grades that count in the GPA.
+if your school has non-letter failing grades that count in the GPA. If the semester after Fall is called
+Spring rather than Winter, set `semesters: ["Spring", "Summer", "Fall"]`.
 
 ### Canvas manifests
 

@@ -12,6 +12,7 @@ import {
   plannerCourseCode,
   plannerTerm,
   type PlannedCourseResult,
+  type UniversityProfile,
 } from "@hayzen/core";
 import { CalendarRange, Plus, X } from "lucide-react";
 import { Section } from "~/components/bits";
@@ -50,12 +51,17 @@ const MAX = 12;
 let lastId = 0;
 const isCode = (text: string) => COURSE_CODE_PATTERN.test(text);
 
-/** The semester after `label`, skipping Spring, which few calendars use. */
-function nextTerm(label: string): string {
+/** The semester after `label`, among the ones the school runs. */
+export function nextTerm(
+  label: string,
+  semesters: UniversityProfile["semesters"] = ["Winter", "Summer", "Fall"],
+): string {
   const term = plannerTerm(label);
   if (!term) return "";
-  const order = term.order + (term.order % 4 === 0 ? 2 : 1);
-  return `${SEASONS[order % 4]} ${Math.floor(order / 4)}`;
+  const order = [1, 2, 3, 4]
+    .map((step) => term.order + step)
+    .find((o) => semesters.some((s) => s === SEASONS[o % 4]));
+  return order === undefined ? "" : `${SEASONS[order % 4]} ${Math.floor(order / 4)}`;
 }
 
 function toPlan(terms: readonly DraftTerm[]): { plan: GraduationPlan; issues: string[] } {
@@ -108,10 +114,11 @@ export function GraduationPlanner(props: {
   readonly audit: DegreeAuditSummary | undefined;
   readonly transcript: readonly TranscriptCourse[];
   readonly currentTerm: string;
+  readonly semesters?: UniversityProfile["semesters"];
 }) {
-  const { audit, transcript, currentTerm } = props;
+  const { audit, transcript, currentTerm, semesters } = props;
   const [terms, setTerms] = useState<DraftTerm[]>(() => [
-    { id: ++lastId, label: nextTerm(currentTerm), courses: [] },
+    { id: ++lastId, label: nextTerm(currentTerm, semesters), courses: [] },
   ]);
   const preview = useMemo(() => {
     const { plan, issues } = toPlan(terms);
@@ -142,7 +149,11 @@ export function GraduationPlanner(props: {
           onClick={() =>
             setTerms([
               ...terms,
-              { id: ++lastId, label: nextTerm(terms.at(-1)?.label ?? currentTerm), courses: [] },
+              {
+                id: ++lastId,
+                label: nextTerm(terms.at(-1)?.label ?? currentTerm, semesters),
+                courses: [],
+              },
             ])
           }
         >

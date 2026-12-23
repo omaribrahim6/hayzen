@@ -9,6 +9,7 @@ import type {
   ProviderConfig,
   UniversityId,
 } from "@hayzen/contracts";
+import { getUniversity, isBrightspaceLms } from "@hayzen/core";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   AlertCircle,
@@ -946,7 +947,7 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
           );
         })}
 
-        {mode === "live" && Boolean(window.hayzen) && (
+        {mode === "live" && Boolean(window.hayzen) && isBrightspaceLms(getUniversity(current)) && (
           <SettingsRow
             title="Refresh Brightspace courses in the background"
             description="While Hayzen is open, re-sync your courses about every 30 minutes with your current sign-in, outside quiet hours. It never asks you to sign in. SIS and degree audit still sync manually."

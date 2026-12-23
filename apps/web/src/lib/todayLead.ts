@@ -20,6 +20,8 @@ export interface TodayLead {
 }
 
 export interface TodayLeadInput {
+  /** True when no class times are known, so having no next class says nothing about the week. */
+  readonly noTimetable?: boolean;
   readonly next: NextClassInfo | null;
   readonly today: ReadonlyArray<DayEntry>;
   readonly nowMin: number;
@@ -35,7 +37,14 @@ function dueWhen(atMin: number | null, clock: (m: number) => string): string {
 }
 
 /** Plain-language summary of the day for the top of Today. Pure: every fact comes from the inputs. */
-export function todayLead({ next, today, nowMin, clock, dayName }: TodayLeadInput): TodayLead {
+export function todayLead({
+  noTimetable = false,
+  next,
+  today,
+  nowMin,
+  clock,
+  dayName,
+}: TodayLeadInput): TodayLead {
   const dueLater = today.find(
     (e): e is DayEntry & { kind: "due" } =>
       e.kind === "due" && (e.atMin === null || e.atMin >= nowMin),
@@ -111,7 +120,13 @@ export function todayLead({ next, today, nowMin, clock, dayName }: TodayLeadInpu
   }
   if (dueLine) return { headline: dueLine, place: null, follow: laterClass };
   return {
-    headline: next ? "No more classes today" : "Nothing scheduled this week",
+    headline: next
+      ? "No more classes today"
+      : !noTimetable
+        ? "Nothing scheduled this week"
+        : today.some((e) => e.kind === "due")
+          ? "Nothing else due today"
+          : "Nothing due today",
     place: null,
     follow: laterClass,
   };

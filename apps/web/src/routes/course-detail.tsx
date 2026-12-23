@@ -244,9 +244,12 @@ export function assessmentRestoreInput(a: Assessment) {
 // ── Row actions: everything a student does to one assessment ──────────────────
 function AssessmentActions({
   a,
+  lms,
   demo = false,
 }: {
   readonly a: Assessment;
+  /** The school's LMS by name, for "Open on Canvas". */
+  readonly lms: string;
   readonly demo?: boolean;
 }) {
   const { mutate } = useHayzen();
@@ -311,7 +314,7 @@ function AssessmentActions({
         </MenuItem>
         {!demo && a.url && (
           <MenuItem onClick={() => openExternal(a.url)}>
-            <ExternalLink /> Open on Brightspace
+            <ExternalLink /> Open on {lms}
           </MenuItem>
         )}
         {/* Brightspace reports hand-ins for tracked work, so only untracked work is marked by hand. */}
@@ -555,6 +558,7 @@ function AssessmentTable(props: {
   const categories = new Map((props.course.grading?.categories ?? []).map((c) => [c.id, c]));
   if (props.items.length === 0) return null;
   const open = !props.collapsible || (openOverride ?? props.defaultOpen ?? true);
+  const lms = lmsName(getUniversity(props.course.universityId));
 
   const update = async (
     a: Assessment,
@@ -620,7 +624,7 @@ function AssessmentTable(props: {
               >
                 <td className="min-w-0 py-2 pl-4 pr-2">
                   <div className="flex min-w-0 items-start gap-2">
-                    <AssessmentActions a={a} demo={props.demo} />
+                    <AssessmentActions a={a} lms={lms} demo={props.demo} />
                     {/* The title keeps at least 10rem; badges and the source wrap below it first. */}
                     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
                       <button

@@ -101,6 +101,15 @@ function ProfileCard() {
   const uni = getUniversity(semester.universityId);
   const earned = profile?.totalEarnedCredits ?? semester.degreeAudit?.earnedCredits;
   const required = semester.degreeAudit?.requiredCredits;
+  // Without a student system to read, this card can hold only what the audit names; the rest is in the audit below.
+  if (
+    !uni.sis &&
+    !profile &&
+    !semester.degreeAudit?.program &&
+    cgpa.value === null &&
+    earned === undefined
+  )
+    return null;
   const rows: ReadonlyArray<readonly [string, string | undefined]> = [
     ["Major", profile?.major],
     ["Concentration", profile?.concentration],
@@ -250,6 +259,8 @@ function Transcript() {
     /marks|transcript|grade/i.test(`${h.holdType} ${h.reason}`),
   );
   const sisConnected = connectionOf(semester.connections, "banner_sis")?.state === "connected";
+  // Without a student system to read, no final grades can ever arrive.
+  if (transcript.length === 0 && !getUniversity(semester.universityId).sis) return null;
 
   return (
     <Section
@@ -673,6 +684,9 @@ function DegreeAudit() {
       </Section>
     );
   }
+  // Hayzen cannot read these numbers from UIUC's audit, and a dash that never fills in says nothing.
+  const { sis } = getUniversity(semester.universityId);
+  const expects = (value: number | undefined) => value !== undefined || Boolean(sis);
   const counts = {
     complete: audit.requirements.filter((r) => r.status === "complete").length,
     in_progress: audit.requirements.filter((r) => r.status === "in_progress").length,
@@ -711,17 +725,21 @@ function DegreeAudit() {
               <p className="text-[0.7rem] text-fg-subtle">Catalog {audit.catalogYear}</p>
             )}
           </div>
-          <Stat label="Overall GPA" value={fmtGpa(audit.overallGpa)} />
-          <Stat label="Major GPA" value={fmtGpa(audit.majorGpa)} />
-          <Stat
-            label="Credits"
-            value={`${fmtCredits(audit.earnedCredits)} / ${fmtCredits(audit.requiredCredits)}`}
-            sub={
-              audit.inProgressCredits
-                ? `+${fmtCredits(audit.inProgressCredits)} in progress`
-                : undefined
-            }
-          />
+          {expects(audit.overallGpa) && (
+            <Stat label="Overall GPA" value={fmtGpa(audit.overallGpa)} />
+          )}
+          {expects(audit.majorGpa) && <Stat label="Major GPA" value={fmtGpa(audit.majorGpa)} />}
+          {expects(audit.earnedCredits ?? audit.requiredCredits) && (
+            <Stat
+              label="Credits"
+              value={`${fmtCredits(audit.earnedCredits)} / ${fmtCredits(audit.requiredCredits)}`}
+              sub={
+                audit.inProgressCredits
+                  ? `+${fmtCredits(audit.inProgressCredits)} in progress`
+                  : undefined
+              }
+            />
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-x-1 gap-y-1.5 border-b border-line px-3 py-1.5">
           <div role="group" aria-label="Filter requirements" className="flex gap-1">
@@ -841,8 +859,9 @@ export default function DegreePage() {
             ) : undefined
           }
         >
-          Your program, transcript and degree audit appear here after your SIS and audit are
-          connected.
+          {getUniversity(semester.universityId).sis
+            ? "Your program, transcript and degree audit appear here after your SIS and audit are connected."
+            : "Your degree audit appears here once it is connected and synced."}
         </EmptyNote>
       ) : (
         <ProfileCard />
@@ -863,6 +882,7 @@ export default function DegreePage() {
         audit={semester.degreeAudit}
         transcript={semester.transcript}
         currentTerm={semester.termLabel}
+        semesters={getUniversity(semester.universityId).semesters}
       />
     </div>
   );

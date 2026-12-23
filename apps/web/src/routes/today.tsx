@@ -1064,6 +1064,7 @@ export default function TodayPage() {
   const next = useMemo(() => findNextClass(semester, now, tz), [semester, now, tz]);
   const best = useMemo(() => rankStudyRoi(semester, now, tz)[0], [semester, now, tz]);
   const lead = todayLead({
+    noTimetable: semester.meetings.length === 0,
     next,
     today: todayEntries,
     nowMin: local.minutesOfDay,

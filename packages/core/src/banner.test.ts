@@ -393,7 +393,7 @@ describe("Banner SSB & Carleton parsers", () => {
       { title: "TWO PARTS", status: "incomplete", remainingCourses: [] },
       { title: "RESIDENCY", status: "in_progress", remainingCourses: [] },
     ]);
-    expect(parsed.catalogYear).toBe("202608");
+    expect(parsed.catalogYear).toBe("Fall 2026");
     // The number after "GPA" here is the minimum, not the student's GPA.
     expect(parsed.overallGpa).toBeUndefined();
     expect(JSON.stringify(parsed)).not.toMatch(/Placeholder|Student ID|000000000/);

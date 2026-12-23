@@ -50,6 +50,16 @@ describe("todayLead", () => {
     );
   });
 
+  it("does not call the week empty when it knows no class times", () => {
+    const base = { noTimetable: true, next: null, nowMin: 720, clock, dayName };
+    const due = (atMin: number): DayEntry => ({ kind: "due", atMin, assessment: a3, course });
+    expect(todayLead({ ...base, today: [] }).headline).toBe("Nothing due today");
+    expect(todayLead({ ...base, today: [due(600)] }).headline).toBe("Nothing else due today");
+    expect(todayLead({ ...base, today: [due(1439)] }).headline).toBe(
+      "Assignment 3 is due tonight at 23:59",
+    );
+  });
+
   it("keeps a class that comes before the exam in the lead, and says the exam follows", () => {
     const lead = todayLead({
       next: next("upcoming", 25),

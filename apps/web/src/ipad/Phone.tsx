@@ -199,6 +199,7 @@ function TodayTab({
     [semester, tomorrow, now, tz],
   );
   const lead = todayLead({
+    noTimetable: semester.meetings.length === 0,
     next: findNextClass(semester, now, tz),
     today,
     nowMin: local.minutesOfDay,

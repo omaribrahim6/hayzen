@@ -1037,6 +1037,12 @@ function parseAuditNeeds(html: string): string | undefined {
   return /NEEDS:(?:\s+\d+(?:\.\d+)?\s+[A-Z-]+)+/.exec(stripHtml(html.slice(start)))?.[0];
 }
 
+/** The `Status_OK` layout prints a term as year and first month: "202608" is Fall 2026. Other codes stay as printed. */
+function auditTermLabel(code: string): string {
+  const season = { "01": "Spring", "05": "Summer", "08": "Fall" }[code.slice(4)];
+  return season ? `${season} ${code.slice(0, 4)}` : code;
+}
+
 /** Parses CollegeSource uAchieve HTML audit (`read.html`) into structured degree requirements. */
 export function parseUAchieveAuditHtml(html: string, sourceId?: SourceId): DegreeAuditSummary {
   const text = stripHtml(html);
@@ -1125,7 +1131,9 @@ export function parseUAchieveAuditHtml(html: string, sourceId?: SourceId): Degre
 
   return {
     ...(program ? { program } : {}),
-    ...(catMatch ? { catalogYear: catMatch[1]!.trim() } : {}),
+    ...(catMatch
+      ? { catalogYear: underscored ? auditTermLabel(catMatch[1]!) : catMatch[1]!.trim() }
+      : {}),
     runDate: new Date().toISOString().slice(0, 10),
     ...(overallGpa !== undefined ? { overallGpa } : {}),
     ...(majorGpa !== undefined ? { majorGpa } : {}),

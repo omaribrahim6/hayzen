@@ -1,4 +1,5 @@
 import { Dialog } from "@base-ui/react/dialog";
+import { configuredProvidersForUniversity, getUniversity } from "@hayzen/core";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   BookOpen,
@@ -41,6 +42,7 @@ import { Button } from "~/components/ui/button";
 import { Kbd, KbdGroup } from "~/components/ui/kbd";
 import { useRestoreFocusOnUnmount } from "~/lib/focus";
 import { MOD_KEY } from "~/components/bits";
+import { platformName } from "~/lib/connections";
 import { cx, relativeTime } from "~/lib/format";
 import { NAV_SHORTCUTS } from "~/lib/shortcuts";
 import { THEME_PRESETS } from "~/lib/themes";
@@ -122,6 +124,7 @@ export function CommandPalette({
   const currentThread = activeThread ? threads.find((t) => t.id === activeThread) : undefined;
 
   const commands = useMemo<Command[]>(() => {
+    const uni = getUniversity(settings?.universityId);
     const close = () => setPaletteOpen(false);
     const go = (fn: () => void) => () => {
       close();
@@ -175,9 +178,11 @@ export function CommandPalette({
               id: "sync",
               group: "Actions" as const,
               label: "Sync all platforms",
-              hint: "Brightspace · SIS · Audit",
+              hint: configuredProvidersForUniversity(uni.id)
+                .map((p) => platformName(p, uni))
+                .join(" · "),
               icon: <RefreshCw className="size-4" />,
-              keywords: "refresh brightspace banner university",
+              keywords: "refresh brightspace canvas banner university",
               run: go(() => void syncAll().catch(() => undefined)),
             },
           ]
