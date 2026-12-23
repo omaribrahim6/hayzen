@@ -2,12 +2,11 @@ import { FlaskConical } from "lucide-react";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { errorMessage } from "~/rpc/client";
-import { useHayzen, useUi } from "~/state/store";
+import { useHayzen } from "~/state/store";
 
 /** Persistent while the semester is the isolated demo — demo data is never mistaken for real data. */
 export function DemoBanner() {
   const { semester, mutate } = useHayzen();
-  const { setConnectOpen } = useUi();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // One click arms it, a second clears: the sample is gone from Today the moment it runs.
@@ -21,10 +20,7 @@ export function DemoBanner() {
       </span>
       <span className="text-muted-foreground">Sample data, stored separately from your own.</span>
       {error && <span className="text-destructive-foreground">{error}</span>}
-      <span className="ml-auto flex items-center gap-1.5">
-        <Button size="xs" className="folder:font-bold" onClick={() => setConnectOpen(true)}>
-          Connect your university
-        </Button>
+      <span className="ml-auto">
         <Button
           size="xs"
           variant="ghost"
