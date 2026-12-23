@@ -21,6 +21,7 @@ import {
   MATERIAL_CATEGORY_ORDER,
   organizeCourseMaterials,
   universityLetterGrade,
+  type CourseGradesResult,
   type MaterialCategory,
   currentLetterGrade,
 } from "@hayzen/core";
@@ -75,6 +76,7 @@ import {
   submittedLabel,
 } from "~/lib/format";
 import { gradeBasis } from "~/lib/gradeBasis";
+import { assessmentCounts, outlineOnlyItems } from "~/lib/gradeCounts";
 import { openExternal } from "~/lib/external";
 import { findNextClass, minutesLabel } from "~/lib/schedule";
 import { errorMessage } from "~/rpc/client";
@@ -535,9 +537,8 @@ function AssessmentTable(props: {
   readonly title: string;
   readonly items: ReadonlyArray<Assessment>;
   readonly course: Course;
-  readonly effectiveWeights: Readonly<Record<string, number>>;
+  readonly grades: CourseGradesResult;
   readonly droppedIds: ReadonlySet<string>;
-  readonly categoryMode: boolean;
   readonly demo: boolean;
   readonly onError: (message: string) => void;
   /** Lets the student fold a long secondary list away behind its header. */
@@ -584,7 +585,7 @@ function AssessmentTable(props: {
         <colgroup>
           <col />
           <col className="w-[9.25rem]" />
-          <col className={props.categoryMode ? "w-[4.5rem]" : "w-[5.5rem]"} />
+          <col className={props.grades.categoryMode ? "w-[4.5rem]" : "w-[5.5rem]"} />
           <col className="w-[6rem]" />
         </colgroup>
         <thead>
@@ -592,7 +593,7 @@ function AssessmentTable(props: {
             <th className="eyebrow px-4 py-2.5 font-semibold">Assessment</th>
             <th className="eyebrow px-2 py-2.5 font-semibold">Due</th>
             <th className="eyebrow px-2 py-2.5 text-right font-semibold">
-              {props.categoryMode ? "Counts" : "Weight"}
+              {props.grades.categoryMode ? "Counts" : "Weight"}
             </th>
             <th className="eyebrow py-2.5 pl-2 pr-4 text-right font-semibold">Score</th>
           </tr>
@@ -600,6 +601,7 @@ function AssessmentTable(props: {
         <tbody>
           {props.items.map((a) => {
             const cat = a.categoryId ? categories.get(a.categoryId) : undefined;
+            const counts = assessmentCounts(props.course, props.grades, a);
             const dropped = props.droppedIds.has(a.id);
             const urgency = classifyUrgency(a, now);
             const isMissed = a.state === "missed" || (a.score === null && urgency.missed);
@@ -677,12 +679,9 @@ function AssessmentTable(props: {
                   {a.due ? dueLabel(a.due, now, a.due.tz) : "No date yet"}
                 </td>
                 <td className="px-2 py-2 text-right">
-                  {props.categoryMode ? (
-                    <span
-                      className="nums text-fg-muted"
-                      title={cat ? `${cat.name}: ${cat.weight}% of the course` : undefined}
-                    >
-                      {cat ? pct(props.effectiveWeights[a.id] ?? 0) : "—"}
+                  {props.grades.categoryMode ? (
+                    <span className="nums text-fg-muted" title={counts?.rule}>
+                      {counts ? pct(counts.percent) : "—"}
                     </span>
                   ) : (
                     <NumberCell
@@ -1456,12 +1455,12 @@ function CourseDetail({ courseId }: { readonly courseId: string }) {
     .filter((e) => examCourse(semester, e)?.id === course.id)
     .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
 
+  const outlineOnly = activeKind === "all" ? outlineOnlyItems(grades, items) : [];
   const isDemo = semester.origin === "demo";
   const tableProps = {
     course,
-    effectiveWeights: grades.effectiveWeights,
+    grades,
     droppedIds,
-    categoryMode: grades.categoryMode,
     demo: isDemo,
     onError: setError,
   };
@@ -1551,6 +1550,21 @@ function CourseDetail({ courseId }: { readonly courseId: string }) {
             />
           )}
           <AssessmentTable title="Coming up" items={upcoming} {...tableProps} />
+          {outlineOnly.length > 0 && (
+            <Section
+              title={`In the outline, not on ${lmsName(getUniversity(course.universityId))}`}
+              aside={<span className="nums">{outlineOnly.length}</span>}
+            >
+              <ul className="card divided text-[0.8125rem]">
+                {outlineOnly.map((i) => (
+                  <li key={i.title} className="flex items-center gap-3 px-4 py-2">
+                    <span className="min-w-0 flex-1 truncate font-medium">{i.title}</span>
+                    <span className="nums text-fg-muted">counts {pct(i.weight)}</span>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
           <AssessmentTable title="Submitted, awaiting grade" items={submitted} {...tableProps} />
           <AssessmentTable
             title="Graded"
