@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AppSettingsSchema,
   type AppSettings,
@@ -125,6 +125,38 @@ describe("notification scheduler", () => {
 
     s2.reset();
     expect(existsSync(ledgerPath)).toBe(false);
+  });
+
+  it("notices a deadline that arrives while an earlier check is still reading", async () => {
+    vi.useFakeTimers({ now: NOW });
+    try {
+      const { store, state } = fakeStore({ semester: { assessments: [] } });
+      const { assessments } = fakeStore().state.semester;
+      let changed!: () => void;
+      let reads = 0;
+      const { shown, notifier } = recorder();
+      const s = createNotificationScheduler({
+        store: {
+          ...store,
+          getSemester: async () => {
+            const before = state.semester;
+            if (++reads === 1) {
+              state.semester = { ...before, assessments };
+              changed();
+            }
+            return before;
+          },
+          subscribe: (fn: () => void) => ((changed = fn), () => undefined),
+        } as unknown as SemesterStore,
+        notifier,
+        now: () => NOW,
+      });
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      s.close();
+      expect(shown.map((n) => n.title)).toEqual(["COMP 1405 · Assignment 1"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("never notifies about demo data", async () => {

@@ -102,8 +102,9 @@ export function createNotificationScheduler(opts: {
       return 0;
     }
     if (opts.autoStart === false || semesterDirty || !cachedSemester) {
-      cachedSemester = await opts.store.getSemester();
       semesterDirty = false;
+      cachedSemester = null;
+      cachedSemester = await opts.store.getSemester();
     }
     const semester = cachedSemester;
     const { notices, ledger: next } = planNotifications({
