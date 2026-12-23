@@ -394,7 +394,7 @@ export class SqliteEngine {
       if (semester.lastSyncedAt) this.setMeta(db, "last_synced_at", semester.lastSyncedAt);
       db.exec("COMMIT;");
     } catch (err) {
-      db.exec("ROLLBACK;");
+      if (db.isTransaction) db.exec("ROLLBACK;");
       throw err;
     }
   }
@@ -772,7 +772,7 @@ export class SqliteEngine {
       this.activeDb.exec("COMMIT;");
       return rev;
     } catch (err) {
-      this.activeDb.exec("ROLLBACK;");
+      if (this.activeDb.isTransaction) this.activeDb.exec("ROLLBACK;");
       throw err;
     }
   }
@@ -1055,7 +1055,7 @@ export class SqliteEngine {
       this.activeDb.exec("COMMIT;");
       return { change: updatedChange, receipt, revision };
     } catch (err) {
-      this.activeDb.exec("ROLLBACK;");
+      if (this.activeDb.isTransaction) this.activeDb.exec("ROLLBACK;");
       throw err;
     }
   }
@@ -1098,7 +1098,7 @@ export class SqliteEngine {
       this.activeDb.exec("COMMIT;");
       return { change: updated, receipt, revision };
     } catch (err) {
-      this.activeDb.exec("ROLLBACK;");
+      if (this.activeDb.isTransaction) this.activeDb.exec("ROLLBACK;");
       throw err;
     }
   }
@@ -1254,7 +1254,7 @@ export class SqliteEngine {
       this.activeDb.exec("COMMIT;");
       return { change: updated, receipt: undoReceipt, revision };
     } catch (err) {
-      this.activeDb.exec("ROLLBACK;");
+      if (this.activeDb.isTransaction) this.activeDb.exec("ROLLBACK;");
       throw err;
     }
   }
@@ -2055,7 +2055,7 @@ export class SqliteEngine {
       this.activeDb.exec("COMMIT;");
       return message;
     } catch (err) {
-      this.activeDb.exec("ROLLBACK;");
+      if (this.activeDb.isTransaction) this.activeDb.exec("ROLLBACK;");
       throw err;
     }
   }

@@ -1,6 +1,7 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { HayzenRpcError } from "@hayzen/contracts/protocol";
 import { SqliteEngine } from "./sqlite-engine.js";
+import { toStoreError } from "./sqlite-errors.js";
 
 interface WorkerRequest {
   readonly id: number;
@@ -103,7 +104,8 @@ parentPort?.on("message", (msg: WorkerRequest) => {
     }
     const result = fn.apply(engine, msg.args);
     parentPort?.postMessage({ id: msg.id, ok: true, result });
-  } catch (err) {
+  } catch (cause) {
+    const err = toStoreError(cause);
     if (err instanceof HayzenRpcError) {
       parentPort?.postMessage({ id: msg.id, ok: false, error: err.toJSON() });
     } else {

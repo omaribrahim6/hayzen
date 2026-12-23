@@ -1,7 +1,10 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import type { AssessmentId, Course, CourseId } from "@hayzen/contracts";
+import type { AssessmentId, Course, CourseId, MaterialId } from "@hayzen/contracts";
+import { SqliteEngine } from "../db/sqlite-engine.js";
+import { toStoreError } from "../db/sqlite-errors.js";
 import { cleanupTempDirs, makeTempDir } from "../test-support.js";
 import { createSqliteSemesterStore } from "./sqlite-store.js";
 
@@ -42,6 +45,76 @@ parentPort.on("message", (msg) => {
       await expect(store.getOrigin()).resolves.toBe("demo");
     } finally {
       await store.close();
+    }
+  });
+
+  it("reports a worker crash as Unavailable, so a companion keeps the stroke it was saving", async () => {
+    const dir = makeTempDir();
+    const workerPath = join(dir, "crashing-worker.cjs");
+    writeFileSync(
+      workerPath,
+      `
+const { parentPort } = require("node:worker_threads");
+parentPort.on("message", () => {
+  throw new Error("boom");
+});
+`,
+    );
+    const store = createSqliteSemesterStore({ dataDir: dir, workerScriptPath: workerPath });
+    try {
+      await expect(
+        store.upsertAnnotation({ materialId: "mat_a" as MaterialId, pageNumber: 1, kind: "ink" }),
+      ).rejects.toMatchObject({ code: "Unavailable" });
+    } finally {
+      await store.close().catch(() => undefined);
+    }
+  });
+
+  it("reports a locked database as Unavailable, so the write can be retried", async () => {
+    const dir = makeTempDir();
+    const store = createSqliteSemesterStore({ dataDir: dir });
+    const ink = { materialId: "mat_demo_bplustree" as MaterialId, pageNumber: 1, kind: "ink" };
+    const save = () => store.upsertAnnotation(ink as Parameters<typeof store.upsertAnnotation>[0]);
+    await save();
+    const other = new DatabaseSync(join(dir, "demo.db"));
+    try {
+      other.exec("BEGIN IMMEDIATE;");
+      await expect(save()).rejects.toMatchObject({ code: "Unavailable" });
+      other.exec("ROLLBACK;");
+      await expect(save()).resolves.toMatchObject({ annotation: { kind: "ink" } });
+    } finally {
+      other.close();
+      await store.close();
+    }
+  }, 15_000);
+
+  it("names a full disk as the cause and saves again once there is room", () => {
+    const engine = new SqliteEngine(makeTempDir());
+    engine.getSemester();
+    const db = (engine as unknown as { activeDb: DatabaseSync }).activeDb;
+    const save = () =>
+      engine.upsertAnnotation({
+        materialId: "mat_demo_bplustree" as MaterialId,
+        pageNumber: 1,
+        kind: "note",
+        comment: "x".repeat(4000),
+      });
+    try {
+      db.exec("PRAGMA max_page_count = 1;");
+      let failure: unknown;
+      try {
+        for (let i = 0; i < 200; i++) save();
+      } catch (err) {
+        failure = toStoreError(err);
+      }
+      expect(failure).toMatchObject({
+        code: "Unavailable",
+        message: expect.stringContaining("disk is full"),
+      });
+      db.exec("PRAGMA max_page_count = 100000;");
+      expect(save().annotation.kind).toBe("note");
+    } finally {
+      engine.close();
     }
   });
 

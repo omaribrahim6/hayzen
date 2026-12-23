@@ -3,6 +3,7 @@ import { Worker } from "node:worker_threads";
 import { HayzenRpcError, type AnnotationOp, type SemesterOrigin } from "@hayzen/contracts";
 import { KeyedLock } from "@hayzen/core";
 import type { SqliteEngine } from "../db/sqlite-engine.js";
+import { toStoreError } from "../db/sqlite-errors.js";
 import type { SemesterStore } from "../interfaces.js";
 
 interface WorkerResponse {
@@ -88,7 +89,9 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
     w.on("error", (err) => {
       if (worker === w) {
         worker = null;
-        rejectAllPending(err);
+        rejectAllPending(
+          new HayzenRpcError("Unavailable", `SQLite worker crashed: ${err.message}`),
+        );
       }
     });
     w.on("messageerror", (err) => {
@@ -165,7 +168,11 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
       if (typeof fn !== "function") {
         throw new HayzenRpcError("Internal", `Unknown SQLite op: ${op}`);
       }
-      return fn.apply(directEngine, args) as T;
+      try {
+        return fn.apply(directEngine, args) as T;
+      } catch (err) {
+        throw toStoreError(err);
+      }
     });
   };
 

@@ -480,7 +480,7 @@ export function upsertMaterialDb(
     db.exec("COMMIT;");
     return { material, revision };
   } catch (err) {
-    db.exec("ROLLBACK;");
+    if (db.isTransaction) db.exec("ROLLBACK;");
     throw err;
   }
 }
@@ -504,7 +504,7 @@ export function deleteMaterialDb(
     db.exec("COMMIT;");
     return { deleted, revision };
   } catch (err) {
-    db.exec("ROLLBACK;");
+    if (db.isTransaction) db.exec("ROLLBACK;");
     throw err;
   }
 }
@@ -532,7 +532,7 @@ export function upsertFolderDb(
     db.exec("COMMIT;");
     return { folder, revision };
   } catch (err) {
-    db.exec("ROLLBACK;");
+    if (db.isTransaction) db.exec("ROLLBACK;");
     throw err;
   }
 }
@@ -551,7 +551,7 @@ export function deleteFolderDb(
     db.exec("COMMIT;");
     return { deleted, revision };
   } catch (err) {
-    db.exec("ROLLBACK;");
+    if (db.isTransaction) db.exec("ROLLBACK;");
     throw err;
   }
 }
@@ -755,7 +755,7 @@ export function editNotebookPageDb(
     db.exec("COMMIT;");
     return { material: updated, revision, ops };
   } catch (error) {
-    db.exec("ROLLBACK;");
+    if (db.isTransaction) db.exec("ROLLBACK;");
     throw error;
   }
 }
@@ -953,7 +953,7 @@ export function upsertAnnotationDb(
     db.exec("COMMIT;");
     return { annotation, op, revision: getRevision() };
   } catch (err) {
-    db.exec("ROLLBACK;");
+    if (db.isTransaction) db.exec("ROLLBACK;");
     throw err;
   }
 }
@@ -979,7 +979,7 @@ export function deleteAnnotationDb(
     db.exec("COMMIT;");
     return { deleted: true, op, revision: getRevision() };
   } catch (err) {
-    db.exec("ROLLBACK;");
+    if (db.isTransaction) db.exec("ROLLBACK;");
     throw err;
   }
 }
@@ -1096,7 +1096,7 @@ export function createFlashcardsDb(
     db.exec("COMMIT;");
     return { cards: created, revision };
   } catch (err) {
-    db.exec("ROLLBACK;");
+    if (db.isTransaction) db.exec("ROLLBACK;");
     throw err;
   }
 }
@@ -1148,7 +1148,7 @@ export function reviewFlashcardDb(
     db.exec("COMMIT;");
     return { card: updated, revision };
   } catch (err) {
-    db.exec("ROLLBACK;");
+    if (db.isTransaction) db.exec("ROLLBACK;");
     throw err;
   }
 }
@@ -1167,7 +1167,7 @@ export function deleteFlashcardDb(
     db.exec("COMMIT;");
     return { deleted, revision };
   } catch (err) {
-    db.exec("ROLLBACK;");
+    if (db.isTransaction) db.exec("ROLLBACK;");
     throw err;
   }
 }
