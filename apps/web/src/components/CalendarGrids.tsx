@@ -337,7 +337,8 @@ export function Timetable({
                     key={m.id}
                     onClick={onOpenCourse && course ? () => onOpenCourse(course.id) : undefined}
                     className={cx(
-                      "absolute inset-x-1 overflow-hidden rounded-md border-l-[3px] px-1.5 py-1 text-[0.68rem] leading-tight",
+                      "absolute inset-x-1 overflow-hidden rounded-md border-l-[3px] px-1.5 text-[0.68rem] leading-tight",
+                      height < 40 ? "py-px" : "py-1",
                       color ? `${color.soft} ${color.text}` : "bg-surface-2 text-fg-muted",
                     )}
                     style={{
