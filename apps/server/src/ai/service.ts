@@ -652,7 +652,6 @@ export function createAiService(deps: AiServiceDeps): AiService {
           };
           return;
         }
-        await store.truncateThread(threadId, input.replaceFromMessageId);
         history = history.slice(0, at);
       }
     } else if (input.replaceFromMessageId) {
@@ -669,7 +668,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
       turn.newThread = threadId;
     }
 
-    await store.appendMessage({
+    const question: ChatMessage = {
       id: newMessageId(),
       threadId,
       role: "user",
@@ -681,7 +680,9 @@ export function createAiService(deps: AiServiceDeps): AiService {
       // Pictures go to the model with this turn only; the thread keeps the text.
       contextItems: (input.contextItems ?? []).map(({ image: _image, ...item }) => item),
       createdAt: new Date().toISOString(),
-    });
+    };
+    // A replacement keeps the old exchange until its own answer is ready to take the place.
+    if (!input.replaceFromMessageId) await store.appendMessage(question);
 
     const controller = new AbortController();
     activeChats.get(threadId)?.abort();
@@ -722,6 +723,10 @@ export function createAiService(deps: AiServiceDeps): AiService {
       const checkedPages = validateMaterialCitations(content, pages, annotations);
       for (const sourceId of verifiedSourceIds) {
         yield { type: "citation", threadId, sourceId };
+      }
+      if (input.replaceFromMessageId) {
+        await store.truncateThread(threadId, input.replaceFromMessageId);
+        await store.appendMessage(question);
       }
       const message = await store.appendMessage({
         id: assistantId,

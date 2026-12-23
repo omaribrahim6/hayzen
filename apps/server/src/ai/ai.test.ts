@@ -539,6 +539,36 @@ describe("AiService chat", () => {
     expect(modelFactory).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the old answer when regenerating it fails or is stopped before anything arrives", async () => {
+    const { store, threads } = fakeStore();
+    let outcome: "answer" | "fail" | "stop" = "answer";
+    let controller = new AbortController();
+    const answer = textModel(["Answer one."]);
+    const ai = createAiService({
+      store,
+      secrets: memorySecrets(),
+      modelFactory: async (...args) => {
+        if (outcome === "fail") throw new Error("offline");
+        if (outcome === "stop") controller.abort();
+        return answer(...args);
+      },
+    });
+    await ai.saveProvider({ id: "anthropic", apiKey: "sk-test" });
+    const [first] = await collect(ai.streamChat({ prompt: "When?" }, controller.signal));
+    const { threadId } = first!;
+    const replaceFromMessageId = threads.get(threadId)!.messages[0]!.id;
+    const saved = structuredClone(threads.get(threadId)!.messages);
+
+    for (outcome of ["fail", "stop"] as const) {
+      controller = new AbortController();
+      const events = await collect(
+        ai.streamChat({ threadId, prompt: "When?", replaceFromMessageId }, controller.signal),
+      );
+      expect(events.at(-1)?.type).toBe("error");
+      expect(threads.get(threadId)!.messages).toEqual(saved);
+    }
+  });
+
   it("does not reflect credentials or provider response bodies", async () => {
     const { store } = fakeStore();
     const apiKey = "opaque-custom-value";
