@@ -1190,7 +1190,8 @@ export class SqliteEngine {
             restored.weight = prevAsmt.weight;
           } else if (change.field === "score") {
             restored.score = prevAsmt.score;
-            restored.state = prevAsmt.state;
+            // Approving a score only ever sets "graded"; any other state is the student's later edit.
+            if (currentAsmt.state === "graded") restored.state = prevAsmt.state;
           } else if (change.field === "title") {
             restored.title = prevAsmt.title;
           } else if (change.field === "state") {

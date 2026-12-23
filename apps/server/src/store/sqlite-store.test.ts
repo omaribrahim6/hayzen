@@ -192,6 +192,42 @@ describe("Assessment change conflicts", () => {
   });
 });
 
+describe("Undoing an approved score", () => {
+  it("keeps an excusal the student made after approving it", async () => {
+    const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+    try {
+      const course = (await store.getSemester()).courses[0]!;
+      const { id, title } = await store.createAssessment({
+        courseId: course.id,
+        title: "Lab report",
+        kind: "Assignment",
+        weight: 5,
+      });
+      const now = async () => (await store.getSemester()).assessments.find((a) => a.id === id);
+      const change = await store.proposeChange({
+        entityType: "assessment",
+        entityId: id,
+        entityTitle: title,
+        field: "score",
+        oldValue: null,
+        newValue: 80,
+        oldDisplay: "Not set",
+        newDisplay: "80%",
+        reason: "Student said so",
+        proposedBy: "ai_assistant",
+        sourceIds: [],
+      });
+      await store.approveChange(change.id);
+      expect(await now()).toMatchObject({ score: 80, state: "graded" });
+      await store.updateAssessment({ id, state: "excused" });
+      await store.undoChange(change.id);
+      expect(await now()).toMatchObject({ score: null, state: "excused" });
+    } finally {
+      await store.close();
+    }
+  });
+});
+
 describe("LMS due date proposals", () => {
   const due = (date: string) => ({ date, tz: "America/Toronto", dateOnly: true });
 
