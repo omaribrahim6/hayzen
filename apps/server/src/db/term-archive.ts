@@ -141,12 +141,10 @@ const OWN_MATERIALS = `SELECT id FROM materials WHERE ${OWNED}`;
 const OWN_ASSESSMENTS = `SELECT id FROM assessments WHERE ${OWNED}`;
 const OWN_TASKS = `json_extract(json,'$.courseId') = $course OR json_extract(json,'$.assessmentId') IN (${OWN_ASSESSMENTS})`;
 const OWN_STUDY = `material_id IN (${OWN_MATERIALS}) OR (material_id IS NULL AND ${OWNED})`;
+const OWN_CHANGES = `json_extract(json,'$.courseId') = $course OR json_extract(json,'$.entityId') = $course OR json_extract(json,'$.entityId') IN (${OWN_ASSESSMENTS}) OR json_extract(json,'$.entityId') IN (SELECT id FROM tasks WHERE ${OWN_TASKS})`;
 /** Everything one course owns. Rows that others are found through (assessments, materials) come after them. */
 const COURSE_ROWS: ReadonlyArray<readonly [table: string, where: string]> = [
-  [
-    "changes",
-    `status = 'pending' AND (json_extract(json,'$.courseId') = $course OR json_extract(json,'$.entityId') = $course OR json_extract(json,'$.entityId') IN (${OWN_ASSESSMENTS}) OR json_extract(json,'$.entityId') IN (SELECT id FROM tasks WHERE ${OWN_TASKS}))`,
-  ],
+  ["changes", `status = 'pending' AND (${OWN_CHANGES})`],
   ["tasks", OWN_TASKS],
   ["annotations", OWN_STUDY],
   ["flashcards", OWN_STUDY],
@@ -175,6 +173,18 @@ function removeCourse(db: DatabaseSync, course: CourseId, archiveId: string | nu
   db.prepare(`DELETE FROM annotation_ops WHERE material_id IN (${OWN_MATERIALS})`).run(params);
   for (const [table, where] of COURSE_ROWS)
     db.prepare(`DELETE FROM ${table} WHERE ${where}`).run(params);
+}
+
+/** Moves the course's resolved changes too. Undoing one after its course left the live semester would fail or reopen it. */
+function archiveChangeHistory(db: DatabaseSync, course: CourseId, archiveId: string): void {
+  const resolved = `status <> 'pending' AND (${OWN_CHANGES})`;
+  db.prepare(
+    `INSERT INTO term_archive_rows SELECT $id,'changes',id,json FROM changes WHERE ${resolved}`,
+  ).run({ course, id: archiveId });
+  db.prepare(
+    `DELETE FROM receipts WHERE change_id IN (SELECT id FROM changes WHERE ${resolved})`,
+  ).run({ course });
+  db.prepare(`DELETE FROM changes WHERE ${resolved}`).run({ course });
 }
 
 function createArchive(
@@ -256,6 +266,7 @@ export function archiveFinishedCanvasTerms(
       archives.get(term.label) ??
       createArchive(db, term.label, course.universityId, syncedAt, revision);
     archives.set(term.label, archiveId);
+    archiveChangeHistory(db, course.id, archiveId);
     removeCourse(db, course.id, archiveId);
   }
   return label;

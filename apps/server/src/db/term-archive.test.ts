@@ -636,6 +636,47 @@ describe("Canvas semesters", () => {
     }
   });
 
+  it("moves the finished semester's resolved Inbox history too, so nothing can reopen a course that left", () => {
+    const engine = new SqliteEngine(makeTempDir());
+    try {
+      const fallWork = "asmt_canvas_uiuc_101_1" as AssessmentId;
+      const springWork = "asmt_canvas_uiuc_201_1" as AssessmentId;
+      engine.applyBrightspaceSync(canvas([101, FALL], [201, SPRING]));
+      const propose = (entityId: AssessmentId, newValue: string) =>
+        engine.proposeChange({
+          entityType: "assessment",
+          entityId,
+          entityTitle: "Homework",
+          field: "notes",
+          oldValue: null,
+          newValue,
+          oldDisplay: "",
+          newDisplay: newValue,
+          reason: "test",
+          proposedBy: "ai_assistant",
+          sourceIds: [],
+        }).change.id;
+      engine.approveChange(propose(fallWork, "approved fall note"));
+      engine.dismissChange(propose(fallWork, "dismissed fall note"));
+      const kept = propose(springWork, "approved spring note");
+      engine.approveChange(kept);
+
+      engine.applyBrightspaceSync(canvas([201, SPRING]));
+      expect(engine.getSemester().changes.map((c) => c.id)).toEqual([kept]);
+      const [term] = engine.listArchivedTerms();
+      expect(
+        engine
+          .getArchivedSemester(term!.id)
+          .changes.map((c) => c.status)
+          .sort(),
+      ).toEqual(["approved", "dismissed"]);
+      engine.undoChange(kept);
+      expect(engine.getSemester().assessments[0]?.notes).toBeUndefined();
+    } finally {
+      engine.close();
+    }
+  });
+
   it("leaves courses alone when Canvas gives no clear sign that a semester ended", () => {
     const engine = new SqliteEngine(makeTempDir());
     try {
