@@ -11,16 +11,10 @@ import {
 import { useMemo, useState } from "react";
 import { CourseTag, InlineError, PageHeader, Section } from "~/components/bits";
 import { Mascot } from "~/components/Mascot";
-import {
-  ChangeCard,
-  changeValueLabel,
-  FIELD_LABEL,
-  STATUS_BADGE,
-  useChangeAction,
-} from "~/components/ChangeCard";
+import { ChangeCard, STATUS_BADGE, useChangeAction } from "~/components/ChangeCard";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { relativeTime } from "~/lib/format";
+import { changeValueLabel, FIELD_LABEL, relativeTime } from "~/lib/format";
 import { toast } from "~/lib/toast";
 import { errorMessage } from "~/rpc/client";
 import { useHayzen, useNow, useSemester } from "~/state/store";

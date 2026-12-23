@@ -1,4 +1,4 @@
-import type { CourseSyllabus, MaterialId, Change, ChangeField, DueAt } from "@hayzen/contracts";
+import type { CourseSyllabus, MaterialId, Change } from "@hayzen/contracts";
 import {
   AlertCircle,
   Bot,
@@ -13,24 +13,11 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { cx, dueLabel, relativeTime } from "~/lib/format";
+import { changeValueLabel, cx, FIELD_LABEL, relativeTime } from "~/lib/format";
 import { toast } from "~/lib/toast";
 import { errorMessage } from "~/rpc/client";
 import { useStudy, useHayzen, useNow, useSemester } from "~/state/store";
 import { CourseTag, SourceChip } from "./bits";
-
-export const FIELD_LABEL: Readonly<Record<ChangeField, string>> = {
-  due: "Due date",
-  weight: "Weight",
-  score: "Score",
-  title: "Title",
-  state: "Status",
-  notes: "Notes",
-  deferral: "Deferred exam",
-  new_assessment: "New assessment",
-  new_task: "New task",
-  syllabus: "Course outline",
-};
 
 export const PROPOSER: Readonly<
   Record<Change["proposedBy"], { readonly label: string; readonly icon: ReactNode }>
@@ -84,17 +71,6 @@ export function useChangeAction() {
 }
 
 /** Unified-diff style block: `- old` / `+ new`. */
-function isDueAt(value: unknown): value is DueAt {
-  return typeof value === "object" && value !== null && typeof (value as DueAt).date === "string";
-}
-
-/** A change's old or new value as students read it: due dates in their own words and clock. */
-export function changeValueLabel(change: Change, side: "old" | "new", now: Date): string {
-  const value = side === "old" ? change.oldValue : change.newValue;
-  const display = side === "old" ? (change.oldDisplay ?? "") : change.newDisplay;
-  return change.field === "due" && isDueAt(value) ? dueLabel(value, now, value.tz) : display;
-}
-
 export function DiffBlock({
   change,
   compact,

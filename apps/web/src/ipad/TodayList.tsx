@@ -1,8 +1,8 @@
 import type { Change, Course, SemesterView } from "@hayzen/contracts";
 import type { DayEntry } from "@hayzen/core";
-import { COURSE_COLOR, cx } from "~/lib/format";
+import { changeValueLabel, COURSE_COLOR, cx, FIELD_LABEL } from "~/lib/format";
 import { examLabel } from "~/lib/schedule";
-import { clockOf } from "./classMode";
+import { clockOf, useClock } from "./classMode";
 import { Mascot } from "~/components/Mascot";
 
 /** The rest of today, then pending Inbox changes (read-only on companion devices), for the top of the library. */
@@ -124,6 +124,7 @@ export function ChangeRow({
   readonly course: Course | undefined;
   readonly label?: boolean;
 }) {
+  const now = useClock();
   const isNew = change.field === "new_assessment" || change.field === "new_task";
   return (
     <li className="flex gap-3 py-2">
@@ -137,8 +138,12 @@ export function ChangeRow({
             change.newDisplay
           ) : (
             <>
-              <span className="line-through">{change.oldDisplay || "none"}</span> →{" "}
-              <span className="font-medium text-foreground">{change.newDisplay}</span>
+              {FIELD_LABEL[change.field]}:{" "}
+              <span className="line-through">{changeValueLabel(change, "old", now) || "none"}</span>{" "}
+              →{" "}
+              <span className="font-medium text-foreground">
+                {changeValueLabel(change, "new", now)}
+              </span>
             </>
           )}
         </p>

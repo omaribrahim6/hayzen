@@ -1,5 +1,7 @@
 import type {
   Assessment,
+  Change,
+  ChangeField,
   ClassMeeting,
   CourseColor,
   DueAt,
@@ -35,6 +37,30 @@ function sameMeridiem(text: string): string {
 /** "Tomorrow · 11:59 PM" in the student's chosen clock. */
 export function dueLabel(due: DueAt | undefined, now: Date, tz?: string): string {
   return sameMeridiem(formatDueLabel(due, now, tz, { hour12 }));
+}
+
+export const FIELD_LABEL: Readonly<Record<ChangeField, string>> = {
+  due: "Due date",
+  weight: "Weight",
+  score: "Score",
+  title: "Title",
+  state: "Status",
+  notes: "Notes",
+  deferral: "Deferred exam",
+  new_assessment: "New assessment",
+  new_task: "New task",
+  syllabus: "Course outline",
+};
+
+function isDueAt(value: unknown): value is DueAt {
+  return typeof value === "object" && value !== null && typeof (value as DueAt).date === "string";
+}
+
+/** A change's old or new value as students read it: due dates in their own words and clock. */
+export function changeValueLabel(change: Change, side: "old" | "new", now: Date): string {
+  const value = side === "old" ? change.oldValue : change.newValue;
+  const display = side === "old" ? (change.oldDisplay ?? "") : change.newDisplay;
+  return change.field === "due" && isDueAt(value) ? dueLabel(value, now, value.tz) : display;
 }
 
 /** Informative availability window note ("Opens Thu · 8:00 AM", "Late submissions open until …"), or null. */
