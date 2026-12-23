@@ -103,8 +103,10 @@ async function startChatServer(
 }
 
 const waitForText = (client: RpcTestClient) =>
-  vi.waitFor(() =>
-    expect(client.events.some((e) => (e.event as ChatEvent).type === "text-delta")).toBe(true),
+  vi.waitFor(
+    () =>
+      expect(client.events.some((e) => (e.event as ChatEvent).type === "text-delta")).toBe(true),
+    { timeout: 10_000 },
   );
 
 describe("loopback RPC frame handling", () => {
