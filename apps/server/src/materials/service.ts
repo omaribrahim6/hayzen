@@ -480,7 +480,7 @@ export async function downloadBrightspaceMaterial(
 
   const wantsNotify = options?.notify !== false;
   let entry = byId.get(id);
-  if (!entry) {
+  if (!entry || entry.controller.signal.aborted) {
     const controller = new AbortController();
     const created: InFlightDownload = {
       controller,

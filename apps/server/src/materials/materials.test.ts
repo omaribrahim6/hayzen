@@ -1441,6 +1441,40 @@ describe("prefetchBrightspacePdfs", () => {
     expect(bridge2.fetchBinary).toHaveBeenCalledTimes(1);
   });
 
+  it("downloads a file opened just after the background run fetching it was cancelled", async () => {
+    const dir = makeTempDir();
+    const store = fakeStore([remote("mat_a")]);
+    const ok = {
+      status: 200,
+      bytes: buildSyntheticPdf(["lecture text"]),
+      contentType: "application/pdf",
+      redirectedToSso: false,
+    };
+    const release: (() => void)[] = [];
+    const bridge = {
+      fetchBinary: vi.fn(() => new Promise((resolve) => release.push(() => resolve(ok)))),
+    } as unknown as BrightspaceBridge;
+    const ac = new AbortController();
+    const prefetch = prefetchBrightspacePdfs(dir, store, bridge, "carleton", ac.signal);
+    await vi.waitFor(() => expect(release).toHaveLength(1));
+    ac.abort();
+    const opened = downloadBrightspaceMaterial(
+      dir,
+      store,
+      bridge,
+      "carleton",
+      "mat_a" as MaterialId,
+    );
+    const settled = opened.then(
+      (m) => m.downloadState,
+      (err: Error) => err.message,
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    for (const go of release) go();
+    expect(await settled).toBe("indexed");
+    await prefetch;
+  });
+
   it("emits at most one semester revision notification for an entire prefetch run", async () => {
     const dir = makeTempDir("hayzen-prefetch-notify-");
     const store = createSqliteSemesterStore({ dataDir: dir });
