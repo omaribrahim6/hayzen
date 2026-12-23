@@ -983,7 +983,7 @@ export function Workspace({
                     </button>
                   </div>
                 )}
-                <div className="space-y-1 border-b border-border pb-2 text-xs">
+                <div className="space-y-1 border-b border-border px-2 pb-2 text-xs">
                   <div className="flex items-center justify-between">
                     <strong>Available offline</strong>
                     <span>
@@ -1025,9 +1025,28 @@ export function Workspace({
                     Forget this device
                   </button>
                   {forget && (
-                    <button className="py-2" onClick={() => void onForgetDevice()}>
-                      Clear pairing, saved files and unsynced work
-                    </button>
+                    <div role="alert" className="rounded-xl border border-border bg-card/60 p-3">
+                      <p>
+                        Forget this device? This deletes its pairing, saved files and any work that
+                        hasn't synced yet.
+                      </p>
+                      <div className="mt-2.5 flex gap-2">
+                        <button
+                          type="button"
+                          className="h-9 cursor-pointer rounded-lg bg-(--button) px-3 font-semibold text-(--button-foreground) ring-1 ring-(--button-edge)"
+                          onClick={() => void onForgetDevice()}
+                        >
+                          Forget device
+                        </button>
+                        <button
+                          type="button"
+                          className="h-9 cursor-pointer rounded-lg px-3 font-medium text-muted-foreground hover:bg-accent"
+                          onClick={() => setForget(false)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
                   )}
                   {pinError && <p role="alert">{pinError}</p>}
                 </div>
