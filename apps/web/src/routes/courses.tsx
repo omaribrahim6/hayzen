@@ -1,6 +1,7 @@
 import {
   examCourse,
   classifyUrgency,
+  isPastWork,
   dueSortKeyMs,
   evaluateCourseGrades,
   getLocalParts,
@@ -289,7 +290,7 @@ function LiveCourses() {
               a.score === null &&
               (a.state === "upcoming" || a.state === "missing") &&
               Boolean(a.due) &&
-              !classifyUrgency(a, now, tz).missed,
+              !isPastWork(classifyUrgency(a, now, tz).status),
           )
           .sort((a, b) => dueSortKeyMs(a.due) - dueSortKeyMs(b.due))[0];
         const exam = (semester.exams ?? [])

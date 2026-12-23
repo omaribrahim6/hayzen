@@ -135,6 +135,8 @@ export function urgencyLabel(
   switch (urgency) {
     case "missed":
       return { word: "Missed", tone: "quiet" };
+    case "past":
+      return { word: "Past", tone: "quiet" };
     case "overdue":
       return { word: "Overdue", tone: "brick" };
     case "due_today":

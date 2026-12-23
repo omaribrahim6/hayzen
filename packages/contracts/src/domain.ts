@@ -404,6 +404,8 @@ export const AssessmentSchema = z.object({
   /**
    * True when the LMS reports this student's completion for the item (Brightspace "Work To Do"),
    * so Hayzen knows on its own whether it was handed in. Manual "mark submitted" is hidden then.
+   * False when the LMS cannot tell (work on paper, in class or in an outside tool): a passed date then
+   * proves nothing, and the item is called missed only if the LMS itself reports it missing.
    */
   submissionTracked: z.boolean().optional(),
   /** When the LMS recorded the student's submission or completed attempt. */

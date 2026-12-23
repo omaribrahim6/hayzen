@@ -4,6 +4,7 @@ import type {
   ArchivedTerm,
   CourseMaterial,
   Course,
+  CourseId,
   Flashcard,
   MaterialAnnotation,
   MaterialId,
@@ -135,73 +136,140 @@ function archiveBeforeSync(
   db.exec(`DELETE FROM sources WHERE ${LIVE_SOURCES_DELETE_WHERE}`);
 }
 
+const OWNED = "course_id = $course";
+const OWN_MATERIALS = `SELECT id FROM materials WHERE ${OWNED}`;
+const OWN_ASSESSMENTS = `SELECT id FROM assessments WHERE ${OWNED}`;
+const OWN_TASKS = `json_extract(json,'$.courseId') = $course OR json_extract(json,'$.assessmentId') IN (${OWN_ASSESSMENTS})`;
+const OWN_STUDY = `material_id IN (${OWN_MATERIALS}) OR (material_id IS NULL AND ${OWNED})`;
+const OWN_CHANGES = `json_extract(json,'$.courseId') = $course OR json_extract(json,'$.entityId') = $course OR json_extract(json,'$.entityId') IN (${OWN_ASSESSMENTS}) OR json_extract(json,'$.entityId') IN (SELECT id FROM tasks WHERE ${OWN_TASKS})`;
+/** Everything one course owns. Rows that others are found through (assessments, materials) come after them. */
+const COURSE_ROWS: ReadonlyArray<readonly [table: string, where: string]> = [
+  ["changes", `status = 'pending' AND (${OWN_CHANGES})`],
+  ["tasks", OWN_TASKS],
+  ["annotations", OWN_STUDY],
+  ["flashcards", OWN_STUDY],
+  ["note_folders", OWNED],
+  ["materials", OWNED],
+  ["announcements", OWNED],
+  ["sources", OWNED],
+  ["assessments", OWNED],
+  ["courses", "id = $course"],
+];
+
+/** Moves one course and everything it owns out of the live semester: into `archiveId`, or nowhere when it is null. */
+function removeCourse(db: DatabaseSync, course: CourseId, archiveId: string | null): void {
+  const params = { course };
+  if (archiveId !== null) {
+    for (const [table, where] of COURSE_ROWS) {
+      db.prepare(
+        `INSERT INTO term_archive_rows SELECT $id,$table,id,json FROM ${table} WHERE ${where}`,
+      ).run({ ...params, id: archiveId, table });
+    }
+    db.prepare(
+      `INSERT INTO term_archive_pages SELECT $id,material_id,page_number,heading,text_content FROM material_pages WHERE material_id IN (${OWN_MATERIALS})`,
+    ).run({ ...params, id: archiveId });
+  }
+  db.prepare(`DELETE FROM material_chunks_fts WHERE material_id IN (${OWN_MATERIALS})`).run(params);
+  db.prepare(`DELETE FROM annotation_ops WHERE material_id IN (${OWN_MATERIALS})`).run(params);
+  for (const [table, where] of COURSE_ROWS)
+    db.prepare(`DELETE FROM ${table} WHERE ${where}`).run(params);
+}
+
+/** Moves the course's resolved changes too. Undoing one after its course left the live semester would fail or reopen it. */
+function archiveChangeHistory(db: DatabaseSync, course: CourseId, archiveId: string): void {
+  const resolved = `status <> 'pending' AND (${OWN_CHANGES})`;
+  db.prepare(
+    `INSERT INTO term_archive_rows SELECT $id,'changes',id,json FROM changes WHERE ${resolved}`,
+  ).run({ course, id: archiveId });
+  db.prepare(
+    `DELETE FROM receipts WHERE change_id IN (SELECT id FROM changes WHERE ${resolved})`,
+  ).run({ course });
+  db.prepare(`DELETE FROM changes WHERE ${resolved}`).run({ course });
+}
+
+function createArchive(
+  db: DatabaseSync,
+  label: string,
+  universityId: UniversityId,
+  syncedAt: string,
+  revision: number,
+): string {
+  const id = randomUUID();
+  db.prepare("INSERT INTO archived_terms VALUES (?,?,?,?,?)").run(
+    id,
+    label,
+    universityId,
+    syncedAt,
+    revision,
+  );
+  return id;
+}
+
 export function pruneDroppedCourse(
   db: DatabaseSync,
   course: Course,
   syncedAt: string,
   revision: number,
 ) {
-  const owned = "course_id = $course";
-  const materials = "SELECT id FROM materials WHERE " + owned;
-  const assessments = "SELECT id FROM assessments WHERE " + owned;
-  const tasks = `json_extract(json,'$.courseId') = $course OR json_extract(json,'$.assessmentId') IN (${assessments})`;
-  const study = `material_id IN (${materials}) OR (material_id IS NULL AND ${owned})`;
-  const rows: Array<[string, string]> = [
-    [
-      "changes",
-      `status = 'pending' AND (json_extract(json,'$.courseId') = $course OR json_extract(json,'$.entityId') = $course OR json_extract(json,'$.entityId') IN (${assessments}) OR json_extract(json,'$.entityId') IN (SELECT id FROM tasks WHERE ${tasks}))`,
-    ],
-    ["tasks", tasks],
-    ["annotations", study],
-    ["flashcards", study],
-    ["note_folders", owned],
-    ["materials", owned],
-    ["announcements", owned],
-    ["sources", owned],
-    ["assessments", owned],
-    ["courses", "id = $course"],
-  ];
   const work = [
-    ["annotations", study],
-    ["flashcards", study],
-    ["note_folders", owned],
-    ["tasks", tasks],
+    ["annotations", OWN_STUDY],
+    ["flashcards", OWN_STUDY],
+    ["note_folders", OWNED],
+    ["tasks", OWN_TASKS],
     [
       "materials",
-      `${owned} AND (json_extract(json,'$.sourceKind') <> 'brightspace_content' OR sha256 IS NOT NULL OR json_extract(json,'$.downloadState') IN ('cached','indexed'))`,
+      `${OWNED} AND (json_extract(json,'$.sourceKind') <> 'brightspace_content' OR sha256 IS NOT NULL OR json_extract(json,'$.downloadState') IN ('cached','indexed'))`,
     ],
     [
       "assessments",
-      `${owned} AND (id NOT LIKE 'asmt_bs_%' OR json_extract(json,'$.score') IS NOT NULL OR length(json_extract(json,'$.notes')) > 0)`,
+      `${OWNED} AND (id NOT LIKE 'asmt_bs_%' OR json_extract(json,'$.score') IS NOT NULL OR length(json_extract(json,'$.notes')) > 0)`,
     ],
     ["courses", "id = $course AND json_extract(json,'$.syllabus') IS NOT NULL"],
   ];
-  const params = { course: course.id };
-  if (
-    work.some(([table, where]) =>
-      db.prepare(`SELECT 1 FROM ${table} WHERE ${where} LIMIT 1`).get(params),
+  const hasWork = work.some(([table, where]) =>
+    db.prepare(`SELECT 1 FROM ${table} WHERE ${where} LIMIT 1`).get({ course: course.id }),
+  );
+  const archiveId = hasWork
+    ? createArchive(db, `${course.term} (dropped)`, course.universityId, syncedAt, revision)
+    : null;
+  removeCourse(db, course.id, archiveId);
+}
+
+/**
+ * Canvas lists every active course, so two semesters overlap until the old one's courses end there. Once it lists only
+ * a later semester, the earlier courses move to the archive. The later ones stay as they are: the student may have been
+ * using them since the overlap. Returns the one semester Canvas lists, or null when that is not clear.
+ */
+export function archiveFinishedCanvasTerms(
+  db: DatabaseSync,
+  listed: readonly Course[],
+  universityId: UniversityId,
+  syncedAt: string,
+  revision: number,
+): string | null {
+  const label = incomingCourseTerm(listed);
+  const current = singleAcademicTerm(label ?? undefined);
+  if (!current) return label;
+  const listedIds = new Set(listed.map((c) => c.id));
+  const archives = new Map<string, string>();
+  for (const row of db.prepare("SELECT json FROM courses").all()) {
+    const course = JSON.parse(row.json as string) as Course;
+    const term = singleAcademicTerm(course.term);
+    if (
+      !course.id.startsWith(`course_canvas_${universityId}_`) ||
+      listedIds.has(course.id) ||
+      !term ||
+      term.order >= current.order
     )
-  ) {
-    const id = randomUUID();
-    db.prepare("INSERT INTO archived_terms VALUES (?,?,?,?,?)").run(
-      id,
-      course.term + " (dropped)",
-      course.universityId,
-      syncedAt,
-      revision,
-    );
-    for (const [table, where] of rows) {
-      db.prepare(
-        `INSERT INTO term_archive_rows SELECT $id,$table,id,json FROM ${table} WHERE ${where}`,
-      ).run({ ...params, id, table });
-    }
-    db.prepare(
-      `INSERT INTO term_archive_pages SELECT $id,material_id,page_number,heading,text_content FROM material_pages WHERE material_id IN (${materials})`,
-    ).run({ ...params, id });
+      continue;
+    const archiveId =
+      archives.get(term.label) ??
+      createArchive(db, term.label, course.universityId, syncedAt, revision);
+    archives.set(term.label, archiveId);
+    archiveChangeHistory(db, course.id, archiveId);
+    removeCourse(db, course.id, archiveId);
   }
-  db.prepare(`DELETE FROM material_chunks_fts WHERE material_id IN (${materials})`).run(params);
-  db.prepare(`DELETE FROM annotation_ops WHERE material_id IN (${materials})`).run(params);
-  for (const [table, where] of rows) db.prepare(`DELETE FROM ${table} WHERE ${where}`).run(params);
+  return label;
 }
 
 export function archiveBeforeBrightspaceSync(

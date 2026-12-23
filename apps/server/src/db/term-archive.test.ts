@@ -558,3 +558,148 @@ it("commits only the owning season and archives Fall on January 1", () => {
     engine.close();
   }
 });
+
+describe("Canvas semesters", () => {
+  const FALL = "2026 - Fall";
+  const SPRING = "2027 - Spring";
+  const canvas = (...rows: ReadonlyArray<readonly [number: number, term: string]>) => ({
+    ...feed(FALL),
+    universityId: "uiuc",
+    lmsDriver: "canvas_lms" as const,
+    courses: rows.map(([n, term]) => ({
+      ...synthetic.courses[0]!,
+      id: `course_canvas_uiuc_${n}` as CourseId,
+      universityId: "uiuc",
+      code: `SYN ${n}`,
+      name: `Course ${n}`,
+      term,
+    })),
+    assessments: rows.map(([n]) => ({
+      id: `asmt_canvas_uiuc_${n}_1` as AssessmentId,
+      courseId: `course_canvas_uiuc_${n}` as CourseId,
+      title: `Homework ${n}`,
+      kind: "Assignment" as const,
+      weight: null,
+      score: null,
+      state: "upcoming" as const,
+      submissionTracked: false,
+      due: { date: "2027-01-04", tz: "UTC", dateOnly: true },
+      sourceIds: [],
+    })),
+  });
+  const codes = (list: ReadonlyArray<{ code: string }>) => list.map((c) => c.code).sort();
+
+  it("archives a finished semester once Canvas lists only the next, without touching the new courses", () => {
+    const engine = new SqliteEngine(makeTempDir());
+    try {
+      engine.applyBrightspaceSync(canvas([101, FALL], [102, FALL]));
+      engine.updateAssessment({ id: "asmt_canvas_uiuc_101_1" as AssessmentId, notes: "fall note" });
+      engine.createTask({
+        title: "Fall task",
+        assessmentId: "asmt_canvas_uiuc_101_1" as AssessmentId,
+      });
+
+      // The semesters overlap: Canvas still lists a fall course, so nothing moves yet.
+      engine.applyBrightspaceSync(canvas([101, FALL], [102, FALL], [201, SPRING]));
+      engine.applyBrightspaceSync(canvas([102, FALL], [201, SPRING]));
+      expect(engine.listArchivedTerms()).toEqual([]);
+      expect(codes(engine.getSemester().courses)).toEqual(["SYN 101", "SYN 102", "SYN 201"]);
+
+      // The student already uses the spring course.
+      const springWork = "asmt_canvas_uiuc_201_1" as AssessmentId;
+      engine.updateCourse({ id: "course_canvas_uiuc_201" as CourseId, name: "My spring course" });
+      engine.updateAssessment({ id: springWork, notes: "spring note", state: "submitted" });
+      engine.createTask({ title: "Spring task", assessmentId: springWork });
+      engine.createTask({ title: "Personal reminder" });
+
+      engine.applyBrightspaceSync(canvas([201, SPRING]));
+      const terms = engine.listArchivedTerms();
+      expect(terms).toMatchObject([{ label: "Fall 2026", universityId: "uiuc" }]);
+      const archive = engine.getArchivedSemester(terms[0]!.id);
+      expect(codes(archive.courses)).toEqual(["SYN 101", "SYN 102"]);
+      expect(archive.assessments).toHaveLength(2);
+      expect(archive.assessments.find((a) => a.title === "Homework 101")?.notes).toBe("fall note");
+      expect(archive.tasks.map((t) => t.title)).toEqual(["Fall task"]);
+
+      const live = engine.getSemester();
+      expect(live.termLabel).toBe("Spring 2027");
+      expect(live.courses).toMatchObject([{ code: "SYN 201", name: "My spring course" }]);
+      expect(live.assessments).toMatchObject([
+        { id: springWork, notes: "spring note", state: "submitted" },
+      ]);
+      expect(live.tasks.map((t) => t.title).sort()).toEqual(["Personal reminder", "Spring task"]);
+
+      engine.applyBrightspaceSync(canvas([201, SPRING]));
+      expect(engine.listArchivedTerms()).toHaveLength(1);
+    } finally {
+      engine.close();
+    }
+  });
+
+  it("moves the finished semester's resolved Inbox history too, so nothing can reopen a course that left", () => {
+    const engine = new SqliteEngine(makeTempDir());
+    try {
+      const fallWork = "asmt_canvas_uiuc_101_1" as AssessmentId;
+      const springWork = "asmt_canvas_uiuc_201_1" as AssessmentId;
+      engine.applyBrightspaceSync(canvas([101, FALL], [201, SPRING]));
+      const propose = (entityId: AssessmentId, newValue: string) =>
+        engine.proposeChange({
+          entityType: "assessment",
+          entityId,
+          entityTitle: "Homework",
+          field: "notes",
+          oldValue: null,
+          newValue,
+          oldDisplay: "",
+          newDisplay: newValue,
+          reason: "test",
+          proposedBy: "ai_assistant",
+          sourceIds: [],
+        }).change.id;
+      engine.approveChange(propose(fallWork, "approved fall note"));
+      engine.dismissChange(propose(fallWork, "dismissed fall note"));
+      const kept = propose(springWork, "approved spring note");
+      engine.approveChange(kept);
+
+      engine.applyBrightspaceSync(canvas([201, SPRING]));
+      expect(engine.getSemester().changes.map((c) => c.id)).toEqual([kept]);
+      const [term] = engine.listArchivedTerms();
+      expect(
+        engine
+          .getArchivedSemester(term!.id)
+          .changes.map((c) => c.status)
+          .sort(),
+      ).toEqual(["approved", "dismissed"]);
+      engine.undoChange(kept);
+      expect(engine.getSemester().assessments[0]?.notes).toBeUndefined();
+    } finally {
+      engine.close();
+    }
+  });
+
+  it("leaves courses alone when Canvas gives no clear sign that a semester ended", () => {
+    const engine = new SqliteEngine(makeTempDir());
+    try {
+      // Another LMS's course and a year-round site are not part of the finished semester.
+      engine.applyBrightspaceSync(feed("Winter 2026", "Other LMS"));
+      engine.applyBrightspaceSync(canvas([101, FALL], [900, "Ongoing"]));
+      const before = codes(engine.getSemester().courses);
+      engine.applyBrightspaceSync(canvas()); // between semesters
+      engine.applyBrightspaceSync(canvas([900, "Ongoing"]));
+      engine.applyBrightspaceSync(canvas([50, "2026 - Summer"])); // an older one reopened
+      expect(engine.listArchivedTerms()).toEqual([]);
+      expect(codes(engine.getSemester().courses)).toEqual(["SYN 50", ...before].sort());
+
+      engine.applyBrightspaceSync(canvas([201, SPRING], [900, "Ongoing"]));
+      expect(
+        engine
+          .listArchivedTerms()
+          .map((t) => t.label)
+          .sort(),
+      ).toEqual(["Fall 2026", "Summer 2026"]);
+      expect(codes(engine.getSemester().courses)).toEqual(["SYN 201", "SYN 900", "TEST 1000"]);
+    } finally {
+      engine.close();
+    }
+  });
+});

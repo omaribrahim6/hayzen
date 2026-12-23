@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import type { CourseId, MaterialId } from "@hayzen/contracts";
+import type { AssessmentId, CourseId, MaterialId } from "@hayzen/contracts";
+import { buildSemesterContext } from "../ai/local-cli.js";
 import type { SemesterStore } from "../interfaces.js";
 import { importLocalMaterial } from "../materials/service.js";
 import { createSqliteSemesterStore } from "../store/sqlite-store.js";
@@ -425,6 +426,58 @@ describe("tool_call executes deferred tools against a real SQLite store", () => 
       const missed = res.data.missedAssessments.find((m) => m.id === target.id);
       expect(missed?.sourceIds.length).toBeGreaterThan(0);
       for (const sid of missed!.sourceIds) expect(res.sourceIds).toContain(sid);
+    } finally {
+      await store.close();
+    }
+  });
+
+  it("never tells the assistant that work the LMS cannot see was missed", async () => {
+    const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+    const courseId = "course_canvas_uiuc_1" as CourseId;
+    const run = async (name: string, input: object) => {
+      const tool = HAYZEN_TOOLS.find((t) => t.name === name)!;
+      return JSON.stringify((await tool.execute(tool.inputSchema.parse(input), store)).data);
+    };
+    try {
+      await store.applyBrightspaceSync({
+        universityId: "uiuc",
+        lmsDriver: "canvas_lms",
+        courses: [
+          {
+            id: courseId,
+            universityId: "uiuc",
+            code: "SYN 101",
+            name: "Synthetic Systems",
+            term: "2026 - Fall",
+            color: "moss",
+          },
+        ],
+        assessments: [
+          {
+            id: "asmt_canvas_uiuc_1_1" as AssessmentId,
+            courseId,
+            title: "Paper midterm",
+            kind: "Assignment",
+            due: { date: "2020-10-01", tz: "America/Chicago", dateOnly: true },
+            submissionTracked: false,
+            weight: null,
+            score: null,
+            state: "upcoming",
+            sourceIds: [],
+          },
+        ],
+        sources: [],
+        proposedChanges: [],
+        syncedAt: "2026-10-10T05:00:00.000Z",
+      });
+      expect(JSON.parse(await run("get_today", {}))).toMatchObject({
+        urgentAssessments: [],
+        missedAssessments: [],
+      });
+      expect(await run("get_course", { courseId })).toContain("not visible to the LMS");
+      const { contextText } = await buildSemesterContext(store);
+      expect(contextText).toContain("past, hand-in not visible to the LMS");
+      expect(contextText).not.toContain("| missed");
     } finally {
       await store.close();
     }

@@ -107,6 +107,28 @@ describe("CalendarGrids interactivity", () => {
     expect(html).toMatch(/<button[^>]*title="COMP 3005 Final exam[^"]*"/);
   });
 
+  it("fades past work the LMS cannot see in the week view, like missed work", () => {
+    const chip = (submissionTracked: boolean) => {
+      const html = renderToStaticMarkup(
+        <Timetable
+          semester={{
+            ...SEMESTER,
+            assessments: [{ ...SEMESTER.assessments[0]!, submissionTracked }],
+          }}
+          now={new Date("2026-12-19T14:00:00.000Z")}
+          tz="America/Toronto"
+          start={"2026-12-14" as IsoDate}
+          today={"2026-12-19" as IsoDate}
+          courses={COURSES}
+          onOpenCourse={() => undefined}
+        />,
+      );
+      return /<button[^>]*title="COMP 3005 Assignment 3[^>]*>/.exec(html)?.[0];
+    };
+    expect(chip(false)).toContain("opacity-70");
+    expect(chip(true)).toContain("text-bad");
+  });
+
   it("gives 7-day Timetable and MonthGrid readable column minimums and scrollable wrappers", () => {
     const weekendSemester: SemesterView = {
       ...SEMESTER,

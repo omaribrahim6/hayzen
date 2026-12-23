@@ -472,7 +472,7 @@ export function isSubmittedLate(a: Pick<Assessment, "submittedAt" | "due">): boo
 /**
  * Merge a freshly synced assessment over the stored one. The LMS wins on everything it reports;
  * what only the student knows survives: their notes, an excusal, a hand-entered score or weight,
- * and a manual "submitted" on items the LMS does not track.
+ * and a manual "submitted" on items the LMS does not track, unless the instructor marks one missing.
  */
 export function mergeSyncedAssessment(prev: Assessment | undefined, fresh: Assessment): Assessment {
   if (!prev) return fresh;
@@ -486,7 +486,8 @@ export function mergeSyncedAssessment(prev: Assessment | undefined, fresh: Asses
   if (!lmsGraded && !lmsExcused) {
     if (prev.state === "excused") state = "excused";
     else if (score !== null) state = "graded";
-    else if (!fresh.submissionTracked && prev.state === "submitted") state = "submitted";
+    else if (!fresh.submissionTracked && fresh.state !== "missing" && prev.state === "submitted")
+      state = "submitted";
   }
   return {
     ...fresh,

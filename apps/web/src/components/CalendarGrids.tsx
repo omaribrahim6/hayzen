@@ -16,6 +16,7 @@ import {
   dueSortKeyMs,
   getLocalParts,
   getUniversity,
+  isPastWork,
 } from "@hayzen/core";
 import { useMemo, type CSSProperties, type ReactNode } from "react";
 import {
@@ -264,7 +265,7 @@ export function Timetable({
                         "block truncate rounded border-l-2 px-1.5 py-0.5 text-[0.68rem] leading-tight",
                         isDone(a)
                           ? "border-fg-subtle bg-surface-2 text-fg-subtle line-through"
-                          : u.missed || a.state === "missed"
+                          : isPastWork(u.status)
                             ? "border-line-strong bg-surface-2 text-fg-subtle opacity-70"
                             : u.status === "overdue" || u.status === "due_today"
                               ? "border-bad bg-bad-soft text-bad"

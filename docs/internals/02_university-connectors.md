@@ -35,6 +35,13 @@ Hayzen gives each university one isolated persistent Electron session partition 
 - **Resync keeps the student's edits:** `mergeSyncedAssessment` lets Brightspace win on what it reports but keeps notes, excusals, hand-entered scores and weights, and a manual "submitted" on untracked items. Course name, colour and instructor edits survive too.
 - **Enrollment ordering:** D2L returns enrollments oldest-first; [`apps/server/src/brightspace/parser.ts`](../../apps/server/src/brightspace/parser.ts) sorts newest-first before applying the active-course cap.
 
+### Canvas — `canvas_lms`
+
+From Canvas's own source (`submission.rb`, `abstract_assignment.rb`), checked against work synced from a live UIUC account (2026-12-23):
+
+- **Only Canvas knows what is missing.** Canvas marks work `missing` only when it collects the work itself. It never does so for `on_paper`, `none`, `not_graded`, `wiki_page` or `external_tool` (Gradescope, PrairieLearn), except New Quizzes (`is_quiz_lti_assignment`), and an instructor can also let online work off. Those items carry `submissionTracked: false`, and `classifyUrgency` calls them `past` instead of overdue or missed.
+- **`locked_for_user` does not mean closed.** It is also true before `unlock_at` and behind an unfinished module. Only a passed `lock_at` sets `submittable: false`.
+
 ### Ellucian Banner Self-Service (SSB) — `ellucian_banner_ssb`
 
 Verified live against Carleton Central (`central.carleton.ca/prod/`):
