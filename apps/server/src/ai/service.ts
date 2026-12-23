@@ -1175,6 +1175,16 @@ export function createAiService(deps: AiServiceDeps): AiService {
         yield* stopped();
         return;
       }
+      if (!text.trim() && toolCalls.length === 0) {
+        status = "failed";
+        yield {
+          type: "error",
+          threadId,
+          code: "ProviderError",
+          message: "The model finished without writing an answer. Try again or pick another model.",
+        };
+        return;
+      }
       yield* finish(false);
     } catch (err) {
       status = (err as { statusCode?: unknown } | null)?.statusCode === 429 ? "limit" : "failed";

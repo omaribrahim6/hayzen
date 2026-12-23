@@ -569,6 +569,21 @@ describe("AiService chat", () => {
     }
   });
 
+  it("reports a turn that ends without any text instead of saving a blank answer", async () => {
+    const { store, threads } = fakeStore();
+    const ai = createAiService({
+      store,
+      secrets: memorySecrets(),
+      modelFactory: textModel([]),
+    });
+    await ai.saveProvider({ id: "anthropic", apiKey: "sk-test" });
+    const events = await collect(ai.streamChat({ prompt: "Hi" }, new AbortController().signal));
+    expect(events).toMatchObject([
+      { type: "error", message: expect.stringContaining("without writing an answer") },
+    ]);
+    expect(threads.get(events[0]!.threadId)!.messages.map((m) => m.role)).toEqual(["user"]);
+  });
+
   it("does not reflect credentials or provider response bodies", async () => {
     const { store } = fakeStore();
     const apiKey = "opaque-custom-value";
