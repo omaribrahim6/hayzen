@@ -1208,9 +1208,13 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           sendFrame(ws, { type: "response", id: frame.id, ok: true, result: { subscribed: true } });
           if (sinceSeq !== undefined) {
             try {
-              const catchup = await deps.store.listAnnotationOps(sinceSeq, matFilter as never);
+              // One read returns a bounded number of ops, so a long absence takes several.
+              for (let caughtUp = false; !caughtUp && !cancelled;) {
+                const missed = await deps.store.listAnnotationOps(lastSentSeq, matFilter as never);
+                for (const op of missed) emitOp(op);
+                caughtUp = missed.length === 0;
+              }
               if (!cancelled) {
-                for (const op of catchup) emitOp(op);
                 buffered.sort((a, b) => a.seq - b.seq);
                 for (const op of buffered) emitOp(op);
                 buffered.length = 0;

@@ -436,6 +436,30 @@ describe("loopback RPC frame handling", () => {
     }
   });
 
+  it("catches a device up on every op it missed, however many there are", async () => {
+    const server = await startTestServer();
+    const client = await connectRpc(server.rpc.wsUrl, server.rpc.token);
+    try {
+      const seqs: number[] = [];
+      for (let i = 0; i < 510; i++) {
+        const { op } = await server.store.upsertAnnotation({
+          materialId: "mat_demo_bplustree" as never,
+          pageNumber: 1,
+          kind: "note",
+          comment: `Note ${i}`,
+        });
+        seqs.push(op.seq);
+      }
+      await client.call("annotations.subscribe", { sinceSeq: seqs[0]! - 1 });
+      await vi.waitFor(() =>
+        expect(client.events.map((e) => (e.event as AnnotationOp).seq)).toEqual(seqs),
+      );
+    } finally {
+      client.close();
+      await server.close();
+    }
+  });
+
   it("handles listAnnotationOps rejection in annotations.subscribe without crashing the server", async () => {
     const server = await startTestServer();
     (
