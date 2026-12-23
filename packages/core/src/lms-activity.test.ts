@@ -485,6 +485,13 @@ describe("mergeSyncedAssessment", () => {
     });
   });
 
+  it("keeps a hand-in the student marked, until the instructor reports it missing", () => {
+    const marked: Assessment = { ...base, submissionTracked: false, state: "submitted" };
+    const synced: Assessment = { ...base, submissionTracked: false, state: "upcoming" };
+    expect(mergeSyncedAssessment(marked, synced).state).toBe("submitted");
+    expect(mergeSyncedAssessment(marked, { ...synced, state: "missing" }).state).toBe("missing");
+  });
+
   it("applies an excusal the LMS adds after a zero was already synced", () => {
     const zero: Assessment = { ...base, submissionTracked: true, score: 0, state: "graded" };
     const excused: Assessment = { ...base, submissionTracked: true, state: "excused" };

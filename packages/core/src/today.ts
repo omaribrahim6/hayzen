@@ -18,7 +18,13 @@ import {
 } from "./time.js";
 
 export type UrgencyLevel = "overdue" | "due_today" | "due_soon" | "upcoming" | "no_date";
-export type AssessmentUrgencyStatus = UrgencyLevel | "missed";
+/** `past`: its date went by, but the LMS cannot tell whether it was done, so it is not called overdue or missed. */
+export type AssessmentUrgencyStatus = UrgencyLevel | "missed" | "past";
+
+/** Nothing left to plan for by its date: missed, or past a date the LMS cannot check. */
+export function isPastWork(status: AssessmentUrgencyStatus): boolean {
+  return status === "missed" || status === "past";
+}
 
 /**
  * Default late-submission grace window (calendar days past due) when an LMS item has no explicit
@@ -29,7 +35,7 @@ export const DEFAULT_LATE_SUBMISSION_WINDOW_DAYS = 14;
 
 export interface UrgencyClassification {
   readonly urgency: UrgencyLevel;
-  /** Full assessment urgency status, including `"missed"` for past-due non-submittable work. */
+  /** Full assessment urgency status, including `"missed"` for past-due non-submittable work and `"past"`. */
   readonly status: AssessmentUrgencyStatus;
   /** True when the assessment is past due and no longer submittable (never surfaced as urgent). */
   readonly missed: boolean;
@@ -86,6 +92,10 @@ export function isDueAtInPast(due: DueAt, now: Date, tz = DEFAULT_TIMEZONE): boo
   return isDueAtInPastFast(due, now.getTime(), tz, (t) => getLocalParts(now, t).date);
 }
 
+/** Handed in where the LMS cannot see it, and nothing recorded against the student: a passed date proves nothing. */
+const isUnseenByLms = (a: Assessment): boolean =>
+  a.submissionTracked === false && a.state === "upcoming";
+
 function isAssessmentMissedFast(
   assessment: Assessment,
   nowMs: number,
@@ -103,6 +113,7 @@ function isAssessmentMissedFast(
   ) {
     return false;
   }
+  if (isUnseenByLms(assessment)) return false;
 
   if (!assessment.due) {
     if (assessment.submittable === false) return true;
@@ -132,6 +143,8 @@ function isAssessmentMissedFast(
  *   - Explicitly marked non-submittable (`submittable === false`), OR
  *   - Past its hard close time (`closesAt`), OR
  *   - Far past due (> `lateWindowDays`, default 14d) with no open `closesAt` window and `submittable !== true`.
+ *
+ * Never true for work the LMS cannot see (`submissionTracked === false`) unless the LMS reports it missing.
  */
 export function isAssessmentMissed(
   assessment: Assessment,
@@ -166,6 +179,19 @@ function classifyUrgencyFast(
   lateWindowDays: number,
   getLocalDate: LocalDateLookup,
 ): UrgencyClassification {
+  if (isUnseenByLms(assessment) && assessment.score === null) {
+    const { due } = assessment;
+    const end = due ?? assessment.closesAt;
+    if (end && isDueAtInPastFast(end, nowMs, tz, getLocalDate)) {
+      return {
+        urgency: "no_date",
+        status: "past",
+        missed: false,
+        daysUntil: due ? diffCalendarDays(getLocalDate(due.tz || tz), dueCalendarDate(due)) : null,
+      };
+    }
+  }
+
   if (!assessment.due) {
     const missed = isAssessmentMissedFast(assessment, nowMs, tz, lateWindowDays, getLocalDate);
     return {
@@ -306,7 +332,7 @@ export function selectToday(
   const urgentAssessments: RankedAssessment[] = [];
   const upcomingAssessments: RankedAssessment[] = [];
   for (const { item } of unfinishedKeyed) {
-    if (item.missed) continue;
+    if (isPastWork(item.status)) continue;
     if (item.urgency === "overdue" || item.urgency === "due_today" || item.urgency === "due_soon") {
       urgentAssessments.push(item);
     } else if (item.urgency === "upcoming" || item.urgency === "no_date") {

@@ -12,6 +12,7 @@ import {
   brightspaceQuizzesListUrl,
   classifyMaterialCategory,
   classifyUrgency,
+  isPastWork,
   dueSortKeyMs,
   evaluateCourseGrades,
   getLocalParts,
@@ -1404,12 +1405,11 @@ function CourseDetail({ courseId }: { readonly courseId: string }) {
       : "all";
   const visible = activeKind === "all" ? items : items.filter((a) => a.kind === activeKind);
   const bySort = (a: Assessment, b: Assessment) => dueSortKeyMs(a.due) - dueSortKeyMs(b.due);
-  const isMissedNow = (a: Assessment) => classifyUrgency(a, now, tz).missed;
+  const isPastNow = (a: Assessment) => isPastWork(classifyUrgency(a, now, tz).status);
   const graded = visible.filter((a) => a.score !== null || a.state === "graded").sort(bySort);
   const upcoming = visible
     .filter(
-      (a) =>
-        a.score === null && (a.state === "upcoming" || a.state === "missing") && !isMissedNow(a),
+      (a) => a.score === null && (a.state === "upcoming" || a.state === "missing") && !isPastNow(a),
     )
     .sort(bySort);
   const submitted = visible.filter((a) => a.score === null && a.state === "submitted").sort(bySort);
@@ -1418,7 +1418,7 @@ function CourseDetail({ courseId }: { readonly courseId: string }) {
       (a) =>
         a.score === null &&
         (a.state === "missed" ||
-          ((a.state === "upcoming" || a.state === "missing") && isMissedNow(a))),
+          ((a.state === "upcoming" || a.state === "missing") && isPastNow(a))),
     )
     .sort(bySort);
   const excused = visible.filter((a) => a.score === null && a.state === "excused");

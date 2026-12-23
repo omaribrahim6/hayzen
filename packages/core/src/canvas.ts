@@ -7,6 +7,7 @@ import type {
   Course,
   CourseGradingRules,
   CourseId,
+  DueAt,
   GradeCategory,
   Source,
   SourceId,
@@ -20,7 +21,8 @@ const ID_RE = /^[1-9]\d{0,19}$/;
 const ISO_INSTANT_RE =
   /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 const PAGINATION_PARAMS = new Set(["page", "per_page", "bookmark", "cursor"]);
-const OFFLINE_TYPES = new Set(["none", "not_graded", "on_paper"]);
+/** Submission types Canvas does not collect, so it never marks them missing on its own. */
+const UNCOLLECTED_TYPES = new Set(["none", "not_graded", "on_paper", "external_tool", "wiki_page"]);
 const COLORS: ReadonlyArray<Course["color"]> = ["moss", "plum", "denim", "ochre", "rose"];
 
 type JsonObj = Record<string, unknown>;
@@ -447,8 +449,17 @@ export function parseCanvasAssignments(
           : submittedAt || workflow === "submitted" || workflow === "pending_review"
             ? "submitted"
             : "upcoming";
-    const submissionTracked =
-      sub != null && (!subTypes?.length || subTypes.some((t) => !OFFLINE_TYPES.has(t)));
+    const isPast = (due: DueAt | undefined) =>
+      due?.instant !== undefined && Date.parse(due.instant) <= observedMs;
+    // New Quizzes run as an outside tool, but Canvas does collect them.
+    const collected =
+      optBool(row.is_quiz_lti_assignment) ||
+      !subTypes ||
+      subTypes.some((t) => !UNCOLLECTED_TYPES.has(t));
+    // Canvas can also report open work as not missing after its due date: the instructor let it off.
+    const letOff = state === "upcoming" && missing === false && isPast(due);
+    // Locked also means "opens later" or "finish an earlier module first"; only a passed lock date closes work.
+    const closed = locked && isPast(closesAt);
     const suffix = `${context.universityId}_${courseId}_${id}`;
     const sourceId = `src_canvas_assignment_${suffix}` as SourceId;
     const url = `${context.origin}/courses/${courseId}/assignments/${id}`;
@@ -475,9 +486,9 @@ export function parseCanvasAssignments(
           ...(due ? { due } : {}),
           ...(availableFrom ? { availableFrom } : {}),
           ...(closesAt ? { closesAt } : {}),
-          ...(submissionTracked ? { submissionTracked: true } : {}),
+          ...(sub ? { submissionTracked: collected && !letOff } : {}),
           ...(submittedAt ? { submittedAt } : {}),
-          ...(locked ? { submittable: false } : {}),
+          ...(closed ? { submittable: false } : {}),
           ...(grade ? { displayedGrade: grade } : {}),
           url,
           weight: null,

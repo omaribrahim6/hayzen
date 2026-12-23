@@ -425,4 +425,49 @@ describe("citations, KeyedLock, and selectToday", () => {
       "asmt_sept_lab",
     ]);
   });
+
+  it("leaves past work the LMS cannot see out of every to-do list instead of calling it missed", () => {
+    const now = new Date("2026-12-05T14:00:00-05:00");
+    const work = (id: string, extra: Partial<Assessment>): Assessment => ({
+      id: id as AssessmentId,
+      courseId: "course_synth_1" as CourseId,
+      title: id,
+      kind: "Assignment",
+      weight: 5,
+      score: null,
+      state: "upcoming",
+      submissionTracked: false,
+      sourceIds: [],
+      ...extra,
+    });
+    const september = parseDueAt("2026-09-18T23:59:00-04:00");
+    const thisMorning = parseDueAt("2026-12-05T09:00:00-05:00");
+    const tomorrow = parseDueAt("2026-12-06T23:59:00-05:00");
+    const paperExam = work("paper_exam", { due: september, submittable: false });
+    const labToday = work("lab_today", { due: thisMorning });
+    const closedUndated = work("closed_undated", { closesAt: september, submittable: false });
+    const undated = work("undated", {});
+    const stillDue = work("still_due", { due: tomorrow });
+    // The instructor marked this one missing by hand, so it is a fact.
+    const flagged = work("flagged", { due: september, state: "missing" });
+
+    for (const a of [paperExam, labToday, closedUndated]) {
+      expect(isAssessmentMissed(a, now)).toBe(false);
+      expect(classifyUrgency(a, now)).toMatchObject({ status: "past", missed: false });
+    }
+    expect(classifyUrgency(undated, now).status).toBe("no_date");
+    expect(classifyUrgency(stillDue, now).status).toBe("due_soon");
+    expect(classifyUrgency(flagged, now)).toMatchObject({ status: "missed", missed: true });
+
+    const semester = {
+      ...createDemoSemester(now),
+      assessments: [paperExam, labToday, closedUndated, undated, stillDue, flagged],
+    };
+    const ids = (list: ReadonlyArray<{ assessment: Assessment }>) =>
+      list.map((r) => r.assessment.id);
+    const today = selectToday(semester, now);
+    expect(ids(today.urgentAssessments)).toEqual(["still_due"]);
+    expect(ids(today.upcomingAssessments)).toEqual(["undated"]);
+    expect(ids(today.missedAssessments)).toEqual(["flagged"]);
+  });
 });

@@ -3,6 +3,7 @@ import {
   examCourse,
   addCalendarDays,
   classifyUrgency,
+  isPastWork,
   computeWorkloadHeatmap,
   getLocalParts,
   type WorkloadWeekBucket,
@@ -125,7 +126,7 @@ function Agenda({
                     key={a.id}
                     className={cx(
                       "group flex items-center gap-3 px-3.5 py-2",
-                      (isDone(a) || u.missed || a.state === "missed") && "opacity-55",
+                      (isDone(a) || isPastWork(u.status)) && "opacity-55",
                     )}
                   >
                     <span className="nums w-[4.4rem] flex-none text-[0.75rem] font-medium">

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { AssessmentSchema, CourseSchema, SourceSchema, type Assessment } from "@hayzen/contracts";
 import { currentLetterGrade, evaluateCourseGrades } from "./grades.js";
+import { describeAvailabilityWindow } from "./lms-activity.js";
+import { classifyUrgency } from "./today.js";
 import {
   canvasAnnouncementsPath,
   canvasAssignmentsPath,
@@ -168,7 +170,7 @@ describe("Canvas data mapping", () => {
       { title: "Actual zero", score: 0, state: "graded", submissionTracked: true },
       { title: "Practice", score: null, state: "graded", submissionTracked: true },
       { title: "Essay quiz", score: null, state: "submitted", submissionTracked: true },
-      { title: "In-class exam", score: null, state: "upcoming", submissionTracked: undefined },
+      { title: "In-class exam", score: null, state: "upcoming", submissionTracked: false },
     ]);
     expect(() => parseCanvasCourses("not-an-array", context)).toThrow();
     expect(() =>
@@ -187,6 +189,64 @@ describe("Canvas data mapping", () => {
         observedAt,
       ),
     ).toThrow();
+  });
+
+  it("calls work missed only when Canvas does, not when it is done on paper or in another tool", () => {
+    const course = parseCanvasCourses([fixture], context)[0]!;
+    const due_at = "2026-09-01T04:59:00Z"; // over a month before `observedAt`
+    const lock_at = "2026-09-02T04:59:00Z";
+    const work = (id: number, types: string[], extra = {}, submission = {}) => ({
+      id,
+      name: `Work ${id}`,
+      due_at,
+      submission_types: types,
+      submission: { workflow_state: "unsubmitted", missing: false, ...submission },
+      ...extra,
+    });
+    const status = (row: object) => {
+      const [parsed] = parseCanvasAssignments([row], course, context, observedAt);
+      expect(AssessmentSchema.safeParse(parsed?.assessment).success).toBe(true);
+      return classifyUrgency(parsed!.assessment, new Date(observedAt)).status;
+    };
+    const locked = { lock_at, locked_for_user: true };
+
+    expect(status(work(1, ["on_paper"]))).toBe("past");
+    expect(status(work(2, ["none"]))).toBe("past");
+    expect(status(work(3, []))).toBe("past");
+    expect(status(work(4, ["external_tool"], locked))).toBe("past");
+    // Online work the instructor let off: Canvas reports it as not missing.
+    expect(status(work(5, ["online_upload"], locked))).toBe("past");
+
+    expect(status(work(6, ["online_upload"], locked, { missing: true }))).toBe("missed");
+    expect(status(work(7, ["on_paper"], locked, { missing: true }))).toBe("missed");
+    // New Quizzes run as an outside tool, but Canvas collects them.
+    const newQuiz = work(8, ["external_tool"], { is_quiz_lti_assignment: true, due_at: null });
+    const [quiz] = parseCanvasAssignments([newQuiz], course, context, observedAt);
+    expect(quiz?.assessment.submissionTracked).toBe(true);
+  });
+
+  it("closes work once its lock date passes, not while it is still to open", () => {
+    const course = parseCanvasCourses([fixture], context)[0]!;
+    const read = (extra: object) =>
+      parseCanvasAssignments(
+        [{ id: 1, name: "Reading", locked_for_user: true, submission: {}, ...extra }],
+        course,
+        context,
+        observedAt,
+      )[0]!.assessment;
+    const now = new Date(observedAt);
+
+    const opensLater = read({ unlock_at: "2026-10-20T13:00:00Z" });
+    expect(opensLater).not.toHaveProperty("submittable");
+    expect(classifyUrgency(opensLater, now)).toMatchObject({ status: "no_date", missed: false });
+    expect(describeAvailabilityWindow(opensLater, now)?.kind).toBe("not_open_yet");
+
+    // Behind an unfinished module, Canvas sends no date at all.
+    const behindModule = read({ lock_info: { context_module: { id: 5 } } });
+    expect(behindModule).not.toHaveProperty("submittable");
+    expect(classifyUrgency(behindModule, now).missed).toBe(false);
+
+    expect(read({ lock_at: "2026-10-01T13:00:00Z" }).submittable).toBe(false);
   });
 
   it("strips announcement HTML, authors and payload links; ignores future and unpublished notices", () => {

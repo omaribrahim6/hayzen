@@ -11,6 +11,7 @@ import {
   type SourceId,
 } from "@hayzen/contracts";
 import {
+  classifyUrgency,
   computeCgpaSummary,
   describeAvailabilityWindow,
   evaluateCourseGrades,
@@ -342,7 +343,10 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
     const droppedSet = new Set<string>(grades.droppedAssessmentIds);
     for (const a of asmt) {
       const dueStr = formatDueLabel(a.due, now, settings.timezone);
-      const effectiveState = resolveEffectiveAssessmentState(a, now, settings.timezone);
+      const effectiveState =
+        classifyUrgency(a, now, settings.timezone).status === "past"
+          ? "past, hand-in not visible to the LMS"
+          : resolveEffectiveAssessmentState(a, now, settings.timezone);
       const scoreStr = a.score !== null ? `score=${a.score}%` : effectiveState;
       const avail = describeAvailabilityWindow(a, now, settings.timezone);
       const availStr = avail ? ` | ${avail.label}` : "";

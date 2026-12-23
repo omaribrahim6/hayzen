@@ -863,6 +863,8 @@ function DueBody({
   readonly today: boolean;
 }) {
   const a = entry.assessment;
+  // Handed in where the LMS cannot see it, so a passed time is not "overdue" and nothing says it was not handed in.
+  const unseen = a.submissionTracked === false && a.state !== "missing";
   return (
     <div className="flex items-start gap-2">
       <div className="min-w-0 flex-1">
@@ -876,9 +878,16 @@ function DueBody({
             {a.title}
           </Link>
           {today ? (
-            <span className="chip bg-bad-soft text-bad">
+            <span
+              className={cx(
+                "chip",
+                overdue && unseen ? "bg-surface-2 text-fg-muted" : "bg-bad-soft text-bad",
+              )}
+            >
               {overdue
-                ? "Overdue"
+                ? unseen
+                  ? "Past"
+                  : "Overdue"
                 : entry.atMin !== null && entry.atMin >= 17 * 60
                   ? "Due tonight"
                   : "Due today"}
@@ -890,7 +899,11 @@ function DueBody({
         <p className="nums mt-0.5 text-[0.75rem] text-fg-muted">
           {[
             a.weight !== null ? pct(a.weight) : null,
-            a.state === "missing" ? "Missing" : "Not submitted",
+            unseen
+              ? "Not tracked by your LMS"
+              : a.state === "missing"
+                ? "Missing"
+                : "Not submitted",
           ]
             .filter(Boolean)
             .join(" · ")}

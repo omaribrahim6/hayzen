@@ -8,7 +8,7 @@ import {
   dueCalendarDate,
   getLocalParts,
 } from "./time.js";
-import { classifyUrgency } from "./today.js";
+import { classifyUrgency, isPastWork } from "./today.js";
 
 export interface StudyRoiItem {
   readonly assessmentId: string;
@@ -64,7 +64,7 @@ export function rankStudyRoi(
         continue;
       }
       const u = classifyUrgency(a, now, tz);
-      if (u.missed) continue;
+      if (isPastWork(u.status)) continue;
 
       const marginal = grades.marginalPoints?.[a.id];
       const rawEffective = grades.effectiveWeights[a.id];
@@ -211,7 +211,7 @@ export function computeWorkloadHeatmap(
     const diff = diffCalendarDays(today, d);
     const w = Math.floor(diff / 7);
     if (!(w >= 0 && w < weekCount)) continue;
-    if (classifyUrgency(a, now, tz).missed) continue;
+    if (isPastWork(classifyUrgency(a, now, tz).status)) continue;
 
     const bucket = weekBuilders[w]!;
     const code = courseCodeById.get(a.courseId) ?? "COURSE";

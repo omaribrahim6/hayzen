@@ -74,6 +74,13 @@ function truncateChars(text: string | undefined, maxChars: number): string {
   return `${text.slice(0, Math.max(0, maxChars - 1))}…`;
 }
 
+/** An "upcoming" item with a passed date reads as late. Say when the LMS cannot see whether it was handed in. */
+function handInUnseen(a: Assessment): { readonly handIn?: string } {
+  return a.submissionTracked === false && a.state === "upcoming"
+    ? { handIn: "not visible to the LMS" }
+    : {};
+}
+
 const ARCHIVE_OMIT_KEYS = new Set([
   "id",
   "courseId",
@@ -212,8 +219,9 @@ const BASE_TOOLS = [
               weight: u.assessment.weight,
               urgency: u.urgency,
               status: u.status,
-              // True when Brightspace reports hand-ins: "not submitted" is then a fact, not a guess.
+              // True when the LMS reports hand-ins: "not submitted" is then a fact, not a guess.
               ...(u.assessment.submissionTracked ? { submissionTracked: true } : {}),
+              ...handInUnseen(u.assessment),
               sourceIds: u.assessment.sourceIds,
             };
           }),
@@ -347,6 +355,7 @@ const BASE_TOOLS = [
             weight: a.weight,
             score: a.score,
             state: a.state,
+            ...handInUnseen(a),
             ...(a.submittedAt ? { submittedAt: a.submittedAt } : {}),
             ...(a.feedback ? { feedback: truncateChars(a.feedback, 600) } : {}),
             sourceIds: a.sourceIds,
@@ -497,6 +506,7 @@ const BASE_TOOLS = [
             weight: a.weight,
             score: a.score,
             state: a.state,
+            ...handInUnseen(a),
             ...(a.submittedAt ? { submittedAt: a.submittedAt } : {}),
             ...(a.notes ? { notes: truncateChars(a.notes, 400) } : {}),
             ...(a.feedback ? { feedback: truncateChars(a.feedback, 400) } : {}),

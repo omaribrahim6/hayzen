@@ -4,6 +4,7 @@ import type { SemesterView } from "@hayzen/contracts";
 import {
   addCalendarDays,
   classifyUrgency,
+  isPastWork,
   dueSortKeyMs,
   evaluateCourseGrades,
   getLocalParts,
@@ -393,7 +394,7 @@ export function CoursesTab({ semester }: { readonly semester: SemesterView }) {
               a.score === null &&
               (a.state === "upcoming" || a.state === "missing") &&
               Boolean(a.due) &&
-              !classifyUrgency(a, now, tz).missed,
+              !isPastWork(classifyUrgency(a, now, tz).status),
           )
           .sort((a, b) => dueSortKeyMs(a.due) - dueSortKeyMs(b.due))[0];
         return { course, percent, next };
