@@ -160,6 +160,15 @@ export interface ProposeChangeInput {
   readonly sourceIds: ReadonlyArray<SourceId>;
 }
 
+/** A synced item the LMS no longer lists as its own work. The store removes it. */
+export interface RetiredAssessment {
+  readonly id: AssessmentId;
+  /** The item that is the same work. Null when none is, and then anything the student added keeps the row. */
+  readonly into: AssessmentId | null;
+  /** Gradebook category name that a grade plan may use for the `into` item. */
+  readonly title?: string;
+}
+
 export interface SemesterStore {
   runSync<T>(fn: (signal: AbortSignal) => Promise<T>): Promise<T>;
   abortSyncs(): void;
@@ -247,10 +256,7 @@ export interface SemesterStore {
     sources: ReadonlyArray<Source>;
     materials?: ReadonlyArray<CourseMaterial> | undefined;
     proposedChanges: ReadonlyArray<ProposeChangeInput>;
-    /** Synced items folded into another one that is the same work; the store removes them. */
-    retiredAssessments?:
-      | ReadonlyArray<{ readonly id: AssessmentId; readonly into: AssessmentId }>
-      | undefined;
+    retiredAssessments?: ReadonlyArray<RetiredAssessment> | undefined;
     syncedAt: string;
   }) => Promise<{ coursesSynced: number; changesProposed: number }>;
   readonly applySisSync: (payload: {

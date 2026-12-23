@@ -39,7 +39,12 @@ import {
   type CompletionLookup,
   type LmsCompletion,
 } from "@hayzen/core";
-import type { BrightspaceBridge, ProposeChangeInput, SemesterStore } from "../interfaces.js";
+import type {
+  BrightspaceBridge,
+  ProposeChangeInput,
+  RetiredAssessment,
+  SemesterStore,
+} from "../interfaces.js";
 import { syncMoodleLms } from "../connectors/moodle-sync.js";
 import { syncCanvasLms } from "../connectors/canvas-sync.js";
 import { incomingCourseTerm, singleAcademicTerm } from "../db/term-archive.js";
@@ -588,7 +593,7 @@ export function createBrightspaceService(deps: {
           const allSources: Source[] = [];
           const allMaterials: CourseMaterial[] = [];
           const proposedChanges: ProposeChangeInput[] = [];
-          const retiredAssessments: Array<{ id: Assessment["id"]; into: Assessment["id"] }> = [];
+          const retiredAssessments: RetiredAssessment[] = [];
           const observedAt = new Date().toISOString();
 
           // One "Work To Do" read covers every shell: it says which dropboxes and quizzes the
@@ -773,12 +778,6 @@ export function createBrightspaceService(deps: {
               unreadDiscussions += compParsed.updates?.unreadDiscussions ?? 0;
               unattemptedQuizzes += compParsed.updates?.unattemptedQuizzes ?? 0;
               allSources.push(...compParsed.sources);
-              for (const r of compParsed.absorbed) {
-                retiredAssessments.push({
-                  id: `${r.id}_c${comp.orgId}` as Assessment["id"],
-                  into: `${r.into}_c${comp.orgId}` as Assessment["id"],
-                });
-              }
               for (const ann of compParsed.announcements) {
                 const sig = `${ann.title.trim().toLowerCase()}|${ann.postedAt}`;
                 if (seenAnnSignatures.has(sig)) continue;
@@ -793,6 +792,8 @@ export function createBrightspaceService(deps: {
               const preserveWeights = primaryWeightSum + compWeightSum <= 105;
               // Titles are matched against the other shells only: one shell can hold two items named alike.
               const shellStart = courseAssessments.length;
+              const listedAs = new Map<Assessment["id"], Assessment["id"]>();
+              const shellId = (id: Assessment["id"]) => `${id}_c${comp.orgId}` as Assessment["id"];
               for (const a of compParsed.assessments) {
                 const weight = preserveWeights ? a.weight : null;
                 const twin = byTitle.get(a.title.trim().toLowerCase());
@@ -801,17 +802,27 @@ export function createBrightspaceService(deps: {
                     ...a,
                     weight,
                   });
+                  listedAs.set(a.id, courseAssessments[twin]!.id);
+                  retiredAssessments.push({
+                    id: shellId(a.id),
+                    into: courseAssessments[twin]!.id,
+                  });
                   continue;
                 }
                 const noteSuffix = `From ${compLabel}`;
+                listedAs.set(a.id, shellId(a.id));
                 courseAssessments.push({
                   ...a,
-                  id: `${a.id}_c${comp.orgId}` as Assessment["id"],
+                  id: shellId(a.id),
                   weight,
                   notes: a.notes ? `${a.notes} · ${noteSuffix}` : noteSuffix,
                 });
               }
               indexTitles(shellStart);
+              for (const r of compParsed.absorbed) {
+                const into = r.into && listedAs.get(r.into);
+                retiredAssessments.push({ ...r, id: shellId(r.id), into: into ?? null });
+              }
             }
 
             courseAnnouncements.sort((a, b) => Date.parse(b.postedAt) - Date.parse(a.postedAt));

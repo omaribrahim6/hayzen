@@ -1256,7 +1256,8 @@ describe("Brightspace companion lab shells", () => {
     PointsDenominator: 10,
   });
 
-  async function syncShells(rows: Readonly<Record<string, unknown[]>>) {
+  async function syncShells(...syncs: ReadonlyArray<Readonly<Record<string, unknown[]>>>) {
+    let rows = syncs[0]!;
     const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
     const shell = (id: number, name: string) => ({
       OrgUnit: { Id: id, Name: name, Code: String(id), Type: { Id: 3 } },
@@ -1282,7 +1283,7 @@ describe("Brightspace companion lab shells", () => {
       },
     };
     try {
-      await createBrightspaceService({ store, bridge }).syncNow("carleton");
+      for (rows of syncs) await createBrightspaceService({ store, bridge }).syncNow("carleton");
       return (await store.getSemester()).assessments;
     } finally {
       await store.close();
@@ -1298,6 +1299,16 @@ describe("Brightspace companion lab shells", () => {
     });
     expect(assessments).toHaveLength(1);
     expect(assessments[0]).toMatchObject({ title: "Lab 1", state: "graded", score: 90 });
+  }, 30_000);
+
+  it("drops the lab shell's own row once the lecture shell lists the same lab", async () => {
+    const lecture = `/${LECTURE}/dropbox/folders/`;
+    const labGrades = { [`/${LAB}/grades/values/myGradeValues/`]: [grade(1, "Lab 1", 9)] };
+    const assessments = await syncShells(labGrades, {
+      ...labGrades,
+      [lecture]: [{ Id: 11, Name: "Lab 1", DueDate: iso(-30) }],
+    });
+    expect(assessments).toMatchObject([{ id: `asmt_bs_${LECTURE}_drop_11`, score: 90 }]);
   }, 30_000);
 
   it("keeps two items of one lab shell whose titles clean to the same name", async () => {

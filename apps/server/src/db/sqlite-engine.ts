@@ -55,7 +55,7 @@ import type {
   TranscriptCourse,
   UniversityId,
 } from "@hayzen/contracts";
-import { getUniversity } from "@hayzen/core";
+import { getUniversity, relinkGradePlan, type GradePlanLink } from "@hayzen/core";
 import { createDemoSemester } from "@hayzen/core/demo";
 import { mergeSyncedAssessment } from "@hayzen/core/lms-activity";
 import { isCanvasCategory } from "@hayzen/core/canvas";
@@ -66,7 +66,7 @@ import {
   isOutlineCandidate,
   SYLLABUS_PAGE_LIMIT,
 } from "@hayzen/core/syllabus-draft";
-import type { ProposeChangeInput } from "../interfaces.js";
+import type { ProposeChangeInput, RetiredAssessment } from "../interfaces.js";
 import { configureSqliteDatabase, migrateSqliteDatabase } from "./schema.js";
 import {
   archiveBeforeBrightspaceSync,
@@ -109,6 +109,46 @@ function assessmentFieldKey(field: string, value: unknown): string {
       ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
       : val,
   );
+}
+
+/**
+ * Which stored items this sync replaces. Besides what the parser retired, an item the LMS stopped listing
+ * is folded into the listed one that carries the same gradebook entry: a quiz row changes id when the
+ * quiz is hidden or shown again.
+ */
+function planRetirement(
+  payload: {
+    readonly courses: ReadonlyArray<Course>;
+    readonly assessments: ReadonlyArray<Assessment>;
+    readonly retiredAssessments?: ReadonlyArray<RetiredAssessment> | undefined;
+  },
+  stored: ReadonlyArray<Assessment>,
+): { readonly links: GradePlanLink[]; readonly unclaimed: Assessment[] } {
+  const listed = new Set(payload.assessments.map((a) => a.id));
+  const synced = new Set(payload.courses.map((c) => c.id));
+  const links: GradePlanLink[] = [];
+  const totals = new Set<AssessmentId>();
+  for (const { id, into, title } of payload.retiredAssessments ?? []) {
+    if (listed.has(id)) continue;
+    if (into && listed.has(into)) links.push({ id, into, title });
+    else totals.add(id);
+  }
+  const claimed = new Set(links.map((l) => l.id));
+  const gradeEntry = (sourceId: string) => /^src_bs_.+_grade_/.test(sourceId);
+  const byGradeEntry = new Map(
+    payload.assessments.flatMap((a) =>
+      a.sourceIds.filter(gradeEntry).map((s) => [`${a.courseId}|${s}`, a.id] as const),
+    ),
+  );
+  const unclaimed: Assessment[] = [];
+  for (const a of stored) {
+    if (!a.id.startsWith("asmt_bs_") || listed.has(a.id) || claimed.has(a.id)) continue;
+    if (!synced.has(a.courseId)) continue;
+    const into = a.sourceIds.map((s) => byGradeEntry.get(`${a.courseId}|${s}`)).find(Boolean);
+    if (into) links.push({ id: a.id, into });
+    else if (totals.has(a.id)) unclaimed.push(a);
+  }
+  return { links, unclaimed };
 }
 
 /**
@@ -1298,9 +1338,7 @@ export class SqliteEngine {
     sources: ReadonlyArray<Source>;
     materials?: ReadonlyArray<CourseMaterial> | undefined;
     proposedChanges: ReadonlyArray<ProposeChangeInput>;
-    retiredAssessments?:
-      | ReadonlyArray<{ readonly id: AssessmentId; readonly into: AssessmentId }>
-      | undefined;
+    retiredAssessments?: ReadonlyArray<RetiredAssessment> | undefined;
     syncedAt: string;
   }): { coursesSynced: number; changesProposed: number; revision: number } {
     return this.runRealDbTransaction(() => {
@@ -1359,17 +1397,26 @@ export class SqliteEngine {
       const delAsmt = this.activeDb.prepare(
         "DELETE FROM assessments WHERE id = ? AND id LIKE 'asmt_bs_%'",
       );
-      for (const { id, into } of payload.retiredAssessments ?? []) {
+      const tasks = this.readAllJson<Task>("tasks");
+      const { links, unclaimed } = planRetirement(payload, [...prevAssessments.values()]);
+      for (const { id, into } of links) {
         const prev = prevAssessments.get(id);
         if (!prev) continue;
         retiredInto.set(into, [...(retiredInto.get(into) ?? []), prev]);
         delAsmt.run(id);
         prevAssessments.delete(id);
       }
-      if (payload.retiredAssessments && payload.retiredAssessments.length > 0) {
-        const into = new Map(payload.retiredAssessments.map((r) => [r.id as string, r.into]));
+      for (const a of unclaimed) {
+        const edited =
+          a.state !== "upcoming" || a.weight !== null || a.due !== undefined || a.notes?.trim();
+        if (edited || tasks.some((t) => t.assessmentId === a.id)) continue;
+        delAsmt.run(a.id);
+        prevAssessments.delete(a.id);
+      }
+      if (links.length > 0) {
+        const into = new Map(links.map((r) => [r.id as string, r.into]));
         const updTask = this.activeDb.prepare("UPDATE tasks SET json = ? WHERE id = ?");
-        for (const task of this.readAllJson<Task>("tasks")) {
+        for (const task of tasks) {
           const target = task.assessmentId ? into.get(task.assessmentId) : undefined;
           if (target) updTask.run(JSON.stringify({ ...task, assessmentId: target }), task.id);
         }
@@ -1381,6 +1428,32 @@ export class SqliteEngine {
           const change = JSON.parse(row.json) as Change;
           const target = change.entityType === "assessment" ? into.get(change.entityId) : undefined;
           if (target) updChange.run(JSON.stringify({ ...change, entityId: target }), change.id);
+        }
+        // Approving or undoing an outline compares it with the course's, so every stored copy moves together.
+        const relink = (value: unknown, courseId: string): unknown => {
+          const { success, data } = CourseSyllabusSchema.safeParse(value);
+          if (!success || !data.plan) return value;
+          const plan = relinkGradePlan(
+            data.plan,
+            links,
+            payload.assessments.filter((a) => a.courseId === courseId),
+          );
+          return plan === data.plan ? value : { ...(value as CourseSyllabus), plan };
+        };
+        for (const { id } of payload.courses) {
+          const course = existingCourses.get(id)!;
+          const syllabus = relink(course.syllabus, id) as CourseSyllabus | undefined;
+          if (syllabus === course.syllabus) continue;
+          const relinked = { ...course, syllabus };
+          existingCourses.set(id, relinked);
+          insCourse.run(id, JSON.stringify(relinked));
+        }
+        for (const change of this.readAllJson<Change>("changes")) {
+          if (change.field !== "syllabus") continue;
+          const oldValue = relink(change.oldValue, change.entityId);
+          const newValue = relink(change.newValue, change.entityId);
+          if (oldValue !== change.oldValue || newValue !== change.newValue)
+            updChange.run(JSON.stringify({ ...change, oldValue, newValue }), change.id);
         }
       }
       const dueReported = new Set<string>();

@@ -28,6 +28,7 @@ import {
   inferAssessmentKind,
   isAssessmentMissed,
   isDueAtInPast,
+  categoryNamesItem,
   mergeActivityDuplicates,
   normalizeActivityName,
   parseAcademicTerm,
@@ -42,6 +43,7 @@ import {
   type SemesterOrgUnit,
   type SyncedActivity,
 } from "@hayzen/core";
+import type { RetiredAssessment } from "../interfaces.js";
 
 const COURSE_COLORS: readonly CourseColor[] = ["denim", "moss", "ochre", "plum", "rose"];
 
@@ -469,6 +471,9 @@ function unwrapList(raw: unknown): Record<string, unknown>[] {
   return parsed.success ? parsed.data : [];
 }
 
+/** Final calculated, final adjusted and category rows (D2L `GRADEOBJ_T`) total other grades; they are not work. */
+const GRADEBOOK_TOTAL_TYPES: ReadonlySet<unknown> = new Set([7, 8, 9]);
+
 export function parseCourseBrightspacePayload(input: {
   readonly course: Course;
   readonly universityId: UniversityId;
@@ -487,8 +492,8 @@ export function parseCourseBrightspacePayload(input: {
   readonly announcements: Announcement[];
   readonly sources: Source[];
   readonly grading?: CourseGradingRules;
-  /** Dropbox, quiz or grade entries folded into another item that is the same work. */
-  readonly absorbed: ReadonlyArray<{ readonly id: AssessmentId; readonly into: AssessmentId }>;
+  /** Dropbox, quiz or grade entries that are not separate work: folded items, hidden quizzes and gradebook totals. */
+  readonly absorbed: ReadonlyArray<RetiredAssessment>;
 } {
   const origin = getUniversity(input.universityId).brightspaceOrigin ?? "";
   const orgId = input.course.brightspaceOrgId ?? input.course.id;
@@ -650,12 +655,11 @@ export function parseCourseBrightspacePayload(input: {
   }
 
   // Quizzes
-  const quizRows = unwrapList(input.quizzesRaw).filter((r) => r.IsActive !== false);
+  const allQuizRows = unwrapList(input.quizzesRaw);
+  const quizRows = allQuizRows.filter((r) => r.IsActive !== false);
   const quizNameShared = namesSeenTwice(quizRows);
   for (const r of quizRows) {
-    if (r.IsActive === false || r.QuizId == null || typeof r.Name !== "string" || !r.Name.trim()) {
-      continue;
-    }
+    if (r.QuizId == null || typeof r.Name !== "string" || !r.Name.trim()) continue;
     const idStr = String(r.QuizId);
     const title = cleanAssessmentTitle(r.Name);
     const availability =
@@ -744,6 +748,7 @@ export function parseCourseBrightspacePayload(input: {
     }
   }
 
+  const totals: { readonly id: string; readonly name: string }[] = [];
   for (const r of gradeRows) {
     if (r.GradeObjectIdentifier == null || typeof r.GradeObjectName !== "string") continue;
     const idStr = String(r.GradeObjectIdentifier);
@@ -778,6 +783,11 @@ export function parseCourseBrightspacePayload(input: {
       authority: "official",
       contentHash: sha256(fullText),
     });
+
+    if (GRADEBOOK_TOTAL_TYPES.has(r.GradeObjectType)) {
+      totals.push({ id: idStr, name: r.GradeObjectName });
+      continue;
+    }
 
     // Link by grade item id first (dropbox/quiz `GradeItemId`), then by title: names often differ.
     // Different work can share a cleaned title, so an entry that has its own grade item is taken.
@@ -839,6 +849,33 @@ export function parseCourseBrightspacePayload(input: {
     })),
   );
 
+  const foldedInto = new Map(deduped.absorbed.map((r) => [r.id, r.into]));
+  const byGradeItem = new Map<string, AssessmentId>();
+  for (const [a, ids] of gradeItemsOf) {
+    for (const gid of ids) byGradeItem.set(gid, foldedInto.get(a.id) ?? a.id);
+  }
+  const absorbed: RetiredAssessment[] = [...deduped.absorbed];
+  // Once a quiz is hidden only its grade is listed, so the grade takes over what the quiz row held.
+  for (const r of allQuizRows) {
+    const gid = r.IsActive === false && r.QuizId != null ? gradeItemIdOf(r.GradeItemId) : null;
+    const into = gid ? byGradeItem.get(gid) : undefined;
+    if (into) absorbed.push({ id: `asmt_bs_${orgId}_quiz_${r.QuizId}` as AssessmentId, into });
+  }
+  for (const { id, name } of totals) {
+    const category =
+      effectiveBook.categories?.find((c) => c.id === id) ??
+      effectiveBook.categories?.find((c) => c.name === name.trim());
+    const counted = category?.items.filter((i) => i.counts) ?? [];
+    const only = counted.length === 1 ? counted[0] : undefined;
+    const into =
+      only?.name && categoryNamesItem(name, only.name) ? byGradeItem.get(only.id) : undefined;
+    absorbed.push({
+      id: `asmt_bs_${orgId}_grade_${id}` as AssessmentId,
+      into: into ?? null,
+      ...(into ? { title: cleanAssessmentTitle(name) } : {}),
+    });
+  }
+
   // Combine Brightspace gradebook rules with any drop-lowest rules found in syllabus or announcement text
   let resolvedCourse: Course =
     builtGrading.grading && builtGrading.grading.categories.length > 0
@@ -869,6 +906,6 @@ export function parseCourseBrightspacePayload(input: {
     announcements,
     sources,
     ...(finalGrading ? { grading: finalGrading } : {}),
-    absorbed: deduped.absorbed,
+    absorbed,
   };
 }
