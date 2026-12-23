@@ -12,10 +12,13 @@ import {
   canvasAnnouncementsPath,
   canvasAssignmentsPath,
   canvasCoursesPath,
+  canvasGrading,
+  canvasGroupsPath,
   canvasNextPath,
   parseCanvasAnnouncements,
   parseCanvasAssignments,
   parseCanvasCourses,
+  parseCanvasGroups,
   type CanvasCourse,
 } from "@hayzen/core/canvas";
 import type { BrightspaceBridge, ProposeChangeInput, SemesterStore } from "../interfaces.js";
@@ -164,7 +167,19 @@ export async function syncCanvasLms(params: {
     const assignmentRows = await collect(canvasAssignmentsPath(canvasCourse.canvasId), (data) =>
       parseCanvasAssignments(data, canvasCourse, context, observedAt),
     );
-    for (const { assessment, source } of assignmentRows) {
+    const groups =
+      canvasCourse.groupWeights === undefined
+        ? []
+        : await collect(canvasGroupsPath(canvasCourse.canvasId), parseCanvasGroups, true);
+    const weights = canvasGrading(canvasCourse, groups, assignmentRows);
+    if (weights) {
+      courses.set(canvasCourse.canvasId, {
+        ...canvasCourse,
+        course: { ...canvasCourse.course, grading: weights.grading },
+      });
+    }
+    for (const { assessment: read, source } of assignmentRows) {
+      const assessment: Assessment = { ...read, ...weights?.links.get(read.id) };
       if (assessments.has(assessment.id)) continue;
       sources.set(source.id, source);
       const old = previousAssessments.get(assessment.id);

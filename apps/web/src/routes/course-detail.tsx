@@ -22,6 +22,7 @@ import {
   organizeCourseMaterials,
   universityLetterGrade,
   type MaterialCategory,
+  currentLetterGrade,
 } from "@hayzen/core";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import {
@@ -73,6 +74,7 @@ import {
   dueLabel,
   submittedLabel,
 } from "~/lib/format";
+import { gradeBasis } from "~/lib/gradeBasis";
 import { openExternal } from "~/lib/external";
 import { findNextClass, minutesLabel } from "~/lib/schedule";
 import { errorMessage } from "~/rpc/client";
@@ -1508,12 +1510,10 @@ function CourseDetail({ courseId }: { readonly courseId: string }) {
                 <div className="nums text-[1.6rem] font-semibold leading-none">
                   {pct(s.currentPercent)}{" "}
                   <span className="text-[1rem] text-fg-muted">
-                    {universityLetterGrade(s.currentPercent, course.universityId)}
+                    {currentLetterGrade(course, s.currentPercent)}
                   </span>
                 </div>
-                <div className="nums text-xs text-fg-subtle">
-                  standing on {pct(s.gradedWeight, 0)} of the course graded
-                </div>
+                <div className="nums text-xs text-fg-subtle">{gradeBasis(course, s)}</div>
               </div>
             ) : null}
           </div>

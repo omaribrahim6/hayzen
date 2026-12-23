@@ -32,6 +32,7 @@ import {
   selectToday,
   simulateCgpa,
   universityLetterGrade,
+  currentLetterGrade,
 } from "@hayzen/core";
 import type { SemesterStore } from "../interfaces.js";
 import { compactToolSchema, EAGER_TOOL_NAMES, searchToolCatalog } from "./exposure.js";
@@ -510,10 +511,7 @@ const BASE_TOOLS = [
           })),
           gradeSummary: {
             ...grades.summary,
-            currentLetter: universityLetterGrade(
-              grades.summary.currentPercent,
-              course.universityId,
-            ),
+            currentLetter: currentLetterGrade(course, grades.summary.currentPercent),
             droppedAssessmentIds: grades.droppedAssessmentIds,
             effectiveWeights: grades.effectiveWeights,
             notes: grades.notes,

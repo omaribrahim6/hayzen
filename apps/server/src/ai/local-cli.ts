@@ -19,7 +19,7 @@ import {
   resolveEffectiveAssessmentState,
   selectRecentAnnouncements,
   selectToday,
-  universityLetterGrade,
+  currentLetterGrade,
 } from "@hayzen/core";
 import type { SemesterStore } from "../interfaces.js";
 import type { ToolExecutionResult } from "../tools/registry.js";
@@ -315,7 +315,7 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
     const grades = evaluateCourseGrades(c, asmt, 85);
     const cur =
       grades.summary.currentPercent !== null
-        ? `${grades.summary.currentPercent.toFixed(1)}% (${universityLetterGrade(grades.summary.currentPercent, c.universityId)})`
+        ? `${grades.summary.currentPercent.toFixed(1)}% (${currentLetterGrade(c, grades.summary.currentPercent)})`
         : "No graded work yet";
     const required = grades.summary.requiredForTarget;
     let req = grades.summary.complete ? "no open items" : "weights incomplete";

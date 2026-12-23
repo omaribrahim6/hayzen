@@ -69,7 +69,9 @@ Canvas sync is desktop-only. Sign in on the campus's normal Canvas page in Hayze
 only read-only REST calls inside that same browser session. It syncs active student courses, effective
 assignment deadlines, the student's own released submissions and grades, quiz-backed assignments,
 and recent published course announcements. It does not provision accounts, request API tokens, or
-fallback to alternate hosts when a campus blocks access. Standalone quizzes, modules and files, and
+fallback to alternate hosts when a campus blocks access. The current grade is Canvas's own total. Group
+weights, point shares, lowest-score drops and extra credit are imported when they add up to that total,
+and left out when they do not. Standalone quizzes, modules, files and any other
 assignment group weight formulas are not imported in this first driver. A Canvas manifest does not
 establish SIS or audit support by itself. No Canvas host ships by default; each school needs a
 separately verified manifest.

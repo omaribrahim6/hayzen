@@ -1,14 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { AssessmentSchema, CourseSchema, SourceSchema } from "@hayzen/contracts";
+import { AssessmentSchema, CourseSchema, SourceSchema, type Assessment } from "@hayzen/contracts";
+import { currentLetterGrade, evaluateCourseGrades } from "./grades.js";
 import {
   canvasAnnouncementsPath,
   canvasAssignmentsPath,
   canvasCoursesPath,
+  canvasGrading,
+  canvasGroupsPath,
   canvasNextPath,
   isCanvasApiPath,
   parseCanvasAnnouncements,
   parseCanvasAssignments,
   parseCanvasCourses,
+  parseCanvasGroups,
+  type CanvasCourse,
 } from "./canvas.js";
 import { getUniversity, isSessionLmsHomeUrl, registerUniversity } from "./universities.js";
 
@@ -225,6 +230,138 @@ describe("Canvas data mapping", () => {
         observedAt,
       ),
     ).toThrow();
+  });
+});
+
+describe("Canvas grades", () => {
+  const enrollment = (score: number | null, letter: string | null = null) => [
+    { type: "student", computed_current_score: score, computed_current_grade: letter },
+  ];
+  const courseWith = (extra: object) => parseCanvasCourses([{ ...fixture, ...extra }], context)[0]!;
+  const work = (id: number, group: number, points: number, score: number | null, extra = {}) => ({
+    id,
+    name: `Item ${id}`,
+    assignment_group_id: group,
+    points_possible: points,
+    grading_type: "points",
+    submission:
+      score === null ? {} : { score, grade: String(score), posted_at: "2026-10-01T00:00:00Z" },
+    ...extra,
+  });
+  const group = (id: number, group_weight: number, rules = {}) => ({
+    id,
+    name: `Group ${id}`,
+    group_weight,
+    rules,
+  });
+  const setup = (course: CanvasCourse, groups: object[], items: object[]) => {
+    const rows = parseCanvasAssignments(items, course, context, observedAt);
+    const result = canvasGrading(course, parseCanvasGroups(groups), rows);
+    const linked = rows.map((r) => ({ ...r.assessment, ...result?.links.get(r.assessment.id) }));
+    const graded = { ...course.course, ...(result ? { grading: result.grading } : {}) };
+    return {
+      result,
+      own: evaluateCourseGrades({ ...graded, lmsGrade: undefined }, linked),
+      linked,
+    };
+  };
+
+  it("keeps Canvas's own total and letter, and nothing when the instructor hides them", () => {
+    expect(courseWith({ enrollments: enrollment(91.37, "A-") }).course.lmsGrade).toEqual({
+      percent: 91.37,
+      letter: "A-",
+    });
+    expect(courseWith({ enrollments: enrollment(88) }).course.lmsGrade).toEqual({ percent: 88 });
+    expect(courseWith({ enrollments: enrollment(null) }).course.lmsGrade).toBeUndefined();
+    expect(courseWith({}).course).not.toHaveProperty("lmsGrade");
+  });
+
+  it("reads group weights, drops and point shares so the result equals Canvas's total", () => {
+    // Homework: 50, 90, 100 of 100 with the lowest dropped = 95%. Exams: (40 + 160) / 250 = 80%.
+    const course = courseWith({
+      apply_assignment_group_weights: true,
+      enrollments: enrollment(86),
+    });
+    const { result, own } = setup(
+      course,
+      [group(1, 40, { drop_lowest: 1 }), group(2, 60)],
+      [work(1, 1, 100, 50), work(2, 1, 100, 90), work(3, 1, 100, 100), work(4, 2, 50, 40)].concat(
+        work(5, 2, 200, 160),
+        work(6, 2, 10, 10, { omit_from_final_grade: true }),
+      ),
+    );
+    expect(result?.grading.categories).toMatchObject([
+      { name: "Group 1", weight: 40, dropLowest: 1, itemWeighting: "equal" },
+      { name: "Group 2", weight: 60, dropLowest: 0, itemWeighting: "weighted" },
+    ]);
+    expect(own.summary.currentPercent).toBeCloseTo(86, 6);
+    expect(own.summary.complete).toBe(true);
+    expect(own.droppedAssessmentIds).toEqual(["asmt_canvas_canvas-fixture_9007199254740993_1"]);
+    expect([...result!.links.values()].map((l) => l.weight)).toEqual([20, 20, 20, 12, 48, 0]);
+  });
+
+  it("totals points when groups are not weighted, with zero-point work as extra credit", () => {
+    const course = courseWith({
+      apply_assignment_group_weights: false,
+      enrollments: enrollment(95),
+    });
+    const { result, linked } = setup(
+      course,
+      [group(1, 0), group(2, 0)],
+      [work(1, 1, 20, 18), work(2, 2, 80, 72), work(3, 2, 0, 5), work(4, 2, 0, null)],
+    );
+    expect(result?.grading).toMatchObject({
+      categories: [{ name: "All points", weight: 100 }],
+      bonusPoints: 5,
+    });
+    expect(linked.map((a) => a.weight)).toEqual([20, 80, 0, 0]);
+  });
+
+  it("leaves weights out when it cannot repeat a rule or reach Canvas's total", () => {
+    const weighted = { apply_assignment_group_weights: true };
+    const items = [work(1, 1, 10, 9)];
+    const none = (extra: object, groups: object[]) =>
+      expect(setup(courseWith(extra), groups, items).result).toBeNull();
+    none({}, [group(1, 100)]); // Canvas did not say how the course is graded
+    none(weighted, []);
+    none(weighted, [group(1, 100, { drop_highest: 1 })]);
+    none(weighted, [group(1, 100, { drop_lowest: 1, never_drop: [1] })]);
+    none({ apply_assignment_group_weights: false }, [group(1, 0, { drop_lowest: 1 })]);
+    none({ ...weighted, enrollments: enrollment(70) }, [group(1, 100)]); // it says 70; these weights say 90
+    expect(
+      setup(courseWith({ ...weighted, enrollments: enrollment(90.2) }), [group(1, 100)], items)
+        .result,
+    ).not.toBeNull();
+  });
+
+  it("shows Canvas's total as the current grade, except where only our own math answers", () => {
+    const { course } = courseWith({ enrollments: enrollment(91.37, "A-") });
+    const item = (extra: object) =>
+      ({
+        id: "a",
+        courseId: course.id,
+        title: "x",
+        kind: "Quiz",
+        weight: 100,
+        score: 60,
+        state: "graded",
+        sourceIds: ["s"],
+        ...extra,
+      }) as unknown as Assessment;
+    const current = (a: Assessment, scenario = {}) =>
+      evaluateCourseGrades(course, [a], 85, scenario).summary.currentPercent;
+    expect(current(item({}))).toBe(91.37);
+    expect(current(item({ sourceIds: [] }))).toBe(60); // a score the student added
+    expect(current(item({}), { b: 100 })).toBe(60); // a what-if
+    expect(currentLetterGrade(course, 91.37)).toBe("A-");
+    expect(currentLetterGrade(course, 60)).not.toBe("A-");
+  });
+
+  it("may read grade weights but nothing else about a course", () => {
+    const path = canvasGroupsPath("42");
+    expect(isCanvasApiPath(path, context.origin)).toBe(true);
+    expect(isCanvasApiPath(`${path}&include%5B%5D=submission`, context.origin)).toBe(false);
+    expect(isCanvasApiPath(path.replace("groups", "groups/7"), context.origin)).toBe(false);
   });
 });
 

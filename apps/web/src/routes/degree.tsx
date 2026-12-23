@@ -5,7 +5,7 @@ import {
   evaluateCourseGrades,
   getUniversity,
   simulateCgpa,
-  universityLetterGrade,
+  currentLetterGrade,
 } from "@hayzen/core";
 import { Link } from "@tanstack/react-router";
 import {
@@ -374,8 +374,7 @@ function CgpaSimulator() {
     return semester.courses.map((course) => {
       const items = semester.assessments.filter((a) => a.courseId === course.id);
       const current = evaluateCourseGrades(course, items).summary.currentPercent;
-      const letter =
-        current !== null ? universityLetterGrade(current, course.universityId) : fallback;
+      const letter = current !== null ? currentLetterGrade(course, current) : fallback;
       return {
         key: course.id,
         code: course.code,

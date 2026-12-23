@@ -4,7 +4,7 @@ import {
   dueSortKeyMs,
   evaluateCourseGrades,
   getLocalParts,
-  universityLetterGrade,
+  currentLetterGrade,
 } from "@hayzen/core";
 import { Link } from "@tanstack/react-router";
 import type { Course, MaterialSearchHit, MaterialsMeaningSearch } from "@hayzen/contracts";
@@ -25,6 +25,7 @@ import {
   clockLabel,
   dueLabel,
 } from "~/lib/format";
+import { gradeBasis } from "~/lib/gradeBasis";
 import { courseContextItem, setDragContext } from "~/lib/studyContext";
 import { errorMessage } from "~/rpc/client";
 import { useHayzen, useNow, useSemester, useStudy, useUi } from "~/state/store";
@@ -371,11 +372,11 @@ function LiveCourses() {
                             <div className="nums text-[1.15rem] font-semibold leading-none">
                               {pct(current)}{" "}
                               <span className="text-[0.8rem] text-fg-muted">
-                                {universityLetterGrade(current, course.universityId)}
+                                {currentLetterGrade(course, current)}
                               </span>
                             </div>
                             <div className="nums mt-1 text-[0.65rem] text-fg-subtle">
-                              {pct(s.gradedWeight, 0)} graded
+                              {gradeBasis(course, s)}
                             </div>
                           </>
                         )}

@@ -3,8 +3,11 @@ import type {
   AnnouncementId,
   Assessment,
   AssessmentId,
+  CategoryId,
   Course,
+  CourseGradingRules,
   CourseId,
+  GradeCategory,
   Source,
   SourceId,
   UniversityId,
@@ -62,11 +65,17 @@ const optArr = (v: unknown, max: number) =>
   v == null ? undefined : Array.isArray(v) && v.length <= max ? v : bad("Invalid Canvas array.");
 
 export const canvasCoursesPath =
-  "/api/v1/courses?enrollment_type=student&enrollment_state=active&state%5B%5D=available&include%5B%5D=term&include%5B%5D=concluded&per_page=50";
+  "/api/v1/courses?enrollment_type=student&enrollment_state=active&state%5B%5D=available&include%5B%5D=term&include%5B%5D=concluded&include%5B%5D=total_scores&per_page=50";
 
 export function canvasAssignmentsPath(courseId: string): string {
   if (!ID_RE.test(courseId)) bad("Invalid Canvas course identifier.");
   return `/api/v1/courses/${courseId}/assignments?include%5B%5D=submission&override_assignment_dates=true&per_page=50`;
+}
+
+/** The course's grade weights and drop rules. */
+export function canvasGroupsPath(courseId: string): string {
+  if (!ID_RE.test(courseId)) bad("Invalid Canvas course identifier.");
+  return `/api/v1/courses/${courseId}/assignment_groups?per_page=50`;
 }
 
 export function canvasAnnouncementsPath(courseId: string): string {
@@ -77,7 +86,9 @@ export function canvasAnnouncementsPath(courseId: string): string {
 function canonicalCanvasPath(path: string): string | null {
   const bare = path.replace(/\.json$/, "");
   if (bare === "/api/v1/courses" || bare === "/api/v1/announcements") return bare;
-  return /^\/api\/v1\/courses\/[1-9]\d{0,19}\/assignments$/.test(bare) ? bare : null;
+  return /^\/api\/v1\/courses\/[1-9]\d{0,19}\/(?:assignments|assignment_groups)$/.test(bare)
+    ? bare
+    : null;
 }
 
 const compareParam = (a: [string, string], b: [string, string]) =>
@@ -92,7 +103,10 @@ function hasExpectedCanvasParams(url: URL): boolean {
     const context = url.searchParams.get("context_codes[]")?.match(/^course_([1-9]\d{0,19})$/);
     if (!context?.[1]) return false;
     firstPath = canvasAnnouncementsPath(context[1]);
-  } else firstPath = canvasAssignmentsPath(path.split("/")[4]!);
+  } else {
+    const [id, list] = path.split("/").slice(4) as [string, string];
+    firstPath = list === "assignment_groups" ? canvasGroupsPath(id) : canvasAssignmentsPath(id);
+  }
 
   const expected = new URL(firstPath, url.origin).searchParams;
   expected.delete("per_page");
@@ -161,6 +175,8 @@ export function canvasNextPath(
 export interface CanvasCourse {
   readonly canvasId: string;
   readonly tz: string;
+  /** True when the course weights its assignment groups, false when it totals points, absent when unknown. */
+  readonly groupWeights?: boolean;
   readonly course: Course;
 }
 
@@ -183,10 +199,17 @@ export function parseCanvasCourses(data: unknown, context: CanvasContext): Canva
     const courseCode = optStr(row.course_code, 500);
     const timeZone = optStr(row.time_zone, 100);
     const termName = optStr(optObj(row.term)?.name, 500);
-    const roles = optArr(row.enrollments, 100)?.flatMap((item) => {
-      const role = optStr((optObj(item) ?? bad("Invalid Canvas enrollment.")).type, 100);
+    const enrollments = optArr(row.enrollments, 100)?.map(
+      (item) => optObj(item) ?? bad("Invalid Canvas enrollment."),
+    );
+    const roles = enrollments?.flatMap((item) => {
+      const role = optStr(item.type, 100);
       return role ? [role.toLowerCase()] : [];
     });
+    const graded = enrollments?.find((item) => typeof item.computed_current_score === "number");
+    const percent = optNum(graded?.computed_current_score);
+    const letter = optStr(graded?.computed_current_grade, 500);
+    const groupWeights = optBool(row.apply_assignment_group_weights);
     if (
       optBool(row.concluded) ||
       optBool(row.access_restricted_by_date) ||
@@ -199,6 +222,7 @@ export function parseCanvasCourses(data: unknown, context: CanvasContext): Canva
       {
         canvasId: id,
         tz: timeZone && isSupportedTimezone(timeZone) ? timeZone : context.timeZone,
+        ...(groupWeights === undefined ? {} : { groupWeights }),
         course: {
           id: `course_canvas_${context.universityId}_${id}` as CourseId,
           universityId: context.universityId,
@@ -207,10 +231,145 @@ export function parseCanvasCourses(data: unknown, context: CanvasContext): Canva
           color: COLORS[Number(id.slice(-4)) % COLORS.length]!,
           term: termName?.slice(0, 60) || "Current Semester",
           lmsUrl: `${context.origin}/courses/${id}`,
+          ...(percent !== undefined && percent >= 0 && percent <= 1000
+            ? { lmsGrade: { percent, ...(letter && letter.length <= 20 ? { letter } : {}) } }
+            : {}),
         },
       },
     ];
   });
+}
+
+export interface CanvasAssignment {
+  readonly groupId?: string;
+  /** Points toward the course total; 0 for work that does not count. */
+  readonly countedPoints: number;
+  /** Points earned on work worth none, which Canvas adds on top as extra credit. */
+  readonly extraPoints: number;
+  readonly assessment: Assessment;
+  readonly source: Source;
+}
+
+export interface CanvasGroup {
+  readonly id: string;
+  readonly name: string;
+  readonly weight: number;
+  readonly dropLowest: number;
+  /** It also drops the highest scores or protects some items, which Hayzen's drop rule cannot repeat. */
+  readonly otherDrops: boolean;
+}
+
+export function parseCanvasGroups(data: unknown): CanvasGroup[] {
+  return asPage(data).map((row) => {
+    const rules = optObj(row.rules);
+    return {
+      id: reqId(row.id),
+      name: (optStr(row.name, 500) || "Assignments").slice(0, 120),
+      weight: optNum(row.group_weight, true) ?? 0,
+      dropLowest: optNum(rules?.drop_lowest, true) ?? 0,
+      otherDrops:
+        (optNum(rules?.drop_highest, true) ?? 0) > 0 ||
+        Boolean(optArr(rules?.never_drop, 1000)?.length),
+    };
+  });
+}
+
+type CategoryLink = Pick<Assessment, "weight" | "categoryId" | "categoryWeight">;
+
+/**
+ * Canvas's "current" total from the parsed work: graded items only, each group on its points after drops, groups by
+ * weight. Null when nothing is graded.
+ */
+function canvasTotal(pools: ReadonlyArray<CanvasPool>): number | null {
+  let earned = 0;
+  let weight = 0;
+  for (const pool of pools) {
+    const graded = pool.items
+      .filter((r) => r.countedPoints > 0 && r.assessment.score !== null)
+      .sort((a, b) => a.assessment.score! - b.assessment.score!);
+    const kept = graded.slice(Math.min(pool.dropLowest, Math.max(0, graded.length - 1)));
+    const possible = kept.reduce((sum, r) => sum + r.countedPoints, 0);
+    if (possible <= 0) continue;
+    const got = kept.reduce((sum, r) => sum + (r.countedPoints * r.assessment.score!) / 100, 0);
+    const extra = pool.items.reduce((sum, r) => sum + r.extraPoints, 0);
+    earned += (pool.weight * (got + extra)) / possible;
+    weight += pool.weight;
+  }
+  return weight > 0 ? (earned / weight) * 100 : null;
+}
+
+interface CanvasPool extends Pick<CanvasGroup, "id" | "name" | "weight" | "dropLowest"> {
+  readonly items: ReadonlyArray<CanvasAssignment>;
+}
+
+/**
+ * The course's own grading setup as Hayzen categories. A weighted course uses its group weights. Any other course
+ * totals points, so an item weighs its share of all points. Returns null when Canvas uses a rule the grade engine
+ * cannot repeat, or when these weights do not add up to the total Canvas reports: no weight is better than a wrong one.
+ */
+export function canvasGrading(
+  course: CanvasCourse,
+  groups: ReadonlyArray<CanvasGroup>,
+  rows: ReadonlyArray<CanvasAssignment>,
+): {
+  readonly grading: CourseGradingRules;
+  readonly links: ReadonlyMap<string, CategoryLink>;
+} | null {
+  if (course.groupWeights === undefined || groups.length === 0) return null;
+  const active = rows.filter((r) => r.assessment.state !== "excused");
+  const inTotal = course.groupWeights ? groups.filter((g) => g.weight > 0) : groups;
+  if (inTotal.some((g) => g.otherDrops || g.weight > 100)) return null;
+  if (!course.groupWeights && inTotal.some((g) => g.dropLowest > 0)) return null;
+  // One pool for a points course; one per weighted group otherwise.
+  const pools: CanvasPool[] = course.groupWeights
+    ? inTotal.map((g) => ({ ...g, items: active.filter((r) => r.groupId === g.id) }))
+    : [{ id: "points", name: "All points", weight: 100, dropLowest: 0, items: active }];
+  const official = course.course.lmsGrade?.percent;
+  const total = canvasTotal(pools);
+  if (official !== undefined && (total === null || Math.abs(total - official) > 0.5)) return null;
+
+  const categories: GradeCategory[] = [];
+  const links = new Map<string, CategoryLink>();
+  const round = (n: number) => Math.round(n * 100) / 100;
+  let bonus = 0;
+  for (const pool of pools) {
+    const items = pool.items.filter((r) => r.countedPoints > 0);
+    const points = items.reduce((sum, r) => sum + r.countedPoints, 0);
+    const equal =
+      pool.dropLowest > 0 && items.every((r) => r.countedPoints === items[0]!.countedPoints);
+    const slots = Math.max(1, items.length - pool.dropLowest);
+    const categoryId =
+      `cat_canvas_${course.course.universityId}_${course.canvasId}_${pool.id}` as CategoryId;
+    categories.push({
+      id: categoryId,
+      name: pool.name,
+      weight: pool.weight,
+      dropLowest: pool.dropLowest,
+      itemWeighting: equal ? "equal" : "weighted",
+    });
+    for (const { assessment, countedPoints } of items) {
+      const share = (countedPoints / points) * 100;
+      links.set(
+        assessment.id,
+        equal
+          ? { categoryId, weight: round(pool.weight / slots) }
+          : { categoryId, categoryWeight: share, weight: round((pool.weight * share) / 100) },
+      );
+    }
+    if (points > 0) {
+      const counted = equal ? (points * slots) / items.length : points;
+      bonus += pool.items.reduce((sum, r) => sum + r.extraPoints, 0) * (pool.weight / counted);
+    }
+  }
+  if (links.size === 0 || bonus > 50) return null;
+  // Work that does not count still belongs somewhere, or the engine reads the setup as unfinished.
+  const home = categories.find((c) => c.itemWeighting === "weighted");
+  if (home)
+    for (const { assessment } of active)
+      if (!links.has(assessment.id))
+        links.set(assessment.id, { categoryId: home.id, categoryWeight: 0, weight: 0 });
+  const bonusPoints = round(bonus);
+  return { grading: { categories, ...(bonusPoints > 0 ? { bonusPoints } : {}) }, links };
 }
 
 export function parseCanvasAssignments(
@@ -218,10 +377,11 @@ export function parseCanvasAssignments(
   { canvasId: courseId, course, tz }: CanvasCourse,
   context: CanvasContext,
   observedAt: string,
-): Array<{ assessment: Assessment; source: Source }> {
+): CanvasAssignment[] {
   const observedMs = Date.parse(observedAt);
   return asPage(data).flatMap((row) => {
     const id = reqId(row.id);
+    const groupId = optId(row.assignment_group_id);
     const rowCourseId = optId(row.course_id);
     if (rowCourseId && rowCourseId !== courseId) {
       bad("Canvas returned an assignment outside the requested course.");
@@ -273,8 +433,13 @@ export function parseCanvasAssignments(
       grade === undefined ? null : `Posted grade: ${grade}`,
     ].filter(Boolean);
 
+    const counts =
+      optBool(row.omit_from_final_grade) !== true && optStr(row.grading_type, 100) !== "not_graded";
     return [
       {
+        ...(groupId ? { groupId } : {}),
+        countedPoints: counts ? (pointsPossible ?? 0) : 0,
+        extraPoints: counts && posted && !pointsPossible ? Math.max(0, subScore ?? 0) : 0,
         assessment: {
           id: `asmt_canvas_${suffix}` as AssessmentId,
           courseId: course.id,

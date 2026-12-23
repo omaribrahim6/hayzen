@@ -5,6 +5,7 @@ import {
   canvasAnnouncementsPath,
   canvasAssignmentsPath,
   canvasCoursesPath,
+  canvasGroupsPath,
 } from "@hayzen/core/canvas";
 import { createBrightspaceService } from "../brightspace/sync.js";
 import type { BrightspaceBridge, BrightspaceFetchResult } from "../interfaces.js";
@@ -83,6 +84,50 @@ async function setup(fetch: BrightspaceBridge["fetchJson"]) {
   const sync = () => syncUniversityAll({ store, bridge, brightspace, universityId: id });
   return { store, bridge, brightspace, dir, sync };
 }
+
+describe("Canvas grades", () => {
+  it("saves the course total with its weights, and still the total when the weights are refused", async () => {
+    let groupsStatus = 200;
+    const { store, sync } = await setup(async (_id, path) => {
+      if (path === canvasCoursesPath)
+        return response([
+          {
+            ...canvasCourse,
+            apply_assignment_group_weights: true,
+            enrollments: [
+              { type: "student", computed_current_score: 90, computed_current_grade: "A-" },
+            ],
+          },
+        ]);
+      if (path === assignmentPath) return response([{ ...row, assignment_group_id: "5" }]);
+      if (path === canvasGroupsPath("9102"))
+        return groupsStatus === 200
+          ? response([{ id: "5", name: "Memos", group_weight: 100, rules: {} }])
+          : response(null, { status: groupsStatus, isJson: false });
+      return response([]);
+    });
+    try {
+      await sync();
+      let semester = await store.getSemester();
+      expect(semester.courses[0]).toMatchObject({
+        lmsGrade: { percent: 90, letter: "A-" },
+        grading: { categories: [{ name: "Memos", weight: 100, itemWeighting: "weighted" }] },
+      });
+      expect(semester.assessments[0]).toMatchObject({
+        weight: 100,
+        categoryWeight: 100,
+        score: 90,
+      });
+
+      groupsStatus = 403;
+      await sync();
+      semester = await store.getSemester();
+      expect(semester.courses[0]!.lmsGrade).toEqual({ percent: 90, letter: "A-" });
+    } finally {
+      await store.close();
+    }
+  });
+});
 
 describe("Canvas via university.syncAll", () => {
   it("saves a local paginated, deduplicated and cited semester through the desktop RPC", async () => {
