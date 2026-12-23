@@ -1601,6 +1601,7 @@ async function dispatchUnary(
       };
     case "data.wipeAll": {
       store.abortSyncs();
+      ai.close?.();
       void ctx.cancelPrefetch();
       // Sign out of every connected/configured university too: wiping data must not leave a saved session behind.
       const [{ universityId }, semester] = await Promise.all([
