@@ -820,6 +820,11 @@ export class SqliteEngine {
   }
 
   proposeChange(input: ProposeChangeInput): { change: Change; revision: number } {
+    if (
+      input.entityType === "assessment" &&
+      !this.stmt(this.activeDb, "SELECT 1 FROM assessments WHERE id = ?").get(input.entityId)
+    )
+      throw new HayzenRpcError("NotFound", `Assessment ${input.entityId} no longer exists.`);
     let newValue = input.newValue;
     if (input.field === "syllabus") {
       const next = CourseSyllabusSchema.parse(input.newValue);

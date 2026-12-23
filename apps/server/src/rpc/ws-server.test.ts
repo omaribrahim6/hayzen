@@ -370,6 +370,38 @@ describe("loopback RPC frame handling", () => {
     }
   });
 
+  it("doesn't leave a demo change in the real semester when the demo is cleared mid-answer", async () => {
+    const { store, rpc, close } = await startChatServer((_sourceId, assessmentId) => [
+      { tool: "get_today", input: {} },
+      {
+        text: Array.from({ length: 10 }, () => "Looking "),
+        tool: "tool_call",
+        input: {
+          name: "propose_change",
+          arguments: { assessmentId, field: "notes", newNotes: "Bring notes", reason: "Asked" },
+        },
+      },
+      { text: ["Done."] },
+    ]);
+    try {
+      const client = await connectRpc(rpc.wsUrl, rpc.token);
+      await client.call("chat.send", { prompt: "Add a note to my assignment" });
+      await waitForText(client);
+      expect((await client.call("demo.clear")).ok).toBe(true);
+      await vi.waitFor(
+        () =>
+          expect(
+            client.events.some((e) => /^(done|error)$/.test((e.event as ChatEvent).type)),
+          ).toBe(true),
+        { timeout: 10_000 },
+      );
+      expect(await store.getSemester()).toMatchObject({ origin: "real", changes: [] });
+      client.close();
+    } finally {
+      await close();
+    }
+  });
+
   it("delivers annotation catch-up and concurrent live ops in strict seq order without duplicates", async () => {
     const server = await startTestServer();
     const origList = server.store.listAnnotationOps.bind(server.store);
