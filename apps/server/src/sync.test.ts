@@ -1465,6 +1465,15 @@ describe("UIUC (Canvas + uAchieve under its own path) sync", () => {
     expect(semester.degreeAudit).toBeUndefined();
   }, 30_000);
 
+  it("keeps the last good audit when the audit page comes back without requirements", async () => {
+    const { semester } = await syncUiuc("read.html?id=1", undefined, true);
+    expect(semester.connections.find((c) => c.provider === "uachieve_audit")).toMatchObject({
+      state: "error",
+      error: expect.stringMatching(/no requirements/),
+    });
+    expect(semester.degreeAudit?.requirements).toHaveLength(2);
+  }, 30_000);
+
   it("refuses an audit link that leaves the audit host", async () => {
     const { calls, semester } = await syncUiuc(
       "https://other.example.invalid/audit/read.html?id=1",

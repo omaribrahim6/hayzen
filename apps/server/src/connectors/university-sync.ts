@@ -872,6 +872,12 @@ export async function syncUniversityAll(deps: {
                 const summary = parseUAchieveAuditHtml(readRes.html, auditSourceId);
                 if (deps.signal?.aborted)
                   throw new HayzenRpcError("Unavailable", "Sync cancelled.");
+                if (summary.requirements.length === 0) {
+                  throw new HayzenRpcError(
+                    "Unavailable",
+                    "The degree audit page had no requirements to read. Sync again later.",
+                  );
+                }
                 await deps.store.applyAuditSync({
                   universityId,
                   degreeAudit: summary,
