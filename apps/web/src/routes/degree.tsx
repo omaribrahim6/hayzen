@@ -138,7 +138,7 @@ function ProfileCard() {
             )}
           </div>
         </div>
-        <div className="grid flex-none grid-cols-2 gap-x-8 gap-y-3 sm:grid-cols-3">
+        <div className="grid flex-none grid-cols-2 gap-x-8 gap-y-3 @lg/page:grid-cols-3">
           <Stat
             label="CGPA"
             value={cgpa.value === null ? "—" : `${cgpa.value.toFixed(2)}`}
@@ -182,7 +182,7 @@ function ProfileCard() {
         </div>
       )}
       {shown.length > 0 && (
-        <dl className="grid grid-cols-2 border-t border-line sm:grid-cols-4">
+        <dl className="grid grid-cols-2 border-t border-line @lg/page:grid-cols-4">
           {shown.map(([k, v]) => (
             <div key={k} className="-mb-px -mr-px border-b border-r border-line px-4 py-2">
               <dt className="text-[0.62rem] font-medium uppercase tracking-[0.06em] text-fg-subtle">
@@ -703,7 +703,7 @@ function DegreeAudit() {
     >
       <div className="card overflow-hidden">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-line px-4 py-3">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 basis-56">
             <p className="truncate text-[0.8125rem] font-semibold">
               {audit.program ?? "Degree requirements"}
             </p>
@@ -847,13 +847,13 @@ export default function DegreePage() {
       ) : (
         <ProfileCard />
       )}
-      <div className="grid gap-x-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="grid grid-cols-1 gap-x-6 @min-[58rem]/page:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0">
           <DegreeAudit />
           <Transcript />
         </div>
         <div className="min-w-0">
-          <div className="xl:sticky xl:top-0">
+          <div className="@min-[58rem]/page:sticky @min-[58rem]/page:top-0">
             <CgpaSimulator />
           </div>
         </div>
