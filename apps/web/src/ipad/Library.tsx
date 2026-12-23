@@ -370,14 +370,17 @@ function FileRow({
       type="button"
       disabled={!writable}
       onClick={onOpen}
-      title={writable ? m.title : "Open this file on your computer"}
+      title={m.title}
       className={cx(
-        "flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-[0.84rem] disabled:cursor-default disabled:opacity-45",
-        active ? "bg-primary/12 text-foreground" : "hover:bg-accent/70",
+        "flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-[0.84rem] disabled:cursor-default disabled:text-muted-foreground",
+        active ? "bg-primary/12 text-foreground" : "enabled:hover:bg-accent/70",
       )}
     >
       <Icon className="size-4 flex-none text-muted-foreground" />
-      <span className="min-w-0 flex-1 truncate">{m.title}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">{m.title}</span>
+        {!writable && <span className="block pb-1 text-xs">Opens on your computer</span>}
+      </span>
       {downloading ? (
         <Loader2 className="size-3.5 flex-none animate-spin text-muted-foreground" />
       ) : (
