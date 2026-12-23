@@ -433,7 +433,7 @@ export function CoursesTab({ semester }: { readonly semester: SemesterView }) {
                     <span className="flex-none text-sm tabular-nums">{percent.toFixed(1)}%</span>
                   )}
                 </p>
-                <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                <p className="mt-0.5 text-xs text-muted-foreground">
                   {next ? `Next: ${next.title} · ${dueLabel(next.due, now, tz)}` : "Nothing due"}
                 </p>
               </div>
