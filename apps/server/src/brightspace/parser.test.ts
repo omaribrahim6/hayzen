@@ -673,6 +673,55 @@ describe("Brightspace D2L parser", () => {
     ]);
   });
 
+  it("keeps both grades when two gradebook items clean to the same title", () => {
+    const course = enrollmentToCourse(
+      { orgId: "745", code: "CHEM 101", name: "Chemistry", term: "Fall 2026", canAccess: true },
+      0,
+      "carleton",
+    );
+    const grade = (id: string, name: string, points: number) => ({
+      GradeObjectType: 1,
+      GradeObjectIdentifier: id,
+      GradeObjectName: name,
+      PointsNumerator: points,
+      PointsDenominator: 10,
+      DisplayedGrade: `${points * 10} %`,
+    });
+    const payload = parseCourseBrightspacePayload({
+      course,
+      universityId: "carleton",
+      timezone: "America/Toronto",
+      observedAt: "2026-10-14T18:00:00.000Z",
+      gradesRaw: [
+        grade("1", "Lab 1 Prelab Submission", 10),
+        grade("2", "Lab 1 Report Submission", 5),
+      ],
+    });
+    expect(payload.assessments.map((a) => [a.id, a.score])).toEqual([
+      ["asmt_bs_745_grade_1", 100],
+      ["asmt_bs_745_grade_2", 50],
+    ]);
+
+    const withFolders = parseCourseBrightspacePayload({
+      course,
+      universityId: "carleton",
+      timezone: "America/Toronto",
+      observedAt: "2026-10-14T18:00:00.000Z",
+      assignmentsRaw: [
+        { Id: 11, Name: "Lab 1 Prelab Submission", DueDate: "2026-10-01T03:59:00Z" },
+        { Id: 12, Name: "Lab 1 Report Submission", DueDate: "2026-10-08T03:59:00Z" },
+      ],
+      gradesRaw: [
+        grade("2", "Lab 1 Report Submission", 5),
+        grade("1", "Lab 1 Prelab Submission", 10),
+      ],
+    });
+    expect(withFolders.assessments.map((a) => [a.id, a.score])).toEqual([
+      ["asmt_bs_745_drop_11", 100],
+      ["asmt_bs_745_drop_12", 50],
+    ]);
+  });
+
   it("extracts availability windows for dropboxes and quizzes and structured announcements", () => {
     const course = enrollmentToCourse(
       {

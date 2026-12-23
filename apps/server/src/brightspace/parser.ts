@@ -780,9 +780,15 @@ export function parseCourseBrightspacePayload(input: {
     });
 
     // Link by grade item id first (dropbox/quiz `GradeItemId`), then by title: names often differ.
+    // Different work can share a cleaned title, so an entry that has its own grade item is taken.
+    const sameTitle = assessments.filter(
+      (a) =>
+        a.title.toLowerCase() === title.toLowerCase() && (gradeItemsOf.get(a)?.has(idStr) ?? true),
+    );
     const match =
       byGradeItemId.get(idStr) ??
-      assessments.find((a) => a.title.toLowerCase() === title.toLowerCase());
+      sameTitle.find((a) => a.rawTitle === r.GradeObjectName) ??
+      sameTitle[0];
     if (match) {
       linkGradeItem(match, idStr);
       if (feedback) (match as { feedback?: string }).feedback = feedback;
