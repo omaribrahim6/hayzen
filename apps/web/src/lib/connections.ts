@@ -99,9 +99,11 @@ export function signInRequest(
   universityId: UniversityId | undefined,
   connections: ReadonlyArray<Connection> | undefined,
 ): { readonly universityId?: UniversityId; readonly platform?: ConnectionProvider } {
+  // Until the first sync at a new school, the stored connections still belong to the old one.
+  const own = connections?.filter((c) => !universityId || c.universityId === universityId);
   const platform =
-    brightspaceOf(connections)?.state === "connected"
-      ? PROVIDER_ORDER.find((p) => connectionOf(connections, p)?.state === "needs_reauth")
+    brightspaceOf(own)?.state === "connected"
+      ? PROVIDER_ORDER.find((p) => connectionOf(own, p)?.state === "needs_reauth")
       : undefined;
   return { ...(universityId ? { universityId } : {}), ...(platform ? { platform } : {}) };
 }

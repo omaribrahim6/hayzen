@@ -25,6 +25,17 @@ describe("signInRequest", () => {
     ).toEqual({ universityId: "uiuc", platform: "uachieve_audit" });
   });
 
+  it("ignores the previous school's connections when the student switches", () => {
+    const carleton = [at("brightspace", "connected"), at("banner_sis", "needs_reauth")].map(
+      (c) => ({ ...c, universityId: "carleton" }),
+    );
+    expect(signInRequest("uiuc", carleton)).toEqual({ universityId: "uiuc" });
+    expect(signInRequest("carleton", carleton)).toEqual({
+      universityId: "carleton",
+      platform: "banner_sis",
+    });
+  });
+
   it("starts with the LMS whenever its own session is gone, or nothing needs a sign-in", () => {
     const lmsFirst = [
       undefined,
