@@ -1587,7 +1587,7 @@ function CourseDetail({ courseId }: { readonly courseId: string }) {
             </p>
           )}
         </div>
-        <div className="space-y-6">
+        <div className="flex flex-col gap-6">
           <MaterialsSection course={course} />
           {items.length > 0 && <Simulator course={course} items={items} />}
           {announcements.length > 0 && (
