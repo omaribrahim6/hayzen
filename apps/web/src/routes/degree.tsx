@@ -6,6 +6,7 @@ import {
   getUniversity,
   simulateCgpa,
   currentLetterGrade,
+  universityLetterGrade,
 } from "@hayzen/core";
 import { Link } from "@tanstack/react-router";
 import {
@@ -374,12 +375,19 @@ function CgpaSimulator() {
     return semester.courses.map((course) => {
       const items = semester.assessments.filter((a) => a.courseId === course.id);
       const current = evaluateCourseGrades(course, items).summary.currentPercent;
-      const letter = current !== null ? currentLetterGrade(course, current) : fallback;
+      // A course can use its own letters ("Pass"), which the school's GPA scale does not have.
+      const letter =
+        current === null
+          ? fallback
+          : [
+              currentLetterGrade(course, current),
+              universityLetterGrade(current, course.universityId),
+            ].find((l) => uni.gradePoints[l] !== undefined);
       return {
         key: course.id,
         code: course.code,
         credits: defaultCredits,
-        grade: uni.gradePoints[letter] !== undefined ? letter : fallback,
+        grade: letter ?? fallback,
       };
     });
   }, [semester.courses, semester.assessments, defaultCredits, gradeOptions, uni.gradePoints]);
