@@ -20,6 +20,7 @@ import {
   finalizeInterruptedConnection,
   getUniversity,
   isUAchieveDenied,
+  UACHIEVE_DENIED_MESSAGE,
   lmsName,
   getLocalParts,
   auditEntryUrl,
@@ -351,7 +352,7 @@ export function createBrightspaceService(deps: {
                         kind: "error",
                         attemptAt: now,
                         error: denied
-                          ? "The degree audit site denied access. Open it in your browser once, then sync again."
+                          ? UACHIEVE_DENIED_MESSAGE
                           : `Degree audit returned HTTP ${res.status}.`,
                       })!,
                     );

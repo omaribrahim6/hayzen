@@ -1246,7 +1246,7 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
 describe("UIUC (Canvas + uAchieve under its own path) sync", () => {
   const AUDIT = "https://uachieve.apps.uillinois.edu";
 
-  async function syncUiuc(readLink: string, denied = false) {
+  async function syncUiuc(readLink: string, denied?: "every page" | "the audit") {
     const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
     const calls: PortalFetchOptions[] = [];
     const bridge: BrightspaceBridge = {
@@ -1270,9 +1270,10 @@ describe("UIUC (Canvas + uAchieve under its own path) sync", () => {
             ? `<table class="resultList"><tr><td><a href="${readLink}">View Audit</a></td></tr></table>`
             : `<div class="requirement Status_OK rname_A"><div class="reqTitle">COMPOSITION I</div></div>
                <div class="requirement Status_NO rname_B"><div class="reqTitle">ELECTIVES</div></div>`,
-          finalUrl: denied
-            ? `${opts.expectedOrigin}/uachieve_uiuc/general/accessdenied.html`
-            : `${opts.expectedOrigin}${opts.path}`,
+          finalUrl:
+            denied === "every page" || (denied && !isList)
+              ? `${opts.expectedOrigin}/uachieve_uiuc/general/accessdenied.html`
+              : `${opts.expectedOrigin}${opts.path}`,
           redirectedToSso: false,
         };
       },
@@ -1312,7 +1313,7 @@ describe("UIUC (Canvas + uAchieve under its own path) sync", () => {
   }, 30_000);
 
   it("never reports an Access Denied page as connected, though it answers HTTP 200", async () => {
-    const { connected, semester } = await syncUiuc("read.html?id=1", true);
+    const { connected, semester } = await syncUiuc("read.html?id=1", "every page");
     for (const state of [connected, semester]) {
       const audit = state.connections.find((c) => c.provider === "uachieve_audit");
       expect(audit).toMatchObject({
@@ -1320,6 +1321,15 @@ describe("UIUC (Canvas + uAchieve under its own path) sync", () => {
         error: expect.stringMatching(/denied access/),
       });
     }
+    expect(semester.degreeAudit).toBeUndefined();
+  }, 30_000);
+
+  it("says access was denied when only the audit itself is refused", async () => {
+    const { semester } = await syncUiuc("read.html?id=1", "the audit");
+    expect(semester.connections.find((c) => c.provider === "uachieve_audit")).toMatchObject({
+      state: "error",
+      error: expect.stringMatching(/denied access/),
+    });
     expect(semester.degreeAudit).toBeUndefined();
   }, 30_000);
 

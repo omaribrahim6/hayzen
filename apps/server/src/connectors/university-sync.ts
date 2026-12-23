@@ -21,6 +21,7 @@ import {
   isBannerSessionExpired,
   isSsoLogoutUrl,
   isUAchieveDenied,
+  UACHIEVE_DENIED_MESSAGE,
   markConnectionSyncing,
   parseBannerDetailSchedule,
   parseBannerFinalGrades,
@@ -745,7 +746,7 @@ export async function syncUniversityAll(deps: {
           } else if (listRes.status !== 200 || isUAchieveDenied(listRes.finalUrl)) {
             const msg =
               listRes.status === 200
-                ? "The degree audit site denied access. Open it in your browser once, then sync again."
+                ? UACHIEVE_DENIED_MESSAGE
                 : `Degree audit returned HTTP ${listRes.status}.`;
             await deps.store.saveConnection(
               transitionConnection(prevAudit, "uachieve_audit", universityId, {
@@ -808,7 +809,10 @@ export async function syncUniversityAll(deps: {
                   total: 2,
                 });
               } else if (readRes.status !== 200 || isUAchieveDenied(readRes.finalUrl)) {
-                const msg = `Could not read degree audit (HTTP ${readRes.status}).`;
+                const msg =
+                  readRes.status === 200
+                    ? UACHIEVE_DENIED_MESSAGE
+                    : `Could not read degree audit (HTTP ${readRes.status}).`;
                 await deps.store.saveConnection(
                   transitionConnection(prevAudit, "uachieve_audit", universityId, {
                     kind: "error",

@@ -109,6 +109,9 @@ export function isSsoLogoutUrl(url: string): boolean {
   }
 }
 
+export const UACHIEVE_DENIED_MESSAGE =
+  "The degree audit site denied access. Open it in your browser once, then sync again.";
+
 /** uAchieve answers a refused page with HTTP 200 and its "Access Denied" page, which must not read as signed in. */
 export function isUAchieveDenied(url: string): boolean {
   try {
