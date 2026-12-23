@@ -1,8 +1,16 @@
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
+import { MockLanguageModelV2, simulateReadableStream } from "ai/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AnnotationOp, CourseId, CourseMaterial, MaterialId } from "@hayzen/contracts";
+import type {
+  AnnotationOp,
+  ChatEvent,
+  CourseId,
+  CourseMaterial,
+  MaterialId,
+} from "@hayzen/contracts";
 import type { BrightspaceService } from "../brightspace/sync.js";
+import { createAiService } from "../ai/service.js";
 import { pageTreeFixture } from "../materials/pdf-fixture.test-support.js";
 import type { BrightspaceBridge } from "../interfaces.js";
 import { createDevFileSecretStore } from "../secrets/file-secret-store.js";
@@ -219,6 +227,81 @@ describe("loopback RPC frame handling", () => {
       expect(seen).toEqual([false, true]);
       ipad.close();
       app.close();
+    } finally {
+      await rpc.close();
+      await store.close();
+    }
+  });
+
+  it("saves the cited part of an answer when the connection drops mid-stream", async () => {
+    const dir = makeTempDir("hayzen-chat-drop-");
+    const store = createSqliteSemesterStore({ dataDir: dir });
+    const secrets = createDevFileSecretStore(dir);
+    const sourceId = (await store.getSemester()).sources[0]!.id;
+    const usage = { inputTokens: 1, outputTokens: 1, totalTokens: 2 };
+    let step = 0;
+    const ai = createAiService({
+      store,
+      secrets,
+      modelFactory: async () =>
+        new MockLanguageModelV2({
+          doStream: async () => ({
+            stream:
+              ++step === 1
+                ? simulateReadableStream({
+                    chunks: [
+                      {
+                        type: "tool-call" as const,
+                        toolCallId: "tc1",
+                        toolName: "get_source",
+                        input: JSON.stringify({ sourceId }),
+                      },
+                      { type: "finish" as const, finishReason: "tool-calls" as const, usage },
+                    ],
+                  })
+                : simulateReadableStream({
+                    chunkDelayInMs: 50,
+                    chunks: [
+                      { type: "text-start" as const, id: "t1" },
+                      { type: "text-delta" as const, id: "t1", delta: `Friday [S:${sourceId}].` },
+                      ...Array.from({ length: 20 }, () => ({
+                        type: "text-delta" as const,
+                        id: "t1",
+                        delta: " And",
+                      })),
+                      { type: "text-end" as const, id: "t1" },
+                      { type: "finish" as const, finishReason: "stop" as const, usage },
+                    ],
+                  }),
+          }),
+        }) as never,
+    });
+    await ai.saveProvider({ id: "anthropic", apiKey: "sk-test" });
+    const rpc = await startRpcServer({
+      version: "2.0.0-test",
+      dataDir: dir,
+      store,
+      secrets,
+      brightspace: createBrightspaceService({ store, bridge: null }),
+      bridge: null,
+      ai,
+    });
+    try {
+      const client = await connectRpc(rpc.wsUrl, rpc.token);
+      await client.call("chat.send", { prompt: "When is it due?" });
+      await vi.waitFor(() =>
+        expect(client.events.some((e) => (e.event as ChatEvent).type === "text-delta")).toBe(true),
+      );
+      client.ws.terminate();
+      const threadId = (await store.listThreads())[0]!.id;
+      await vi.waitFor(
+        async () =>
+          expect((await store.getThread(threadId))!.messages).toMatchObject([
+            { role: "user" },
+            { role: "assistant", stopped: true, verifiedSourceIds: [sourceId] },
+          ]),
+        { timeout: 3000 },
+      );
     } finally {
       await rpc.close();
       await store.close();

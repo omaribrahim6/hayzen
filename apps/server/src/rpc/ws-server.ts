@@ -1236,7 +1236,8 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
               browser: principal.kind === "desktop",
             });
             for await (const event of stream) {
-              if (ac.signal.aborted) break;
+              // After an abort the turn still saves its partial answer, so let it run to the end.
+              if (ac.signal.aborted) continue;
               if (principal.kind === "device" && !event.threadId.startsWith("thr_unsaved_")) {
                 const own = deviceThreads.get(principal.device.deviceId) ?? new Set<string>();
                 own.add(event.threadId);
