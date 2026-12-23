@@ -120,7 +120,7 @@ function History({ changes }: { readonly changes: ReadonlyArray<Change> }) {
                     size="xs"
                     variant="ghost"
                     disabled={busy !== null}
-                    onClick={() => void run(c.id, "change.undo")}
+                    onClick={() => void run(c, "change.undo")}
                   >
                     {c.status === "undone" ? (
                       <>

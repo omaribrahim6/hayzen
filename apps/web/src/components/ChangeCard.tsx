@@ -1,11 +1,4 @@
-import type {
-  CourseSyllabus,
-  MaterialId,
-  Change,
-  ChangeField,
-  ChangeId,
-  DueAt,
-} from "@hayzen/contracts";
+import type { CourseSyllabus, MaterialId, Change, ChangeField, DueAt } from "@hayzen/contracts";
 import {
   AlertCircle,
   Bot,
@@ -21,6 +14,7 @@ import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { cx, dueLabel, relativeTime } from "~/lib/format";
+import { toast } from "~/lib/toast";
 import { errorMessage } from "~/rpc/client";
 import { useStudy, useHayzen, useNow, useSemester } from "~/state/store";
 import { CourseTag, SourceChip } from "./bits";
@@ -67,11 +61,19 @@ export function useChangeAction() {
   const { mutate } = useHayzen();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const run = async (id: ChangeId, action: "change.approve" | "change.dismiss" | "change.undo") => {
+  const run = async (
+    { id, entityTitle, field }: Change,
+    action: "change.approve" | "change.dismiss" | "change.undo",
+  ) => {
     setBusy(`${id}:${action}`);
     setError(null);
     try {
       await mutate(action, { id });
+      if (action !== "change.undo")
+        toast({
+          message: `${action === "change.approve" ? "Approved" : "Dismissed"}: ${entityTitle} (${FIELD_LABEL[field].toLowerCase()})`,
+          action: { label: "Undo", run: () => mutate("change.undo", { id }) },
+        });
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -263,14 +265,14 @@ export function ChangeCard({
               size="xs"
               variant="ghost"
               disabled={busy !== null}
-              onClick={() => void run(change.id, "change.dismiss")}
+              onClick={() => void run(change, "change.dismiss")}
             >
               <X /> Dismiss
             </Button>
             <Button
               size="xs"
               disabled={busy !== null}
-              onClick={() => void run(change.id, "change.approve")}
+              onClick={() => void run(change, "change.approve")}
             >
               <Check /> {busy?.endsWith("approve") ? "Applying…" : "Approve"}
             </Button>
@@ -282,7 +284,7 @@ export function ChangeCard({
             size="xs"
             variant="ghost"
             disabled={busy !== null}
-            onClick={() => void run(change.id, "change.undo")}
+            onClick={() => void run(change, "change.undo")}
           >
             {change.status === "undone" ? (
               <>
@@ -340,7 +342,7 @@ export function CompactChange({ change }: { readonly change: Change }) {
         <Button
           size="xs"
           disabled={busy !== null}
-          onClick={() => void run(change.id, "change.approve")}
+          onClick={() => void run(change, "change.approve")}
         >
           {busy?.endsWith("approve") ? "Applying…" : isNew ? "Add" : "Update"}
         </Button>
@@ -348,7 +350,7 @@ export function CompactChange({ change }: { readonly change: Change }) {
           size="xs"
           variant="ghost"
           disabled={busy !== null}
-          onClick={() => void run(change.id, "change.dismiss")}
+          onClick={() => void run(change, "change.dismiss")}
         >
           {isNew ? "Skip" : "Keep current"}
         </Button>
