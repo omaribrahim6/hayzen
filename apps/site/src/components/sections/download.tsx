@@ -8,7 +8,7 @@ export function Download() {
   return (
     <section id="download" className="section-pad border-t-[1.5px] border-border">
       <div className="wrap">
-        <div className="grid gap-12 lg:grid-cols-12 lg:items-end">
+        <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-end">
           <div className="lg:col-span-7">
             <p className="eyebrow">Download</p>
             <h2 className="poster mt-3 text-[clamp(3rem,1.6rem+5.5vw,6.4rem)]">Get Hayzen.</h2>

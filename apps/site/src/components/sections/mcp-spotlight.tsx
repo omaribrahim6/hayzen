@@ -34,7 +34,7 @@ export function McpSpotlight() {
   return (
     <section id="mcp" className="paper-band section-pad border-t-[1.5px] border-border">
       <div className="wrap">
-        <div className="grid gap-12 lg:grid-cols-12 lg:items-start">
+        <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-start">
           <div className="lg:col-span-5">
             <p className="eyebrow">Local MCP &amp; Bring Your Own AI</p>
             <h2 className="poster mt-3 text-[clamp(2.25rem,1.4rem+3.2vw,4.1rem)]">
