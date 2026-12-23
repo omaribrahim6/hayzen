@@ -6,7 +6,6 @@ import type {
   NotebookPageId,
   RpcInput,
 } from "@hayzen/contracts";
-import { HayzenRpcError } from "@hayzen/contracts/protocol";
 import { useCallback, useSyncExternalStore } from "react";
 import { COMPANION_CACHE_CLEARED, COMPANION_OFFLINE_PURGED } from "./offline-notebook-vault";
 import { isUnavailable, type RpcTransport } from "~/rpc/client";
@@ -282,11 +281,7 @@ export class AnnotationSync {
           }
         } catch (err) {
           if (isUnavailable(err)) break;
-          if (
-            item.op === "upsert" &&
-            err instanceof HayzenRpcError &&
-            (err.code === "Conflict" || err.code === "NotFound")
-          ) {
+          if (item.op === "upsert") {
             retain = true;
             const doc = this.doc(item.params.materialId);
             if (item.params.id) doc.items.delete(item.params.id);

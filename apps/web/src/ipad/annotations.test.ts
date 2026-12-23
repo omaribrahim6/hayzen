@@ -96,21 +96,24 @@ describe("AnnotationSync", () => {
     expect(reopened.recoveryCount).toBe(0);
     expect(new AnnotationSync(fake.transport).recoveryCount).toBe(0);
   });
-  it("keeps ink for a file the desktop deleted, so the student can still export it", async () => {
-    const fake = fakeTransport();
-    const call = fake.transport.call.bind(fake.transport);
-    fake.transport.call = (async (method: string, params: never) => {
-      if (method === "annotations.upsert") throw new HayzenRpcError("NotFound", "Deleted.");
-      return call(method as never, params);
-    }) as never;
-    const sync = new AnnotationSync(fake.transport);
-    sync.start();
-    const { id } = sync.add({ materialId: mat, pageNumber: 1, kind: "ink", strokes: [stroke] });
-    fake.setOnline(true);
-    await flush();
-    expect(sync.recoveryCount).toBe(1);
-    expect(JSON.parse(sync.recoveryJson()).ink[0]).toMatchObject({ id });
-  });
+  it.each(["NotFound", "Internal", "Invalid"] as const)(
+    "keeps ink the desktop refused with %s, so the student can still export it",
+    async (code) => {
+      const fake = fakeTransport();
+      const call = fake.transport.call.bind(fake.transport);
+      fake.transport.call = (async (method: string, params: never) => {
+        if (method === "annotations.upsert") throw new HayzenRpcError(code, "Refused.");
+        return call(method as never, params);
+      }) as never;
+      const sync = new AnnotationSync(fake.transport);
+      sync.start();
+      const { id } = sync.add({ materialId: mat, pageNumber: 1, kind: "ink", strokes: [stroke] });
+      fake.setOnline(true);
+      await flush();
+      expect(sync.recoveryCount).toBe(1);
+      expect(JSON.parse(sync.recoveryJson()).ink[0]).toMatchObject({ id });
+    },
+  );
 
   it("drops the old workspace's ink when another tab saw the switch first", () => {
     vi.stubGlobal("window", new EventTarget());
