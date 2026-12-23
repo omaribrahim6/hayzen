@@ -1025,6 +1025,7 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
               prev &&
               prev.revision === next.revision &&
               prev.origin === next.origin &&
+              prev.universityId === next.universityId &&
               !again.current
                 ? prev
                 : next,
@@ -1338,13 +1339,15 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
       try {
         const updated = await transport.call("settings.update", patch);
         if (seq === settingsReqSeq.current) setSettings(updated);
+        // The semester view carries the school, but a settings change doesn't bump its revision.
+        if (patch.universityId) void refresh();
       } catch (err) {
         if (seq === settingsReqSeq.current)
           transport.call("settings.get").then(setSettings, () => undefined);
         throw err;
       }
     },
-    [transport],
+    [transport, refresh],
   );
 
   // The old single "paper" theme is now light mode + the Paper palette.
