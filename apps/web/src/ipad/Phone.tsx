@@ -275,8 +275,8 @@ function TodayTab({
           )}
         </section>
       )}
-      <DayList title="Today" entries={today} isToday />
-      <DayList title="Tomorrow" entries={next} isToday={false} />
+      <DayList title="Today" entries={today} isToday now={now} />
+      <DayList title="Tomorrow" entries={next} isToday={false} now={now} />
     </>
   );
 }
@@ -285,10 +285,12 @@ function DayList({
   title,
   entries,
   isToday,
+  now,
 }: {
   readonly title: string;
   readonly entries: ReadonlyArray<DayEntry>;
   readonly isToday: boolean;
+  readonly now: Date;
 }) {
   const shown = entries.filter(
     (e) => !((e.kind === "class" || e.kind === "exam") && e.status === "done"),
@@ -324,7 +326,7 @@ function DayList({
                     ? "TBA"
                     : clockOf(e.startMin)}
               </span>
-              <EntryBody entry={e} isToday={isToday} />
+              <EntryBody entry={e} isToday={isToday} now={now} />
             </li>
           ))}
         </ul>
@@ -333,7 +335,15 @@ function DayList({
   );
 }
 
-function EntryBody({ entry: e, isToday }: { readonly entry: DayEntry; readonly isToday: boolean }) {
+export function EntryBody({
+  entry: e,
+  isToday,
+  now,
+}: {
+  readonly entry: DayEntry;
+  readonly isToday: boolean;
+  readonly now: Date;
+}) {
   if (e.kind === "free")
     return <span className="text-muted-foreground">Free until {clockOf(e.endMin)}</span>;
   const color = e.course ? COURSE_COLOR[e.course.color] : null;
@@ -365,15 +375,20 @@ function EntryBody({ entry: e, isToday }: { readonly entry: DayEntry; readonly i
       </span>
     );
   }
+  const past = classifyUrgency(e.assessment, now).status === "past";
   return (
     <span className="min-w-0">
       <span
         className={cx(
           "font-medium",
-          isToday ? "text-destructive-foreground" : "text-amber-600 dark:text-amber-400",
+          past
+            ? "text-muted-foreground"
+            : isToday
+              ? "text-destructive-foreground"
+              : "text-amber-600 dark:text-amber-400",
         )}
       >
-        Due
+        {past ? "Past" : "Due"}
       </span>{" "}
       {code} {e.assessment.title}
     </span>

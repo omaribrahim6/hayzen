@@ -1,8 +1,16 @@
-import type { Change, ChangeId, Course, CourseId } from "@hayzen/contracts";
+import type {
+  Assessment,
+  AssessmentId,
+  Change,
+  ChangeId,
+  Course,
+  CourseId,
+} from "@hayzen/contracts";
+import { parseDueAt } from "@hayzen/core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { PHONE_QUERY } from "./Phone";
+import { EntryBody, PHONE_QUERY } from "./Phone";
 import { ChangeRow } from "./TodayList";
 import { detectCompanionDevice } from "./session";
 
@@ -92,5 +100,36 @@ describe("ChangeRow", () => {
     expect(html).toContain("Oct 12");
     expect(html).toContain("Oct 15");
     expect(html).not.toContain("<button");
+  });
+});
+
+describe("EntryBody", () => {
+  it("does not mark work the LMS cannot see as still due once its time has passed", () => {
+    const now = new Date("2026-12-05T14:00:00-05:00");
+    const render = (extra: Partial<Assessment>) => {
+      const assessment: Assessment = {
+        id: "asm_paper" as AssessmentId,
+        courseId: "crs_1" as CourseId,
+        title: "Paper quiz",
+        kind: "Assignment",
+        due: parseDueAt("2026-12-05T09:00:00-05:00")!,
+        weight: null,
+        score: null,
+        state: "upcoming",
+        sourceIds: [],
+        ...extra,
+      };
+      return renderToStaticMarkup(
+        createElement(EntryBody, {
+          entry: { kind: "due", atMin: 540, assessment, course: undefined },
+          isToday: true,
+          now,
+        }),
+      );
+    };
+    expect(render({ submissionTracked: false })).toContain(">Past<");
+    expect(render({ submissionTracked: false })).not.toContain("text-destructive-foreground");
+    expect(render({ submissionTracked: true })).toContain(">Due<");
+    expect(render({ submissionTracked: false, state: "missing" })).toContain(">Due<");
   });
 });
