@@ -83,7 +83,7 @@ export function attachMenuModel(input: {
   const open = openMaterialId ? materials.find((m) => m.id === openMaterialId) : undefined;
   if (open) suggested.push(fileOption(open, semester, "Open now"));
   const cls = snap.nextClass;
-  const classLecture = cls ? lectures.find((m) => m.courseId === cls.course?.id) : undefined;
+  const classLecture = cls ? lectures.find((m) => m.courseId === cls.meeting.courseId) : undefined;
   if (cls && classLecture)
     suggested.push(
       fileOption(

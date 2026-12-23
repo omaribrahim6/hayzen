@@ -78,6 +78,18 @@ describe("attachMenuModel", () => {
     expect(m.suggested.filter((o) => o.title === "lecture")).toHaveLength(1);
   });
 
+  it("offers no lecture for a timetable class that has no course page", () => {
+    const m = attachMenuModel({
+      semester: { ...semester, courses: semester.courses.filter((c) => c.id !== cls!.course!.id) },
+      materials: [material("tax-receipt", undefined)],
+      openMaterialId: null,
+      now,
+      tz: TZ,
+      dueLabel: () => "soon",
+    });
+    expect(m.suggested.map((o) => o.title)).not.toContain("tax-receipt");
+  });
+
   it("lists recent files newest first and every course", () => {
     const m = model([
       material("a", undefined, { updatedAt: "2026-12-01T00:00:00.000Z" }),
