@@ -198,8 +198,9 @@ function TodayTab({
     () => buildDayTimeline(semester, tomorrow, now, tz),
     [semester, tomorrow, now, tz],
   );
+  const noTimetable = semester.meetings.length === 0;
   const lead = todayLead({
-    noTimetable: semester.meetings.length === 0,
+    noTimetable,
     next: findNextClass(semester, now, tz),
     today,
     nowMin: local.minutesOfDay,
@@ -275,8 +276,8 @@ function TodayTab({
           )}
         </section>
       )}
-      <DayList title="Today" entries={today} isToday />
-      <DayList title="Tomorrow" entries={next} isToday={false} />
+      <DayList title="Today" entries={today} isToday noTimetable={noTimetable} />
+      <DayList title="Tomorrow" entries={next} isToday={false} noTimetable={noTimetable} />
     </>
   );
 }
@@ -285,10 +286,12 @@ function DayList({
   title,
   entries,
   isToday,
+  noTimetable,
 }: {
   readonly title: string;
   readonly entries: ReadonlyArray<DayEntry>;
   readonly isToday: boolean;
+  readonly noTimetable: boolean;
 }) {
   const shown = entries.filter(
     (e) => !((e.kind === "class" || e.kind === "exam") && e.status === "done"),
@@ -298,7 +301,8 @@ function DayList({
       <h2 className="mb-1 text-xs font-medium text-muted-foreground">{title}</h2>
       {shown.length === 0 ? (
         <p className="flex items-center gap-3 py-2 text-sm text-muted-foreground">
-          {isToday && <Mascot pose="zen" className="size-16 flex-none" />} Nothing scheduled.
+          {isToday && <Mascot pose="zen" className="size-16 flex-none" />}{" "}
+          {noTimetable ? "Nothing due." : "Nothing scheduled."}
         </p>
       ) : (
         <ul className="divide-y divide-border/70">

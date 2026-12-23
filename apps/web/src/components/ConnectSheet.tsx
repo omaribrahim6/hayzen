@@ -372,8 +372,11 @@ export function ConnectSheet() {
         <DialogHeader>
           <DialogTitle>Connect your university</DialogTitle>
           <DialogDescription>
-            Sign in once through your university's official login page. Hayzen syncs your courses,
-            timetable, exams, and degree audit locally — your password never touches Hayzen.
+            Sign in once through your university's official login page. Hayzen syncs your{" "}
+            {profile.sis
+              ? "courses, timetable, exams, and degree audit"
+              : "courses and degree audit"}{" "}
+            locally — your password never touches Hayzen.
           </DialogDescription>
         </DialogHeader>
 

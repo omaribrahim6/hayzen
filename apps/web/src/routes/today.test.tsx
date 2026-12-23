@@ -113,3 +113,19 @@ describe("exams on Today", () => {
     expect(margin).not.toContain("Coming up");
   });
 });
+
+describe("a school whose class times Hayzen cannot read", () => {
+  it("says nothing is due on an empty day, not that there are no classes", () => {
+    const now = new Date("2026-12-05T14:00:00-05:00");
+    view.now = now;
+    const empty = { ...createDemoSemester(now), assessments: [], exams: [] };
+    view.semester = { ...empty, meetings: [] };
+    const html = renderToStaticMarkup(<TodayPage />);
+    expect(html).toContain("Nothing due.");
+    expect(html).not.toContain("No classes");
+
+    const meetings = empty.meetings.filter((m) => m.day !== "Sat" && m.day !== "Sun");
+    view.semester = { ...empty, meetings };
+    expect(renderToStaticMarkup(<TodayPage />)).toContain("No classes, exams or deadlines.");
+  });
+});
