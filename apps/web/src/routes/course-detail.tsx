@@ -580,7 +580,7 @@ function AssessmentTable(props: {
 
   const table = (
     <div className="card overflow-x-auto">
-      <table className="w-full min-w-[420px] table-fixed border-collapse text-[0.8125rem]">
+      <table className="w-full min-w-[480px] table-fixed border-collapse text-[0.8125rem]">
         <colgroup>
           <col />
           <col className="w-[9.25rem]" />
@@ -1488,7 +1488,7 @@ function CourseDetail({ courseId }: { readonly courseId: string }) {
           </span>
         }
         actions={
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <div className="flex items-center gap-2">
               <Button
                 size="sm"
@@ -1524,7 +1524,7 @@ function CourseDetail({ courseId }: { readonly courseId: string }) {
       />
       <InlineError message={error} />
 
-      <div className="grid gap-x-8 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-1 gap-x-8 @min-[58rem]/page:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0">
           {items.length === 0 && (
             <EmptyNote
