@@ -31,6 +31,12 @@ To connect later, or to sign in again:
    - **uoCampus** — weekly class timetable (rooms, instructors, class numbers), official midterm and final exam schedule (every room for split exams), official final grades & CGPA from your course history, and holds
    - **My Academic Requirements** (uoCampus) — degree requirements, units still needed, and the courses that would satisfy them
 
+   At the **University of Illinois Urbana-Champaign**, sign in with your NetID. The degree audit asks for its own MFA approval, so choose **Sign in again** on its row if it does not connect by itself. Hayzen syncs:
+   - **Canvas** — active courses, assignment deadlines, your submissions and released grades, and announcements. "OPEN LEARNING" sites (orientation, workshops, advising) are left out
+   - **Degree audit** — requirement progress and the courses that would satisfy what is left. Hayzen reads your most recent audit, so request one in the Degree Audit System first. That system is offline from 12:01 to 6:00 a.m. Central
+
+   Your UIUC timetable, exams and official grades do not sync yet, because Student Self-Service runs Banner 9. Illinois has no campus-wide percentage scale, so projected letter grades use common cutoffs (A from 93%); check each course's syllabus.
+
 **How Hayzen keeps your course list honest and clean:**
 
 - **Honest session checks:** Hayzen checks whether a live session cookie exists in its isolated browser partition without spawning hidden windows or exposing cookies. If your university SSO expires, Hayzen marks the connection as needing sign-in rather than faking a successful sync.

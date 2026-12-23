@@ -19,6 +19,7 @@ import {
   selectCurrentTermCourseGroups,
   finalizeInterruptedConnection,
   getUniversity,
+  isUAchieveDenied,
   lmsName,
   getLocalParts,
   auditEntryUrl,
@@ -326,7 +327,8 @@ export function createBrightspaceService(deps: {
                       res.html.slice(0, 4000),
                     ) ||
                     (audit.driver === "peoplesoft_cs" && isPeopleSoftSessionExpired(res.html));
-                  if (!res.redirectedToSso && !samlBounce && res.status === 200) {
+                  const denied = isUAchieveDenied(res.finalUrl);
+                  if (!res.redirectedToSso && !samlBounce && !denied && res.status === 200) {
                     auditConn = await deps.store.saveConnection(
                       transitionConnection(prevAudit, "uachieve_audit", universityId, {
                         kind: "connected",
@@ -348,7 +350,9 @@ export function createBrightspaceService(deps: {
                       transitionConnection(prevAudit, "uachieve_audit", universityId, {
                         kind: "error",
                         attemptAt: now,
-                        error: `Degree audit returned HTTP ${res.status}.`,
+                        error: denied
+                          ? "The degree audit site denied access. Open it in your browser once, then sync again."
+                          : `Degree audit returned HTTP ${res.status}.`,
                       })!,
                     );
                   }

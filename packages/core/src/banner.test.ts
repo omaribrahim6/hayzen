@@ -328,6 +328,77 @@ describe("Banner SSB & Carleton parsers", () => {
     expect(isBannerSessionExpired("<title>User Login</title>")).toBe(true);
   });
 
+  it("reads the Status_OK audit layout (UIUC) without the student's name or ID", () => {
+    const course = (subject: string, number: string, text: string) =>
+      `<span class="course draggable" number="${number}" department="${subject}"><span class="number">${text}</span></span>`;
+    const list = (kind: "select" | "not", courses: string) =>
+      `<table class="${kind}courses" id="${kind}courses-1"><tr><td class="fromcourselist"><table><tr><td>${courses}</td></tr></table></td></tr></table>`;
+    const part = (body: string) =>
+      `<div class="subrequirement"><span class="subreqTitle srTitle_substatusNO">Part</span>
+        <table class="subreqNeeds"><tr><td class="rowlabel">NEEDS:</td><td class="count number">1</td><td class="countlabel fieldlabel">COURSE</td></tr></table>${body}</div>`;
+    const requirement = (cls: string, title: string, body = "") =>
+      `<div class="requirement ${cls} rtabx_1"><div class="reqHeader"></div><div class="reqTitle">${title}</div><div class="reqBody">${body}</div></div>`;
+    const parsed = parseUAchieveAuditHtml(`<html><body>
+      <div class="auditTitle">Placeholder, Pat<br/>Synthetic Studies<br/></div>
+      <table class="auditHeaderTable"><tr><th>Program Code</th><td>00SYNTHBS</td><th>Catalog Year</th><td>202608</td></tr>
+        <tr><th>Student ID</th><td>000000000</td></tr></table>
+      ${requirement("Status_NONE category_none rname_HEADER", "")}
+      ${requirement(
+        "Status_OK category_MAJOR rname_CORE",
+        "CORE &amp; FOUNDATIONS",
+        `<table class="completedCourses"><tr class="takenCourse"><td class="course">CS 124</td></tr></table>`,
+      )}
+      ${requirement(
+        "Status_NO category_MAJOR rname_COMPLETE",
+        "TECHNICAL ELECTIVES",
+        `<table class="requirementTotals"><tr class="reqNeeds"><td class="rowlabel">NEEDS:</td>
+           <td><span class="hours number">6.0</span> <span class="hourslabel">HOURS</span></td>
+           <td class="subreqs number">2</td><td class="subreqslabel">SUB-GROUPS</td></tr></table>
+         <table class="completedCourses"><tr class="takenCourse"><td class="course">CS 225</td></tr></table>
+         ${part(
+           list(
+             "select",
+             course("CS   ", " 411", "CS 411") +
+               course("CS   ", " 412", " 412") +
+               course("CS   ", " 571", " 571") +
+               " TO " +
+               course("CS   ", " 576", " 576") +
+               course("STAT ", " 4**", "STAT 4") +
+               course("*****", " 5**", "***** 5") +
+               course("SEE  ", " ADVI", "SEE ADVISOR"),
+           ) + list("not", course("CS   ", " 499", "CS 499")),
+         )}`,
+      )}
+      ${requirement("Status_NO rname_ONE", "ONE PART", part(list("select", course("RHET ", " 105", "RHET 105"))))}
+      ${requirement("Status_NO rname_TWO", "TWO PARTS", part("") + part(""))}
+      ${requirement("Status_IP rname_COMPLETE", "RESIDENCY", "3.50 GPA 2.00 GPA REQUIRED")}
+      ${requirement("Status_NONE rname_LEGEND", "LEGEND NO = NOT COMPLETE")}
+    </body></html>`);
+
+    expect(parsed.requirements).toEqual([
+      { title: "CORE & FOUNDATIONS", status: "complete", remainingCourses: [] },
+      {
+        title: "TECHNICAL ELECTIVES",
+        status: "incomplete",
+        summary: "NEEDS: 6.0 HOURS 2 SUB-GROUPS",
+        remainingCourses: ["CS 411", "CS 412", "CS 571 to 576", "STAT 400-level", "Any 500-level"],
+      },
+      {
+        title: "ONE PART",
+        status: "incomplete",
+        summary: "NEEDS: 1 COURSE",
+        remainingCourses: ["RHET 105"],
+      },
+      // Quoting one of two open parts would understate what is left.
+      { title: "TWO PARTS", status: "incomplete", remainingCourses: [] },
+      { title: "RESIDENCY", status: "in_progress", remainingCourses: [] },
+    ]);
+    expect(parsed.catalogYear).toBe("202608");
+    // The number after "GPA" here is the minimum, not the student's GPA.
+    expect(parsed.overallGpa).toBeUndefined();
+    expect(JSON.stringify(parsed)).not.toMatch(/Placeholder|Student ID|000000000/);
+  });
+
   it("classifies uAchieve requirements regardless of class order and drops out-of-range GPAs", () => {
     const auditHtml = `
       <html><body>

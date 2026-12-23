@@ -2,8 +2,10 @@ import type {
   Connection,
   ConnectionProvider,
   ConnectionState,
+  UniversityId,
   UniversityManifestSummary,
 } from "@hayzen/contracts";
+import { lmsName, type UniversityProfile } from "@hayzen/core";
 
 export const CONNECTION_WORD: Readonly<Record<ConnectionState, string>> = {
   disconnected: "Not connected",
@@ -27,6 +29,11 @@ export const PROVIDER_ORDER: readonly ConnectionProvider[] = [
   "banner_sis",
   "uachieve_audit",
 ];
+
+/** Platform name for this school: the LMS slot is Canvas or Moodle at some of them. */
+export function platformName(provider: ConnectionProvider, uni: UniversityProfile): string {
+  return provider === "brightspace" ? lmsName(uni) : PROVIDER_LABEL[provider].name;
+}
 
 export function connectionOf(
   connections: ReadonlyArray<Connection> | undefined,
@@ -81,6 +88,22 @@ export function overallState(connections: ReadonlyArray<Connection> | undefined)
     if (states.includes(s)) return s;
   }
   return "disconnected";
+}
+
+/**
+ * What a general "Sign in" button should open. When the LMS session is fine and only another platform lost its own,
+ * signing in to the LMS again changes nothing (its window closes at once), so open that platform instead. UIUC's
+ * degree audit needs this: it asks for MFA that a Canvas sign-in does not carry over.
+ */
+export function signInRequest(
+  universityId: UniversityId | undefined,
+  connections: ReadonlyArray<Connection> | undefined,
+): { readonly universityId?: UniversityId; readonly platform?: ConnectionProvider } {
+  const platform =
+    brightspaceOf(connections)?.state === "connected"
+      ? PROVIDER_ORDER.find((p) => connectionOf(connections, p)?.state === "needs_reauth")
+      : undefined;
+  return { ...(universityId ? { universityId } : {}), ...(platform ? { platform } : {}) };
 }
 
 export function providerName(

@@ -49,6 +49,7 @@ import {
   readCachedThemePack,
 } from "~/lib/themeRuntime";
 import { ensureThemeLayers, startThemeEffects } from "~/lib/themeEffects";
+import { signInRequest } from "~/lib/connections";
 
 export interface HayzenStore {
   readonly transport: RpcTransport;
@@ -1298,18 +1299,19 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
     [runSync],
   );
 
+  const connections = semester?.connections;
   const signInAndSync = useCallback(
     async (universityId?: UniversityId): Promise<SyncSummary | null> => {
       const targetUni = universityId ?? settings?.universityId;
       const conn = await transport.call(
         "brightspace.connect",
-        targetUni ? { universityId: targetUni } : {},
+        signInRequest(targetUni, connections),
       );
       await refresh();
       if (conn.state !== "connected") return null;
       return syncAll({ fresh: true });
     },
-    [transport, settings?.universityId, refresh, syncAll],
+    [transport, settings?.universityId, connections, refresh, syncAll],
   );
 
   const mutate = useCallback(

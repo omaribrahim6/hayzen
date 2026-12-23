@@ -1243,6 +1243,96 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
   }, 30_000);
 });
 
+describe("UIUC (Canvas + uAchieve under its own path) sync", () => {
+  const AUDIT = "https://uachieve.apps.uillinois.edu";
+
+  async function syncUiuc(readLink: string, denied = false) {
+    const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+    const calls: PortalFetchOptions[] = [];
+    const bridge: BrightspaceBridge = {
+      openSignInWindow: async () => undefined,
+      checkSession: async () => true,
+      clearSession: async () => undefined,
+      fetchJson: async (_uni, path) => ({
+        status: 200,
+        isJson: true,
+        redirectedToSso: false,
+        data: path.startsWith("/api/v1/courses?")
+          ? [{ id: "4101", course_code: "SYN 225", name: "Synthetic Structures" }]
+          : [],
+      }),
+      fetchPortalPage: async (_uni, opts) => {
+        calls.push(opts);
+        const isList = opts.path === "/uachieve_uiuc/audit/list.html";
+        return {
+          status: 200,
+          html: isList
+            ? `<table class="resultList"><tr><td><a href="${readLink}">View Audit</a></td></tr></table>`
+            : `<div class="requirement Status_OK rname_A"><div class="reqTitle">COMPOSITION I</div></div>
+               <div class="requirement Status_NO rname_B"><div class="reqTitle">ELECTIVES</div></div>`,
+          finalUrl: denied
+            ? `${opts.expectedOrigin}/uachieve_uiuc/general/accessdenied.html`
+            : `${opts.expectedOrigin}${opts.path}`,
+          redirectedToSso: false,
+        };
+      },
+    };
+    try {
+      const brightspace = createBrightspaceService({ store, bridge });
+      if (denied) await brightspace.connect("uiuc");
+      const connected = await store.getSemester();
+      await syncUniversityAll({ store, bridge, brightspace, universityId: "uiuc" });
+      return { calls, connected, semester: await store.getSemester() };
+    } finally {
+      await store.close();
+    }
+  }
+
+  it("resolves the audit link beside the school's own list page, not Carleton's /selfservice", async () => {
+    const { calls, semester } = await syncUiuc("read.html?id=JobQueueRun!!!!c3ludGg=");
+    expect(calls.map((c) => c.path)).toEqual([
+      "/uachieve_uiuc/audit/list.html",
+      "/uachieve_uiuc/audit/read.html?id=JobQueueRun!!!!c3ludGg=",
+    ]);
+    expect(calls.every((c) => c.expectedOrigin === AUDIT)).toBe(true);
+    // Entering at the list itself gets the second page denied.
+    expect(calls.map((c) => c.entryUrl)).toEqual([
+      `${AUDIT}/uachieve_uiuc/`,
+      `${AUDIT}/uachieve_uiuc/`,
+    ]);
+    expect(semester.courses.map((c) => c.code)).toEqual(["SYN 225"]);
+    expect(semester.degreeAudit?.requirements.map((r) => `${r.title}: ${r.status}`)).toEqual([
+      "COMPOSITION I: complete",
+      "ELECTIVES: incomplete",
+    ]);
+    expect(semester.connections.map((c) => `${c.provider} ${c.state}`).sort()).toEqual([
+      "brightspace connected",
+      "uachieve_audit connected",
+    ]);
+  }, 30_000);
+
+  it("never reports an Access Denied page as connected, though it answers HTTP 200", async () => {
+    const { connected, semester } = await syncUiuc("read.html?id=1", true);
+    for (const state of [connected, semester]) {
+      const audit = state.connections.find((c) => c.provider === "uachieve_audit");
+      expect(audit).toMatchObject({
+        state: "error",
+        error: expect.stringMatching(/denied access/),
+      });
+    }
+    expect(semester.degreeAudit).toBeUndefined();
+  }, 30_000);
+
+  it("refuses an audit link that leaves the audit host", async () => {
+    const { calls, semester } = await syncUiuc(
+      "https://other.example.invalid/audit/read.html?id=1",
+    );
+    expect(calls.map((c) => c.path)).toEqual(["/uachieve_uiuc/audit/list.html"]);
+    expect(semester.degreeAudit).toBeUndefined();
+    expect(semester.connections.find((c) => c.provider === "uachieve_audit")?.state).toBe("error");
+  }, 30_000);
+});
+
 // ── uOttawa uoCampus (PeopleSoft Campus Solutions) ──────────────────────────────
 // Synthetic pages shaped like the real uoCampus HTML; no real student data.
 

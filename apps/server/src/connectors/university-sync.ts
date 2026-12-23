@@ -13,12 +13,14 @@ import {
   type UniversityId,
 } from "@hayzen/contracts";
 import {
+  auditEntryUrl,
   computeCgpaSummary,
   finalizeInterruptedConnection,
   getUniversity,
   inspectBannerPageStructure,
   isBannerSessionExpired,
   isSsoLogoutUrl,
+  isUAchieveDenied,
   markConnectionSyncing,
   parseBannerDetailSchedule,
   parseBannerFinalGrades,
@@ -699,7 +701,7 @@ export async function syncUniversityAll(deps: {
         emit({
           platform: "uachieve_audit",
           phase: "connecting",
-          message: "Syncing degree audit (myAudit) via shared SSO…",
+          message: "Syncing degree audit via shared SSO…",
           done: 0,
           total: 2,
         });
@@ -707,11 +709,12 @@ export async function syncUniversityAll(deps: {
         try {
           // uAchieve deploys /dashboard and /selfservice as separate SAML SPs with separate JSESSIONID paths;
           // enter /selfservice directly so SAML mints the /selfservice session instead of only /dashboard.
-          const auditEntryUrl = `${audit.origin}${audit.listPath}`;
+          // A school whose site only accepts its front page sets `entryPath`.
+          const entryUrl = auditEntryUrl(uni)!;
           const listRes = await deps.bridge.fetchPortalPage(
             universityId,
             {
-              entryUrl: auditEntryUrl,
+              entryUrl,
               expectedOrigin: audit.origin,
               path: audit.listPath,
               method: "GET",
@@ -724,8 +727,7 @@ export async function syncUniversityAll(deps: {
           const isSamlBounceHtml = (html: string): boolean =>
             /name\s*=\s*["'](?:SAMLRequest|SAMLResponse|wresult)["']/i.test(html.slice(0, 4000));
           if (listRes.redirectedToSso || listRes.status === 401 || isSamlBounceHtml(listRes.html)) {
-            const msg =
-              "Could not auto-authenticate degree audit (myAudit). Sign in again to refresh SSO.";
+            const msg = "Could not auto-authenticate degree audit. Sign in again to refresh SSO.";
             await deps.store.saveConnection(
               transitionConnection(prevAudit, "uachieve_audit", universityId, {
                 kind: "needs_reauth",
@@ -740,8 +742,11 @@ export async function syncUniversityAll(deps: {
               done: 0,
               total: 2,
             });
-          } else if (listRes.status !== 200) {
-            const msg = `Degree audit (myAudit) returned HTTP ${listRes.status}.`;
+          } else if (listRes.status !== 200 || isUAchieveDenied(listRes.finalUrl)) {
+            const msg =
+              listRes.status === 200
+                ? "The degree audit site denied access. Open it in your browser once, then sync again."
+                : `Degree audit returned HTTP ${listRes.status}.`;
             await deps.store.saveConnection(
               transitionConnection(prevAudit, "uachieve_audit", universityId, {
                 kind: "error",
@@ -756,13 +761,13 @@ export async function syncUniversityAll(deps: {
               emit({
                 platform: "uachieve_audit",
                 phase: "fetching",
-                message: "Reading latest degree audit (myAudit)…",
+                message: "Reading latest degree audit…",
                 done: 1,
                 total: 2,
               });
               const resolvedPath = resolveSameOriginPortalPath(
                 audit.origin,
-                "/selfservice/audit/",
+                audit.listPath.slice(0, audit.listPath.lastIndexOf("/") + 1),
                 readHref,
               );
               if (!resolvedPath) {
@@ -774,7 +779,7 @@ export async function syncUniversityAll(deps: {
               const readRes = await deps.bridge.fetchPortalPage(
                 universityId,
                 {
-                  entryUrl: auditEntryUrl,
+                  entryUrl,
                   expectedOrigin: audit.origin,
                   path: resolvedPath,
                   method: "GET",
@@ -802,7 +807,7 @@ export async function syncUniversityAll(deps: {
                   done: 1,
                   total: 2,
                 });
-              } else if (readRes.status !== 200) {
+              } else if (readRes.status !== 200 || isUAchieveDenied(readRes.finalUrl)) {
                 const msg = `Could not read degree audit (HTTP ${readRes.status}).`;
                 await deps.store.saveConnection(
                   transitionConnection(prevAudit, "uachieve_audit", universityId, {
@@ -832,7 +837,7 @@ export async function syncUniversityAll(deps: {
                       kind: "uachieve_audit",
                       title: `Degree Audit (${summary.program ?? uni.shortName})`,
                       quote: `Overall GPA: ${summary.overallGpa ?? "N/A"} · Earned: ${summary.earnedCredits ?? "?"}/${summary.requiredCredits ?? "?"} credits · ${summary.requirements.filter((r) => r.status !== "complete").length} requirements still open.`,
-                      location: "myAudit (uAchieve)",
+                      location: "Degree audit (uAchieve)",
                       url: audit.dashboardUrl,
                       observedAt: syncedAt,
                       authority: "official",

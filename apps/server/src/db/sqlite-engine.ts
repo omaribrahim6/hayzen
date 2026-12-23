@@ -55,6 +55,7 @@ import type {
   TranscriptCourse,
   UniversityId,
 } from "@hayzen/contracts";
+import { getUniversity } from "@hayzen/core";
 import { createDemoSemester } from "@hayzen/core/demo";
 import { mergeSyncedAssessment } from "@hayzen/core/lms-activity";
 import { recordStudyAnswer } from "@hayzen/core/study";
@@ -1802,6 +1803,11 @@ export class SqliteEngine {
     const defined: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(patch)) {
       if (v !== undefined) defined[k] = v;
+    }
+    // The school sets the time zone (there is no control for it); "now" and reminders depend on it.
+    if (patch.universityId && patch.universityId !== current.universityId && !patch.timezone) {
+      const lms = getUniversity(patch.universityId).lms;
+      defined.timezone = lms && "timeZone" in lms ? lms.timeZone : "America/Toronto";
     }
     const next = AppSettingsSchema.parse({ ...current, ...defined });
     this.setMeta(this.configDb, "settings_json", JSON.stringify(next));

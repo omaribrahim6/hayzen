@@ -26,7 +26,8 @@ import { Sidebar, SyncStatus } from "./components/Sidebar";
 import { Toaster } from "./components/Toaster";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
-import { PROVIDER_LABEL } from "./lib/connections";
+import { getUniversity } from "@hayzen/core";
+import { platformName } from "./lib/connections";
 import { openExternal } from "./lib/external";
 import { cx } from "./lib/format";
 import { modeOf } from "./lib/modes";
@@ -241,7 +242,7 @@ function TopBar() {
 
 /** Persistent slim progress bar visible across the workspace whenever sync runs minimized. */
 function SyncBanner() {
-  const { syncing } = useHayzen();
+  const { syncing, settings } = useHayzen();
   const { syncProgress } = useSyncProgress();
   const { connectOpen, setConnectOpen } = useUi();
   if (!syncing || connectOpen) return null;
@@ -260,7 +261,7 @@ function SyncBanner() {
       <RefreshCw className="size-3.5 flex-none animate-spin text-primary" />
       {syncProgress?.platform && (
         <Badge variant="info" size="sm">
-          {PROVIDER_LABEL[syncProgress.platform].name}
+          {platformName(syncProgress.platform, getUniversity(settings?.universityId))}
         </Badge>
       )}
       <span className="min-w-0 flex-1 truncate text-foreground">

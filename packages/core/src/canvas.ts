@@ -9,6 +9,7 @@ import type {
   SourceId,
   UniversityId,
 } from "@hayzen/contracts";
+import { extractCourseCode } from "./courses.js";
 import { stripHtml, validateIsoDate } from "./html-text.js";
 import { isSupportedTimezone, parseDueAt } from "./time.js";
 
@@ -168,6 +169,7 @@ interface CanvasContext {
   readonly origin: string;
   readonly universityId: UniversityId;
   readonly timeZone: string;
+  readonly skipTerms?: ReadonlyArray<string>;
 }
 
 function gradePercent(score: number | undefined, outOf: number | undefined): number | null {
@@ -191,6 +193,7 @@ export function parseCanvasCourses(data: unknown, context: CanvasContext): Canva
       optBool(row.concluded) ||
       optBool(row.access_restricted_by_date) ||
       !name ||
+      (termName && context.skipTerms?.includes(termName)) ||
       (roles?.length && roles.some((r) => r !== "student" && r !== "studentenrollment"))
     ) {
       return [];
@@ -202,7 +205,11 @@ export function parseCanvasCourses(data: unknown, context: CanvasContext): Canva
         course: {
           id: `course_canvas_${context.universityId}_${id}` as CourseId,
           universityId: context.universityId,
-          code: courseCode?.slice(0, 40) || `Canvas ${id}`,
+          // Schools can put IDs in the code: UIUC's "cs_225_120268_200001" is CS 225.
+          code:
+            (courseCode && extractCourseCode(courseCode)) ||
+            courseCode?.slice(0, 40) ||
+            `Canvas ${id}`,
           name: name.slice(0, 180),
           color: COLORS[Number(id.slice(-4)) % COLORS.length]!,
           term: termName?.slice(0, 60) || "Current Semester",

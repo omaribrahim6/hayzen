@@ -22,6 +22,8 @@ export interface CanvasDriverConfig {
   readonly origin: string;
   /** Default IANA zone when Canvas omits the course's time zone. */
   readonly timeZone: string;
+  /** Canvas terms that hold training and resource sites rather than classes. */
+  readonly skipTerms?: ReadonlyArray<string>;
 }
 
 export interface MoodleDriverConfig {
@@ -57,6 +59,8 @@ export interface UAchieveAuditDriverConfig {
   readonly driver: "uachieve_audit";
   readonly origin: string;
   readonly dashboardUrl: string;
+  /** Page to enter through when the site denies a session that starts at `listPath` (the default). */
+  readonly entryPath?: string;
   readonly listPath: string;
   readonly createPath: string;
 }
@@ -143,6 +147,23 @@ const UOTTAWA_GRADE_POINTS: Readonly<Record<string, number>> = {
   "D+": 3,
   D: 2,
   E: 1,
+  F: 0,
+};
+
+/** Illinois Student Code § 3-103: A+ and A are both worth 4. */
+const UIUC_GRADE_POINTS: Readonly<Record<string, number>> = {
+  "A+": 4,
+  A: 4,
+  "A-": 3.67,
+  "B+": 3.33,
+  B: 3,
+  "B-": 2.67,
+  "C+": 2.33,
+  C: 2,
+  "C-": 1.67,
+  "D+": 1.33,
+  D: 1,
+  "D-": 0.67,
   F: 0,
 };
 
@@ -249,6 +270,51 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
         origin: "https://www.uocampus.uottawa.ca",
         componentBase: "/psc/csprpr9www/EMPLOYEE/SA/c/",
         academicRequirements: "SA_LEARNER_SERVICES.SAA_SS_DPR_ADB.GBL",
+      },
+    },
+    uiuc: {
+      id: "uiuc",
+      name: "University of Illinois Urbana-Champaign",
+      shortName: "UIUC",
+      domain: "illinois.edu",
+      portalName: "Student Self-Service",
+      portalUrl: "https://apps.uillinois.edu/selfservice/",
+      gpaMaximum: 4,
+      courseExample: "CS 225",
+      // Canvas and the degree audit both sign in with Microsoft Entra, but the audit asks for MFA of its own.
+      ssoIdpHost: "login.microsoftonline.com",
+      // Illinois sets no campus-wide percentage scale (instructors choose), so these are the usual US cutoffs.
+      letterGrades: [
+        ["A+", 97],
+        ["A", 93],
+        ["A-", 90],
+        ["B+", 87],
+        ["B", 83],
+        ["B-", 80],
+        ["C+", 77],
+        ["C", 73],
+        ["C-", 70],
+        ["D+", 67],
+        ["D", 63],
+        ["D-", 60],
+      ],
+      gradePoints: UIUC_GRADE_POINTS,
+      lms: {
+        driver: "canvas_lms",
+        origin: "https://canvas.illinois.edu",
+        timeZone: "America/Chicago",
+        // "OPEN LEARNING" sites: orientation, workshops, advising resources.
+        skipTerms: ["OPEN"],
+      },
+      // No `sis`: Student Self-Service runs Banner 9, and `ellucian_banner_ssb` reads Banner 8 pages.
+      audit: {
+        driver: "uachieve_audit",
+        origin: "https://uachieve.apps.uillinois.edu",
+        dashboardUrl: "https://uachieve.apps.uillinois.edu/uachieve_uiuc/",
+        // Opening the list directly works once; the next page is then "Access Denied".
+        entryPath: "/uachieve_uiuc/",
+        listPath: "/uachieve_uiuc/audit/list.html",
+        createPath: "/uachieve_uiuc/audit/create.html",
       },
     },
   },
@@ -455,11 +521,11 @@ export function sisEntryUrl(uni: UniversityProfile): string | null {
     : `${uni.sis.origin}${uni.sis.componentBase}${uni.sis.studentCenter}`;
 }
 
-/** Page that opens the student's degree audit (uAchieve audit list, or PeopleSoft My Academic Requirements). */
+/** Page that opens the student's degree audit (uAchieve audit list or front page, or PeopleSoft My Academic Requirements). */
 export function auditEntryUrl(uni: UniversityProfile): string | null {
   if (!uni.audit) return null;
   return uni.audit.driver === "uachieve_audit"
-    ? `${uni.audit.origin}${uni.audit.listPath}`
+    ? `${uni.audit.origin}${uni.audit.entryPath ?? uni.audit.listPath}`
     : `${uni.audit.origin}${uni.audit.componentBase}${uni.audit.academicRequirements}`;
 }
 

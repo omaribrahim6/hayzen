@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+import type { Connection, ConnectionProvider, ConnectionState } from "@hayzen/contracts";
+import { getUniversity } from "@hayzen/core";
+import { platformName, signInRequest } from "./connections";
+
+const at = (provider: ConnectionProvider, state: ConnectionState): Connection => ({
+  provider,
+  universityId: "uiuc",
+  state,
+  courseCount: 0,
+});
+
+describe("platformName", () => {
+  it("names the LMS each school runs", () => {
+    expect(platformName("brightspace", getUniversity("uiuc"))).toBe("Canvas");
+    expect(platformName("brightspace", getUniversity("carleton"))).toBe("Brightspace");
+    expect(platformName("uachieve_audit", getUniversity("uiuc"))).toBe("Degree Audit");
+  });
+});
+
+describe("signInRequest", () => {
+  it("opens the platform that lost its session when the LMS is still signed in", () => {
+    expect(
+      signInRequest("uiuc", [at("brightspace", "connected"), at("uachieve_audit", "needs_reauth")]),
+    ).toEqual({ universityId: "uiuc", platform: "uachieve_audit" });
+  });
+
+  it("starts with the LMS whenever its own session is gone, or nothing needs a sign-in", () => {
+    const lmsFirst = [
+      undefined,
+      [],
+      [at("brightspace", "needs_reauth"), at("banner_sis", "needs_reauth")],
+      [at("brightspace", "connected"), at("uachieve_audit", "connected")],
+      // A server error is not a missing sign-in.
+      [at("brightspace", "connected"), at("uachieve_audit", "error")],
+    ];
+    for (const connections of lmsFirst)
+      expect(signInRequest("uiuc", connections)).toEqual({ universityId: "uiuc" });
+    expect(signInRequest(undefined, undefined)).toEqual({});
+  });
+});

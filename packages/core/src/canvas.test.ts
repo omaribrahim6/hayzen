@@ -10,7 +10,12 @@ import {
   parseCanvasAssignments,
   parseCanvasCourses,
 } from "./canvas.js";
-import { getUniversity, isSessionLmsHomeUrl, registerUniversity } from "./universities.js";
+import {
+  getUniversity,
+  isSessionLmsHomeUrl,
+  listUniversitySummaries,
+  registerUniversity,
+} from "./universities.js";
 
 const context = {
   universityId: "canvas-fixture",
@@ -258,6 +263,38 @@ describe("Canvas API request boundary", () => {
     expect(() =>
       registerUniversity({ ...profile, lms: { ...profile.lms, timeZone: "Not/AZone" } }),
     ).toThrow(/IANA timezone/);
+  });
+
+  it("shows UIUC's course codes plainly and leaves out its OPEN LEARNING sites", () => {
+    const uiuc = getUniversity("uiuc");
+    if (uiuc.lms?.driver !== "canvas_lms") throw new Error("UIUC runs Canvas");
+    const site = (id: number, course_code: string, term: string) => ({
+      id,
+      course_code,
+      name: `Synthetic ${id}`,
+      term: { name: term },
+    });
+    const parsed = parseCanvasCourses(
+      [
+        site(1, "syn_101_120268_200001", "2026 - Fall"),
+        site(2, "synunit_resources_open_200002", "OPEN"),
+        site(3, "synunit_seminar_200003", "2026 - Fall"),
+      ],
+      { ...uiuc.lms, universityId: "uiuc" },
+    );
+    expect(parsed.map((c) => c.course.code)).toEqual(["SYN 101", "synunit_seminar_200003"]);
+  });
+
+  it("ships a UIUC manifest that passes the same checks as a registered one", () => {
+    const uiuc = getUniversity("uiuc");
+    expect(uiuc.id).toBe("uiuc");
+    expect(() => registerUniversity(uiuc)).not.toThrow();
+    expect(isSessionLmsHomeUrl("https://canvas.illinois.edu/?login_success=1", uiuc)).toBe(true);
+    expect(isSessionLmsHomeUrl("https://canvas.illinois.edu/login/saml", uiuc)).toBe(false);
+    expect(listUniversitySummaries().find((u) => u.id === "uiuc")).toMatchObject({
+      drivers: ["canvas_lms", "uachieve_audit"],
+      capabilities: { lms: true, timetable: false, exams: false, degreeAudit: true },
+    });
   });
 
   it("follows the opaque next Link while keeping the exact course and selection filters", () => {

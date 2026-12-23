@@ -44,6 +44,23 @@ parentPort.on("message", (msg) => {
     }
   });
 
+  it("takes the time zone from the school, unless the update names one", async () => {
+    const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+    try {
+      expect((await store.updateSettings({ universityId: "uiuc" })).timezone).toBe(
+        "America/Chicago",
+      );
+      expect((await store.updateSettings({ theme: "light" })).timezone).toBe("America/Chicago");
+      expect((await store.updateSettings({ universityId: "carleton" })).timezone).toBe(
+        "America/Toronto",
+      );
+      const named = await store.updateSettings({ universityId: "uiuc", timezone: "Asia/Tokyo" });
+      expect(named.timezone).toBe("Asia/Tokyo");
+    } finally {
+      await store.close();
+    }
+  });
+
   it("removes sourceIds added exclusively by an approved change when undone so manual assessments stay deletable", async () => {
     const dir = makeTempDir();
     const store = createSqliteSemesterStore({ dataDir: dir });

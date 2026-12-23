@@ -212,6 +212,38 @@ describe("university grade scales", () => {
     }
   });
 
+  it("uses Illinois's official grade points (Student Code § 3-103), where A+ and A tie", () => {
+    const uiuc = getUniversity("uiuc");
+    expect(uiuc.gradePoints).toEqual({
+      "A+": 4,
+      A: 4,
+      "A-": 3.67,
+      "B+": 3.33,
+      B: 3,
+      "B-": 2.67,
+      "C+": 2.33,
+      C: 2,
+      "C-": 1.67,
+      "D+": 1.33,
+      D: 1,
+      "D-": 0.67,
+      F: 0,
+    });
+    const awarded = [...uiuc.letterGrades.map(([letter]) => letter), "F"].sort();
+    expect(Object.keys(uiuc.gradePoints).sort()).toEqual(awarded);
+    const sim = simulateCgpa(
+      [],
+      [
+        { credits: 4, expectedGrade: "A+" },
+        { credits: 3, expectedGrade: "B+" },
+        { credits: 3, expectedGrade: "F" },
+      ],
+      "uiuc",
+    );
+    // (4 × 4 + 3.33 × 3 + 0 × 3) / 10
+    expect(sim).toMatchObject({ projectedGpa: 2.6, gpaScale: 4, projectedTotalCredits: 7 });
+  });
+
   it("projects a uOttawa CGPA from those values, and treats B- as not a uOttawa grade", () => {
     const sim = simulateCgpa(
       [],

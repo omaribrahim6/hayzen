@@ -29,7 +29,7 @@ import {
   CONNECTION_WORD,
   lastSyncAt,
   overallState,
-  PROVIDER_LABEL,
+  platformName,
   PROVIDER_ORDER,
   connectionOf,
   stateDot,
@@ -526,7 +526,7 @@ export function SyncStatus() {
         title={`${uni.shortName}: ${
           PROVIDER_ORDER.flatMap((p) => {
             const c = connectionOf(connections, p);
-            return c ? [`${PROVIDER_LABEL[p].name} ${CONNECTION_WORD[c.state].toLowerCase()}`] : [];
+            return c ? [`${platformName(p, uni)} ${CONNECTION_WORD[c.state].toLowerCase()}`] : [];
           }).join(", ") || "manage connection"
         }`}
       >

@@ -109,6 +109,15 @@ export function isSsoLogoutUrl(url: string): boolean {
   }
 }
 
+/** uAchieve answers a refused page with HTTP 200 and its "Access Denied" page, which must not read as signed in. */
+export function isUAchieveDenied(url: string): boolean {
+  try {
+    return /\/general\/accessdenied\b/i.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
+
 /** True when a URL is on the expected portal origin and not an intermediate SAML/login/logout bounce. */
 export function isPortalOriginReady(url: string, expectedOrigin: string): boolean {
   if (!url || !expectedOrigin) return false;

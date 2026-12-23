@@ -996,13 +996,61 @@ export function parseUAchieveLatestAuditLink(html: string): string | null {
   return null;
 }
 
+/**
+ * Courses in the "SELECT FROM" lists of a `Status_OK`-style audit. Only the first course of a run prints its subject
+ * ("CS 411, 412"), so read the tagged one. Ranges ("571 TO 576") and wildcards ("4**") stay as such: naming only
+ * their exact courses would make a choice look like a must. `notcourses` lists hold courses that do not count.
+ */
+function parseAuditSelectCourses(html: string): string[] {
+  const courses: string[] = [];
+  let selecting = false;
+  let end = 0;
+  for (const m of html.matchAll(/<(?:table|span)\b[^<>]*>/gi)) {
+    const tag = m[0];
+    const list = /\bclass\s*=\s*["'](select|not)courses\b/i.exec(tag)?.[1];
+    if (list) selecting = list.toLowerCase() === "select";
+    const subject = /\bdepartment\s*=\s*["']\s*([A-Z]{2,6}|\*+)\s*["']/i.exec(tag)?.[1];
+    const number = /\bnumber\s*=\s*["']\s*(\d{3,4}[A-Z]?|\d\*\*)\s*["']/i.exec(tag)?.[1];
+    if (!selecting || !subject || !number) continue;
+    if (courses.length > 0 && /\bTO\s*$/.test(html.slice(end, m.index)))
+      courses[courses.length - 1] += ` to ${number}`;
+    else
+      courses.push(
+        `${subject.startsWith("*") ? "Any" : subject} ${number.replace("**", "00-level")}`,
+      );
+    end = m.index + tag.length;
+  }
+  return courses;
+}
+
+/**
+ * What a `Status_OK`-style requirement still needs: its own row, or its only open part's. When several parts are open
+ * and the requirement has no row of its own, quoting one part would understate what is left.
+ */
+function parseAuditNeeds(html: string): string | undefined {
+  const own = html.search(/\breqNeeds\b/);
+  const parts = html.split("subreqNeeds");
+  const start = own >= 0 ? own : parts.length === 2 ? parts[0]!.length : -1;
+  if (start < 0) return undefined;
+  return /NEEDS:(?:\s+\d+(?:\.\d+)?\s+[A-Z-]+)+/.exec(stripHtml(html.slice(start)))?.[0];
+}
+
 /** Parses CollegeSource uAchieve HTML audit (`read.html`) into structured degree requirements. */
 export function parseUAchieveAuditHtml(html: string, sourceId?: SourceId): DegreeAuditSummary {
   const text = stripHtml(html);
+  // Schools run two layouts: "requirement statusOK" (Carleton) and "requirement Status_OK" (UIUC).
+  const underscored = /\brequirement\s+Status_(?:OK|IP|NO|NONE)\b/.test(html);
   const program = extractElementTextAfterMarker(html, "auditProgramName").slice(0, 240);
-  const catMatch = text.match(/Catalog\s+Year[:\s]+([0-9A-Za-z -]{4,20})/i);
+  // UIUC prints a bare term code with the student ID in the next cell, so take the code and nothing after it.
+  const catMatch = text.match(
+    underscored
+      ? /Catalog\s+Year[:\s]+(\d{6})(?!\S)/i
+      : /Catalog\s+Year[:\s]+([0-9A-Za-z -]{4,20})/i,
+  );
+  // The underscored layout prints "3.50 GPA", so a number after "GPA" there belongs to something else.
   const overallGpaMatch =
-    text.match(/Overall\s+CGPA[:\s]+(\d+\.\d{1,3})/i) ?? text.match(/GPA[:\s]+(\d+\.\d{1,3})/i);
+    text.match(/Overall\s+CGPA[:\s]+(\d+\.\d{1,3})/i) ??
+    (underscored ? null : text.match(/GPA[:\s]+(\d+\.\d{1,3})/i));
   const majorGpaMatch = text.match(/Major\s+CGPA[:\s]+(\d+\.\d{1,3})/i);
   const earnedMatch = text.match(/(?<!\d)(\d+(?:\.\d+)?)\s*(?:credits?\s+)?earned/i);
   const reqCreditsMatch = text.match(/(?<!\d)(\d+(?:\.\d+)?)\s*credits?\s+required/i);
@@ -1040,20 +1088,29 @@ export function parseUAchieveAuditHtml(html: string, sourceId?: SourceId): Degre
     if (bodyEnd > div.contentStart && bodyEnd < chunkEnd) chunkEnd = bodyEnd;
     const chunk = html.slice(div.contentStart, chunkEnd);
     const cls = div.cls.toLowerCase();
+    const mark = /(?:^|\s)status_(ok|ip|no|none)(?:\s|$)/.exec(cls)?.[1];
+    if (mark === "none") continue; // advisories, the course summary and the legend
     const title = extractElementTextAfterMarker(chunk, "reqTitle").slice(0, 180);
     if (!title) continue;
 
     const notDone = cls.includes("incomplete") || cls.includes("notcomplete");
-    const status: DegreeAuditRequirement["status"] =
-      cls.includes("statusok") || (cls.includes("complete") && !notDone)
+    const status: DegreeAuditRequirement["status"] = mark
+      ? mark === "ok"
+        ? "complete"
+        : mark === "ip"
+          ? "in_progress"
+          : "incomplete"
+      : cls.includes("statusok") || (cls.includes("complete") && !notDone)
         ? "complete"
         : cls.includes("statusip") || cls.includes("inprogress")
           ? "in_progress"
           : "incomplete";
 
-    const needsM = chunk.match(/NEEDS[:\s]+([^<\n]{2,120})/i);
-    const summary = needsM ? stripHtml(needsM[0]).slice(0, 200) : undefined;
-    const courseMatches = chunk.match(/\b[A-Z]{3,4}\s?\d{4}[A-Z]?\b/g) ?? [];
+    const needs = mark ? parseAuditNeeds(chunk) : chunk.match(/NEEDS[:\s]+([^<\n]{2,120})/i)?.[0];
+    const summary = needs ? stripHtml(needs).slice(0, 200) : undefined;
+    const courseMatches = mark
+      ? parseAuditSelectCourses(chunk)
+      : (chunk.match(/\b[A-Z]{3,4}\s?\d{4}[A-Z]?\b/g) ?? []);
     const remainingCourses = status === "complete" ? [] : [...new Set(courseMatches)].slice(0, 12);
 
     requirements.push({
