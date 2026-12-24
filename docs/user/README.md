@@ -43,6 +43,11 @@ To connect later, or to sign in again:
 
    Your Advisement Report does not sync yet. Letter grades and GPA use TMU's 4.33 scale.
 
+   At the **University of Toronto**, sign in with your UTORid and UTORMFA. Hayzen syncs:
+   - **Quercus** (Canvas) — active courses, assignment deadlines, your submissions and released grades, and announcements. Sites in Quercus's "Default Term" (programs, communities) are left out
+
+   Your ACORN timetable, exams and official grades, and your Degree Explorer audit, do not sync yet. Projected letter grades use U of T's undergraduate scale (A from 85%).
+
 **How Hayzen keeps your course list honest and clean:**
 
 - **Honest session checks:** Hayzen checks whether a live session cookie exists in its isolated browser partition without spawning hidden windows or exposing cookies. If your university SSO expires, Hayzen marks the connection as needing sign-in rather than faking a successful sync.
