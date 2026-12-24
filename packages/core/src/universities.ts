@@ -82,6 +82,12 @@ export interface PeopleSoftCsDriverConfig {
   readonly examSchedule?: string;
   /** My Course History: every graded course in one page, used for the transcript and CGPA. */
   readonly courseHistory: string;
+  /**
+   * URL that starts single sign-on when a bare component URL does not (TMU's PeopleSoft only
+   * accepts a CAS service ticket handed to its launch script). Must be on `origin` or on the
+   * university's `ssoIdpHost`; defaults to the Student Center.
+   */
+  readonly ssoEntryUrl?: string;
 }
 
 /** PeopleSoft Academic Advisement ("My Academic Requirements") as the degree audit. */
@@ -112,6 +118,8 @@ export interface UniversityProfile {
   readonly failingGrades?: ReadonlyArray<string>;
   /** Non-letter failing grades that still count in the GPA at 0 points (uOttawa: EIN, ABS). */
   readonly zeroPointGrades?: ReadonlyArray<string>;
+  /** Designations that earn credit but stay out of the GPA, beyond S, P and CR (TMU: PSD, CRT). */
+  readonly creditGrades?: ReadonlyArray<string>;
   /** Semesters the school runs, for naming the next one (default: Winter, Summer and Fall). */
   readonly semesters?: ReadonlyArray<"Winter" | "Spring" | "Summer" | "Fall">;
   /** Shared SSO identity provider hostname (when one sign-in unlocks LMS + SIS + Audit). */
@@ -169,6 +177,23 @@ const UIUC_GRADE_POINTS: Readonly<Record<string, number>> = {
   F: 0,
 };
 
+/** TMU transcript legend, undergraduate scale: A+ is worth 4.33. */
+const TMU_GRADE_POINTS: Readonly<Record<string, number>> = {
+  "A+": 4.33,
+  A: 4,
+  "A-": 3.67,
+  "B+": 3.33,
+  B: 3,
+  "B-": 2.67,
+  "C+": 2.33,
+  C: 2,
+  "C-": 1.67,
+  "D+": 1.33,
+  D: 1,
+  "D-": 0.67,
+  F: 0,
+};
+
 /** U of T's undergraduate scale: A+ and A are both worth 4. */
 const UTORONTO_GRADE_POINTS: Readonly<Record<string, number>> = {
   "A+": 4,
@@ -185,6 +210,9 @@ const UTORONTO_GRADE_POINTS: Readonly<Record<string, number>> = {
   "D-": 0.7,
   F: 0,
 };
+
+/** Schools that round a final percentage to a whole number before converting it to a letter. */
+const ROUNDS_FINAL_PERCENT: ReadonlySet<string> = new Set(["uottawa", "tmu"]);
 
 const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
   Object.create(null) as Record<string, UniversityProfile>,
@@ -337,6 +365,61 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
         createPath: "/uachieve_uiuc/audit/create.html",
       },
     },
+    tmu: {
+      id: "tmu",
+      name: "Toronto Metropolitan University",
+      shortName: "TMU",
+      domain: "torontomu.ca",
+      brightspaceOrigin: "https://courses.torontomu.ca",
+      portalName: "MyServiceHub",
+      portalUrl: "https://my.torontomu.ca/",
+      gpaMaximum: 4.33,
+      courseExample: "CPS 109",
+      // Brightspace and MyServiceHub both sign in through TMU's CAS server.
+      ssoIdpHost: "cas.torontomu.ca",
+      letterGrades: [
+        ["A+", 90],
+        ["A", 85],
+        ["A-", 80],
+        ["B+", 77],
+        ["B", 73],
+        ["B-", 70],
+        ["C+", 67],
+        ["C", 63],
+        ["C-", 60],
+        ["D+", 57],
+        ["D", 53],
+        ["D-", 50],
+      ],
+      gradePoints: TMU_GRADE_POINTS,
+      // F-S (failed, supplemental exam pending) and FNA (failed for non-attendance) count as 0 in the GPA.
+      failingGrades: ["F", "F-S", "FNA"],
+      zeroPointGrades: ["F-S", "FNA"],
+      // Passed, challenge, transfer, aegrotat, and the two "credit" designations.
+      creditGrades: ["PSD", "CHG", "CRT", "AEG", "CRD", "CRV"],
+      lms: {
+        driver: "brightspace_d2l",
+        origin: "https://courses.torontomu.ca",
+        // The site redirects straight to CAS, so there is no SSO button to click.
+      },
+      // MyServiceHub: PeopleSoft Campus Solutions behind an F5 gateway that signs in through CAS.
+      sis: {
+        driver: "peoplesoft_cs",
+        origin: "https://sis.torontomu.ca",
+        componentBase: "/psc/csprd/EMPLOYEE/SA/c/",
+        studentCenter: "SA_LEARNER_SERVICES.SSS_STUDENT_CENTER.GBL",
+        classSchedule: "SA_LEARNER_SERVICES.SSR_SSENRL_LIST.GBL",
+        examSchedule: "SA_LEARNER_SERVICES.SSR_SSENRL_EXAM_L.GBL",
+        courseHistory: "SA_LEARNER_SERVICES.SSS_MY_CRSEHIST.GBL",
+        // What the my.torontomu.ca portal opens. PeopleSoft signs a student in only from the CAS
+        // service ticket this launch script receives; any other URL gets through the gateway and
+        // CAS, then fails with "Ryerson_Authentication: User not found".
+        ssoEntryUrl:
+          "https://cas.torontomu.ca/login?service=https%3A%2F%2Fsis.torontomu.ca%2Fpsp%2Fcsprd%2FEMPLOYEE%2FSA%2Fs%2FWEBLIB_RYERSON.FUNCLIB_01.FieldFormula.IScript_LaunchPage",
+      },
+      // No `audit`: My Academic Requirements opens on a TMU page with a "View Advisement Report"
+      // button, a step the PeopleSoft audit sync does not take yet.
+    },
     utoronto: {
       id: "utoronto",
       name: "University of Toronto",
@@ -446,6 +529,17 @@ export function registerUniversity(profile: UniversityProfile): void {
       if (profile.sis.examSchedule !== undefined)
         assertComponentName(profile.sis.examSchedule, "sis.examSchedule");
       assertComponentName(profile.sis.courseHistory, "sis.courseHistory");
+      if (profile.sis.ssoEntryUrl !== undefined) {
+        assertHttpsUrl(profile.sis.ssoEntryUrl, "sis.ssoEntryUrl");
+        const entry = new URL(profile.sis.ssoEntryUrl);
+        const onSis = entry.origin === profile.sis.origin;
+        const onIdp = Boolean(profile.ssoIdpHost) && entry.host === profile.ssoIdpHost;
+        if (
+          (!onSis && !onIdp) ||
+          /log-?out|(?:^|[?&])cmd=/i.test(`${entry.pathname}${entry.search}`)
+        )
+          throw new Error("sis.ssoEntryUrl must be a sign-in page on sis.origin or ssoIdpHost");
+      }
     }
   }
   if (profile.audit) {
@@ -510,7 +604,7 @@ export function universityLetterGrade(
 ): string {
   if (percent === null || !Number.isFinite(percent)) return "—";
   const uni = getUniversity(universityId);
-  const value = finalRounding && uni.id === "uottawa" ? Math.round(percent) : percent;
+  const value = finalRounding && ROUNDS_FINAL_PERCENT.has(uni.id) ? Math.round(percent) : percent;
   const match = uni.letterGrades.find(([, min]) => value >= min);
   return match ? match[0] : "F";
 }
@@ -573,7 +667,7 @@ export function sisEntryUrl(uni: UniversityProfile): string | null {
   if (!uni.sis) return null;
   return uni.sis.driver === "ellucian_banner_ssb"
     ? uni.sis.ssoEntryUrl
-    : `${uni.sis.origin}${uni.sis.componentBase}${uni.sis.studentCenter}`;
+    : (uni.sis.ssoEntryUrl ?? `${uni.sis.origin}${uni.sis.componentBase}${uni.sis.studentCenter}`);
 }
 
 /** Page that opens the student's degree audit (uAchieve audit list or front page, or PeopleSoft My Academic Requirements). */

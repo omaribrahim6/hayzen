@@ -121,7 +121,10 @@ export function cleanAssessmentTitle(raw: string): string {
     raw
       .replace(/\s+/g, " ")
       .trim()
-      .replace(/^[A-Z]{3,4}\s?\d{4}[A-Z]?\s*[-–:]\s*(?=\S)/, "") || raw.trim();
+      .replace(
+        /^(?!(?:LAB|QUIZ|TEST|EXAM|TASK|WEEK|UNIT|PART|PAGE)\s?\d)[A-Z]{3,4}\s?\d{3,4}[A-Z]?\s*[-–:]\s*(?=\S)/,
+        "",
+      ) || raw.trim();
   const t = tidyTitle(stripped);
   if (!BOILERPLATE.test(t)) return t;
   const match = t.match(NUMBERED);

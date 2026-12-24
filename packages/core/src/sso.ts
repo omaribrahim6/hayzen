@@ -24,7 +24,7 @@ const IDP_PATH_PATTERN =
   /\/adfs\/ls(?:\/|;|$)|\/cas\/(?:login|wsfedredirect)(?:\/|;|$)|\/idp\/profile\/saml2|\/shibboleth(?:\.sso)?(?:\/|;|$)|\/d2l\/login(?:\/|;|$)|\/d2l\/lp\/auth\/saml/i;
 
 const SSO_BOUNCE_PATH_PATTERN =
-  /\/saml\/(?:login|sso)(?:\/|;|$)|\/general\/loginroute(?:\.html)?(?:\/|;|$)|\/d2l\/login(?:\/|;|$)|\/d2l\/lp\/auth\/|twbkwbis\.p_(?:idm_logout|logout|wwwlogin|vallogin)|\/ssomanager\/|IScript_StartPage(?:$|[/;?])/i;
+  /\/saml\/(?:login|sso)(?:\/|;|$)|\/general\/loginroute(?:\.html)?(?:\/|;|$)|\/d2l\/login(?:\/|;|$)|\/d2l\/lp\/auth\/|twbkwbis\.p_(?:idm_logout|logout|wwwlogin|vallogin)|\/ssomanager\/|IScript_(?:StartPage|LaunchPage)(?:$|[/;?])/i;
 
 const LOGOUT_PATH_PATTERN =
   /twbkwbis\.p_(?:idm_logout|logout)|\/d2l\/logout(?:\/|;|$)|\/cas\/logout(?:\/|;|$)|\/saml\/logout(?:\/|;|$)|\/slo(?:\/|;|$)/i;

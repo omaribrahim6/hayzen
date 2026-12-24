@@ -55,7 +55,11 @@ export interface PeopleSoftSyncContext {
   readonly normCode: (code: string) => string;
 }
 
-type Origin = { readonly origin: string; readonly componentBase: string };
+type Origin = {
+  readonly origin: string;
+  readonly componentBase: string;
+  readonly ssoEntryUrl?: string;
+};
 
 /** Same-origin path under `componentBase` for a component name or a form action; null when it points anywhere else. */
 export function peopleSoftPath(cfg: Origin, target: string): string | null {
@@ -80,7 +84,7 @@ const SIS_STEPS = 5;
 class SessionLost extends Error {}
 
 function makePortal(ctx: PeopleSoftSyncContext, cfg: Origin, entryComponent: string) {
-  const entryUrl = `${cfg.origin}${cfg.componentBase}${entryComponent}`;
+  const entryUrl = cfg.ssoEntryUrl ?? `${cfg.origin}${cfg.componentBase}${entryComponent}`;
   return async (target: string, post?: string): Promise<PortalFetchResult> => {
     if (ctx.signal?.aborted)
       throw new HayzenRpcError("Unavailable", `${ctx.uni.portalName} sync cancelled.`);
@@ -286,6 +290,7 @@ export async function syncPeopleSoftSis(
       gradePoints: uni.gradePoints,
       failingGrades: uni.failingGrades ?? ["F"],
       zeroPointGrades: uni.zeroPointGrades ?? [],
+      creditGrades: uni.creditGrades ?? [],
     });
     let profile: StudentProfile | undefined;
     if (transcript.length > 0) {

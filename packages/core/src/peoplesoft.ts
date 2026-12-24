@@ -391,7 +391,8 @@ function parseDays(raw: string): Weekday[] {
 const isPlaceholder = (s: string): boolean =>
   /^(?:tba|tbd|n\/?a|staff|to be announced|à déterminer|-)?$/i.test(s.trim());
 
-const COURSE_CODE_RE = /^([A-Z]{2,5})\s*(\d{4}[A-Z]?)\b/;
+/** Subject plus number: four digits at uOttawa ("ITI 1120"), three at TMU ("CPS 109"). */
+const COURSE_CODE_RE = /^([A-Z]{2,5})\s*(\d{3,4}[A-Z]?)\b/;
 
 function normalizeCourseCode(raw: string): string | null {
   const m = COURSE_CODE_RE.exec(raw.trim().toUpperCase());
@@ -464,7 +465,7 @@ export function parsePeopleSoftClassSchedule(
     const courseCode = normalizeCourseCode(header.text);
     if (!courseCode) continue;
     const title =
-      header.text.replace(/^[A-Z]{2,5}\s*\d{4}[A-Z]?\s*[-–—]\s*/i, "").trim() || courseCode;
+      header.text.replace(/^[A-Z]{2,5}\s*\d{3,4}[A-Z]?\s*[-–—]\s*/i, "").trim() || courseCode;
     const slice = html.slice(header.index, headers[i + 1]?.index ?? html.length);
     const rowsIn = (field: string): string[] => {
       const re = new RegExp(`\\bid\\s*=\\s*['"]${escapeRegExp(field)}\\$(\\d+)['"]`, "g");
@@ -549,7 +550,7 @@ export function parsePeopleSoftExamSchedule(
       page.text(`DERIVED_REGFRM1_SSR_MTG_SCHED_LONG$${r}`).replace(/^[A-Za-z]+\s+(?=\d)/, ""),
     );
     if (!courseCode || !date || !times) continue;
-    const section = /^\s*[A-Z]{2,5}\s*\d{4}[A-Z]?\s*-\s*([A-Z0-9]+)/i
+    const section = /^\s*[A-Z]{2,5}\s*\d{3,4}[A-Z]?\s*-\s*([A-Z0-9]+)/i
       .exec(className)?.[1]
       ?.slice(0, 24);
     const classNbr = /\((\d{3,6})\)/.exec(className)?.[1];
@@ -615,10 +616,12 @@ export function parsePeopleSoftExamSchedule(
 export interface PeopleSoftGradingRules {
   /** Letter grade → grade points (the university profile's `gradePoints`). */
   readonly gradePoints: Readonly<Record<string, number>>;
-  /** Grades that earn no credit. Grades outside `gradePoints` and `zeroPointGrades` that are not here earn credit only if they look like a pass (S, P, CR). */
+  /** Grades that earn no credit. Grades outside `gradePoints` and `zeroPointGrades` that are not here earn credit only if they look like a pass (S, P, CR) or are in `creditGrades`. */
   readonly failingGrades: ReadonlyArray<string>;
   /** Non-letter failures that still count in the GPA at 0 points (uOttawa: EIN, ABS). */
   readonly zeroPointGrades: ReadonlyArray<string>;
+  /** The school's own credit-without-GPA designations (TMU: PSD, CRT). */
+  readonly creditGrades?: ReadonlyArray<string>;
 }
 
 const PASS_NO_GPA = /^(?:S|P|CR|SAT|PASS)$/i;
@@ -635,6 +638,7 @@ export function parsePeopleSoftCourseHistory(
   const page = psPage(html);
   const failing = new Set(rules.failingGrades.map((g) => g.toUpperCase()));
   const zero = new Set(rules.zeroPointGrades.map((g) => g.toUpperCase()));
+  const credit = new Set((rules.creditGrades ?? []).map((g) => g.toUpperCase()));
   const out: TranscriptCourse[] = [];
 
   for (const id of page.idsMatching(/^CRSE_NAME\$\d+$/)) {
@@ -667,6 +671,7 @@ export function parsePeopleSoftCourseHistory(
         gpaHours = credits;
       } else if (
         /transfer|transf/i.test(status) ||
+        credit.has(grade) ||
         (PASS_NO_GPA.test(grade) && !failing.has(grade))
       ) {
         earnedCredits = credits;

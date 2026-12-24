@@ -2,11 +2,11 @@
 
 Hayzen is designed so any student from any university can add first-class support for their school — often in **under 40 lines of TypeScript** — because most universities run on a small set of shared platforms:
 
-| Layer                                                                  | Supported Reusable Drivers                                  | Examples                                                                                                                                          |
-| ---------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **LMS** (courses, live grades, assignments, quizzes, syllabi)          | `brightspace_d2l`, `canvas_lms` _(Moodle drivers welcome!)_ | Brightspace: Carleton, uOttawa, Waterloo, McGill, TMU, Queen's. Canvas: UIUC, U of T                                                              |
-| **SIS** (weekly timetable, rooms, official grades, CGPA, holds, exams) | `ellucian_banner_ssb`, `peoplesoft_cs`                      | Banner: Carleton Central, McGill Minerva, Dalhousie, MUN. PeopleSoft Campus Solutions: uOttawa uoCampus, and many schools with a "Student Center" |
-| **Degree Audit** (remaining graduation requirements, major CGPA)       | `uachieve_audit`, `peoplesoft_cs`                           | uAchieve: Carleton myAudit, UIUC. PeopleSoft "My Academic Requirements": uOttawa                                                                  |
+| Layer                                                                  | Supported Reusable Drivers                                  | Examples                                                                                                                                                            |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **LMS** (courses, live grades, assignments, quizzes, syllabi)          | `brightspace_d2l`, `canvas_lms` _(Moodle drivers welcome!)_ | Brightspace: Carleton, uOttawa, Waterloo, McGill, TMU, Queen's. Canvas: UIUC, U of T                                                                                |
+| **SIS** (weekly timetable, rooms, official grades, CGPA, holds, exams) | `ellucian_banner_ssb`, `peoplesoft_cs`                      | Banner: Carleton Central, McGill Minerva, Dalhousie, MUN. PeopleSoft Campus Solutions: uOttawa uoCampus, TMU MyServiceHub, and many schools with a "Student Center" |
+| **Degree Audit** (remaining graduation requirements, major CGPA)       | `uachieve_audit`, `peoplesoft_cs`                           | uAchieve: Carleton myAudit, UIUC. PeopleSoft "My Academic Requirements": uOttawa                                                                                    |
 
 ## How Single-SSO Works
 
@@ -50,8 +50,10 @@ mcgill: {
 For a PeopleSoft Campus Solutions school, copy the `uottawa` entry instead: `sis` and `audit` take the
 `peoplesoft_cs` driver with your school's `origin`, `componentBase` (the `/psc/<site>/EMPLOYEE/SA/c/`
 prefix you see in Student Center URLs) and component names. Set `failingGrades` / `zeroPointGrades`
-if your school has non-letter failing grades that count in the GPA. If the semester after Fall is called
-Spring rather than Winter, set `semesters: ["Spring", "Summer", "Fall"]`.
+if your school has non-letter failing grades that count in the GPA, and `creditGrades` for designations
+that earn credit without counting in it. If opening the Student Center directly does not sign you in,
+set `sis.ssoEntryUrl` to the link your portal opens (see the `tmu` entry). If the semester after Fall is
+called Spring rather than Winter, set `semesters: ["Spring", "Summer", "Fall"]`.
 
 ### Canvas manifests
 

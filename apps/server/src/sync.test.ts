@@ -1834,6 +1834,49 @@ describe("uOttawa uoCampus (PeopleSoft) sync", () => {
   }, 30_000);
 });
 
+describe("TMU MyServiceHub (PeopleSoft) sync", () => {
+  it("enters every page through the CAS launch URL and credits a passed course", async () => {
+    const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+    const calls: PortalFetchOptions[] = [];
+    const history = psForm(
+      "SSS_MY_CRSEHIST",
+      `${psSpan("CRSE_NAME$0", "SYN 101")}${psSpan("CRSE_TERM$0", "Fall 2025")}${psSpan("CRSE_UNITS$0", "1.00")}
+<DIV id='win0divDERIVED_SSS_HST_SSR_GRADE_LONG$0'>PSD</DIV>`,
+    );
+    const bridge: BrightspaceBridge = {
+      openSignInWindow: async () => undefined,
+      checkSession: async () => true,
+      clearSession: async () => undefined,
+      fetchJson: makeWorkingBrightspaceJsonHandler(),
+      fetchPortalPage: async (_uni, o) => {
+        calls.push(o);
+        return {
+          status: 200,
+          html: o.path.includes("SSS_MY_CRSEHIST") ? history : psForm("SYNTH", ""),
+          finalUrl: `${o.expectedOrigin}${o.path}`,
+          redirectedToSso: false,
+        };
+      },
+    };
+    try {
+      const brightspace = createBrightspaceService({ store, bridge });
+      const res = await syncUniversityAll({ store, bridge, brightspace, universityId: "tmu" });
+      expect(res.connections.find((c) => c.provider === "banner_sis")?.state).toBe("connected");
+      expect(calls.length).toBeGreaterThan(0);
+      for (const call of calls) {
+        expect(new URL(call.entryUrl).origin).toBe("https://cas.torontomu.ca");
+        expect(call.expectedOrigin).toBe("https://sis.torontomu.ca");
+        expect(call.path).toMatch(/^\/psc\/csprd\/EMPLOYEE\/SA\/c\//);
+      }
+      expect((await store.getSemester()).transcript).toMatchObject([
+        { courseCode: "SYN 101", finalGrade: "PSD", earnedCredits: 1, gpaHours: 0 },
+      ]);
+    } finally {
+      await store.close();
+    }
+  }, 30_000);
+});
+
 it.each([true, false])(
   "passes raw enrollment membership only after complete paging (hasMore %s)",
   async (hasMore) => {

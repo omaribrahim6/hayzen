@@ -6,6 +6,7 @@ import {
   cleanAssessmentTitle,
   cleanCourseTitle,
   computeCgpaSummary,
+  configuredProvidersForUniversity,
   createDemoSemester,
   createQuoteAnchor,
   diffCalendarDays,
@@ -13,9 +14,13 @@ import {
   getUniversity,
   inferAssessmentKind,
   isAssessmentMissed,
+  isBrightspaceHomeUrl,
+  isSsoIdpUrl,
   KeyedLock,
+  listUniversitySummaries,
   meetingsOverlap,
   parseDueAt,
+  registerUniversity,
   resolveEffectiveAssessmentState,
   resolveQuoteAnchor,
   selectToday,
@@ -77,6 +82,8 @@ describe("Brightspace title cleaning", () => {
     expect(cleanAssessmentTitle("ECOR 1031 - Lab3_Designing a decoder_F26")).toBe(
       "Lab 3: Designing a decoder",
     );
+    expect(cleanAssessmentTitle("CPS 109 - Assignment 2")).toBe("Assignment 2");
+    expect(cleanAssessmentTitle("LAB 101 - Safety")).toBe("LAB 101 - Safety");
     expect(inferAssessmentKind("Midterm 1 (Brightspace Quiz)")).toBe("Exam");
     expect(inferAssessmentKind("Weekly Quiz 5")).toBe("Quiz");
   });
@@ -242,6 +249,75 @@ describe("university grade scales", () => {
     );
     // (4 × 4 + 3.33 × 3 + 0 × 3) / 10
     expect(sim).toMatchObject({ projectedGpa: 2.6, gpaScale: 4, projectedTotalCredits: 7 });
+  });
+
+  it("uses TMU's 4.33 scale, rounds a final percentage, and counts F-S and FNA as zero", () => {
+    const tmu = getUniversity("tmu");
+    expect(tmu.id).toBe("tmu");
+    expect(tmu.gradePoints).toEqual({
+      "A+": 4.33,
+      A: 4,
+      "A-": 3.67,
+      "B+": 3.33,
+      B: 3,
+      "B-": 2.67,
+      "C+": 2.33,
+      C: 2,
+      "C-": 1.67,
+      "D+": 1.33,
+      D: 1,
+      "D-": 0.67,
+      F: 0,
+    });
+    const awarded = [...tmu.letterGrades.map(([letter]) => letter), "F"].sort();
+    expect(Object.keys(tmu.gradePoints).sort()).toEqual(awarded);
+    const points = tmu.letterGrades.map(([letter]) => tmu.gradePoints[letter]!);
+    expect(points).toEqual([...points].sort((a, b) => b - a));
+    expect(points[0]).toBe(tmu.gpaMaximum);
+
+    expect(universityLetterGrade(90, "tmu")).toBe("A+");
+    expect(universityLetterGrade(76.9, "tmu")).toBe("B");
+    expect(universityLetterGrade(50, "tmu")).toBe("D-");
+    expect(universityLetterGrade(49.4, "tmu", true)).toBe("F");
+    // A final 49.5% rounds to 50% before it becomes a letter; a running grade does not round.
+    expect(universityLetterGrade(49.5, "tmu", true)).toBe("D-");
+    expect(universityLetterGrade(49.5, "tmu")).toBe("F");
+
+    // (4.33 × 1 + 3 × 1 + 0 × 1 + 0 × 1) / 4, and only the two passes earn credit.
+    const sim = simulateCgpa(
+      [],
+      [
+        { credits: 1, expectedGrade: "A+" },
+        { credits: 1, expectedGrade: "B" },
+        { credits: 1, expectedGrade: "f-s" },
+        { credits: 1, expectedGrade: "FNA" },
+      ],
+      "tmu",
+    );
+    expect(sim).toMatchObject({ projectedGpa: 1.83, gpaScale: 4.33, projectedTotalCredits: 2 });
+    expect(sim.unmappedGrades).toEqual([]);
+  });
+
+  it("ships a TMU manifest that passes the checks for a registered one", () => {
+    const tmu = getUniversity("tmu");
+    expect(() => registerUniversity(tmu)).not.toThrow();
+    expect(isBrightspaceHomeUrl("https://courses.torontomu.ca/d2l/home", "tmu")).toBe(true);
+    expect(isBrightspaceHomeUrl("https://courses.torontomu.ca/d2l/login", "tmu")).toBe(false);
+    expect(isBrightspaceHomeUrl("https://cas.torontomu.ca/d2l/home", "tmu")).toBe(false);
+    expect(isSsoIdpUrl("https://cas.torontomu.ca/login", "tmu")).toBe(true);
+    expect(configuredProvidersForUniversity("tmu")).toEqual(["brightspace", "banner_sis"]);
+    expect(listUniversitySummaries().find((u) => u.id === "tmu")).toMatchObject({
+      drivers: ["brightspace_d2l", "peoplesoft_cs"],
+      gpaMaximum: 4.33,
+      capabilities: {
+        lms: true,
+        timetable: true,
+        exams: true,
+        officialGrades: true,
+        degreeAudit: false,
+        singleSso: true,
+      },
+    });
   });
 
   it("projects a uOttawa CGPA from those values, and treats B- as not a uOttawa grade", () => {

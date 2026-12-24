@@ -44,6 +44,13 @@ describe("activityIdentity", () => {
     expect(activityIdentity("Assn #01 Written Solutions")).toBe(base);
   });
 
+  it("ignores a three-digit course code but keeps a numbered lab or quiz", () => {
+    expect(activityIdentity("CPS 109 - Lab 1")).toBe("lab 1");
+    expect(activityIdentity("CECN801: Assignment 2")).toBe("assignment 2");
+    expect(activityIdentity("Lab 101 - Safety")).toBe("lab 101 safety");
+    expect(activityIdentity("Quiz 100: Loops")).not.toBe(activityIdentity("Quiz 200: Loops"));
+  });
+
   it("keeps words that name a different piece of work", () => {
     expect(activityIdentity("Lab 1 Prelab")).not.toBe(activityIdentity("Lab 1 Report"));
     expect(activityIdentity("Assignment 1 Part A")).not.toBe(
