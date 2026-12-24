@@ -977,4 +977,52 @@ describe("Canvas semesters", () => {
       engine.close();
     }
   });
+
+  it("archives a full-year course only once its whole year is over", () => {
+    const engine = new SqliteEngine(makeTempDir());
+    const YEAR = "2026 Fall-Winter";
+    try {
+      engine.applyBrightspaceSync(canvas([101, "2026 Fall"], [110, YEAR]));
+      engine.updateAssessment({ id: "asmt_canvas_uiuc_110_1" as AssessmentId, notes: "year note" });
+
+      // Winter and a US-style spring still fall inside the year, even if Canvas hides the course for a while.
+      engine.applyBrightspaceSync(canvas([201, "2027 Winter"]));
+      expect(engine.listArchivedTerms().map((t) => t.label)).toEqual(["Fall 2026"]);
+      engine.applyBrightspaceSync(canvas([202, SPRING]));
+      expect(codes(engine.getSemester().courses)).toEqual(["SYN 110", "SYN 202"]);
+
+      engine.applyBrightspaceSync(canvas([301, "2027 Summer"]));
+      const year = engine.listArchivedTerms().find((t) => t.label === "2026-2027");
+      const archive = engine.getArchivedSemester(year!.id);
+      expect(codes(archive.courses)).toEqual(["SYN 110"]);
+      expect(archive.assessments[0]?.notes).toBe("year note");
+      expect(codes(engine.getSemester().courses)).toEqual(["SYN 301"]);
+    } finally {
+      engine.close();
+    }
+  });
+
+  it("names and rolls over a workspace with only full-year courses", () => {
+    const engine = new SqliteEngine(makeTempDir());
+    try {
+      engine.applyBrightspaceSync(
+        canvas([90, "2026 Summer"], [101, "2026 Fall"], [110, "2026 Fall-Winter"]),
+      );
+      engine.applyBrightspaceSync(canvas([110, "2026 Fall-Winter"], [900, "Ongoing"]));
+      expect(engine.getSemester().termLabel).toBe("2026-2027");
+      expect(engine.listArchivedTerms().map((t) => t.label)).toEqual(["Summer 2026"]);
+
+      engine.applyBrightspaceSync(canvas([210, "2027 Fall-Winter"]));
+      expect(engine.getSemester().termLabel).toBe("2027-2028");
+      expect(
+        engine
+          .listArchivedTerms()
+          .map((t) => t.label)
+          .sort(),
+      ).toEqual(["2026-2027", "Fall 2026", "Summer 2026"]);
+      expect(codes(engine.getSemester().courses)).toEqual(["SYN 210", "SYN 900"]);
+    } finally {
+      engine.close();
+    }
+  });
 });

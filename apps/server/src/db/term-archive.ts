@@ -47,6 +47,29 @@ export function singleAcademicTerm(
   return { label: term.label, order: term.year * 4 + SEASON_ORDER.indexOf(term.season) };
 }
 
+/** The first and last semester a term covers. A full year runs from fall until the next spring at the latest. */
+function termSpan(
+  label: string,
+): { readonly label: string; readonly start: number; readonly end: number } | null {
+  const single = singleAcademicTerm(label);
+  if (single) return { label: single.label, start: single.order, end: single.order };
+  const year = parseAcademicTerm(label);
+  if (!year) return null;
+  return {
+    label: year.label,
+    start: year.year * 4 + SEASON_ORDER.indexOf("fall"),
+    end: (year.endYear ?? year.year + 1) * 4 + SEASON_ORDER.indexOf("spring"),
+  };
+}
+
+/** The one semester Canvas lists, or the one full year when it lists nothing shorter. */
+function listedCanvasTerm(listed: readonly Course[]) {
+  const spans = listed.flatMap((c) => termSpan(c.term) ?? []);
+  const single = spans.filter((s) => s.start === s.end);
+  const pool = single.length > 0 ? single : spans;
+  return pool.every((s) => s.label === pool[0]!.label) ? pool[0] : undefined;
+}
+
 function distinctCourseTerms(courses: readonly { term: string }[]): Set<string> {
   const labels = new Set<string>();
   for (const c of courses) {
@@ -240,7 +263,7 @@ export function pruneDroppedCourse(
 /**
  * Canvas lists every active course, so two semesters overlap until the old one's courses end there. Once it lists only
  * a later semester, the earlier courses move to the archive. The later ones stay as they are: the student may have been
- * using them since the overlap. Returns the one semester Canvas lists, or null when that is not clear.
+ * using them since the overlap. Returns the one term Canvas lists, or null when that is not clear.
  */
 export function archiveFinishedCanvasTerms(
   db: DatabaseSync,
@@ -249,19 +272,18 @@ export function archiveFinishedCanvasTerms(
   syncedAt: string,
   revision: number,
 ): string | null {
-  const label = incomingCourseTerm(listed);
-  const current = singleAcademicTerm(label ?? undefined);
-  if (!current) return label;
+  const current = listedCanvasTerm(listed);
+  if (!current) return null;
   const listedIds = new Set(listed.map((c) => c.id));
   const archives = new Map<string, string>();
   for (const row of db.prepare("SELECT json FROM courses").all()) {
     const course = JSON.parse(row.json as string) as Course;
-    const term = singleAcademicTerm(course.term);
+    const term = termSpan(course.term);
     if (
       !course.id.startsWith(`course_canvas_${universityId}_`) ||
       listedIds.has(course.id) ||
       !term ||
-      term.order >= current.order
+      term.end >= current.start
     )
       continue;
     const archiveId =
@@ -271,7 +293,7 @@ export function archiveFinishedCanvasTerms(
     archiveChangeHistory(db, course.id, archiveId);
     removeCourse(db, course.id, archiveId);
   }
-  return label;
+  return current.label;
 }
 
 export function archiveBeforeBrightspaceSync(
