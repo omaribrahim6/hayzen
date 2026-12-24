@@ -10,7 +10,7 @@ From a shell that can already SSH to the Docker host, set HOST to its SSH destin
 sh ops/insights/open.sh "$HOST"
 ```
 
-The collector container renders the page and SSH carries it back. It is saved with owner-only permissions in `~/.cache/hayzen-insights`, contains no scripts, and is never served over the network. Set `HAYZEN_INSIGHTS_HOST` in your shell profile to skip the argument.
+The collector container renders the page and SSH carries it back. It is saved with owner-only permissions in `~/hayzen-insights`, contains no scripts, and is never served over the network. Set `HAYZEN_INSIGHTS_HOST` in your shell profile to skip the argument.
 
 For every raw counter, run this on the Docker host.
 

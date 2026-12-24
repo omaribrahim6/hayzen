@@ -3,7 +3,7 @@ set -eu
 umask 077
 host="${1:-${HAYZEN_INSIGHTS_HOST:?Set HAYZEN_INSIGHTS_HOST or pass the SSH destination}}"
 page="$(dirname "$0")/page.mjs"
-dir="${XDG_CACHE_HOME:-$HOME/.cache}/hayzen-insights"
+dir="$HOME/hayzen-insights"
 mkdir -p "$dir"
 out="$dir/index.html"
 {
