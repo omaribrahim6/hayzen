@@ -10,6 +10,7 @@ import {
   getLocalParts,
   type DayEntry,
   buildDayTimeline,
+  termBreak,
 } from "@hayzen/core";
 import {
   BookOpen,
@@ -202,6 +203,7 @@ function TodayTab({
   const noTimetable = semester.meetings.length === 0;
   const lead = todayLead({
     noTimetable,
+    coming: termBreak(semester, local.date),
     next: findNextClass(semester, now, tz),
     today,
     nowMin: local.minutesOfDay,

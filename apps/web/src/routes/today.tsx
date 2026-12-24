@@ -11,6 +11,7 @@ import {
   type DayEntry,
   type ExamConflictFinding,
   type RankedAssessment,
+  termBreak,
 } from "@hayzen/core";
 import { Link } from "@tanstack/react-router";
 import {
@@ -1084,6 +1085,7 @@ export default function TodayPage() {
   const noTimetable = semester.meetings.length === 0;
   const lead = todayLead({
     noTimetable,
+    coming: termBreak(semester, local.date),
     next,
     today: todayEntries,
     nowMin: local.minutesOfDay,

@@ -1,5 +1,6 @@
 import type { ClassMeeting } from "@hayzen/contracts";
-import type { DayEntry } from "@hayzen/core";
+import type { DayEntry, TermBreak } from "@hayzen/core";
+import { formatDay } from "./format";
 import { examLabel, minutesLabel, type NextClassInfo } from "./schedule";
 
 const KIND_WORD: Readonly<Record<ClassMeeting["kind"], string>> = {
@@ -22,6 +23,8 @@ export interface TodayLead {
 export interface TodayLeadInput {
   /** True when no class times are known, so having no next class says nothing about the week. */
   readonly noTimetable?: boolean;
+  /** The coming semester, while it has not started. */
+  readonly coming?: TermBreak | null;
   readonly next: NextClassInfo | null;
   readonly today: ReadonlyArray<DayEntry>;
   readonly nowMin: number;
@@ -39,6 +42,7 @@ function dueWhen(atMin: number | null, clock: (m: number) => string): string {
 /** Plain-language summary of the day for the top of Today. Pure: every fact comes from the inputs. */
 export function todayLead({
   noTimetable = false,
+  coming = null,
   next,
   today,
   nowMin,
@@ -119,6 +123,14 @@ export function todayLead({
     };
   }
   if (dueLine) return { headline: dueLine, place: null, follow: laterClass };
+  const comingLine = coming
+    ? `${coming.label} classes start ${formatDay(coming.firstClassDate, { weekday: "long", month: "long", day: "numeric" })}.`
+    : null;
+  if (coming?.onBreak) {
+    return coming.daysUntil === 1
+      ? { headline: "Classes start tomorrow", place: null, follow: laterClass }
+      : { headline: "Enjoy your break", place: null, follow: comingLine };
+  }
   return {
     headline: next
       ? "No more classes today"
@@ -128,7 +140,7 @@ export function todayLead({
           ? "Nothing else due today"
           : "Nothing due today",
     place: null,
-    follow: laterClass,
+    follow: laterClass ?? comingLine,
   };
 }
 

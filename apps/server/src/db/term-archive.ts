@@ -10,6 +10,7 @@ import type {
   MaterialId,
   NoteFolder,
   RpcOutput,
+  NextTerm,
   SemesterView,
   UniversityId,
 } from "@hayzen/contracts";
@@ -370,6 +371,15 @@ export function isExamBeforeTerm(
   return examTerm
     ? examTerm.order < singleAcademicTerm(held.label)!.order
     : exam.date < held.firstClassDate;
+}
+
+/** The stored upcoming term, unless the live semester has already moved past it. */
+export function readNextTerm(db: DatabaseSync): NextTerm | undefined {
+  const raw = db.prepare("SELECT value FROM meta WHERE key = 'next_term_json'").get()?.value;
+  if (typeof raw !== "string") return undefined;
+  const next = JSON.parse(raw) as NextTerm;
+  const current = liveAcademicTerm(db);
+  return current && singleAcademicTerm(next.label)!.order >= current.order ? next : undefined;
 }
 
 /** True when the workspace holds only an upcoming SIS timetable, saved before the LMS first reported the current term. */

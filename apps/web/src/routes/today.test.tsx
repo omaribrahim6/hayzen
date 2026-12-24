@@ -129,3 +129,34 @@ describe("a school whose class times Hayzen cannot read", () => {
     expect(renderToStaticMarkup(<TodayPage />)).toContain("No classes, exams or deadlines.");
   });
 });
+
+describe("between semesters", () => {
+  it("wishes the student a good break until the day the next semester's classes start", () => {
+    const at = (iso: string) => {
+      view.now = new Date(iso);
+      return renderToStaticMarkup(<TodayPage />).match(
+        /<h1[^>]*>(.*?)<\/h1>.*?<p[^>]*>(.*?)<\/p>/s,
+      )!;
+    };
+    const demo = createDemoSemester(new Date("2026-12-23T15:00:00.000Z"));
+    view.semester = {
+      ...demo,
+      assessments: [],
+      changes: [],
+      tasks: [],
+      meetings: demo.meetings.map((m) => ({
+        ...m,
+        startDate: "2026-09-09",
+        endDate: "2026-12-08",
+      })),
+      exams: [{ ...demo.exams[0]!, date: "2026-12-15" }],
+      nextTerm: { label: "Winter 2027", firstClassDate: "2027-01-11" },
+    };
+    const onBreak = at("2026-12-23T15:00:00.000Z");
+    expect(onBreak[1]).toBe("Enjoy your break.");
+    expect(onBreak[2]).toBe("Winter 2027 classes start Monday, January 11.");
+    // 11:30 pm on January 10 in Toronto, then midnight.
+    expect(at("2027-01-11T04:30:00.000Z")[1]).toBe("Classes start tomorrow.");
+    expect(at("2027-01-11T05:00:00.000Z")[1]).not.toMatch(/break|tomorrow/);
+  });
+});

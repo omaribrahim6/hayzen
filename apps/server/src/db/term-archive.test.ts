@@ -387,6 +387,35 @@ describe("term archive", () => {
       engine.close();
     }
   });
+  it("remembers when the held term starts until that term is live", () => {
+    const dir = makeTempDir();
+    const winter = (syncedAt: string) => upcoming("Winter 2027", "2027-01-11", syncedAt);
+    const nextTerm = { label: "Winter 2027", firstClassDate: "2027-01-11" };
+    let engine = new SqliteEngine(dir);
+    try {
+      engine.applyBrightspaceSync(feed("Fall 2026"));
+      expect(engine.getSemester().nextTerm).toBeUndefined();
+      engine.applySisSync(winter("2026-12-23T10:00:00.000Z"));
+      engine.applySisSync({ ...winter("2026-12-24T10:00:00.000Z"), meetings: [] });
+      engine.close();
+      engine = new SqliteEngine(dir);
+      expect(engine.getSemester().nextTerm).toEqual(nextTerm);
+
+      // The course site can move first, before the portal's timetable is applied.
+      engine.applyBrightspaceSync(feed("Winter 2027"));
+      expect(engine.getSemester()).toMatchObject({ termLabel: "Winter 2027", nextTerm });
+      engine.applySisSync(winter("2027-01-05T10:00:00.000Z"));
+      expect(engine.getSemester().nextTerm).toBeUndefined();
+      expect(engine.getSemester().meetings).toHaveLength(1);
+
+      engine.applySisSync(upcoming("Spring 2027", "2027-05-10", "2027-02-01T10:00:00.000Z"));
+      expect(engine.getSemester().nextTerm?.label).toBe("Spring 2027");
+      engine.applyBrightspaceSync(feed("Fall 2027"));
+      expect(engine.getSemester().nextTerm).toBeUndefined();
+    } finally {
+      engine.close();
+    }
+  });
   it("lets the course site load the current term when an upcoming SIS term landed in an empty workspace first", () => {
     const engine = new SqliteEngine(makeTempDir());
     const early = "2026-12-23T10:00:00.000Z";

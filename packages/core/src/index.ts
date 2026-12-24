@@ -23,6 +23,7 @@ export * from "./activity-dedup.js";
 export * from "./notifications.js";
 export * from "./theme-pack.js";
 export * from "./day.js";
+export * from "./term-break.js";
 export * from "./study.js";
 export * from "./degree-plan.js";
 export * from "./notebook-pages.js";

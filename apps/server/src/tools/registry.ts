@@ -1063,6 +1063,7 @@ const BASE_TOOLS = [
       return {
         data: {
           termLabel: semester.termLabel,
+          ...(semester.nextTerm ? { nextTerm: semester.nextTerm } : {}),
           meetings: filtered.map((m) => ({
             ...m,
             courseCode: m.courseCode ?? courseMap.get(m.courseId)?.code,

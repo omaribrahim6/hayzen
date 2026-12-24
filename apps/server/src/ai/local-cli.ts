@@ -294,6 +294,11 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
   const lines: string[] = [
     `=== HAYZEN SEMESTER CONTEXT (${semester.origin.toUpperCase()} · ${semester.termLabel}) ===`,
     `Local date: ${today.localDate} (${today.weekday}) · Timezone: ${settings.timezone}`,
+    ...(semester.nextTerm
+      ? [
+          `Next semester: ${semester.nextTerm.label}, first class ${semester.nextTerm.firstClassDate}`,
+        ]
+      : []),
     "",
     ...(archived.length
       ? [

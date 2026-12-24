@@ -73,6 +73,7 @@ import {
   archiveBeforeSisSync,
   heldUpcomingSisTerm,
   isExamBeforeTerm,
+  readNextTerm,
   archiveFinishedCanvasTerms,
   pruneDroppedCourse,
   archiveList,
@@ -510,11 +511,14 @@ export class SqliteEngine {
     const profile = profileRaw ? (JSON.parse(profileRaw) as StudentProfile) : undefined;
     const degreeAudit = auditRaw ? (JSON.parse(auditRaw) as DegreeAuditSummary) : undefined;
 
+    const nextTerm = readNextTerm(this.activeDb);
+
     const base: SemesterView = {
       revision: this.getRevision(),
       origin: this.origin,
       universityId: settings.universityId,
       termLabel,
+      ...(nextTerm ? { nextTerm } : {}),
       courses: this.readAllJson<Course>("courses"),
       assessments: this.readAllJson<Assessment>("assessments"),
       meetings: this.readAllJson<ClassMeeting>("meetings"),
@@ -1717,6 +1721,12 @@ export class SqliteEngine {
         payload,
         this.localDate(payload.syncedAt),
       );
+      if (heldTerm) {
+        const { label, firstClassDate } = heldTerm;
+        this.setMeta(this.activeDb, "next_term_json", JSON.stringify({ label, firstClassDate }));
+      } else if (payload.meetings.length > 0) {
+        this.activeDb.exec("DELETE FROM meta WHERE key = 'next_term_json';");
+      }
       const meetings = heldTerm ? [] : payload.meetings;
       const exams = heldTerm
         ? payload.exams.filter((e) => isExamBeforeTerm(e, heldTerm))

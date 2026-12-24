@@ -141,4 +141,33 @@ describe("todayLead", () => {
       follow: null,
     });
   });
+
+  it("says to enjoy the break and when classes start, but only once the student is done", () => {
+    const base = { next: null, today: [], nowMin: 720, clock, dayName };
+    const coming = { label: "Winter 2027", firstClassDate: "2027-01-11", daysUntil: 19 };
+    const starts = "Winter 2027 classes start Monday, January 11.";
+    expect(todayLead({ ...base, coming: { ...coming, onBreak: true } })).toEqual({
+      headline: "Enjoy your break",
+      place: null,
+      follow: starts,
+    });
+    expect(
+      todayLead({ ...base, noTimetable: true, coming: { ...coming, onBreak: false } }),
+    ).toEqual({ headline: "Nothing due today", place: null, follow: starts });
+    expect(
+      todayLead({
+        ...base,
+        next: next("later"),
+        coming: { ...coming, daysUntil: 1, onBreak: true },
+      }),
+    ).toEqual({
+      headline: "Classes start tomorrow",
+      place: null,
+      follow: "Next class: SYSC 2310 lecture, Friday at 10:05.",
+    });
+    const due: DayEntry = { kind: "due", atMin: 1439, assessment: a3, course };
+    expect(
+      todayLead({ ...base, today: [due], coming: { ...coming, onBreak: true } }).headline,
+    ).toBe("Assignment 3 is due tonight at 23:59");
+  });
 });

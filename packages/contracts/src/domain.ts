@@ -743,11 +743,19 @@ export const ArchivedTermSchema = z.object({
 });
 export type ArchivedTerm = z.infer<typeof ArchivedTermSchema>;
 
+/** The semester the student portal already lists before its classes start. */
+export const NextTermSchema = z.object({
+  label: z.string().min(1).max(80),
+  firstClassDate: IsoDateSchema,
+});
+export type NextTerm = z.infer<typeof NextTermSchema>;
+
 export const SemesterViewSchema = z.object({
   revision: z.number().int().min(0),
   origin: SemesterOriginSchema,
   universityId: UniversityIdSchema,
   termLabel: z.string(),
+  nextTerm: NextTermSchema.optional(),
   /** Absent for the live desk; set on a read-only historical snapshot. */
   archivedTermId: z.string().uuid().optional(),
   courses: z.array(CourseSchema),
