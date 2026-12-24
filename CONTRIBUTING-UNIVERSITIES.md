@@ -53,7 +53,20 @@ prefix you see in Student Center URLs) and component names. Set `failingGrades` 
 if your school has non-letter failing grades that count in the GPA, and `creditGrades` for designations
 that earn credit without counting in it. If opening the Student Center directly does not sign you in,
 set `sis.ssoEntryUrl` to the link your portal opens (see the `tmu` entry). If the semester after Fall is
-called Spring rather than Winter, set `semesters: ["Spring", "Summer", "Fall"]`.
+called Spring rather than Winter, set `semesters: ["Spring", "Summer", "Fall"]`. If your school runs both
+Winter and Spring, set `semesters: ["Winter", "Spring", "Fall"]`: Hayzen then treats Spring as May to August.
+
+If final grades are numbers out of 100 and the average is the average of those numbers, turn on percentage grades:
+
+```ts
+gpaMaximum: 100,
+letterGrades: [],
+gradePoints: { WF: 32 }, // only the non-numeric grades that count in the average, with their official value
+failingGrades: ["WF"], // non-numeric grades that earn no credit
+percentGrades: { passMark: 50 }, // a number below this counts in the average but earns no credit
+```
+
+Hayzen then shows percentages without letters. Take every value from your school's official grading policy.
 
 ### Canvas manifests
 
