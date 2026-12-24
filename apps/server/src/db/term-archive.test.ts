@@ -399,7 +399,9 @@ describe("term archive", () => {
       engine.applySisSync({ ...winter("2026-12-24T10:00:00.000Z"), meetings: [] });
       engine.close();
       engine = new SqliteEngine(dir);
-      expect(engine.getSemester().nextTerm).toEqual(nextTerm);
+      expect(engine.getSemester().nextTerm).toMatchObject(nextTerm);
+      expect(engine.getSemester().nextTerm?.meetings).toHaveLength(1);
+      expect(engine.getSemester().meetings).toEqual([]);
 
       // The course site can move first, before the portal's timetable is applied.
       engine.applyBrightspaceSync(feed("Winter 2027"));

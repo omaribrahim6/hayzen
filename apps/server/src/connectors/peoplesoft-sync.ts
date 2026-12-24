@@ -36,6 +36,7 @@ import type {
   HeldSisTerm,
   PortalFetchResult,
   SemesterStore,
+  UpcomingSisTerm,
 } from "../interfaces.js";
 
 /**
@@ -124,7 +125,12 @@ async function openTermPage<T>(
   parse: (html: string) => T,
   accept: (parsed: T) => boolean,
   opts: { readonly preferredCode?: string | undefined; readonly maxTerms: number },
-): Promise<{ parsed: T; option: PeopleSoftTermOption | null } | null> {
+): Promise<{
+  parsed: T;
+  option: PeopleSoftTermOption | null;
+  /** The nearest listed term after `option`. */
+  later: PeopleSoftTermOption | null;
+} | null> {
   const open = async (): Promise<PortalFetchResult> => {
     const res = await portal(component);
     if (res.status !== 200)
@@ -138,7 +144,7 @@ async function openTermPage<T>(
   // Students with a single term go straight to the results page.
   if (options.length === 0) {
     const parsed = parse(page.html);
-    return accept(parsed) ? { parsed, option: null } : null;
+    return accept(parsed) ? { parsed, option: null, later: null } : null;
   }
   const ranked = rankPeopleSoftTerms(options);
   if (opts.preferredCode) {
@@ -159,7 +165,13 @@ async function openTermPage<T>(
       throw new HayzenRpcError("Unavailable", `${component} returned ${why} for ${option.label}.`);
     }
     const parsed = parse(res.html);
-    if (accept(parsed)) return { parsed, option };
+    if (accept(parsed)) {
+      const code = option.term?.code;
+      const later = options
+        .filter((o) => code && o.term && o.term.code > code)
+        .sort((a, b) => a.term!.code.localeCompare(b.term!.code))[0];
+      return { parsed, option, later: later ?? null };
+    }
   }
   return null;
 }
@@ -193,9 +205,10 @@ export async function syncPeopleSoftSis(
   let meetings: ClassMeeting[] = [];
   let termLabel: string | undefined;
   let termCode: string | undefined;
+  let nextTerm: UpcomingSisTerm | undefined;
   let step = 0;
   try {
-    // 1. Timetable: current term first, then the next one (between terms the next one is what matters).
+    // 1. Timetable: the current term, or the next one when the current one lists no classes.
     emit({
       platform: "banner_sis",
       phase: "fetching",
@@ -205,22 +218,22 @@ export async function syncPeopleSoftSis(
     });
     const resolveCourseId = (code: string): CourseId =>
       ctx.lookupCourseId(code) ?? (`course_banner_${ctx.normCode(code).toLowerCase()}` as CourseId);
-    const schedule = await openTermPage(
-      portal,
-      sis.classSchedule,
-      (html) => parsePeopleSoftClassSchedule(html, resolveCourseId),
-      (p) => p.courses.some((c) => c.meetings.length > 0),
-      { maxTerms: 2 },
-    );
-    if (schedule) {
-      const { courses, term } = schedule.parsed;
-      meetings = courses.flatMap((c) => c.meetings);
-      termLabel = term?.label ?? schedule.option?.term?.label;
-      termCode = term?.code ?? schedule.option?.term?.code;
+    const openSchedule = (opts: { preferredCode?: string | undefined; maxTerms: number }) =>
+      openTermPage(
+        portal,
+        sis.classSchedule,
+        (html) => parsePeopleSoftClassSchedule(html, resolveCourseId),
+        (p) => p.courses.some((c) => c.meetings.length > 0),
+        opts,
+      );
+    type Schedule = NonNullable<Awaited<ReturnType<typeof openSchedule>>>;
+    const readSchedule = ({ parsed: { courses, term }, option }: Schedule) => {
+      const label = term?.label ?? option?.term?.label;
+      const code = term?.code ?? option?.term?.code;
       sources.push({
-        id: `src_ps_sched_${termCode ?? "cur"}` as SourceId,
+        id: `src_ps_sched_${code ?? "cur"}` as SourceId,
         kind: "banner_schedule",
-        title: `${uni.portalName} Class Schedule (${termLabel ?? "Current Term"})`,
+        title: `${uni.portalName} Class Schedule (${label ?? "Current Term"})`,
         quote: courses
           .map(
             (c) =>
@@ -233,6 +246,20 @@ export async function syncPeopleSoftSis(
         observedAt: syncedAt,
         authority: "official",
       });
+      return { label, code, meetings: courses.flatMap((c) => c.meetings) };
+    };
+    const schedule = await openSchedule({ maxTerms: 2 });
+    if (schedule) {
+      ({ meetings, label: termLabel, code: termCode } = readSchedule(schedule));
+      // uoCampus keeps listing the finished term, so the next one is read too once it has classes.
+      const laterCode = schedule.later?.term?.code;
+      const following = laterCode
+        ? await openSchedule({ preferredCode: laterCode, maxTerms: 1 })
+        : null;
+      if (following) {
+        const { label, meetings: upcoming } = readSchedule(following);
+        if (label) nextTerm = { label, meetings: upcoming };
+      }
     }
 
     // 2. Exams for the same term (midterms included when the university publishes them).
@@ -345,6 +372,7 @@ export async function syncPeopleSoftSis(
       ...(profile ? { profile } : {}),
       sources,
       termLabel,
+      nextTerm,
       syncedAt,
     });
     emit({

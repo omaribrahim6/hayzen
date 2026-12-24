@@ -87,11 +87,13 @@ export function planDays(semester: SemesterView, start: IsoDate, days: number): 
     list.push(a);
     dueByDate.set(d, list);
   }
+  // The coming semester's classes are dated, so they only show from their first week on.
+  const meetings = [...semester.meetings, ...(semester.nextTerm?.meetings ?? [])];
   return Array.from({ length: days }, (_, i) => {
     const date = addCalendarDays(start, i);
     return {
       date,
-      meetings: semester.meetings
+      meetings: meetings
         .filter((m) => meetingOccursOn(m, date))
         .sort((a, b) => clockToMinutes(a.startTime) - clockToMinutes(b.startTime)),
       due: (dueByDate.get(date) ?? []).sort((a, b) => dueSortKeyMs(a.due) - dueSortKeyMs(b.due)),
@@ -416,7 +418,7 @@ export function Timetable({
           );
         })}
       </div>
-      {semester.meetings.length === 0 && (
+      {semester.meetings.length === 0 && !semester.nextTerm?.meetings?.length && (
         <p className="border-t border-line px-4 py-3 text-[0.75rem] text-fg-subtle">
           {uni.sis
             ? "No class meetings yet. Your SIS timetable fills this grid after you connect and sync."

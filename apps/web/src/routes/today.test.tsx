@@ -131,6 +131,22 @@ describe("a school whose class times Hayzen cannot read", () => {
 });
 
 describe("between semesters", () => {
+  it("lists the coming semester's classes", () => {
+    view.now = new Date("2026-12-24T19:00:00.000Z");
+    const demo = createDemoSemester(view.now);
+    view.semester = {
+      ...demo,
+      nextTerm: {
+        label: "Winter 2027",
+        firstClassDate: "2027-01-11",
+        meetings: [{ ...demo.meetings[0]!, courseCode: "SYNTH 2002", startDate: "2027-01-11" }],
+      },
+    };
+    const html = renderToStaticMarkup(<TodayPage />);
+    expect(html).toContain("SYNTH 2002");
+    expect(html).toContain("Monday, January 11");
+  });
+
   it("wishes the student a good break until the day the next semester's classes start", () => {
     const at = (iso: string) => {
       view.now = new Date(iso);

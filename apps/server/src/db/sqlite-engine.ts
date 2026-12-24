@@ -66,7 +66,12 @@ import {
   isOutlineCandidate,
   SYLLABUS_PAGE_LIMIT,
 } from "@hayzen/core/syllabus-draft";
-import type { HeldSisTerm, ProposeChangeInput, RetiredAssessment } from "../interfaces.js";
+import type {
+  HeldSisTerm,
+  UpcomingSisTerm,
+  ProposeChangeInput,
+  RetiredAssessment,
+} from "../interfaces.js";
 import { configureSqliteDatabase, migrateSqliteDatabase } from "./schema.js";
 import {
   archiveBeforeBrightspaceSync,
@@ -74,6 +79,7 @@ import {
   heldUpcomingSisTerm,
   isExamBeforeTerm,
   readNextTerm,
+  toNextTerm,
   archiveFinishedCanvasTerms,
   pruneDroppedCourse,
   archiveList,
@@ -1706,6 +1712,7 @@ export class SqliteEngine {
     profile?: Partial<StudentProfile> | undefined;
     sources: ReadonlyArray<Source>;
     termLabel?: string | undefined;
+    nextTerm?: UpcomingSisTerm | undefined;
     syncedAt: string;
   }): {
     meetingsSynced: number;
@@ -1721,9 +1728,12 @@ export class SqliteEngine {
         payload,
         this.localDate(payload.syncedAt),
       );
-      if (heldTerm) {
-        const { label, firstClassDate } = heldTerm;
-        this.setMeta(this.activeDb, "next_term_json", JSON.stringify({ label, firstClassDate }));
+      const upcoming = heldTerm
+        ? { label: heldTerm.label, meetings: payload.meetings }
+        : payload.nextTerm;
+      const nextTerm = upcoming && toNextTerm(upcoming);
+      if (nextTerm) {
+        this.setMeta(this.activeDb, "next_term_json", JSON.stringify(nextTerm));
       } else if (payload.meetings.length > 0) {
         this.activeDb.exec("DELETE FROM meta WHERE key = 'next_term_json';");
       }

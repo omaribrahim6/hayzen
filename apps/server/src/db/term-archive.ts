@@ -15,7 +15,7 @@ import type {
   UniversityId,
 } from "@hayzen/contracts";
 import { HayzenRpcError } from "@hayzen/contracts/protocol";
-import type { HeldSisTerm } from "../interfaces.js";
+import type { HeldSisTerm, UpcomingSisTerm } from "../interfaces.js";
 import { identifyNotebookMaterial, parseAcademicTerm } from "@hayzen/core";
 
 const SEASON_ORDER = ["winter", "spring", "summer", "fall"] as const;
@@ -393,6 +393,13 @@ export function isExamBeforeTerm(
   return examTerm
     ? examTerm.order < singleAcademicTerm(held.label)!.order
     : exam.date < held.firstClassDate;
+}
+
+/** What to remember about a term that has not started; null when none of its classes has a start date. */
+export function toNextTerm(term: UpcomingSisTerm): NextTerm | null {
+  const meetings = term.meetings.filter((m) => m.startDate);
+  const firstClassDate = meetings.map((m) => m.startDate!).sort()[0];
+  return firstClassDate ? { label: term.label, firstClassDate, meetings } : null;
 }
 
 /** The stored upcoming term, unless the live semester has already moved past it. */

@@ -1599,6 +1599,8 @@ function psTermGrid(component: string, labelField: string, labels: string[]): st
 function makeUoCampusPortal(opts: {
   readonly lose?: "schedule";
   readonly fail?: "history" | "expand";
+  /** The label of a later term the student is already enrolled in. */
+  readonly nextTerm?: string;
 }) {
   const calls: Array<{
     method: string;
@@ -1608,7 +1610,11 @@ function makeUoCampusPortal(opts: {
   }> = [];
   const term = currentPsTermLabel();
   const pages = {
-    scheduleGrid: psTermGrid("SSR_SSENRL_LIST", "TERM_CAR", ["2019 Fall Term", term]),
+    scheduleGrid: psTermGrid("SSR_SSENRL_LIST", "TERM_CAR", [
+      "2019 Fall Term",
+      term,
+      ...(opts.nextTerm ? [opts.nextTerm] : []),
+    ]),
     schedule: psForm(
       "SSR_SSENRL_LIST",
       `${psSpan("DERIVED_REGFRM1_SSR_STDNTKEY_DESCR$11$", `${term} | Undergraduate | University of Ottawa`)}
@@ -1672,6 +1678,14 @@ ${psSpan("DERIVED_REGFRM1_SSR_MTG_SCHED_LONG$0", "9:00AM - 12:00PM")}${psSpan("D
             finalUrl: "https://login.microsoftonline.com/x/saml2",
             redirectedToSso: true,
           };
+        if (post && new URLSearchParams(o.body).get("SSR_DUMMY_RECV1$sels$0") === "2")
+          return ok(
+            pages.schedule
+              .replace(term, opts.nextTerm!)
+              .replace("SYNTH 1001", "SYNTH 2002")
+              .replace("4242", "5353")
+              .replace("09/09/2026 - 12/09/2026", "01/11/2099 - 04/14/2099"),
+          );
         return ok(post ? pages.schedule : pages.scheduleGrid);
       case "SSR_SSENRL_EXAM_L":
         return ok(post ? pages.exams : pages.examGrid);
@@ -1766,6 +1780,34 @@ describe("uOttawa uoCampus (PeopleSoft) sync", () => {
       expect(new URLSearchParams(portal.calls[7]!.body).get("ICAction")).toBe(
         "DERIVED_SAA_DPR_SSS_EXPAND_ALL",
       );
+    } finally {
+      await store.close();
+    }
+  }, 30_000);
+
+  it("keeps the next term's classes beside the live term while uoCampus lists both", async () => {
+    const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+    const portal = makeUoCampusPortal({ nextTerm: "2099 Winter Term" });
+    const bridge: BrightspaceBridge = {
+      openSignInWindow: async () => undefined,
+      checkSession: async () => true,
+      clearSession: async () => undefined,
+      fetchJson: makeWorkingBrightspaceJsonHandler(),
+      fetchPortalPage: portal.fetchPortalPage,
+    };
+    try {
+      const brightspace = createBrightspaceService({ store, bridge });
+      await syncUniversityAll({ store, bridge, brightspace, universityId: "uottawa" });
+      const sem = await store.getSemester();
+      expect(new Set(sem.meetings.map((m) => m.courseCode))).toEqual(new Set(["SYNTH 1001"]));
+      expect(sem.nextTerm).toMatchObject({ label: "Winter 2099", firstClassDate: "2099-01-11" });
+      expect(sem.nextTerm?.meetings?.map((m) => `${m.courseCode} ${m.day} ${m.crn}`)).toEqual([
+        "SYNTH 2002 Mon 5353",
+        "SYNTH 2002 Wed 5353",
+      ]);
+      const tool = HAYZEN_TOOLS.find((t) => t.name === "get_class_schedule")!;
+      const { data } = await tool.execute({ day: "Mon" }, store);
+      expect(data).toMatchObject({ nextTerm: { meetings: [{ courseCode: "SYNTH 2002" }] } });
     } finally {
       await store.close();
     }

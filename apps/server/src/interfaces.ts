@@ -270,6 +270,8 @@ export interface SemesterStore {
     profile?: Partial<StudentProfile> | undefined;
     sources: ReadonlyArray<Source>;
     termLabel?: string | undefined;
+    /** The term after `termLabel`, when the portal already lists its classes. */
+    nextTerm?: UpcomingSisTerm | undefined;
     syncedAt: string;
   }) => Promise<{
     meetingsSynced: number;
@@ -493,6 +495,11 @@ export interface AiService {
 }
 
 /** A SIS term that is listed before it starts and is not applied to the live semester yet. */
+export interface UpcomingSisTerm {
+  readonly label: string;
+  readonly meetings: ReadonlyArray<ClassMeeting>;
+}
+
 export interface HeldSisTerm {
   readonly label: string;
   readonly firstClassDate: string;

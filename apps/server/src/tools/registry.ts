@@ -11,6 +11,7 @@ import {
   DueAtSchema,
   SourceIdSchema,
   type Assessment,
+  type ClassMeeting,
   type GradePlan,
   type Source,
   type SourceId,
@@ -1041,7 +1042,7 @@ const BASE_TOOLS = [
   defineTool({
     name: "get_class_schedule",
     description:
-      "Get the student's weekly class timetable (lectures, labs, tutorials, buildings, rooms, instructors, CRNs). Optionally filter by weekday or course code.",
+      "Get the student's weekly class timetable (lectures, labs, tutorials, buildings, rooms, instructors, CRNs). Optionally filter by weekday or course code. `nextTerm` holds the coming semester's classes once the student is enrolled.",
     readOnly: true,
     inputSchema: z.object({
       day: z.enum(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]).optional(),
@@ -1051,19 +1052,24 @@ const BASE_TOOLS = [
       const semester = await store.getSemester();
       const courseMap = new Map(semester.courses.map((c) => [c.id, c]));
       const norm = (s: string) => s.replace(/\s+/g, "").toLowerCase();
-      const filtered = semester.meetings
-        .filter((m) => (!day ? true : m.day === day))
-        .filter((m) => {
-          if (!courseCode) return true;
-          const code = m.courseCode ?? courseMap.get(m.courseId)?.code ?? "";
-          return norm(code) === norm(courseCode);
-        })
-        .sort((a, b) => a.startTime.localeCompare(b.startTime));
+      const select = (meetings: readonly ClassMeeting[]) =>
+        meetings
+          .filter((m) => (!day ? true : m.day === day))
+          .filter((m) => {
+            if (!courseCode) return true;
+            const code = m.courseCode ?? courseMap.get(m.courseId)?.code ?? "";
+            return norm(code) === norm(courseCode);
+          })
+          .sort((a, b) => a.startTime.localeCompare(b.startTime));
+      const filtered = select(semester.meetings);
+      const { nextTerm } = semester;
       const sources = semester.sources.filter((s) => s.kind === "banner_schedule");
       return {
         data: {
           termLabel: semester.termLabel,
-          ...(semester.nextTerm ? { nextTerm: semester.nextTerm } : {}),
+          ...(nextTerm
+            ? { nextTerm: { ...nextTerm, meetings: select(nextTerm.meetings ?? []) } }
+            : {}),
           meetings: filtered.map((m) => ({
             ...m,
             courseCode: m.courseCode ?? courseMap.get(m.courseId)?.code,

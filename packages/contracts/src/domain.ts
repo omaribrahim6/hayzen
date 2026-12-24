@@ -747,6 +747,8 @@ export type ArchivedTerm = z.infer<typeof ArchivedTermSchema>;
 export const NextTermSchema = z.object({
   label: z.string().min(1).max(80),
   firstClassDate: IsoDateSchema,
+  /** Its dated class times. Kept apart from the live semester's until Hayzen switches to that term. */
+  meetings: z.array(ClassMeetingSchema).optional(),
 });
 export type NextTerm = z.infer<typeof NextTermSchema>;
 

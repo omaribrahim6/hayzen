@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import {
   HayzenRpcError,
   type ChatMessage,
+  type ClassMeeting,
   type ReasoningEffort,
   type SourceId,
 } from "@hayzen/contracts";
@@ -367,13 +368,18 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
     }
   }
 
+  const meetingLine = (m: ClassMeeting) =>
+    `- ${m.day} ${m.startTime}-${m.endTime} | ${m.courseCode ?? m.courseId}${m.section ? `-${m.section}` : ""} (${m.kind}) | Room: ${m.location ?? "TBA"}${m.instructor ? ` | ${m.instructor}` : ""}`;
+  if (semester.nextTerm?.meetings?.length) {
+    lines.push(
+      "",
+      `NEXT SEMESTER'S CLASS TIMETABLE (${semester.nextTerm.label}, enrolled, not started):`,
+      ...semester.nextTerm.meetings.slice(0, 30).map(meetingLine),
+    );
+  }
   if (semester.meetings.length > 0) {
     lines.push("", "WEEKLY CLASS TIMETABLE:");
-    for (const m of semester.meetings.slice(0, 30)) {
-      lines.push(
-        `- ${m.day} ${m.startTime}-${m.endTime} | ${m.courseCode ?? m.courseId}${m.section ? `-${m.section}` : ""} (${m.kind}) | Room: ${m.location ?? "TBA"}${m.instructor ? ` | ${m.instructor}` : ""}`,
-      );
-    }
+    lines.push(...semester.meetings.slice(0, 30).map(meetingLine));
     const freeSlots = findFreeStudySlots(semester.meetings, { minDurationMinutes: 90 }).slice(
       0,
       12,

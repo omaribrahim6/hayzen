@@ -1,4 +1,4 @@
-import type { Assessment, Course, IsoDate, Task } from "@hayzen/contracts";
+import type { Assessment, ClassMeeting, Course, IsoDate, Task } from "@hayzen/contracts";
 import {
   addCalendarDays,
   buildDayTimeline,
@@ -639,6 +639,44 @@ function YourTasks() {
   );
 }
 
+/** The coming semester's weekly classes, until Hayzen switches to that term. */
+function NextSemester() {
+  const { nextTerm } = useSemester();
+  const byCourse = new Map<string, ClassMeeting[]>();
+  for (const m of nextTerm?.meetings ?? []) {
+    const code = m.courseCode ?? "Class";
+    byCourse.set(code, [...(byCourse.get(code) ?? []), m]);
+  }
+  if (!nextTerm || byCourse.size === 0) return null;
+  return (
+    <section className="mb-7">
+      <h2 className={MARGIN_LABEL}>{nextTerm.label}</h2>
+      <p className="mb-3 text-[0.8125rem] text-fg-muted">
+        Classes start{" "}
+        {formatDay(nextTerm.firstClassDate, { weekday: "long", month: "long", day: "numeric" })}.
+      </p>
+      <ul className="space-y-3">
+        {[...byCourse].map(([code, meetings]) => (
+          <li key={code}>
+            <CourseTag course={undefined} code={code} />
+            <ul className="mt-1 space-y-1">
+              {meetings.map((m) => (
+                <li key={m.id} className="nums text-[0.75rem] text-fg-muted">
+                  <span className="font-medium text-fg">
+                    {m.day} {clockLabel(m.startTime)} – {clockLabel(m.endTime)}
+                  </span>{" "}
+                  {m.kind}
+                  {m.location && <span className="block">{m.location}</span>}
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 type PlanView = "timeline" | "week" | "month";
 
 /** Today is the timeline; Week and Month open the calendar on that view. */
@@ -1181,6 +1219,7 @@ export default function TodayPage() {
         <NeedsYourOk />
         <ComingUpMargin after={tomorrow} />
         <YourTasks />
+        <NextSemester />
       </aside>
       <AskLine />
     </div>
