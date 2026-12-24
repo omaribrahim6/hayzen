@@ -18,6 +18,7 @@ import {
   isSsoIdpUrl,
   KeyedLock,
   listUniversitySummaries,
+  lmsHomeUrl,
   meetingsOverlap,
   parseDueAt,
   registerUniversity,
@@ -369,6 +370,30 @@ describe("university grade scales", () => {
     );
     expect(sim).toMatchObject({ projectedGpa: 1.58, gpaScale: 4.3, projectedTotalCredits: 6 });
     expect(sim.unmappedGrades).toEqual(["C-", "FALC"]);
+  });
+
+  it("offers York Keele with eClass only and uses York's undergraduate grade scale", () => {
+    const york = getUniversity("yorku");
+    expect(listUniversitySummaries()).toContainEqual(
+      expect.objectContaining({ id: "yorku", drivers: ["moodle_lms"] }),
+    );
+    expect(lmsHomeUrl(york)).toBe("https://eclass.yorku.ca/my/");
+    expect(isSsoIdpUrl("https://passportyork.yorku.ca/ppylogin/", york.id)).toBe(true);
+    expect([90, 80, 75, 50, 49, 40, 39].map((p) => universityLetterGrade(p, york.id))).toEqual([
+      "A+",
+      "A",
+      "B+",
+      "D",
+      "E",
+      "E",
+      "F",
+    ]);
+    const grades = ["A+", "E"].map((expectedGrade) => ({ credits: 3, expectedGrade }));
+    expect(simulateCgpa([], grades, york.id)).toMatchObject({
+      projectedGpa: 5,
+      gpaScale: 9,
+      projectedTotalCredits: 3,
+    });
   });
 
   it("projects a uOttawa CGPA from those values, and treats B- as not a uOttawa grade", () => {

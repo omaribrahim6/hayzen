@@ -53,6 +53,8 @@ To connect later, or to sign in again:
 
    Your MyOntarioTech timetable, exams and official grades do not sync yet. Projected letter grades and GPA use Ontario Tech's undergraduate 4.3 scale (A+ from 90%, D from 50%; no C-, D+ or D-).
 
+   Select **York University (Keele Campus)** and sign in to [eClass](https://eclass.yorku.ca/) with Passport York. This experimental connection reads active courses and due or closing dates visible in the Moodle timeline. Submitted work may disappear from the timeline. Grades, files, timetables and degree audits do not sync. Projections use York's undergraduate nine-point scale. Percentage cutoffs are guidelines.
+
 **How Hayzen keeps your course list honest and clean:**
 
 - **Honest session checks:** Hayzen checks whether a live session cookie exists in its isolated browser partition without spawning hidden windows or exposing cookies. If your university SSO expires, Hayzen marks the connection as needing sign-in rather than faking a successful sync.

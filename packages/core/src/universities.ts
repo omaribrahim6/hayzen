@@ -471,6 +471,36 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
       },
       // No `sis` or `audit`: there are no drivers for ACORN or Degree Explorer.
     },
+    yorku: {
+      id: "yorku",
+      name: "York University (Keele Campus)",
+      shortName: "York (Keele)",
+      domain: "yorku.ca",
+      portalName: "eClass",
+      portalUrl: "https://eclass.yorku.ca/",
+      ssoIdpHost: "passportyork.yorku.ca",
+      courseExample: "EECS 1012",
+      gpaMaximum: 9,
+      // Undergraduate percentage guidelines: https://2026-2027.calendars.students.yorku.ca/node/102
+      letterGrades: [
+        ["A+", 90],
+        ["A", 80],
+        ["B+", 75],
+        ["B", 70],
+        ["C+", 65],
+        ["C", 60],
+        ["D+", 55],
+        ["D", 50],
+        ["E", 40],
+      ],
+      gradePoints: { "A+": 9, A: 8, "B+": 7, B: 6, "C+": 5, C: 4, "D+": 3, D: 2, E: 1, F: 0 },
+      failingGrades: ["E", "F"],
+      lms: {
+        driver: "moodle_lms",
+        origin: "https://eclass.yorku.ca",
+        timeZone: "America/Toronto",
+      },
+    },
     ontariotechu: {
       id: "ontariotechu",
       name: "Ontario Tech University",

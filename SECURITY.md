@@ -105,6 +105,8 @@ Continuing a thread began sharing selected tool summaries, prior attachment labe
 
 ### Moodle
 
+The York University (Keele Campus) profile uses `https://eclass.yorku.ca` for Moodle requests. Passport York handles interactive sign-in separately.
+
 The opt-in Moodle driver reads active courses and timeline events from the configured HTTPS dashboard. A script in an isolated world uses the current session for two allowlisted same-origin AJAX calls. It rejects redirects, caps each response at 4 MiB and keeps the session key inside the university window. Hayzen does not request a separate Moodle token.
 
 ## Encrypted academic snapshots
