@@ -1598,7 +1598,7 @@ function psTermGrid(component: string, labelField: string, labels: string[]): st
 
 function makeUoCampusPortal(opts: {
   readonly lose?: "schedule";
-  readonly fail?: "history" | "expand";
+  readonly fail?: "history" | "expand" | "nextTerm";
   /** The label of a later term the student is already enrolled in. */
   readonly nextTerm?: string;
 }) {
@@ -1678,7 +1678,14 @@ ${psSpan("DERIVED_REGFRM1_SSR_MTG_SCHED_LONG$0", "9:00AM - 12:00PM")}${psSpan("D
             finalUrl: "https://login.microsoftonline.com/x/saml2",
             redirectedToSso: true,
           };
-        if (post && new URLSearchParams(o.body).get("SSR_DUMMY_RECV1$sels$0") === "2")
+        if (post && new URLSearchParams(o.body).get("SSR_DUMMY_RECV1$sels$0") === "2") {
+          if (opts.fail === "nextTerm")
+            return {
+              status: 500,
+              html: "",
+              finalUrl: `${PS_ORIGIN}${o.path}`,
+              redirectedToSso: false,
+            };
           return ok(
             pages.schedule
               .replace(term, opts.nextTerm!)
@@ -1686,6 +1693,7 @@ ${psSpan("DERIVED_REGFRM1_SSR_MTG_SCHED_LONG$0", "9:00AM - 12:00PM")}${psSpan("D
               .replace("4242", "5353")
               .replace("09/09/2026 - 12/09/2026", "01/11/2099 - 04/14/2099"),
           );
+        }
         return ok(post ? pages.schedule : pages.scheduleGrid);
       case "SSR_SSENRL_EXAM_L":
         return ok(post ? pages.exams : pages.examGrid);
@@ -1808,6 +1816,43 @@ describe("uOttawa uoCampus (PeopleSoft) sync", () => {
       const tool = HAYZEN_TOOLS.find((t) => t.name === "get_class_schedule")!;
       const { data } = await tool.execute({ day: "Mon" }, store);
       expect(data).toMatchObject({ nextTerm: { meetings: [{ courseCode: "SYNTH 2002" }] } });
+    } finally {
+      await store.close();
+    }
+  }, 30_000);
+
+  it("still syncs the current term when the next term's page fails, and keeps the classes it had", async () => {
+    const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+    const sync = async (portal: ReturnType<typeof makeUoCampusPortal>) => {
+      const bridge: BrightspaceBridge = {
+        openSignInWindow: async () => undefined,
+        checkSession: async () => true,
+        clearSession: async () => undefined,
+        fetchJson: makeWorkingBrightspaceJsonHandler(),
+        fetchPortalPage: portal.fetchPortalPage,
+      };
+      const brightspace = createBrightspaceService({ store, bridge });
+      const res = await syncUniversityAll({ store, bridge, brightspace, universityId: "uottawa" });
+      return res.connections.find((c) => c.provider === "banner_sis")?.state;
+    };
+    const nextTerm = "2099 Winter Term";
+    try {
+      expect(await sync(makeUoCampusPortal({ nextTerm, fail: "nextTerm" }))).toBe("connected");
+      const first = await store.getSemester();
+      expect(first.meetings).toHaveLength(2);
+      expect(first.exams).toHaveLength(1);
+      expect(first.transcript).toHaveLength(1);
+      expect(first.nextTerm).toBeUndefined();
+
+      await sync(makeUoCampusPortal({ nextTerm }));
+      const known = (await store.getSemester()).nextTerm;
+      expect(known?.meetings).toHaveLength(2);
+      expect(await sync(makeUoCampusPortal({ nextTerm, fail: "nextTerm" }))).toBe("connected");
+      expect((await store.getSemester()).nextTerm).toEqual(known);
+
+      // The portal read fine and no longer lists the term: the student dropped it.
+      await sync(makeUoCampusPortal({}));
+      expect((await store.getSemester()).nextTerm).toBeUndefined();
     } finally {
       await store.close();
     }

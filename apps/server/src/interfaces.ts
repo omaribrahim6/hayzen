@@ -272,6 +272,8 @@ export interface SemesterStore {
     termLabel?: string | undefined;
     /** The term after `termLabel`, when the portal already lists its classes. */
     nextTerm?: UpcomingSisTerm | undefined;
+    /** When false, preserves the stored next term (its page failed). Defaults to true. */
+    nextTermSynced?: boolean | undefined;
     syncedAt: string;
   }) => Promise<{
     meetingsSynced: number;
@@ -494,12 +496,13 @@ export interface AiService {
   readonly close?: () => void;
 }
 
-/** A SIS term that is listed before it starts and is not applied to the live semester yet. */
+/** The classes of a SIS term that has not started. */
 export interface UpcomingSisTerm {
   readonly label: string;
   readonly meetings: ReadonlyArray<ClassMeeting>;
 }
 
+/** A SIS term that is listed before it starts and is not applied to the live semester yet. */
 export interface HeldSisTerm {
   readonly label: string;
   readonly firstClassDate: string;

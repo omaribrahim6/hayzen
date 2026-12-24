@@ -206,6 +206,7 @@ export async function syncPeopleSoftSis(
   let termLabel: string | undefined;
   let termCode: string | undefined;
   let nextTerm: UpcomingSisTerm | undefined;
+  let nextTermSynced = true;
   let step = 0;
   try {
     // 1. Timetable: the current term, or the next one when the current one lists no classes.
@@ -254,7 +255,11 @@ export async function syncPeopleSoftSis(
       // uoCampus keeps listing the finished term, so the next one is read too once it has classes.
       const laterCode = schedule.later?.term?.code;
       const following = laterCode
-        ? await openSchedule({ preferredCode: laterCode, maxTerms: 1 })
+        ? await openSchedule({ preferredCode: laterCode, maxTerms: 1 }).catch((err: unknown) => {
+            if (err instanceof SessionLost) throw err;
+            nextTermSynced = false;
+            return null;
+          })
         : null;
       if (following) {
         const { label, meetings: upcoming } = readSchedule(following);
@@ -373,6 +378,7 @@ export async function syncPeopleSoftSis(
       sources,
       termLabel,
       nextTerm,
+      nextTermSynced,
       syncedAt,
     });
     emit({

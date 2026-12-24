@@ -1713,6 +1713,7 @@ export class SqliteEngine {
     sources: ReadonlyArray<Source>;
     termLabel?: string | undefined;
     nextTerm?: UpcomingSisTerm | undefined;
+    nextTermSynced?: boolean | undefined;
     syncedAt: string;
   }): {
     meetingsSynced: number;
@@ -1734,7 +1735,7 @@ export class SqliteEngine {
       const nextTerm = upcoming && toNextTerm(upcoming);
       if (nextTerm) {
         this.setMeta(this.activeDb, "next_term_json", JSON.stringify(nextTerm));
-      } else if (payload.meetings.length > 0) {
+      } else if (payload.meetings.length > 0 && payload.nextTermSynced !== false) {
         this.activeDb.exec("DELETE FROM meta WHERE key = 'next_term_json';");
       }
       const meetings = heldTerm ? [] : payload.meetings;
