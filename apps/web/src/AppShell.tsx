@@ -428,7 +428,13 @@ export function AppShell() {
             {isAssistant || isDesk ? (
               <Outlet />
             ) : (
-              <div className="@container/page mx-auto w-full max-w-[1120px] px-5 pb-16 pt-7 md:px-8">
+              <div
+                className={cx(
+                  "@container/page mx-auto w-full max-w-[1120px] px-5 pt-7 md:px-8",
+                  // Plan fills the window so its ask bar sits at the bottom, not halfway up.
+                  location === "/" ? "flex min-h-full flex-col pb-4" : "pb-16",
+                )}
+              >
                 <Outlet />
               </div>
             )}

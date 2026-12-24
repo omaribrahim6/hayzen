@@ -682,7 +682,7 @@ function ViewSwitch() {
 function AskLine() {
   const { setPaletteOpen } = useUi();
   return (
-    <div className="sticky bottom-0 -mx-1 mt-4 bg-gradient-to-t @min-[58rem]/page:col-start-1 from-bg via-bg to-transparent px-1 pb-4 pt-6">
+    <div className="sticky bottom-0 -mx-1 mt-auto bg-gradient-to-t @min-[58rem]/page:col-start-1 from-bg via-bg to-transparent px-1 pb-4 pt-6">
       <button
         type="button"
         data-focus-fallback
@@ -1133,7 +1133,7 @@ export default function TodayPage() {
   }
 
   return (
-    <div className="enter grid grid-cols-1 gap-x-10 @min-[58rem]/page:grid-cols-[minmax(0,1fr)_340px]">
+    <div className="enter flex flex-1 flex-col gap-x-10 @min-[58rem]/page:grid @min-[58rem]/page:grid-rows-[1fr_auto] @min-[58rem]/page:has-[aside_section,aside_[role=alert]]:grid-cols-[minmax(0,1fr)_340px]">
       <div className="min-w-0">
         <Lead
           lead={lead}
@@ -1177,7 +1177,7 @@ export default function TodayPage() {
           </p>
         )}
       </div>
-      <aside className="min-w-0 @min-[58rem]/page:border-l @min-[58rem]/page:border-line @min-[58rem]/page:pl-8">
+      <aside className="hidden min-w-0 has-[section,[role=alert]]:block @min-[58rem]/page:border-l @min-[58rem]/page:border-line @min-[58rem]/page:pl-8">
         <NeedsYourOk />
         <ComingUpMargin after={tomorrow} />
         <YourTasks />
