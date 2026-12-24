@@ -233,8 +233,8 @@ function officialPercent(
   return ownCoversAll && assessments.some(isTypedScore) ? null : course.lmsGrade.percent;
 }
 
-/** Letter for the current grade: the LMS's own when it totals this very percent, else the school's cutoffs. */
-export function currentLetterGrade(course: Course, percent: number | null): string {
+/** Letter for the current grade: the LMS's own when it totals this very percent, else the school's cutoffs (null if it has no letters). */
+export function currentLetterGrade(course: Course, percent: number | null): string | null {
   const lms = course.lmsGrade;
   return lms?.letter && lms.percent === percent
     ? lms.letter

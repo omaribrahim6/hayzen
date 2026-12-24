@@ -14,6 +14,7 @@ import type {
   Weekday,
 } from "@hayzen/contracts";
 import { parseBannerClockTime } from "./banner.js";
+import { finalGradePoints, isFailingGrade } from "./cgpa.js";
 import { escapeRegExp } from "./clean.js";
 import { stripHtml, validateIsoDate } from "./html-text.js";
 
@@ -622,6 +623,8 @@ export interface PeopleSoftGradingRules {
   readonly zeroPointGrades: ReadonlyArray<string>;
   /** The school's own credit-without-GPA designations (TMU: PSD, CRT). */
   readonly creditGrades?: ReadonlyArray<string>;
+  /** Set when final grades are percentages (the university profile's `percentGrades`). */
+  readonly percentGrades?: { readonly passMark: number } | undefined;
 }
 
 const PASS_NO_GPA = /^(?:S|P|CR|SAT|PASS)$/i;
@@ -636,7 +639,6 @@ export function parsePeopleSoftCourseHistory(
   rules: PeopleSoftGradingRules,
 ): TranscriptCourse[] {
   const page = psPage(html);
-  const failing = new Set(rules.failingGrades.map((g) => g.toUpperCase()));
   const zero = new Set(rules.zeroPointGrades.map((g) => g.toUpperCase()));
   const credit = new Set((rules.creditGrades ?? []).map((g) => g.toUpperCase()));
   const out: TranscriptCourse[] = [];
@@ -662,17 +664,18 @@ export function parsePeopleSoftCourseHistory(
     let qualityPoints = 0;
     let earnedCredits = 0;
     if (!priorAttempt) {
-      const pts = Object.hasOwn(rules.gradePoints, grade) ? rules.gradePoints[grade] : undefined;
-      if (typeof pts === "number") {
+      const pts = finalGradePoints(grade, rules);
+      const failed = isFailingGrade(grade, rules);
+      if (pts !== undefined) {
         gpaHours = credits;
         qualityPoints = pts * credits;
-        earnedCredits = failing.has(grade) ? 0 : credits;
+        earnedCredits = failed ? 0 : credits;
       } else if (zero.has(grade)) {
         gpaHours = credits;
       } else if (
         /transfer|transf/i.test(status) ||
         credit.has(grade) ||
-        (PASS_NO_GPA.test(grade) && !failing.has(grade))
+        (PASS_NO_GPA.test(grade) && !failed)
       ) {
         earnedCredits = credits;
       }

@@ -431,13 +431,12 @@ function useStarters(): Starter[] {
         res.summary.currentPercent !== null &&
         items.some((a) => a.score === null)
       ) {
-        const letter = universityLetterGrade(
-          Math.min(90, res.summary.currentPercent + 5),
-          course.universityId,
-        );
+        const target = Math.min(90, res.summary.currentPercent + 5);
+        const letter = universityLetterGrade(target, course.universityId);
+        const goal = letter ? `an ${letter}` : `${Math.round(target)}%`;
         out.push({
-          title: `What do I need in ${course.code} for an ${letter}?`,
-          prompt: `What do I need on the rest of ${course.code} to finish with an ${letter}?`,
+          title: `What do I need in ${course.code} for ${goal}?`,
+          prompt: `What do I need on the rest of ${course.code} to finish with ${goal}?`,
         });
         break;
       }

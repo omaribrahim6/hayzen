@@ -27,6 +27,7 @@ import {
   isBannerSessionExpired,
   isPeopleSoftSessionExpired,
   sisEntryUrl,
+  springStartsInMay,
   KeyedLock,
   mapWithConcurrency,
   markConnectionSyncing,
@@ -574,6 +575,7 @@ export function createBrightspaceService(deps: {
             now: syncNowDate,
             timezone: settings.timezone,
             registeredCourseCodes,
+            springStartsInMay: springStartsInMay(uni),
           });
           const courses: Course[] = courseGroups.map((g, idx) =>
             enrollmentToCourse(g.primary, idx, universityId),

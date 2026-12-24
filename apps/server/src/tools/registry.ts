@@ -1161,7 +1161,7 @@ const BASE_TOOLS = [
   defineTool({
     name: "simulate_cgpa",
     description:
-      "Run Hayzen's deterministic CGPA projection calculator given hypothetical future/current course letter grades (e.g. 'A+', 'A', 'B+'). Never calculate CGPA manually.",
+      "Run Hayzen's deterministic CGPA projection calculator given hypothetical future/current course letter grades (e.g. 'A+', 'A', 'B+'), or numbers (e.g. '85') when the school's CGPA is out of 100. Never calculate CGPA manually.",
     readOnly: true,
     inputSchema: z.object({
       plannedCourses: z
@@ -1169,7 +1169,7 @@ const BASE_TOOLS = [
           z.object({
             courseCode: z.string().optional(),
             credits: z.number().positive().default(0.5),
-            expectedGrade: z.string().min(1).max(4),
+            expectedGrade: z.string().min(1).max(6),
           }),
         )
         .min(1)

@@ -3,8 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
+import { getUniversity, registerUniversity } from "@hayzen/core";
 import { createDemoSemester } from "@hayzen/core/demo";
-import type { ConnectionProvider, RpcServerFrame, SyncProgressEvent } from "@hayzen/contracts";
+import {
+  SemesterViewSchema,
+  type ConnectionProvider,
+  type RpcServerFrame,
+  type SyncProgressEvent,
+} from "@hayzen/contracts";
+import { projectAcademicSnapshot } from "./backup/academic-snapshot.js";
 import { createBrightspaceService } from "./brightspace/sync.js";
 import { buildSemesterContext } from "./ai/local-cli.js";
 import { syncUniversityAll } from "./connectors/university-sync.js";
@@ -1917,6 +1924,88 @@ describe("uOttawa uoCampus (PeopleSoft) sync", () => {
       expect(byProvider.get("uachieve_audit")?.state).toBe("connected");
       expect(res.connections.every((c) => c.state !== "syncing")).toBe(true);
     } finally {
+      await store.close();
+    }
+  }, 30_000);
+});
+
+describe("a PeopleSoft school with percentage grades and a May to August Spring", () => {
+  it("keeps its Spring courses in July, names the term as the LMS does, and averages percentages", async () => {
+    registerUniversity({
+      ...getUniversity("uottawa"),
+      id: "synthetic-percent",
+      gpaMaximum: 100,
+      letterGrades: [],
+      gradePoints: { WF: 32 },
+      failingGrades: ["WF"],
+      percentGrades: { passMark: 50 },
+      semesters: ["Winter", "Spring", "Fall"],
+    });
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-07-20T15:00:00.000Z") });
+    const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+    await store.updateSettings({ universityId: "synthetic-percent" });
+    const portal = makeUoCampusPortal({});
+    const lms = makeWorkingBrightspaceJsonHandler();
+    const bridge: BrightspaceBridge = {
+      openSignInWindow: async () => undefined,
+      checkSession: async () => true,
+      clearSession: async () => undefined,
+      fetchJson: async (uni, path) => {
+        if (!path.includes("/enrollments/myenrollments/")) return lms(uni, path);
+        const course = (Id: number, Name: string) => ({
+          OrgUnit: { Id, Name, Code: `SYN_${Id}` },
+          Access: { IsActive: true, CanAccess: true },
+        });
+        return {
+          status: 200,
+          isJson: true,
+          redirectedToSso: false,
+          data: {
+            PagingInfo: { HasMoreItems: false, Bookmark: "" },
+            Items: [
+              course(1, "SYNTH 1001 - Spring 2027"),
+              course(2, "SYNTH 1000 - Winter 2027"),
+              course(3, "SYNTH 2002 - Fall 2027"),
+            ],
+          },
+        };
+      },
+      fetchPortalPage: async (uni, o) => {
+        const page = await portal.fetchPortalPage(uni, o);
+        const html = page.html
+          .replace("09/09/2026 - 12/09/2026", "05/10/2027 - 08/05/2027")
+          .replace("2025 Fall Term", "2026 Spring/Summer Term")
+          .replace('"ps-label">A<', '"ps-label">82<');
+        return { ...page, html };
+      },
+    };
+    try {
+      const brightspace = createBrightspaceService({ store, bridge });
+      const res = await syncUniversityAll({
+        store,
+        bridge,
+        brightspace,
+        universityId: "synthetic-percent",
+      });
+      expect(res.connections.find((c) => c.provider === "banner_sis")?.state).toBe("connected");
+      const sem = await store.getSemester();
+      expect(sem.courses.map((c) => `${c.code} ${c.term}`)).toEqual(["SYNTH 1001 Spring 2027"]);
+      expect(sem.termLabel).toBe("Spring 2027");
+      expect(sem.transcript.map((t) => `${t.termLabel} ${t.finalGrade}`)).toEqual([
+        "Spring 2026 82",
+      ]);
+      expect(sem.profile).toMatchObject({ cumulativeGpa: 82, gpaScale: 100 });
+      expect((await buildSemesterContext(store)).contextText).toContain("Cumulative GPA: 82/100");
+      // The app and its backups accept an average on this scale too.
+      const audited = { ...sem, degreeAudit: { requirements: [], overallGpa: 82, majorGpa: 84 } };
+      expect(SemesterViewSchema.safeParse(audited).error).toBeUndefined();
+      expect(projectAcademicSnapshot(audited).error).toBeUndefined();
+      const tool = HAYZEN_TOOLS.find((t) => t.name === "simulate_cgpa")!;
+      const plannedCourses = [{ credits: 3, expectedGrade: "87.25%" }];
+      const { data } = await tool.execute(tool.inputSchema.parse({ plannedCourses }), store);
+      expect(data).toMatchObject({ currentGpa: 82, projectedGpa: 84.63, unmappedGrades: [] });
+    } finally {
+      vi.useRealTimers();
       await store.close();
     }
   }, 30_000);

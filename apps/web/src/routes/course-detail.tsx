@@ -790,6 +790,7 @@ function Simulator({
     );
   const letter = universityLetterGrade(target, course.universityId);
   const letters = getUniversity(course.universityId).letterGrades;
+  const finalLetter = universityLetterGrade(sim.projectedFinal, course.universityId, true);
   const hasWhatIf = Object.keys(scenario).length > 0;
 
   let headline: { text: string; tone: "ink" | "brick" | "ok" | "quiet"; sub: string };
@@ -811,7 +812,7 @@ function Simulator({
         ? {
             text: pct(sim.projectedFinal),
             tone: "ink",
-            sub: `Projected final · ${universityLetterGrade(sim.projectedFinal, course.universityId, true)}`,
+            sub: finalLetter ? `Projected final · ${finalLetter}` : "Projected final",
           }
         : { text: "—", tone: "quiet", sub: "Nothing left to project." };
   } else if (sim.requiredOnOpen > 100) {
@@ -847,7 +848,7 @@ function Simulator({
         <div className="mb-1 flex items-baseline justify-between">
           <span className="text-[0.82rem] font-semibold text-fg-muted">Target final</span>
           <span className="nums text-[0.95rem] font-semibold">
-            {pct(target, 0)} <span className="text-fg-subtle">· {letter}</span>
+            {pct(target, 0)} {letter && <span className="text-fg-subtle">· {letter}</span>}
           </span>
         </div>
         <Slider value={target} onChange={setTarget} min={50} max={100} label="Target final grade" />

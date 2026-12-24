@@ -24,7 +24,7 @@ const DegreeRuleSchema = z.discriminatedUnion("kind", [
     ...common,
     kind: z.literal("gpa"),
     scope: z.enum(["overall", "major"]),
-    minimum: z.number().min(0).max(12),
+    minimum: z.number().min(0).max(100),
   }),
 ]);
 export const DegreeRuleGraphSchema = z.object({

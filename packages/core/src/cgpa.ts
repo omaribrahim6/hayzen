@@ -1,5 +1,5 @@
 import type { ClassMeeting, TranscriptCourse, UniversityId, Weekday } from "@hayzen/contracts";
-import { getUniversity } from "./universities.js";
+import { getUniversity, type UniversityProfile } from "./universities.js";
 
 /**
  * Pure deterministic CGPA & free-study-slot engines.
@@ -28,14 +28,41 @@ export interface CgpaSummary {
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
-function lookupGradePoints(
-  gradePoints: Readonly<Record<string, number>>,
+type PercentGrades = UniversityProfile["percentGrades"];
+
+/** The number in a final grade ("85", "87.5%") at a school that grades in percentages. */
+function percentGrade(grade: string, percentGrades: PercentGrades): number | undefined {
+  const m = percentGrades && /^(\d{1,3}(?:\.\d+)?)\s*%?$/.exec(grade);
+  return m && Number(m[1]) <= 100 ? Number(m[1]) : undefined;
+}
+
+/** What a final grade counts for in the GPA: its own number at a percentage school, else the school's points for it. */
+export function finalGradePoints(
   rawGrade: string,
+  rules: {
+    readonly gradePoints: Readonly<Record<string, number>>;
+    readonly percentGrades?: PercentGrades;
+  },
 ): number | undefined {
   const grade = rawGrade.trim().toUpperCase();
-  if (!grade || !Object.hasOwn(gradePoints, grade)) return undefined;
-  const pts = gradePoints[grade];
+  const pts = Object.hasOwn(rules.gradePoints, grade)
+    ? rules.gradePoints[grade]
+    : percentGrade(grade, rules.percentGrades);
   return typeof pts === "number" && Number.isFinite(pts) ? pts : undefined;
+}
+
+/** Whether a final grade earns no credit: a listed failing grade (default: F), or a percentage below the pass mark. */
+export function isFailingGrade(
+  rawGrade: string,
+  rules: {
+    readonly failingGrades?: ReadonlyArray<string> | undefined;
+    readonly percentGrades?: PercentGrades;
+  },
+): boolean {
+  const grade = rawGrade.trim().toUpperCase();
+  if ((rules.failingGrades ?? ["F"]).some((g) => g.toUpperCase() === grade)) return true;
+  const percent = percentGrade(grade, rules.percentGrades);
+  return percent !== undefined && percent < rules.percentGrades!.passMark;
 }
 
 export function computeCgpaSummary(
@@ -72,7 +99,7 @@ export function computeCgpaSummary(
       } else if (!hasTranscriptGpaHours) {
         // Fallback only when the transcript source omits GPA hours entirely;
         // when GPA hours are present, gpaHours === 0 denotes repeated/excluded courses.
-        const pts = lookupGradePoints(uni.gradePoints, c.finalGrade);
+        const pts = finalGradePoints(c.finalGrade, uni);
         if (pts !== undefined && c.attemptedCredits > 0) {
           gpaHours += c.attemptedCredits;
           qp += pts * c.attemptedCredits;
@@ -130,13 +157,12 @@ export function simulateCgpa(
   let extraQp = 0;
   let extraCredits = 0;
   const unmappedGrades: string[] = [];
-  const failing = new Set((uni.failingGrades ?? ["F"]).map((g) => g.toUpperCase()));
   const zeroPoint = new Set((uni.zeroPointGrades ?? []).map((g) => g.toUpperCase()));
 
   for (const p of planned) {
     const grade = p.expectedGrade.trim().toUpperCase();
     // Zero-point grades (uOttawa EIN/ABS) count in the GPA at 0 without being on the letter scale.
-    const pts = zeroPoint.has(grade) ? 0 : lookupGradePoints(uni.gradePoints, p.expectedGrade);
+    const pts = zeroPoint.has(grade) ? 0 : finalGradePoints(p.expectedGrade, uni);
     if (pts === undefined) {
       unmappedGrades.push(p.expectedGrade);
       continue;
@@ -145,7 +171,7 @@ export function simulateCgpa(
       extraHours += p.credits;
       extraQp += pts * p.credits;
       // A failing grade can still carry points (uOttawa E = 1) but never earns credit.
-      if (pts > 0 && !failing.has(grade)) extraCredits += p.credits;
+      if (pts > 0 && !isFailingGrade(grade, uni)) extraCredits += p.credits;
     }
   }
 

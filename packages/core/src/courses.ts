@@ -47,6 +47,8 @@ export interface CurrentTermSelectionOptions {
   readonly semesters?: ReadonlyArray<SemesterOrgUnit>;
   /** Maximum courses to retain (defaults to 12). */
   readonly maxCourses?: number;
+  /** The school's Spring term runs May to August (see `springStartsInMay` in universities.ts). */
+  readonly springStartsInMay?: boolean;
 }
 
 const DAY_MS = 86_400_000;
@@ -393,6 +395,7 @@ export function classifyTermRelativeToDate(
   now: Date,
   tz = DEFAULT_TIMEZONE,
   buffered = true,
+  springStartsInMay = false,
 ): "current" | "past" | "future" {
   const today = getLocalParts(now, tz).date;
   let startDate: string;
@@ -408,9 +411,9 @@ export function classifyTermRelativeToDate(
       endDate = `${term.year}-04-30`;
       break;
     case "spring":
-      // Covers both US Jan–May Spring semester and Canadian May–Jun Spring term
-      startDate = `${term.year}-01-01`;
-      endDate = `${term.year}-06-30`;
+      // Covers both US Jan–May Spring semester and Canadian May–Jun Spring term, unless the school runs it May–Aug
+      startDate = `${term.year}-${springStartsInMay ? "05-01" : "01-01"}`;
+      endDate = `${term.year}-${springStartsInMay ? "08-31" : "06-30"}`;
       break;
     case "summer":
       startDate = `${term.year}-05-01`;
@@ -488,6 +491,7 @@ export function pickCurrentSemesterOrgUnit(
   semesters: ReadonlyArray<SemesterOrgUnit>,
   now: Date = new Date(),
   tz = DEFAULT_TIMEZONE,
+  springStartsInMay = false,
 ): SemesterOrgUnit | null {
   const active = semesters.filter((s) => s.isActive !== false);
   const pool = active.length > 0 ? active : [...semesters];
@@ -497,8 +501,13 @@ export function pickCurrentSemesterOrgUnit(
     .map((s) => {
       const term = parseAcademicTerm(`${s.name} ${s.code ?? ""}`);
       const win = classifyDateWindow(s.startDate, s.endDate, now, term);
-      const termRel = term ? classifyTermRelativeToDate(term, now, tz) : null;
-      let score = term && classifyTermRelativeToDate(term, now, tz, false) === "current" ? 300 : 0;
+      const termRel = term
+        ? classifyTermRelativeToDate(term, now, tz, true, springStartsInMay)
+        : null;
+      let score =
+        term && classifyTermRelativeToDate(term, now, tz, false, springStartsInMay) === "current"
+          ? 300
+          : 0;
       if (win === "current") score += 100;
       else if (win === "past" || win === "future" || win === "evergreen") score -= 100;
       if (termRel === "current") score += 60;
@@ -638,12 +647,13 @@ function rankCandidate(
   tz: string,
   currentSemesterId: string | null,
   registeredSet: ReadonlySet<string>,
+  springStartsInMay: boolean,
 ): number {
   let score = 0;
   const normCode = getEnrollmentNormalizedCode(e);
   const term = getEnrollmentTerm(e);
   const win = classifyDateWindow(e.startDate, e.endDate, now, term);
-  const termRel = term ? classifyTermRelativeToDate(term, now, tz) : null;
+  const termRel = term ? classifyTermRelativeToDate(term, now, tz, true, springStartsInMay) : null;
 
   if (registeredSet.size > 0 && registeredSet.has(normCode)) score += 1000;
   if (currentSemesterId && e.semesterId === currentSemesterId) score += 400;
@@ -674,10 +684,11 @@ function compareCandidates(
   tz: string,
   currentSemesterId: string | null,
   registeredSet: ReadonlySet<string>,
+  springStartsInMay: boolean,
 ): number {
   const rankDiff =
-    rankCandidate(b, now, tz, currentSemesterId, registeredSet) -
-    rankCandidate(a, now, tz, currentSemesterId, registeredSet);
+    rankCandidate(b, now, tz, currentSemesterId, registeredSet, springStartsInMay) -
+    rankCandidate(a, now, tz, currentSemesterId, registeredSet, springStartsInMay);
   if (rankDiff !== 0) return rankDiff;
 
   const startDiff = (parseIsoMs(b.startDate) ?? 0) - (parseIsoMs(a.startDate) ?? 0);
@@ -706,6 +717,7 @@ export function selectCurrentTermCourses<T extends EnrollmentCandidate>(
 ): T[] {
   const now = options.now ?? new Date();
   const tz = options.timezone ?? DEFAULT_TIMEZONE;
+  const springStartsInMay = options.springStartsInMay ?? false;
   const maxCourses = options.maxCourses ?? 12;
 
   // 1. Deduplicate by orgId and enforce hard eligibility
@@ -727,7 +739,7 @@ export function selectCurrentTermCourses<T extends EnrollmentCandidate>(
   );
 
   const currentSemester = options.semesters
-    ? pickCurrentSemesterOrgUnit(options.semesters, now, tz)
+    ? pickCurrentSemesterOrgUnit(options.semesters, now, tz, springStartsInMay)
     : null;
   const currentSemesterId = currentSemester?.orgId ?? null;
 
@@ -735,7 +747,9 @@ export function selectCurrentTermCourses<T extends EnrollmentCandidate>(
     if (currentSemesterId && e.semesterId && e.semesterId !== currentSemesterId) return true;
     const term = getEnrollmentTerm(e);
     const win = classifyDateWindow(e.startDate, e.endDate, now, term);
-    const termRel = term ? classifyTermRelativeToDate(term, now, tz) : null;
+    const termRel = term
+      ? classifyTermRelativeToDate(term, now, tz, true, springStartsInMay)
+      : null;
 
     if (win === "evergreen") return true;
     if (win === "past" || win === "future") return true;
@@ -750,7 +764,9 @@ export function selectCurrentTermCourses<T extends EnrollmentCandidate>(
     if (currentSemesterId && e.semesterId === currentSemesterId) return true;
     const term = getEnrollmentTerm(e);
     const win = classifyDateWindow(e.startDate, e.endDate, now, term);
-    const termRel = term ? classifyTermRelativeToDate(term, now, tz) : null;
+    const termRel = term
+      ? classifyTermRelativeToDate(term, now, tz, true, springStartsInMay)
+      : null;
 
     if (win === "evergreen" || win === "past" || win === "future") return false;
     if (termRel === "past" || termRel === "future") return false;
@@ -766,7 +782,7 @@ export function selectCurrentTermCourses<T extends EnrollmentCandidate>(
     const term = termOf(e);
     return (
       term &&
-      classifyTermRelativeToDate(term, now, tz, false) === "current" &&
+      classifyTermRelativeToDate(term, now, tz, false, springStartsInMay) === "current" &&
       !["evergreen", "past", "future"].includes(
         classifyDateWindow(e.startDate, e.endDate, now, term),
       )
@@ -797,7 +813,7 @@ export function selectCurrentTermCourses<T extends EnrollmentCandidate>(
 
   // 4. Deduplicate retakes / duplicate shells by normalized course code (keep best current-term offering)
   const sorted = [...pool].sort((a, b) =>
-    compareCandidates(a, b, now, tz, currentSemesterId, registeredSet),
+    compareCandidates(a, b, now, tz, currentSemesterId, registeredSet, springStartsInMay),
   );
   const seenCodes = new Set<string>();
   const deduped: T[] = [];
@@ -843,8 +859,9 @@ export function selectCurrentTermCourseGroups<T extends EnrollmentCandidate>(
 
   const now = options.now ?? new Date();
   const tz = options.timezone ?? DEFAULT_TIMEZONE;
+  const springStartsInMay = options.springStartsInMay ?? false;
   const currentSemester = options.semesters
-    ? pickCurrentSemesterOrgUnit(options.semesters, now, tz)
+    ? pickCurrentSemesterOrgUnit(options.semesters, now, tz, springStartsInMay)
     : null;
   const currentSemesterId = currentSemester?.orgId ?? null;
 
@@ -861,7 +878,9 @@ export function selectCurrentTermCourseGroups<T extends EnrollmentCandidate>(
     if (currentSemesterId && e.semesterId && e.semesterId !== currentSemesterId) continue;
     const term = getEnrollmentTerm(e);
     const win = classifyDateWindow(e.startDate, e.endDate, now, term);
-    const termRel = term ? classifyTermRelativeToDate(term, now, tz) : null;
+    const termRel = term
+      ? classifyTermRelativeToDate(term, now, tz, true, springStartsInMay)
+      : null;
     if (win === "past" || win === "future" || win === "evergreen") continue;
     if ((termRel === "past" || termRel === "future") && win !== "current") continue;
 

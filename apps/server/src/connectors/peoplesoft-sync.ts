@@ -25,6 +25,7 @@ import {
   parsePeopleSoftStudentCenterHolds,
   parsePeopleSoftTermOptions,
   rankPeopleSoftTerms,
+  springStartsInMay,
   transitionConnection,
   type PeopleSoftAdvisementDriverConfig,
   type PeopleSoftCsDriverConfig,
@@ -189,6 +190,9 @@ export async function syncPeopleSoftSis(
   const { uni, universityId, syncedAt, emit, store } = ctx;
   const portal = makePortal(ctx, sis, sis.studentCenter);
   const urlOf = (component: string) => `${sis.origin}${sis.componentBase}${component}`;
+  /** A school whose Spring runs May to August calls it "Spring", as its LMS courses do. */
+  const termName = (label: string) =>
+    springStartsInMay(uni) ? label.replace(/^Spring\/Summer\b/, "Spring") : label;
   const none = { meetingsSynced: 0, examsSynced: 0, transcriptCoursesSynced: 0 };
   const saveState = async (kind: "needs_reauth" | "error", error: string, done: number) => {
     await store.saveConnection(
@@ -229,7 +233,7 @@ export async function syncPeopleSoftSis(
       );
     type Schedule = NonNullable<Awaited<ReturnType<typeof openSchedule>>>;
     const readSchedule = ({ parsed: { courses, term }, option }: Schedule) => {
-      const label = term?.label ?? option?.term?.label;
+      const label = termName(term?.label ?? option?.term?.label ?? "") || undefined;
       const code = term?.code ?? option?.term?.code;
       sources.push({
         id: `src_ps_sched_${code ?? "cur"}` as SourceId,
@@ -332,7 +336,8 @@ export async function syncPeopleSoftSis(
       failingGrades: uni.failingGrades ?? ["F"],
       zeroPointGrades: uni.zeroPointGrades ?? [],
       creditGrades: uni.creditGrades ?? [],
-    });
+      percentGrades: uni.percentGrades,
+    }).map((c) => ({ ...c, termLabel: termName(c.termLabel) }));
     let profile: StudentProfile | undefined;
     if (transcript.length > 0) {
       const cgpa = computeCgpaSummary(transcript, universityId);

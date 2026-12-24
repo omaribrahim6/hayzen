@@ -122,7 +122,16 @@ export interface UniversityProfile {
   readonly zeroPointGrades?: ReadonlyArray<string>;
   /** Designations that earn credit but stay out of the GPA, beyond S, P and CR (TMU: PSD, CRT). */
   readonly creditGrades?: ReadonlyArray<string>;
-  /** Semesters the school runs, for naming the next one (default: Winter, Summer and Fall). */
+  /**
+   * The school gives final grades as numbers out of 100 and averages those numbers, with no letters. Set
+   * `gpaMaximum: 100` and `letterGrades: []`, and keep `gradePoints` for the other grades that count in the average
+   * (WF as 32). A number below `passMark` counts but earns no credit.
+   */
+  readonly percentGrades?: { readonly passMark: number };
+  /**
+   * Semesters the school runs, for naming the next one (default: Winter, Summer and Fall). Listing both Winter and
+   * Spring means Spring runs May to August.
+   */
   readonly semesters?: ReadonlyArray<"Winter" | "Spring" | "Summer" | "Fall">;
   /** Shared SSO identity provider hostname (when one sign-in unlocks LMS + SIS + Audit). */
   readonly ssoIdpHost?: string;
@@ -600,6 +609,8 @@ export function registerUniversity(profile: UniversityProfile): void {
   } else if (!profile.brightspaceOrigin) {
     throw new Error("brightspaceOrigin is required for a Brightspace manifest.");
   }
+  if (profile.percentGrades && (profile.gpaMaximum !== 100 || profile.letterGrades.length > 0))
+    throw new Error("percentGrades needs gpaMaximum: 100 and letterGrades: [].");
   if (profile.sis) {
     assertHttpsUrl(profile.sis.origin, "sis.origin");
     if (profile.sis.driver === "ellucian_banner_ssb")
@@ -680,13 +691,20 @@ export function listUniversitySummaries(): UniversityManifestSummary[] {
   });
 }
 
+/** A school with both Winter and Spring runs Spring from May to August; elsewhere it may start in January. */
+export function springStartsInMay(uni: UniversityProfile): boolean {
+  return Boolean(uni.semesters?.includes("Winter") && uni.semesters.includes("Spring"));
+}
+
+/** Letter for a percentage, or null at a school that has no letters. */
 export function universityLetterGrade(
   percent: number | null,
   universityId: UniversityId = "carleton",
   finalRounding = false,
-): string {
-  if (percent === null || !Number.isFinite(percent)) return "—";
+): string | null {
   const uni = getUniversity(universityId);
+  if (uni.percentGrades) return null;
+  if (percent === null || !Number.isFinite(percent)) return "—";
   const value = finalRounding && ROUNDS_FINAL_PERCENT.has(uni.id) ? Math.round(percent) : percent;
   const match = uni.letterGrades.find(([, min]) => value >= min);
   return match ? match[0] : "F";

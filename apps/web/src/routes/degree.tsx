@@ -1,12 +1,19 @@
-import type { DegreeAuditRequirement, StudentHold, TranscriptCourse } from "@hayzen/contracts";
+import type {
+  Course,
+  DegreeAuditRequirement,
+  StudentHold,
+  TranscriptCourse,
+} from "@hayzen/contracts";
 import {
   auditEntryUrl,
   computeCgpaSummary,
   evaluateCourseGrades,
+  finalGradePoints,
   getUniversity,
   simulateCgpa,
   currentLetterGrade,
   universityLetterGrade,
+  type UniversityProfile,
 } from "@hayzen/core";
 import { Link } from "@tanstack/react-router";
 import {
@@ -371,16 +378,36 @@ interface PlannedRow {
   readonly grade: string;
 }
 
+function gradeOptionsOf(uni: UniversityProfile) {
+  if (uni.percentGrades) return ["90", "80", "70", "60"].map((g) => ({ value: g, label: `${g}%` }));
+  return Object.entries(uni.gradePoints)
+    .sort((a, b) => b[1] - a[1])
+    .map(([g, pts]) => ({ value: g, label: `${g} · ${pts}` }));
+}
+
+const defaultGradeOf = (uni: UniversityProfile): string =>
+  uni.percentGrades ? "80" : (gradeOptionsOf(uni)[3]?.value ?? "B+");
+
+/** The what-if grade a course starts with: its current standing on the school's own scale. */
+export function plannedGrade(
+  uni: UniversityProfile,
+  course: Course,
+  current: number | null,
+): string {
+  if (current === null) return defaultGradeOf(uni);
+  if (uni.percentGrades) return String(Math.min(100, Math.round(current)));
+  // A course can use its own letters ("Pass"), which the school's GPA scale does not have.
+  const letters = [
+    currentLetterGrade(course, current),
+    universityLetterGrade(current, course.universityId),
+  ];
+  return letters.find((l) => l !== null && uni.gradePoints[l] !== undefined) ?? defaultGradeOf(uni);
+}
+
 function CgpaSimulator() {
   const semester = useSemester();
   const uni = getUniversity(semester.universityId);
-  const gradeOptions = useMemo(
-    () =>
-      Object.entries(uni.gradePoints)
-        .sort((a, b) => b[1] - a[1])
-        .map(([g, pts]) => ({ value: g, label: `${g} · ${pts}` })),
-    [uni],
-  );
+  const gradeOptions = useMemo(() => gradeOptionsOf(uni), [uni]);
   const defaultCredits = useMemo(() => {
     const credits = (semester.transcript ?? []).map((c) => c.attemptedCredits).filter((n) => n > 0);
     if (credits.length === 0) return uni.gpaMaximum === 12 ? "0.5" : "3";
@@ -390,26 +417,17 @@ function CgpaSimulator() {
   }, [semester.transcript, uni.gpaMaximum]);
 
   const initialRows = useMemo<PlannedRow[]>(() => {
-    const fallback = gradeOptions[Math.min(3, gradeOptions.length - 1)]?.value ?? "B+";
     return semester.courses.map((course) => {
       const items = semester.assessments.filter((a) => a.courseId === course.id);
       const current = evaluateCourseGrades(course, items).summary.currentPercent;
-      // A course can use its own letters ("Pass"), which the school's GPA scale does not have.
-      const letter =
-        current === null
-          ? fallback
-          : [
-              currentLetterGrade(course, current),
-              universityLetterGrade(current, course.universityId),
-            ].find((l) => uni.gradePoints[l] !== undefined);
       return {
         key: course.id,
         code: course.code,
         credits: defaultCredits,
-        grade: letter ?? fallback,
+        grade: plannedGrade(uni, course, current),
       };
     });
-  }, [semester.courses, semester.assessments, defaultCredits, gradeOptions, uni.gradePoints]);
+  }, [semester.courses, semester.assessments, defaultCredits, uni]);
 
   const [rows, setRows] = useState<PlannedRow[] | null>(null);
   const planned = rows ?? initialRows;
@@ -430,6 +448,7 @@ function CgpaSimulator() {
   );
 
   const delta = result.delta;
+  const unknownGrades = result.unmappedGrades.filter((g) => g.trim());
   const hasTranscript = (semester.transcript ?? []).length > 0;
 
   return (
@@ -438,7 +457,8 @@ function CgpaSimulator() {
         <FlaskConical size={13} className="text-fg-subtle" />
         <h2 className="text-[0.8125rem] font-semibold">CGPA what-if</h2>
         <span className="text-[0.68rem] text-fg-subtle">
-          {uni.shortName} {uni.gpaMaximum}-point scale
+          {uni.shortName}{" "}
+          {uni.percentGrades ? "percentage average" : `${uni.gpaMaximum}-point scale`}
         </span>
         {rows !== null && (
           <Button size="xs" variant="ghost" className="ml-auto" onClick={() => setRows(null)}>
@@ -513,15 +533,30 @@ function CgpaSimulator() {
                   )
                 }
               />
-              <Select
-                label={`Expected grade for ${r.code}`}
-                value={r.grade}
-                options={gradeOptions}
-                className="h-7 font-mono text-[0.72rem]"
-                onChange={(v) =>
-                  setPlanned(planned.map((x, j) => (j === i ? { ...x, grade: v } : x)))
-                }
-              />
+              {uni.percentGrades ? (
+                <input
+                  className="field nums h-7 text-right text-[0.72rem]"
+                  value={r.grade}
+                  inputMode="decimal"
+                  aria-label={`Expected percentage for ${r.code}`}
+                  aria-invalid={finalGradePoints(r.grade, uni) === undefined}
+                  onChange={(e) =>
+                    setPlanned(
+                      planned.map((x, j) => (j === i ? { ...x, grade: e.target.value } : x)),
+                    )
+                  }
+                />
+              ) : (
+                <Select
+                  label={`Expected grade for ${r.code}`}
+                  value={r.grade}
+                  options={gradeOptions}
+                  className="h-7 font-mono text-[0.72rem]"
+                  onChange={(v) =>
+                    setPlanned(planned.map((x, j) => (j === i ? { ...x, grade: v } : x)))
+                  }
+                />
+              )}
               <button
                 type="button"
                 className="btn btn-ghost btn-icon size-7 hover:!text-bad"
@@ -544,16 +579,16 @@ function CgpaSimulator() {
                 key: `row_${Date.now()}`,
                 code: "",
                 credits: defaultCredits,
-                grade: gradeOptions[3]?.value ?? "B+",
+                grade: defaultGradeOf(uni),
               },
             ])
           }
         >
           <Plus /> Add course
         </Button>
-        {result.unmappedGrades.length > 0 && (
+        {unknownGrades.length > 0 && (
           <p className="mt-2 text-[0.72rem] text-warn">
-            Ignored unknown grades: {result.unmappedGrades.join(", ")}
+            Ignored unknown grades: {unknownGrades.join(", ")}
           </p>
         )}
         {!hasTranscript && (
@@ -563,7 +598,8 @@ function CgpaSimulator() {
         )}
       </div>
       <p className="border-t border-line px-4 py-2 text-[0.68rem] text-fg-subtle">
-        Calculated on this computer with {uni.shortName}'s grade-point table. Nothing here is saved.
+        Calculated on this computer with {uni.shortName}'s{" "}
+        {uni.percentGrades ? "percentage grades" : "grade-point table"}. Nothing here is saved.
       </p>
     </div>
   );

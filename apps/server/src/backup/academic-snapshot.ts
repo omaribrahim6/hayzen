@@ -8,7 +8,7 @@ const date = z.iso.date();
 const clock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 const instant = z.iso.datetime({ offset: true });
 const credit = z.number().min(0).max(10_000);
-const gpa = z.number().min(0).max(12);
+const gpa = z.number().min(0).max(100);
 const due = z
   .object({
     date: date.optional(),

@@ -320,9 +320,10 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
   for (const c of semester.courses) {
     const asmt = semester.assessments.filter((a) => a.courseId === c.id);
     const grades = evaluateCourseGrades(c, asmt, 85);
+    const letter = currentLetterGrade(c, grades.summary.currentPercent);
     const cur =
       grades.summary.currentPercent !== null
-        ? `${grades.summary.currentPercent.toFixed(1)}% (${currentLetterGrade(c, grades.summary.currentPercent)})`
+        ? `${grades.summary.currentPercent.toFixed(1)}%${letter ? ` (${letter})` : ""}`
         : "No graded work yet";
     const required = grades.summary.requiredForTarget;
     let req = grades.summary.complete ? "no open items" : "weights incomplete";
