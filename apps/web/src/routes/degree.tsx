@@ -395,7 +395,13 @@ export function plannedGrade(
   current: number | null,
 ): string {
   if (current === null) return defaultGradeOf(uni);
-  if (uni.percentGrades) return String(Math.min(100, Math.round(current)));
+  if (uni.percentGrades) {
+    const { passMark } = uni.percentGrades;
+    const grade = Math.min(100, current);
+    const rounded = Math.round(grade);
+    // Rounding must not turn a fail into a pass, or a pass into a fail.
+    return String(rounded >= passMark === grade >= passMark ? rounded : grade);
+  }
   // A course can use its own letters ("Pass"), which the school's GPA scale does not have.
   const letters = [
     currentLetterGrade(course, current),

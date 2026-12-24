@@ -17,6 +17,16 @@ describe("plannedGrade", () => {
     expect(plannedGrade(school, course, 103)).toBe("100");
     expect(plannedGrade(school, course, null)).toBe("80");
   });
+
+  it("never rounds a percentage across the pass mark", () => {
+    const start = (passMark: number, current: number) =>
+      plannedGrade({ ...getUniversity("carleton"), percentGrades: { passMark } }, course, current);
+    expect(start(50, 49.5)).toBe("49.5");
+    expect(start(50, 50)).toBe("50");
+    expect(start(50, 50.4)).toBe("50");
+    expect(start(59.5, 59.5)).toBe("60");
+    expect(start(49.3, 49.4)).toBe("49.4");
+  });
 });
 
 describe("recordDate", () => {
