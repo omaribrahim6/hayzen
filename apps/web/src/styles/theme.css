@@ -16,7 +16,6 @@
   --surface: var(--card);
   --surface-2: var(--muted);
   --surface-3: var(--accent);
-  --sidebar-row: var(--sidebar-row-selected);
   --fg: var(--foreground);
   --fg-muted: var(--contrast-muted-foreground);
   --fg-subtle: var(--contrast-muted-foreground);
@@ -84,7 +83,6 @@ html.desktop-mac {
   --ochre-soft: color-mix(in srgb, var(--ochre) var(--soft-mix), transparent);
   --rose-soft: color-mix(in srgb, var(--rose) var(--soft-mix), transparent);
   --hover: color-mix(in srgb, var(--fg) 5%, transparent);
-  --press: color-mix(in srgb, var(--fg) 8%, transparent);
   --sidebar-width: 248px;
   --chat-width: 46rem;
 }
@@ -94,8 +92,6 @@ html.desktop-mac {
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
   --color-surface-3: var(--surface-3);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-row: var(--sidebar-row);
   --color-fg: var(--fg);
   --color-fg-muted: var(--fg-muted);
   --color-fg-subtle: var(--fg-subtle);
@@ -111,10 +107,8 @@ html.desktop-mac {
   --color-warn-soft: var(--warn-soft);
   --color-bad: var(--bad);
   --color-bad-soft: var(--bad-soft);
-  --color-info: var(--info);
   --color-info-soft: var(--info-soft);
   --color-hover: var(--hover);
-  --color-press: var(--press);
   --color-moss: var(--moss);
   --color-moss-soft: var(--moss-soft);
   --color-plum: var(--plum);
@@ -186,19 +180,6 @@ html.desktop-mac {
   * {
     scrollbar-width: thin;
     scrollbar-color: var(--scroll-thumb) transparent;
-  }
-  ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
-  ::-webkit-scrollbar-thumb {
-    background: var(--scroll-thumb);
-    border-radius: 999px;
-    border: 2px solid transparent;
-    background-clip: padding-box;
-  }
-  ::-webkit-scrollbar-track {
-    background: transparent;
   }
 }
 
@@ -292,22 +273,6 @@ html.desktop-mac {
   &:hover:not(:disabled) {
     background: var(--hover);
     color: var(--fg);
-  }
-}
-@utility btn-danger {
-  background: var(--bad-soft);
-  color: var(--bad);
-  border-color: color-mix(in srgb, var(--bad) 25%, transparent);
-  &:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--bad) 22%, transparent);
-  }
-}
-@utility btn-ok {
-  background: var(--ok-soft);
-  color: var(--ok);
-  border-color: color-mix(in srgb, var(--ok) 25%, transparent);
-  &:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--ok) 22%, transparent);
   }
 }
 @utility btn-sm {
@@ -513,27 +478,11 @@ input[type="number"]::-webkit-inner-spin-button {
     transform: translateX(250%);
   }
 }
-@keyframes hz-shimmer {
-  from {
-    background-position: 200% 0;
-  }
-  to {
-    background-position: -200% 0;
-  }
-}
 @utility enter {
   animation: hz-fade-up 180ms var(--ease-out-soft) both;
 }
 @utility pulse-dot {
   animation: hz-pulse 1.4s ease-in-out infinite;
-}
-@utility shimmer-text {
-  background: linear-gradient(90deg, var(--fg-subtle) 0%, var(--fg) 50%, var(--fg-subtle) 100%);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: hz-shimmer 2.2s linear infinite;
 }
 
 html[data-calm="true"] *,
