@@ -189,4 +189,31 @@ describe("Western timetable sync", () => {
     expect(applySisSync).not.toHaveBeenCalled();
     expect(saveConnection).toHaveBeenCalledWith(expect.objectContaining({ state: "error" }));
   });
+
+  it("reports needs_reauth instead of connected if the session expires on a supplementary page", async () => {
+    const fetchPortalPage = vi.fn<PeopleSoftSyncContext["fetchPortalPage"]>(
+      async (_id, { path }) => {
+        if (path.includes("UWO_RECORDS_UP2")) {
+          return result(
+            `<select id="DERIVED_AA3_DERIVED_STERM"><option selected value="synthetic">2026 Fall/Winter</option></select>
+            <span id="WSA_ENROLMNT_SUBJECT$0">EXAMPLE</span><span id="WSA_ENROLMNT_CATALOG_NBR$0">1001B</span>
+            <span id="WSA_ENROLMNT_CRSE_GRADE_OFF$0">087</span><span id="WSA_ENROLMNT_UNT_TAKEN$0">0.50</span>`,
+          );
+        }
+        if (path.includes("SSS_MY_ACAD")) {
+          return {
+            html: "<html><title>Sign In</title></html>",
+            status: 200,
+            finalUrl: "https://student.uwo.ca/psc/heprdweb/EMPLOYEE/SA/?cmd=login",
+            redirectedToSso: true,
+          };
+        }
+        return result(byClassPage);
+      },
+    );
+    const { ctx, sis, applySisSync, saveConnection } = westernContext(fetchPortalPage);
+    await syncPeopleSoftSis(ctx, sis, undefined);
+    expect(applySisSync).not.toHaveBeenCalled();
+    expect(saveConnection).toHaveBeenCalledWith(expect.objectContaining({ state: "needs_reauth" }));
+  });
 });

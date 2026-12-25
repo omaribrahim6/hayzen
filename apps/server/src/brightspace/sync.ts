@@ -32,6 +32,7 @@ import {
   mapWithConcurrency,
   markConnectionSyncing,
   MAX_ANNOUNCEMENTS_PER_COURSE,
+  normalizeCourseCode,
   parseBrightspaceInstructors,
   parseBrightspaceMyItems,
   parseBrightspaceUpdates,
@@ -255,7 +256,9 @@ export function createBrightspaceService(deps: {
                   syncedAt: now,
                   emit: () => undefined,
                   lookupCourseId: (code) =>
-                    prevSemester.courses.find((course) => course.code === code)?.id,
+                    prevSemester.courses.find(
+                      (course) => normalizeCourseCode(course.code) === normalizeCourseCode(code),
+                    )?.id,
                 },
                 prevTarget,
               );

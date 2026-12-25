@@ -1411,7 +1411,11 @@ export function createElectronBrightspaceBridge(
               signal: AbortSignal.timeout(5000),
             });
             if (!response.ok) return "";
-            const page = new DOMParser().parseFromString(await response.text(), "text/html");
+            const lengthHeader = Number(response.headers.get("content-length") || "0");
+            if (lengthHeader > 2_000_000) return "";
+            const html = await response.text();
+            if (html.length > 2_000_000) return "";
+            const page = new DOMParser().parseFromString(html, "text/html");
             if (location.href !== initialUrl || hasChallenge() || (required && !page.querySelector(required))) return "";
             return page.querySelector(${JSON.stringify(selector)})?.outerHTML ?? "";
           })()`,

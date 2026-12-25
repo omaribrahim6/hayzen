@@ -122,6 +122,7 @@ export async function syncWesternExams(
     });
     return saved.examsSynced;
   } catch (error) {
+    if (ctx.signal?.aborted) return 0;
     return fail("error", error instanceof Error ? error.message : "Western exam sync failed.");
   }
 }

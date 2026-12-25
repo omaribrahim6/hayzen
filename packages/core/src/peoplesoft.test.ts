@@ -876,4 +876,29 @@ describe("parsePeopleSoftClassSchedule on hostile input", () => {
     const html = "<td".repeat(100_000);
     expect(parsePeopleSoftClassSchedule(html, (code) => code as CourseId).courses).toEqual([]);
   });
+
+  it("credits non-GPA pass and credit designations on posted grades", () => {
+    const western = getUniversity("western");
+    const html = `<form name="win0">
+      <select id="DERIVED_AA3_DERIVED_STERM"><option value="a" selected="selected">2025 Fall/Winter</option></select>
+      <span id="WSA_ENROLMNT_SUBJECT$0">EXAMPLE</span><span id="WSA_ENROLMNT_CATALOG_NBR$0">1000A</span>
+      <span id="WSA_ENROLMNT_CRSE_GRADE_OFF$0">P</span><span id="WSA_ENROLMNT_UNT_TAKEN$0">0.50</span>
+      <span id="WSA_ENROLMNT_SUBJECT$1">EXAMPLE</span><span id="WSA_ENROLMNT_CATALOG_NBR$1">1001B</span>
+      <span id="WSA_ENROLMNT_CRSE_GRADE_OFF$1">CR</span><span id="WSA_ENROLMNT_UNT_TAKEN$1">0.50</span>
+      <span id="WSA_ENROLMNT_SUBJECT$2">EXAMPLE</span><span id="WSA_ENROLMNT_CATALOG_NBR$2">1002</span>
+      <span id="WSA_ENROLMNT_CRSE_GRADE_OFF$2">082</span><span id="WSA_ENROLMNT_UNT_TAKEN$2">1.00</span>
+    </form>`;
+    const rows = parsePeopleSoftPostedGrades(html, {
+      gradePoints: western.gradePoints,
+      failingGrades: western.failingGrades ?? ["F"],
+      zeroPointGrades: western.zeroPointGrades ?? [],
+      creditGrades: western.creditGrades ?? [],
+      percentGrades: western.percentGrades,
+    });
+    expect(rows?.map((r) => [r.finalGrade, r.earnedCredits, r.gpaHours])).toEqual([
+      ["P", 0.5, 0],
+      ["CR", 0.5, 0],
+      ["82", 1, 1],
+    ]);
+  });
 });

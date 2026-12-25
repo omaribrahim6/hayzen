@@ -128,7 +128,7 @@ const NON_SUBJECT_PREFIXES = new Set([
  * ("COMM 1001") is Communication; with a year ("COMM 2026") it is a community shell.
  */
 const NON_COURSE_CODE_PREFIX_RE =
-  /^(?:CLUB|ORG|SOC(?![*](?!20[23]\d)\d{4}(?!\d))|TRN|TRAIN|ORIENT|SANDBOX|SBX|DEV|TEST|DEMO|COMM(?![-_\s*](?!20[23]\d)\d{3,4}(?!\d))|COMMUNITY|HUB|ADVISING|LIB|LIBRARY|SUPPORT|MENTOR|COOP[-_]?INFO|STUDENT[-_]?LIFE|WELLNESS|CAREER|SAFETY|WHMIS|INTEGRITY|HELP[-_]?DESK)(?:[-_:\s*.]|$)/i;
+  /^(?:CLUB|ORG|SOC(?![-_\s*](?!20[23]\d)\d{4}(?!\d))|TRN|TRAIN|ORIENT|SANDBOX|SBX|DEV|TEST|DEMO|COMM(?![-_\s*](?!20[23]\d)\d{3,4}(?!\d))|COMMUNITY|HUB|ADVISING|LIB|LIBRARY|SUPPORT|MENTOR|COOP[-_]?INFO|STUDENT[-_]?LIFE|WELLNESS|CAREER|SAFETY|WHMIS|INTEGRITY|HELP[-_]?DESK)(?:[-_:\s*.]|$)/i;
 
 /** Strong non-course phrases that override even incidental code-like substrings. */
 const STRONG_NON_COURSE_NAME_RE =
@@ -272,13 +272,17 @@ export function detectCourseCode(
   return null;
 }
 
+const WESTERN_ACADEMIC_PREFIXES = new Set(["SOC", "INFO", "COOP"]);
+
 /** Western uses longer subject abbreviations and keeps the course's A/B/F/G/etc. suffix. */
 export function extractWesternCourseCode(text: string): string | null {
-  for (const match of text.matchAll(
+  const source = /\s/.test(text) ? text : text.toUpperCase();
+  for (const match of source.matchAll(
     /(?:^|[^A-Za-z0-9])([A-Z]{2,10})[\s_-]?(\d{4}[A-Z]?)(?=$|[^A-Za-z0-9])/g,
   )) {
     const [, subject, number] = match;
-    if (NON_SUBJECT_PREFIXES.has(subject!) || /^20\d{2}$/.test(number!)) continue;
+    if (NON_SUBJECT_PREFIXES.has(subject!) && !WESTERN_ACADEMIC_PREFIXES.has(subject!)) continue;
+    if (/^20[23]\d$/.test(number!)) continue;
     return `${subject} ${number}`;
   }
   return null;

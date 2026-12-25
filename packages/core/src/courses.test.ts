@@ -10,6 +10,7 @@ import {
   extractFiveDigitCourseCode,
   extractLevelLetterCourseCode,
   extractRegisteredCourseCodes,
+  extractWesternCourseCode,
   isLikelyAcademicCourse,
   parseAcademicTerm,
   pickCurrentSemesterOrgUnit,
@@ -326,6 +327,32 @@ describe("course code & academic term extraction", () => {
     expect(cleanAssessmentTitle("BIOL*1080 - Lab 1_Place to Upload Solution")).toBe("Lab 1");
     expect(cleanAssessmentTitle("BIOL*1080*0101 (F26) - Lab 2")).toBe("Lab 2");
     expect(cleanAssessmentTitle("HK*2810*0101: Assignment 2")).toBe("Assignment 2");
+  });
+
+  it("extracts Western course codes including SOC and 2000-level courses while filtering years", () => {
+    expect(
+      [
+        "SOC 1025B Introduction to Sociology",
+        "COMPSCI 1026A Computer Science Fundamentals I",
+        "ECON 2050 Principles of Economics",
+        "HIST 2010 Modern History",
+        "info_2000a",
+        "FALL 2026 Orientation",
+        "SOC 2026 Student Society",
+      ].map(extractWesternCourseCode),
+    ).toEqual(["SOC 1025B", "COMPSCI 1026A", "ECON 2050", "HIST 2010", "INFO 2000A", null, null]);
+    expect(
+      isLikelyAcademicCourse(
+        makeEnrollment({
+          orgId: "8001",
+          code: "SOC 1025B",
+          catalogCode: "SOC 1025B",
+          rawCode: "SOC_1025B_001_FW26",
+          name: "Introduction to Sociology",
+          rawName: "SOC 1025B Introduction to Sociology",
+        }),
+      ),
+    ).toBe(true);
   });
 
   it("reads a U of T Fall-Winter session as running into the next year", () => {

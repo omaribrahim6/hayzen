@@ -514,9 +514,13 @@ export async function syncPeopleSoftSis(
           : parsePeopleSoftStudentCenterHolds(center.html)
         : null;
 
-    // These profile pages supplement the SIS import. An unavailable page must not erase saved fields.
+    // These profile pages supplement the SIS import. An unavailable page must not erase saved fields,
+    // but an expired session must still report needs_reauth rather than a false connected state.
     if (sis.academicProgram) {
-      const page = await portal(sis.academicProgram).catch(() => undefined);
+      const page = await portal(sis.academicProgram).catch((err) => {
+        if (err instanceof SessionLost) throw err;
+        return undefined;
+      });
       const program = page?.status === 200 ? parsePeopleSoftAcademicProgram(page.html) : null;
       if (program) {
         profile = { registrationWindows: [], ...profile, ...program };
@@ -533,7 +537,10 @@ export async function syncPeopleSoftSis(
       }
     }
     if (sis.progressionReport) {
-      const page = await portal(sis.progressionReport).catch(() => undefined);
+      const page = await portal(sis.progressionReport).catch((err) => {
+        if (err instanceof SessionLost) throw err;
+        return undefined;
+      });
       const progression = page?.status === 200 ? parsePeopleSoftProgression(page.html) : null;
       if (progression) {
         profile = { registrationWindows: [], ...profile, progression };

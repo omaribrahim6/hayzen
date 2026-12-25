@@ -4,7 +4,7 @@ import type {
   UniversityId,
   UniversityManifestSummary,
 } from "@hayzen/contracts";
-import { getUniversity, listUniversitySummaries } from "@hayzen/core";
+import { getUniversity, listUniversitySummaries, lmsName } from "@hayzen/core";
 import {
   AlertCircle,
   Check,
@@ -374,7 +374,7 @@ export function ConnectSheet() {
           <DialogTitle>Connect your university</DialogTitle>
           <DialogDescription>
             {profile.separateSisSignIn
-              ? "Sign in to OWL Brightspace for coursework and to Student Center for your timetable. Hayzen stores the data locally."
+              ? `Sign in to ${lmsName(profile)} for coursework and to ${profile.portalName} for your timetable. Hayzen stores the data locally.`
               : "Sign in through your university's official login page. Hayzen stores your academic data locally."}
           </DialogDescription>
         </DialogHeader>

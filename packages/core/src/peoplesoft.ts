@@ -470,6 +470,7 @@ function parseFluidClassSchedule(
       const days = group
         .text(`DERIVED_SSR_FL_SSR_DAYS1$${r}`)
         .replace(/^Days:\s*/i, "")
+        .toLowerCase()
         .split(/[,\s]+/);
       const times = parseTimeRange(
         group.text(`DERIVED_SSR_FL_SSR_DAYSTIMES1$${r}`).replace(/^Times:\s*/i, ""),
@@ -481,7 +482,7 @@ function parseFluidClassSchedule(
       const startDate = parsePeopleSoftDate(rawFrom ?? "");
       const endDate = parsePeopleSoftDate(rawTo ?? "");
       for (const name of dayNames) {
-        if (!days.includes(name)) continue;
+        if (!days.includes(name.toLowerCase())) continue;
         const day = name.slice(0, 3) as Weekday;
         meetings.push({
           id: `mtg_${crn}_${day}_${times.start.replace(":", "")}_${r}` as MeetingId,
@@ -690,6 +691,32 @@ export interface PeopleSoftGradingRules {
 
 const PASS_NO_GPA = /^(?:S|P|CR|SAT|PASS)$/i;
 
+function scorePeopleSoftGrade(
+  grade: string,
+  credits: number,
+  rules: PeopleSoftGradingRules,
+  zero: ReadonlySet<string>,
+  credit: ReadonlySet<string>,
+  isTransfer = false,
+): { earnedCredits: number; gpaHours: number; qualityPoints: number } {
+  const pts = finalGradePoints(grade, rules);
+  const failed = isFailingGrade(grade, rules);
+  if (pts !== undefined) {
+    return {
+      gpaHours: credits,
+      qualityPoints: pts * credits,
+      earnedCredits: failed ? 0 : credits,
+    };
+  }
+  if (zero.has(grade)) {
+    return { gpaHours: credits, qualityPoints: 0, earnedCredits: 0 };
+  }
+  if (isTransfer || credit.has(grade) || (PASS_NO_GPA.test(grade) && !failed)) {
+    return { gpaHours: 0, qualityPoints: 0, earnedCredits: credits };
+  }
+  return { gpaHours: 0, qualityPoints: 0, earnedCredits: 0 };
+}
+
 /**
  * Builds the official transcript from My Course History in one request (no per-term postbacks).
  * Repeat rows marked as a prior attempt are kept for the record but count for neither GPA nor
@@ -721,26 +748,9 @@ export function parsePeopleSoftCourseHistory(
     const priorAttempt = /^R\b|prior attempt|tentative ant[ée]rieure/i.test(repeat.trim());
     const term = parsePeopleSoftTerm(termText);
 
-    let gpaHours = 0;
-    let qualityPoints = 0;
-    let earnedCredits = 0;
-    if (!priorAttempt) {
-      const pts = finalGradePoints(grade, rules);
-      const failed = isFailingGrade(grade, rules);
-      if (pts !== undefined) {
-        gpaHours = credits;
-        qualityPoints = pts * credits;
-        earnedCredits = failed ? 0 : credits;
-      } else if (zero.has(grade)) {
-        gpaHours = credits;
-      } else if (
-        /transfer|transf/i.test(status) ||
-        credit.has(grade) ||
-        (PASS_NO_GPA.test(grade) && !failed)
-      ) {
-        earnedCredits = credits;
-      }
-    }
+    const scored = priorAttempt
+      ? { earnedCredits: 0, gpaHours: 0, qualityPoints: 0 }
+      : scorePeopleSoftGrade(grade, credits, rules, zero, credit, /transfer|transf/i.test(status));
     out.push({
       termCode: term?.code ?? termText.slice(0, 24),
       termLabel: (term?.label ?? termText).slice(0, 80),
@@ -748,9 +758,9 @@ export function parsePeopleSoftCourseHistory(
       title: (page.text(`CRSE_LINK$${r}`) || courseCode).slice(0, 240),
       finalGrade: grade.slice(0, 24),
       attemptedCredits: credits,
-      earnedCredits,
-      gpaHours,
-      qualityPoints,
+      earnedCredits: scored.earnedCredits,
+      gpaHours: scored.gpaHours,
+      qualityPoints: scored.qualityPoints,
     });
   }
   return out;
@@ -852,6 +862,8 @@ export function parsePeopleSoftPostedGrades(
   const termLabel = selectedPeopleSoftSession(page);
   const term = parsePeopleSoftTerm(termLabel);
   if (!term) return null;
+  const zero = new Set(rules.zeroPointGrades.map((g) => g.toUpperCase()));
+  const credit = new Set((rules.creditGrades ?? []).map((g) => g.toUpperCase()));
   return page.idsMatching(/^WSA_ENROLMNT_CRSE_GRADE_OFF\$\d+$/).flatMap((id) => {
     const row = rowOf(id);
     const subject = page.text(`WSA_ENROLMNT_SUBJECT$${row}`).toUpperCase();
@@ -862,9 +874,10 @@ export function parsePeopleSoftPostedGrades(
     if (!Number.isFinite(units) || units < 0) return [];
     const attemptedCredits = grade === "WDN" ? 0 : units;
     const courseCode = `${subject} ${catalog}`;
-    const pts = finalGradePoints(grade, rules);
     const repeatCode = page.text(`WSA_ENROLMNT_REPEAT_CODE$${row}`).toUpperCase().slice(0, 24);
-    const counts = !repeatCode && pts !== undefined;
+    const scored = repeatCode
+      ? { earnedCredits: 0, gpaHours: 0, qualityPoints: 0 }
+      : scorePeopleSoftGrade(grade, attemptedCredits, rules, zero, credit);
     const percent = /^\d{1,3}(?:\.\d+)?$/.test(grade) && Number(grade) <= 100;
     return [
       {
@@ -876,9 +889,9 @@ export function parsePeopleSoftPostedGrades(
         finalGrade: percent ? String(Number(grade)) : grade.slice(0, 24),
         ...(repeatCode ? { repeatCode } : {}),
         attemptedCredits,
-        earnedCredits: counts && !isFailingGrade(grade, rules) ? attemptedCredits : 0,
-        gpaHours: counts ? attemptedCredits : 0,
-        qualityPoints: counts ? attemptedCredits * pts : 0,
+        earnedCredits: scored.earnedCredits,
+        gpaHours: scored.gpaHours,
+        qualityPoints: scored.qualityPoints,
       },
     ];
   });

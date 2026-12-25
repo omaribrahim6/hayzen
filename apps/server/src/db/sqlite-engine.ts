@@ -1855,6 +1855,9 @@ export class SqliteEngine {
         this.setMeta(this.activeDb, "term_label", sisTerm);
       }
 
+      if (payload.provider === "western_exams" && exams.length === 0) {
+        this.activeDb.prepare("DELETE FROM sources WHERE id = ?").run("src_western_exam_schedule");
+      }
       const insSrc = this.activeDb.prepare(
         "INSERT INTO sources (id, course_id, content_hash, json) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET content_hash = excluded.content_hash, json = excluded.json",
       );
