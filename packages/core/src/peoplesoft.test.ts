@@ -420,8 +420,9 @@ describe("PeopleSoft terms and postbacks", () => {
   });
 
   it("keeps Concordia's second term grid from reusing the first grid's row labels", () => {
-    const grid = termGrid("TERM_CAR", ["Fall 2026", "Winter 2027"]);
-    const other = termGrid("TERM_CAR1", ["Previous terms"]).replaceAll(
+    const grid =
+      termGrid("TERM_CAR", ["Fall 2026", "Winter 2027"]) + span("TERM_DESCR$1", "Winter 2027");
+    const other = termGrid("TERM_CAR1", ["Previous terms", ""]).replaceAll(
       "SSR_DUMMY_RECV1",
       "SSR_DUMMY_RECV2",
     );

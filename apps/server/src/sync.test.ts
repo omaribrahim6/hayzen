@@ -2147,12 +2147,55 @@ describe("Guelph CourseLink (Brightspace) sync", () => {
   }, 30_000);
 });
 
+describe("TMU MyServiceHub (PeopleSoft) sync", () => {
+  it("enters every page through the CAS launch URL and credits a passed course", async () => {
+    const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+    const calls: PortalFetchOptions[] = [];
+    const history = psForm(
+      "SSS_MY_CRSEHIST",
+      `${psSpan("CRSE_NAME$0", "SYN 101")}${psSpan("CRSE_TERM$0", "Fall 2025")}${psSpan("CRSE_UNITS$0", "1.00")}
+<DIV id='win0divDERIVED_SSS_HST_SSR_GRADE_LONG$0'>PSD</DIV>`,
+    );
+    const bridge: BrightspaceBridge = {
+      openSignInWindow: async () => undefined,
+      checkSession: async () => true,
+      clearSession: async () => undefined,
+      fetchJson: makeWorkingBrightspaceJsonHandler(),
+      fetchPortalPage: async (_uni, o) => {
+        calls.push(o);
+        return {
+          status: 200,
+          html: o.path.includes("SSS_MY_CRSEHIST") ? history : psForm("SYNTH", ""),
+          finalUrl: `${o.expectedOrigin}${o.path}`,
+          redirectedToSso: false,
+        };
+      },
+    };
+    try {
+      const brightspace = createBrightspaceService({ store, bridge });
+      const res = await syncUniversityAll({ store, bridge, brightspace, universityId: "tmu" });
+      expect(res.connections.find((c) => c.provider === "banner_sis")?.state).toBe("connected");
+      expect(calls.length).toBeGreaterThan(0);
+      for (const call of calls) {
+        expect(new URL(call.entryUrl).origin).toBe("https://cas.torontomu.ca");
+        expect(call.expectedOrigin).toBe("https://sis.torontomu.ca");
+        expect(call.path).toMatch(/^\/psc\/csprd\/EMPLOYEE\/SA\/c\//);
+      }
+      expect((await store.getSemester()).transcript).toMatchObject([
+        { courseCode: "SYN 101", finalGrade: "PSD", earnedCredits: 1, gpaHours: 0 },
+      ]);
+    } finally {
+      await store.close();
+    }
+  }, 30_000);
+});
+
 it("keeps Concordia's Moodle work while importing next term's schedule and official grades", async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-23T15:00:00Z") });
   const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
   const courses = [
     { id: 1, shortname: "site-1", fullname: "SYN 123 - An example (Fall 2026)" },
-    { id: 2, shortname: "INFO", fullname: "Student resources" },
+    { id: 2, shortname: "INFO", fullname: "FALL 2026 Student resources" },
   ];
   const bridge: BrightspaceBridge = {
     openSignInWindow: async () => {},
@@ -2207,49 +2250,6 @@ it("keeps Concordia's Moodle work while importing next term's schedule and offic
     await store.close();
     vi.useRealTimers();
   }
-});
-
-describe("TMU MyServiceHub (PeopleSoft) sync", () => {
-  it("enters every page through the CAS launch URL and credits a passed course", async () => {
-    const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
-    const calls: PortalFetchOptions[] = [];
-    const history = psForm(
-      "SSS_MY_CRSEHIST",
-      `${psSpan("CRSE_NAME$0", "SYN 101")}${psSpan("CRSE_TERM$0", "Fall 2025")}${psSpan("CRSE_UNITS$0", "1.00")}
-<DIV id='win0divDERIVED_SSS_HST_SSR_GRADE_LONG$0'>PSD</DIV>`,
-    );
-    const bridge: BrightspaceBridge = {
-      openSignInWindow: async () => undefined,
-      checkSession: async () => true,
-      clearSession: async () => undefined,
-      fetchJson: makeWorkingBrightspaceJsonHandler(),
-      fetchPortalPage: async (_uni, o) => {
-        calls.push(o);
-        return {
-          status: 200,
-          html: o.path.includes("SSS_MY_CRSEHIST") ? history : psForm("SYNTH", ""),
-          finalUrl: `${o.expectedOrigin}${o.path}`,
-          redirectedToSso: false,
-        };
-      },
-    };
-    try {
-      const brightspace = createBrightspaceService({ store, bridge });
-      const res = await syncUniversityAll({ store, bridge, brightspace, universityId: "tmu" });
-      expect(res.connections.find((c) => c.provider === "banner_sis")?.state).toBe("connected");
-      expect(calls.length).toBeGreaterThan(0);
-      for (const call of calls) {
-        expect(new URL(call.entryUrl).origin).toBe("https://cas.torontomu.ca");
-        expect(call.expectedOrigin).toBe("https://sis.torontomu.ca");
-        expect(call.path).toMatch(/^\/psc\/csprd\/EMPLOYEE\/SA\/c\//);
-      }
-      expect((await store.getSemester()).transcript).toMatchObject([
-        { courseCode: "SYN 101", finalGrade: "PSD", earnedCredits: 1, gpaHours: 0 },
-      ]);
-    } finally {
-      await store.close();
-    }
-  }, 30_000);
 });
 
 describe("SIS that lists only the next term between terms", () => {
