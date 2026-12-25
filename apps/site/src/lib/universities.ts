@@ -3,8 +3,31 @@ import { listUniversitySummaries } from "@hayzen/core/universities";
 export type University = ReturnType<typeof listUniversitySummaries>[number];
 export type Driver = University["drivers"][number];
 
-/** Every built-in manifest in packages/core/src/universities.ts, in manifest order. */
-export const UNIVERSITIES: readonly University[] = listUniversitySummaries();
+/**
+ * Splits the built-in manifests by whether the latest release has them. `releasedIds` is the
+ * output of deploy/released-universities.sh; without it (local builds) every school counts as released.
+ */
+export function splitByRelease(
+  all: readonly University[],
+  releasedIds: string | undefined,
+): { readonly released: readonly University[]; readonly upcoming: readonly University[] } {
+  if (!releasedIds) return { released: all, upcoming: [] };
+  const ids = new Set(releasedIds.split(","));
+  return {
+    released: all.filter((u) => ids.has(u.id)),
+    upcoming: all.filter((u) => !ids.has(u.id)),
+  };
+}
+
+const { released, upcoming } = splitByRelease(
+  listUniversitySummaries(),
+  import.meta.env.VITE_RELEASED_UNIVERSITIES,
+);
+
+/** Schools in the version students can download now, in manifest order. */
+export const UNIVERSITIES = released;
+/** Schools already on main that arrive with the next release. */
+export const UPCOMING_UNIVERSITIES = upcoming;
 
 /** Keyed by driver, so adding a driver to the contracts fails typecheck until it is described here. */
 export const ADAPTERS: Readonly<

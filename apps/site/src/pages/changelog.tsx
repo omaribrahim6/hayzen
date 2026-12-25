@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { ArrowUpRight, Download as DownloadIcon } from "lucide-react";
 import {
   formatReleaseDate,
@@ -8,9 +7,6 @@ import {
 } from "@/lib/release";
 import { Link } from "@/lib/router";
 import { RELEASES_URL } from "@/lib/site";
-import { cn } from "@/lib/utils";
-
-type Filter = "stable" | "nightly" | "all";
 
 const CATEGORY_ORDER: readonly { key: ChangeCategory; label: string }[] = [
   { key: "new", label: "New" },
@@ -33,16 +29,11 @@ function ReleaseRow({ release, isLatest }: { release: ReleaseEntry; isLatest: bo
             <span className="font-mono text-[13px] font-semibold text-foreground">
               {release.tag}
             </span>
-            <span
-              className={cn(
-                "rounded-md px-2 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider",
-                release.prerelease
-                  ? "border border-border bg-surface text-muted-foreground"
-                  : "bg-foreground text-black",
-              )}
-            >
-              {release.prerelease ? "Nightly" : isLatest ? "Latest" : "Stable"}
-            </span>
+            {isLatest && (
+              <span className="rounded-md bg-foreground px-2 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-black">
+                Latest
+              </span>
+            )}
           </div>
 
           <time
@@ -135,16 +126,6 @@ function ReleaseRow({ release, isLatest }: { release: ReleaseEntry; isLatest: bo
 
 export function ChangelogPage() {
   const { status, releases, latestStable } = useReleases();
-  const [filter, setFilter] = useState<Filter>("stable");
-
-  const visible = releases.filter((r) => {
-    if (filter === "stable") return !r.prerelease;
-    if (filter === "nightly") return r.prerelease;
-    return true;
-  });
-
-  const stableCount = releases.filter((r) => !r.prerelease).length;
-  const nightlyCount = releases.filter((r) => r.prerelease).length;
 
   return (
     <div className="pb-20">
@@ -157,41 +138,12 @@ export function ChangelogPage() {
                 What's new in Hayzen.
               </h1>
               <p className="mt-5 max-w-[56ch] text-[17px] leading-relaxed text-muted-foreground">
-                Every stable release and nightly build, newest first. Pulled live from GitHub
-                Releases so this page never drifts from what ships.
+                Every release, newest first. Pulled live from GitHub Releases so this page never
+                drifts from what ships.
               </p>
             </div>
 
             <div className="flex flex-col items-start gap-3 lg:col-span-4 lg:items-end">
-              <div
-                className="inline-flex rounded-xl border-[1.5px] border-border bg-surface p-1"
-                role="tablist"
-                aria-label="Filter releases"
-              >
-                {(
-                  [
-                    { id: "stable", label: `Stable${stableCount ? ` (${stableCount})` : ""}` },
-                    { id: "nightly", label: `Nightly${nightlyCount ? ` (${nightlyCount})` : ""}` },
-                    { id: "all", label: "All" },
-                  ] as const
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={filter === tab.id}
-                    onClick={() => setFilter(tab.id)}
-                    className={cn(
-                      "rounded-lg px-3.5 py-2 text-[13px] font-semibold transition-colors",
-                      filter === tab.id
-                        ? "bg-foreground text-background"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
               <a
                 href={RELEASES_URL}
                 target="_blank"
@@ -211,9 +163,9 @@ export function ChangelogPage() {
                 <div className="h-4 w-full max-w-xl animate-pulse rounded bg-surface" />
                 <div className="h-4 w-full max-w-lg animate-pulse rounded bg-surface" />
               </div>
-            ) : visible.length === 0 ? (
+            ) : releases.length === 0 ? (
               <div className="border-t-[1.5px] border-border py-14 text-muted-foreground">
-                No releases in this filter yet. Try switching to All or check{" "}
+                No releases here yet. Check{" "}
                 <a
                   href={RELEASES_URL}
                   target="_blank"
@@ -225,7 +177,7 @@ export function ChangelogPage() {
                 .
               </div>
             ) : (
-              visible.map((r) => (
+              releases.map((r) => (
                 <ReleaseRow
                   key={r.id || r.tag}
                   release={r}

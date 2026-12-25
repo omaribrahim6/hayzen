@@ -14,7 +14,8 @@ if [[ ! "$DIR" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
   exit 1
 fi
 
-(cd "$SITE" && pnpm build)
+RELEASED="$("$HERE/released-universities.sh")"
+(cd "$SITE" && VITE_RELEASED_UNIVERSITIES="$RELEASED" pnpm build)
 
 tar -C "$SITE" -czf - dist -C "$HERE" compose.yml nginx.conf feedback \
   | ssh "$HAYZEN_DEPLOY_HOST" "set -euo pipefail; mkdir -p '$DIR' && cd '$DIR' \

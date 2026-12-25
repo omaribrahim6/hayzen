@@ -13,7 +13,7 @@ To release, open **Actions → Release → Run workflow** and pick what to ship,
 | **major**      | `3.0.0`                 | A change students have to prepare for.                                                                               |
 | **test build** | `2.1.1-rc.57`           | Trying a risky change yourself first. Works on any branch and publishes nothing: the installers are on the run page. |
 
-[`.github/workflows/release.yml`](../../.github/workflows/release.yml) resolves the version, runs typecheck + tests, builds on Windows (NSIS x64), macOS (DMG + zip, arm64 and x64 in one job) and Linux (AppImage + .deb x64), boots each packaged app once against a throwaway data folder, then creates the release as a **draft**, uploads everything, and only then publishes it. Updaters never see a release whose manifest points at a file that isn't there yet.
+[`.github/workflows/release.yml`](../../.github/workflows/release.yml) resolves the version, runs typecheck + tests, builds on Windows (NSIS x64), macOS (DMG + zip, arm64 and x64 in one job) and Linux (AppImage + .deb x64), boots each packaged app once against a throwaway data folder, then creates the release as a **draft**, uploads everything, and only then publishes it. Updaters never see a release whose manifest points at a file that isn't there yet. Then it redeploys hayzen.ca, which lists schools that are on `main` but not in the latest release under **Coming in the next update**.
 
 A test build opens the same data folder as the installed app, so a database migration in it is permanent. It updates itself to the next release.
 

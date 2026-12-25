@@ -28,7 +28,6 @@ export interface ReleaseEntry {
   readonly id: number;
   readonly tag: string;
   readonly name: string;
-  readonly prerelease: boolean;
   readonly url: string;
   readonly publishedAt: string;
   readonly body: string;
@@ -40,7 +39,6 @@ export interface ReleasesState {
   readonly status: "loading" | "ready" | "fallback";
   readonly releases: readonly ReleaseEntry[];
   readonly latestStable: ReleaseEntry | null;
-  readonly latestNightly: ReleaseEntry | null;
 }
 
 interface GithubAsset {
@@ -190,7 +188,6 @@ const FALLBACK_RELEASES: readonly ReleaseEntry[] = [
     id: 0,
     tag: "v2.0.0-alpha.11",
     name: "Hayzen v2.0.0-alpha.11",
-    prerelease: false,
     url: `${RELEASES_URL}/latest`,
     publishedAt: "2026-12-20T06:53:37Z",
     body: "",
@@ -225,7 +222,6 @@ const FALLBACK_STATE: ReleasesState = {
   status: "fallback",
   releases: FALLBACK_RELEASES,
   latestStable: FALLBACK_RELEASES[0] ?? null,
-  latestNightly: null,
 };
 
 async function getGithub(path: string): Promise<unknown> {
@@ -237,7 +233,7 @@ async function getGithub(path: string): Promise<unknown> {
 }
 
 function toEntry(r: GithubRelease): ReleaseEntry | null {
-  if (r.draft || !isSafeReleaseUrl(r.html_url)) return null;
+  if (r.draft || r.prerelease || !isSafeReleaseUrl(r.html_url)) return null;
   const assets: ReleaseAsset[] = [];
   for (const a of r.assets ?? []) {
     const kind = classifyAsset(a.name);
@@ -255,7 +251,6 @@ function toEntry(r: GithubRelease): ReleaseEntry | null {
     id: r.id,
     tag: r.tag_name,
     name: r.name || r.tag_name,
-    prerelease: r.prerelease || /nightly/i.test(r.tag_name),
     url: r.html_url,
     publishedAt: r.published_at,
     body,
@@ -268,20 +263,15 @@ export async function loadReleases(): Promise<ReleasesState> {
   try {
     const raw = (await getGithub("/releases?per_page=30")) as GithubRelease[];
     const entries = raw.map(toEntry).filter((e) => e !== null);
-    // Nightlies ship daily, so a quiet month can push the stable release off this page.
-    if (!entries.some((e) => !e.prerelease)) {
-      const stable = toEntry((await getGithub("/releases/latest")) as GithubRelease);
-      if (stable) entries.push(stable);
+    // Old nightly prereleases are still on GitHub and could fill this page of results.
+    if (entries.length === 0) {
+      const latest = toEntry((await getGithub("/releases/latest")) as GithubRelease);
+      if (latest) entries.push(latest);
     }
-    const newest = (prerelease: boolean) => {
-      const channel = entries.filter((e) => e.prerelease === prerelease);
-      return channel.find((e) => e.assets.length > 0) ?? channel[0] ?? null;
-    };
     return {
       status: "ready",
       releases: entries,
-      latestStable: newest(false),
-      latestNightly: newest(true),
+      latestStable: entries.find((e) => e.assets.length > 0) ?? entries[0] ?? null,
     };
   } catch {
     return FALLBACK_STATE;
@@ -300,7 +290,6 @@ export function useReleases(): ReleasesState {
     status: "loading",
     releases: [],
     latestStable: null,
-    latestNightly: null,
   });
 
   useEffect(() => {

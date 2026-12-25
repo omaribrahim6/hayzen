@@ -1,6 +1,13 @@
 import { UNIVERSITIES as MANIFESTS } from "@hayzen/core/universities";
 import { describe, expect, it } from "vitest";
-import { schoolCount, syncedData, systemNames, UNIVERSITIES } from "./universities";
+import {
+  schoolCount,
+  splitByRelease,
+  syncedData,
+  systemNames,
+  UNIVERSITIES,
+  UPCOMING_UNIVERSITIES,
+} from "./universities";
 
 const byId = (id: string) => UNIVERSITIES.find((u) => u.id === id)!;
 
@@ -11,6 +18,13 @@ describe("site universities", () => {
       expect(systemNames(u), u.id).not.toHaveLength(0);
       expect(syncedData(u), u.id).not.toBe("");
     }
+  });
+
+  it("keeps schools that no release has yet apart from the ones students can use", () => {
+    const { released, upcoming } = splitByRelease(UNIVERSITIES, "carleton,uottawa");
+    expect(released.map((u) => u.id)).toEqual(["carleton", "uottawa"]);
+    expect(upcoming).toHaveLength(UNIVERSITIES.length - 2);
+    expect(UPCOMING_UNIVERSITIES).toEqual([]);
   });
 
   it("names a platform once and claims only what the school syncs", () => {

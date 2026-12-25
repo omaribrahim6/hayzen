@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { ArrowUpRight, Download as DownloadIcon, Smartphone, Terminal } from "lucide-react";
 import { CopyBlock } from "@/components/copy-block";
 import { OsIcon } from "@/components/sections/download-button";
@@ -13,8 +12,6 @@ import { Link } from "@/lib/router";
 import { FROM_SOURCE_CMD, RELEASES_URL, USER_GUIDE_URL } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
-type Channel = "stable" | "nightly";
-
 const PLATFORM_META: Record<
   Platform,
   { title: string; subtitle: string; note: string; tip?: string }
@@ -28,7 +25,7 @@ const PLATFORM_META: Record<
   mac: {
     title: "macOS",
     subtitle: "Apple Silicon & Intel · Drag-to-Applications .dmg",
-    note: "Separate native builds for Apple Silicon (arm64) and Intel (x64) with built-in auto-updates.",
+    note: "Separate native builds for Apple Silicon (arm64) and Intel (x64) that tell you when a new version is out.",
     tip: "If macOS says it cannot verify the developer on first open, go to System Settings → Privacy & Security and choose Open Anyway.",
   },
   linux: {
@@ -114,13 +111,11 @@ function PlatformCard({
 }
 
 export function DownloadsPage() {
-  const { status, latestStable, latestNightly } = useReleases();
-  const [channel, setChannel] = useState<Channel>("stable");
+  const { latestStable } = useReleases();
   const currentOs = detectPlatform();
 
-  const activeRelease = channel === "nightly" && latestNightly ? latestNightly : latestStable;
   const appImage =
-    activeRelease?.assets.find((a) => a.variant === "linux-appimage")?.filename ??
+    latestStable?.assets.find((a) => a.variant === "linux-appimage")?.filename ??
     "Hayzen-x86_64.AppImage";
 
   return (
@@ -134,53 +129,16 @@ export function DownloadsPage() {
                 Download Hayzen.
               </h1>
               <p className="mt-5 max-w-[54ch] text-[17px] leading-relaxed text-muted-foreground">
-                Choose your device below. Hayzen is 100% free and MIT open source on every platform,
-                with built-in updates you can switch between Stable and Nightly in Settings.
+                Choose your device below. Hayzen is 100% free and MIT open source on every platform.
               </p>
             </div>
 
             <div className="flex flex-col items-start gap-3 lg:col-span-4 lg:items-end">
-              <div
-                className="inline-flex rounded-xl border-[1.5px] border-border bg-surface p-1"
-                role="tablist"
-                aria-label="Release channel"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={channel === "stable"}
-                  onClick={() => setChannel("stable")}
-                  className={cn(
-                    "rounded-lg px-4 py-2 text-[13.5px] font-semibold transition-colors",
-                    channel === "stable"
-                      ? "bg-foreground text-background"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  Stable
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={channel === "nightly"}
-                  disabled={!latestNightly && status === "ready"}
-                  onClick={() => setChannel("nightly")}
-                  className={cn(
-                    "rounded-lg px-4 py-2 text-[13.5px] font-semibold transition-colors disabled:opacity-40",
-                    channel === "nightly"
-                      ? "bg-foreground text-background"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  Nightly
-                </button>
-              </div>
-
-              {activeRelease && (
+              {latestStable && (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[12px] text-muted-foreground">
-                  <span className="text-foreground">{activeRelease.tag}</span>
+                  <span className="text-foreground">{latestStable.tag}</span>
                   <span>·</span>
-                  <span>{formatReleaseDate(activeRelease.publishedAt)}</span>
+                  <span>{formatReleaseDate(latestStable.publishedAt)}</span>
                   <span>·</span>
                   <Link to="/changelog" className="text-foreground underline underline-offset-4">
                     Release notes
@@ -195,7 +153,7 @@ export function DownloadsPage() {
               <PlatformCard
                 key={p}
                 platform={p}
-                release={activeRelease}
+                release={latestStable}
                 isCurrentDevice={p === currentOs}
               />
             ))}

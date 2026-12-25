@@ -104,13 +104,12 @@ describe("loadReleases", () => {
     stubGithub(() => Response.json(release(99, "v2.0.0", false)));
     const state = await loadReleases();
     expect(state.latestStable?.tag).toBe("v2.0.0");
-    expect(state.latestNightly?.prerelease).toBe(true);
-    expect(state.releases).toHaveLength(31);
+    expect(state.releases.map((r) => r.tag)).toEqual(["v2.0.0"]);
   });
 
   it("never offers a nightly as the stable download", async () => {
     stubGithub(() => new Response("{}", { status: 404 }));
-    expect((await loadReleases()).latestStable?.prerelease ?? false).toBe(false);
+    expect((await loadReleases()).latestStable?.tag).not.toMatch(/nightly/);
   });
 });
 
