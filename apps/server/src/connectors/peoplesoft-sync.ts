@@ -8,6 +8,7 @@ import {
   type SourceId,
   type StudentProfile,
   type SyncProgressEvent,
+  type TranscriptCourse,
   type UniversityId,
 } from "@hayzen/contracts";
 import {
@@ -25,9 +26,13 @@ import {
   parsePeopleSoftForm,
   parsePeopleSoftHoldsPage,
   parsePeopleSoftPostedGrades,
+  parsePeopleSoftSessionOptions,
   parsePeopleSoftProgression,
   parsePeopleSoftStudentCenterHolds,
   parsePeopleSoftTermOptions,
+  PEOPLESOFT_SESSION_ACTION,
+  PEOPLESOFT_SESSION_FIELD,
+  type PeopleSoftGradingRules,
   rankPeopleSoftTerms,
   springStartsInMay,
   transitionConnection,
@@ -179,6 +184,65 @@ async function openTermPage<T>(
     }
   }
   return null;
+}
+
+/** Longest session list worth reading, so an odd page cannot cause endless requests. */
+const MAX_GRADE_SESSIONS = 20;
+
+/**
+ * Posted grades from every session in the grades page dropdown, starting from the session already
+ * open in `first`. A session that cannot be read is named in `unread` with the reason, so its saved grades stay.
+ */
+async function readPostedGradeSessions(
+  portal: Portal,
+  component: string,
+  first: { readonly html: string; readonly grades: TranscriptCourse[] },
+  rules: PeopleSoftGradingRules,
+): Promise<{ grades: TranscriptCourse[]; unread: string[] }> {
+  const fingerprint = (rows: ReadonlyArray<TranscriptCourse>) =>
+    JSON.stringify(rows.map((c) => [c.courseCode, c.section, c.finalGrade]));
+  const grades = [...first.grades];
+  const seen = new Set(first.grades.length > 0 ? [fingerprint(first.grades)] : []);
+  const unread: string[] = [];
+  const others = parsePeopleSoftSessionOptions(first.html).filter((o) => !o.selected);
+  let html: string | undefined = first.html;
+  for (const option of others.slice(-MAX_GRADE_SESSIONS)) {
+    try {
+      // Each postback needs the state number of the page before it.
+      html ??= (await portal(component)).html;
+      const form = parsePeopleSoftForm(html);
+      html = undefined;
+      if (!form) throw new Error("the page had no form");
+      const res = await portal(
+        form.action ?? component,
+        buildPeopleSoftPostback(form, PEOPLESOFT_SESSION_ACTION, {
+          [PEOPLESOFT_SESSION_FIELD]: option.value,
+        }),
+      );
+      const rows =
+        res.status === 200 && !isPeopleSoftNotAuthorized(res.html)
+          ? parsePeopleSoftPostedGrades(res.html, rules)
+          : null;
+      const shown = parsePeopleSoftSessionOptions(res.html).find((o) => o.selected);
+      // Never file one session's grades under another: the page must show the requested session,
+      // and must not repeat rows already read.
+      if (!rows)
+        throw new Error(
+          res.status === 200 ? "the grades page was unreadable" : `HTTP ${res.status}`,
+        );
+      if (shown?.value !== option.value) throw new Error("the page stayed on another session");
+      if (rows.length > 0 && seen.has(fingerprint(rows)))
+        throw new Error("the page repeated another session's grades");
+      seen.add(fingerprint(rows));
+      grades.push(...rows);
+      html = res.html;
+    } catch (error) {
+      if (error instanceof SessionLost) throw error;
+      unread.push(`${option.label} (${error instanceof Error ? error.message : "unknown error"})`);
+      html = undefined;
+    }
+  }
+  return { grades, unread };
 }
 
 /** What the SIS row says when the timetable belongs to a term that has not started yet. */
@@ -368,16 +432,26 @@ export async function syncPeopleSoftSis(
       creditGrades: uni.creditGrades ?? [],
       percentGrades: uni.percentGrades,
     };
-    const posted =
+    const firstSession =
       history && !sis.courseHistory
         ? parsePeopleSoftPostedGrades(history.html, gradeRules)
         : undefined;
-    if (posted === null) {
+    if (firstSession === null) {
       throw new HayzenRpcError(
         "Unavailable",
         `Could not identify the selected grades session in ${uni.portalName}.`,
       );
     }
+    const sessions =
+      firstSession && history && sis.postedGrades
+        ? await readPostedGradeSessions(
+            portal,
+            sis.postedGrades,
+            { html: history.html, grades: firstSession },
+            gradeRules,
+          )
+        : undefined;
+    const posted = sessions?.grades;
     const transcript =
       posted ??
       (history
@@ -406,13 +480,13 @@ export async function syncPeopleSoftSis(
         authority: "official",
       });
     }
-    if (sis.postedGrades && posted?.length) {
-      const { termCode, termLabel } = posted[0]!;
+    for (const { termCode, termLabel } of new Map(posted?.map((c) => [c.termCode, c])).values()) {
+      if (!posted || !sis.postedGrades) break;
       sources.push({
         id: `src_ps_grades_${termCode}` as SourceId,
         kind: "banner_grades",
         title: `${uni.portalName} Official Final Grades (${termLabel})`,
-        quote: `${posted.length} posted grades for ${termLabel}.`,
+        quote: `${posted.filter((c) => c.termCode === termCode).length} posted grades for ${termLabel}.`,
         location: `${uni.portalName} · Grades`,
         url: urlOf(sis.postedGrades),
         observedAt: syncedAt,
@@ -504,12 +578,17 @@ export async function syncPeopleSoftSis(
       nextTermSynced,
       syncedAt,
     });
+    const unreadNote = sessions?.unread.length
+      ? ` Could not read grades for ${sessions.unread.join(", ")}.`
+      : "";
     emit({
       platform: "banner_sis",
       phase: "done",
-      message: saved.heldTerm
-        ? heldTermNote(saved.heldTerm)
-        : `Synced ${saved.meetingsSynced} class meetings${termLabel ? ` (${termLabel})` : ""} and ${saved.examsSynced} exams from ${uni.portalName}.`,
+      message:
+        (saved.heldTerm
+          ? heldTermNote(saved.heldTerm)
+          : `Synced ${saved.meetingsSynced} class meetings${termLabel ? ` (${termLabel})` : ""} and ${saved.examsSynced} exams from ${uni.portalName}.`) +
+        unreadNote,
       done: SIS_STEPS,
       total: SIS_STEPS,
     });

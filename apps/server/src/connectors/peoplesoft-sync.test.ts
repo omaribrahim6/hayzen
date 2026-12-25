@@ -119,6 +119,67 @@ describe("Western timetable sync", () => {
     );
   });
 
+  it("reads every listed grades session and never files stale rows under another one", async () => {
+    const listed = {
+      a: "2024 Fall/Winter",
+      b: "2025 Summer",
+      c: "2025 Fall/Winter",
+      d: "2026 Fall/Winter",
+    };
+    const gradesPage = (selected: string, state: number, course: string) =>
+      result(`<form name="win0" action="/psc/heprdweb/EMPLOYEE/SA/c/UWO_RECORDS_UP2.WSA_ES_GRADE_LIST.GBL">
+        <input type="hidden" name="ICStateNum" value="${state}">
+        <select id="DERIVED_AA3_DERIVED_STERM"><option value="">&nbsp;</option>${Object.entries(
+          listed,
+        )
+          .map(
+            ([v, l]) =>
+              `<option value="${v}  1"${v === selected ? ' selected="selected"' : ""}>${l}</option>`,
+          )
+          .join("")}</select>
+        <span id="WSA_ENROLMNT_SUBJECT$0">EXAMPLE</span><span id="WSA_ENROLMNT_CATALOG_NBR$0">${course}</span>
+        <span id="WSA_ENROLMNT_CRSE_GRADE_OFF$0">080</span><span id="WSA_ENROLMNT_UNT_TAKEN$0">1.00</span></form>`);
+    const posts: Array<Record<string, string>> = [];
+    let state = 1;
+    const fetchPortalPage = vi.fn<PeopleSoftSyncContext["fetchPortalPage"]>(
+      async (_id, { path, method, body }) => {
+        if (!path.includes("UWO_RECORDS_UP2")) return result(byClassPage);
+        state++;
+        if (method !== "POST") return gradesPage("d", state, "4000");
+        const post = Object.fromEntries(new URLSearchParams(body));
+        expect(post.ICStateNum).toBe(String(state - 1));
+        posts.push(post);
+        const session = post.DERIVED_AA3_DERIVED_STERM![0]!;
+        // 2025 Summer changes the dropdown but still shows the previous session's rows.
+        if (post.ICAction !== "DERIVED_AA2_DERIVED_LINK3")
+          return gradesPage(session, state, "4000");
+        return gradesPage(session, state, session === "c" ? "3000" : "1000");
+      },
+    );
+    const { ctx, sis, applySisSync } = westernContext(fetchPortalPage);
+    await syncPeopleSoftSis(ctx, sis, undefined);
+    expect(posts.map((p) => [p.ICAction, p.DERIVED_AA3_DERIVED_STERM])).toEqual([
+      ["DERIVED_AA2_DERIVED_LINK3", "a  1"],
+      ["DERIVED_AA2_DERIVED_LINK3", "b  1"],
+      ["DERIVED_AA2_DERIVED_LINK3", "c  1"],
+    ]);
+    const saved = applySisSync.mock.calls[0]![0];
+    expect(saved.transcript.map((c) => [c.termLabel, c.courseCode])).toEqual([
+      ["2026 Fall/Winter", "EXAMPLE 4000"],
+      ["2024 Fall/Winter", "EXAMPLE 1000"],
+      ["2025 Fall/Winter", "EXAMPLE 3000"],
+    ]);
+    expect(saved.sources.filter((s) => s.kind === "banner_grades")).toHaveLength(3);
+    expect(ctx.emit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        phase: "done",
+        message: expect.stringContaining(
+          "Could not read grades for 2025 Summer (the page repeated another session's grades).",
+        ),
+      }),
+    );
+  });
+
   it("leaves stored data alone when the navigation shell contains no timetable", async () => {
     const fetchPortalPage = vi
       .fn<PeopleSoftSyncContext["fetchPortalPage"]>()

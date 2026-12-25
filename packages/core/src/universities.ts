@@ -86,7 +86,7 @@ export interface PeopleSoftCsDriverConfig {
   readonly examSchedule?: string;
   /** My Course History: every graded course in one page, used for the transcript and CGPA. */
   readonly courseHistory?: string;
-  /** Posted grades for the academic session selected by the portal. */
+  /** Posted grades, one page per academic session in its dropdown. */
   readonly postedGrades?: string;
   readonly academicProgram?: string;
   readonly progressionReport?: string;

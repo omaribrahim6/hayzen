@@ -756,10 +756,37 @@ export function parsePeopleSoftCourseHistory(
   return out;
 }
 
+/** Western's academic session dropdown. */
+export const PEOPLESOFT_SESSION_FIELD = "DERIVED_AA3_DERIVED_STERM";
+/** The "Change" link beside it. The rows only change once this is submitted. */
+export const PEOPLESOFT_SESSION_ACTION = "DERIVED_AA2_DERIVED_LINK3";
+
+export interface PeopleSoftSessionOption {
+  /** Opaque portal value. It contains the student number, so never log or store it. */
+  readonly value: string;
+  readonly label: string;
+  readonly selected: boolean;
+}
+
+function sessionOptions(page: PsPage): PeopleSoftSessionOption[] {
+  const options = page.inner(PEOPLESOFT_SESSION_FIELD);
+  return [...options.matchAll(/<option\b([^>]*)>([^<]*)/gi)].map(([, attrs, text]) => {
+    const value = /\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs!);
+    return {
+      value: (value?.[1] ?? value?.[2] ?? "").replace(/&amp;/g, "&"),
+      label: stripHtml(text!),
+      selected: /\sselected(?=[\s=]|$)/i.test(attrs!),
+    };
+  });
+}
+
+/** Sessions the dropdown offers, leaving out blank entries. */
+export function parsePeopleSoftSessionOptions(html: string): PeopleSoftSessionOption[] {
+  return sessionOptions(psPage(html)).filter((o) => o.value && parsePeopleSoftTerm(o.label));
+}
+
 function selectedPeopleSoftSession(page: PsPage): string {
-  const options = page.inner("DERIVED_AA3_DERIVED_STERM");
-  const selected = /<option\b[^>]*\sselected(?=[\s=>])[^>]*>([^<]*)<\/option>/i.exec(options);
-  return stripHtml(selected?.[1] ?? "");
+  return sessionOptions(page).find((o) => o.selected)?.label ?? "";
 }
 
 /** Reads the declared program tree without opening any transcript or navigation actions. */
