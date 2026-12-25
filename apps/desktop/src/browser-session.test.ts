@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
@@ -514,6 +515,45 @@ describe("Western Exam Schedule sign-in", () => {
     expect(win.webContents.executeJavaScript).toHaveBeenLastCalledWith(
       expect.stringContaining("/secure/oneexperience/Examschedule/index.cfm"),
     );
+    await signIn;
+  });
+
+  it("closes on the displayed schedule after a login page navigated away mid-check", async () => {
+    const bridge = createElectronBrightspaceBridge(() => null);
+    const signIn = bridge.openSignInWindow("western", "western_exams");
+    const win = await vi.waitFor(() => {
+      expect(createdWindows[0]?.loadURL).toHaveBeenCalled();
+      return createdWindows[0]!;
+    });
+    const scheduleUrl = win.webContents.getURL();
+    const heading = '<h1 class="applicationTitle">Your December Exam Schedule</h1>';
+    const fetchPage = vi.fn();
+    win.webContents.executeJavaScript
+      // Electron leaves the script pending forever when its page navigates away.
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockImplementationOnce((script) =>
+        Promise.resolve(
+          runInNewContext(script, {
+            URL,
+            location: new URL(scheduleUrl),
+            document: {
+              querySelector: (selector: string) =>
+                selector === "h1.applicationTitle" ? { outerHTML: heading } : null,
+            },
+            fetch: fetchPage,
+          }),
+        ),
+      );
+
+    win.webContents.url = "https://studentservices.uwo.ca/secure/oneexperience/login.cfm";
+    win.webContents.emit("did-finish-load");
+    await vi.waitFor(() => expect(win.webContents.executeJavaScript).toHaveBeenCalledTimes(1));
+
+    win.webContents.url = scheduleUrl;
+    win.webContents.emit("did-navigate", {}, scheduleUrl);
+    win.webContents.emit("did-finish-load");
+    await vi.waitFor(() => expect(win.isDestroyed()).toBe(true));
+    expect(fetchPage).not.toHaveBeenCalled();
     await signIn;
   });
 });

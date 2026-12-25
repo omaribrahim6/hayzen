@@ -1381,8 +1381,16 @@ export function createElectronBrightspaceBridge(
         pageUrl: string,
         selector: string,
         requiredElement?: string,
-      ) =>
-        win.webContents.executeJavaScriptInIsolatedWorld(
+      ): Promise<unknown> => {
+        // Electron never settles a script whose page navigates away, which would block every later
+        // check. Give up on the old page as soon as the window commits a new one.
+        let abandon!: () => void;
+        const abandoned = new Promise<string>((resolve) => {
+          abandon = () => resolve("");
+        });
+        const timer = setTimeout(abandon, 10_000);
+        win.webContents.once("did-navigate", abandon);
+        const marker = win.webContents.executeJavaScriptInIsolatedWorld(
           1001,
           [
             {
@@ -1393,13 +1401,17 @@ export function createElectronBrightspaceBridge(
               'input[type="password"], input[name="SAMLRequest"], input[name="SAMLResponse"], #duo_iframe, iframe[src*="duosecurity"], form[action*="duosecurity"]'
             ));
             if (url.origin !== location.origin || hasChallenge()) return "";
+            const required = ${JSON.stringify(requiredElement ?? "")};
+            // The portal can answer a background request differently from the page it displays.
+            const shown = document.querySelector(${JSON.stringify(selector)});
+            if (shown && location.pathname.toLowerCase() === url.pathname.toLowerCase() &&
+              (!required || document.querySelector(required))) return shown.outerHTML;
             const response = await fetch(url, {
               mode: "same-origin", credentials: "same-origin", redirect: "error", cache: "no-store",
               signal: AbortSignal.timeout(5000),
             });
             if (!response.ok) return "";
             const page = new DOMParser().parseFromString(await response.text(), "text/html");
-            const required = ${JSON.stringify(requiredElement ?? "")};
             if (location.href !== initialUrl || hasChallenge() || (required && !page.querySelector(required))) return "";
             return page.querySelector(${JSON.stringify(selector)})?.outerHTML ?? "";
           })()`,
@@ -1407,6 +1419,11 @@ export function createElectronBrightspaceBridge(
           ],
           true,
         ) as Promise<unknown>;
+        return Promise.race([marker, abandoned]).finally(() => {
+          clearTimeout(timer);
+          if (!win.isDestroyed()) win.webContents.removeListener("did-navigate", abandon);
+        });
+      };
 
       // `trigger` is "commit" for did-navigate (the new document exists but its body is not parsed
       // yet) and "loaded" for did-finish-load / did-stop-loading / in-page navigations.
