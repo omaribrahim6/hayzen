@@ -372,11 +372,9 @@ export function ConnectSheet() {
         <DialogHeader>
           <DialogTitle>Connect your university</DialogTitle>
           <DialogDescription>
-            Sign in once through your university's official login page. Hayzen syncs your{" "}
-            {profile.sis
-              ? "courses, timetable, exams, and degree audit"
-              : "courses and degree audit"}{" "}
-            locally — your password never touches Hayzen.
+            {profile.separateSisSignIn
+              ? "Sign in to OWL Brightspace for coursework and to Student Center for your timetable. Hayzen stores the data locally."
+              : "Sign in through your university's official login page. Hayzen stores your academic data locally."}
           </DialogDescription>
         </DialogHeader>
 

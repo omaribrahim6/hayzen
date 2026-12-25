@@ -270,7 +270,7 @@ export function createBrightspaceService(deps: {
             (bsSignedIn || targetPlatform !== "brightspace");
           if (shouldWarmPortals && deps.bridge.fetchPortalPage) {
             try {
-              if (uni.sis) {
+              if (uni.sis && (!uni.separateSisSignIn || targetPlatform === "banner_sis")) {
                 const sis = uni.sis;
                 const prevSis = prevByProvider.get("banner_sis");
                 const isPeopleSoft = sis.driver === "peoplesoft_cs";

@@ -5,6 +5,8 @@ import { selectCurrentTermCourses } from "./courses.js";
 import { parsePeopleSoftCourseHistory } from "./peoplesoft.js";
 import {
   getUniversity,
+  listUniversitySummaries,
+  lmsHomeUrl,
   registerUniversity,
   springStartsInMay,
   universityLetterGrade,
@@ -93,6 +95,34 @@ describe("percentage grades", () => {
     expect(() => registerUniversity({ ...school, letterGrades: [["A", 80]] })).toThrow(
       /percentGrades/,
     );
+  });
+});
+
+it("offers Western through OWL Brightspace with undergraduate percentage projections", () => {
+  const western = getUniversity("western");
+  expect(listUniversitySummaries()).toContainEqual(
+    expect.objectContaining({
+      id: "western",
+      drivers: ["brightspace_d2l", "peoplesoft_cs"],
+      capabilities: expect.objectContaining({
+        timetable: true,
+        officialGrades: true,
+        singleSso: false,
+      }),
+    }),
+  );
+  expect(lmsHomeUrl(western)).toBe("https://westernu.brightspace.com/d2l/home");
+  expect(universityLetterGrade(85, western.id)).toBeNull();
+
+  const planned = ["85", "50", "45", "25", "F"].map((expectedGrade) => ({
+    credits: 0.5,
+    expectedGrade,
+  }));
+  expect(simulateCgpa([], planned, western.id)).toMatchObject({
+    gpaScale: 100,
+    projectedGpa: 52,
+    projectedTotalCredits: 1,
+    unmappedGrades: [],
   });
 });
 

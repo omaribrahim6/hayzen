@@ -144,6 +144,8 @@ export interface UniversityProfile {
   readonly semesters?: ReadonlyArray<"Winter" | "Spring" | "Summer" | "Fall">;
   /** Shared SSO identity provider hostname (when one sign-in unlocks LMS + SIS + Audit). */
   readonly ssoIdpHost?: string;
+  /** Student Center requires its own sign-in even after signing into the LMS. */
+  readonly separateSisSignIn?: boolean;
   readonly lms?: BrightspaceDriverConfig | CanvasDriverConfig | MoodleDriverConfig;
   readonly sis?: SisDriverConfig;
   readonly audit?: AuditDriverConfig;
@@ -608,6 +610,40 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
       // serves PeopleSoft Fluid pages (*_FL.GBL) and returns "not authorized" on the Classic
       // SA_LEARNER_SERVICES.* components that `peoplesoft_cs` parses.
     },
+    western: {
+      id: "western",
+      name: "Western University",
+      shortName: "Western",
+      domain: "uwo.ca",
+      brightspaceOrigin: "https://westernu.brightspace.com",
+      portalName: "Student Center",
+      portalUrl: "https://student.uwo.ca/",
+      gpaMaximum: 100,
+      courseExample: "CS 1026A",
+      ssoIdpHost: "login.microsoftonline.com",
+      // Undergraduate progression averages: https://www.registrar.uwo.ca/services/transcripts.html
+      letterGrades: [],
+      gradePoints: { F: 40 },
+      percentGrades: { passMark: 50, averageFloor: 40 },
+      lms: {
+        driver: "brightspace_d2l",
+        origin: "https://westernu.brightspace.com",
+        ssoButtonPattern: "Log in with your Western account",
+      },
+      separateSisSignIn: true,
+      sis: {
+        driver: "peoplesoft_cs",
+        origin: "https://student.uwo.ca",
+        componentBase: "/psc/heprdweb/EMPLOYEE/SA/c/",
+        ssoEntryUrl:
+          "https://student.uwo.ca/psc/heprdweb/EMPLOYEE/SA/c/NUI_FRAMEWORK.PT_AGSTARTPAGE_NUI.GBL?CONTEXTIDPARAMS=TEMPLATE_ID%3aPTPPNAVCOL&scname=ADMN_MANAGE_MY_CLASSES&PTPPB_GROUPLET_ID=WSA_MANAGE_CLASSES&CRefName=ADMN_NAVCOLL_5",
+        classSchedule: "SSR_STUDENT_FL.SSR_COMPONENT_FL.GBL?Page=SSR_VW_CLASS_FL&NavColl=true",
+        postedGrades: "UWO_RECORDS_UP2.WSA_ES_GRADE_LIST.GBL",
+        academicProgram: "SA_LEARNER_SERVICES.SSS_MY_ACAD.GBL",
+        progressionReport: "UWO_RECORDS_UP.WSA_ES_GRADE_LIST.GBL",
+        holdsPage: "SCC_TASKS_FL.SCC_TASK_HOLDS_FL.GBL",
+      },
+    },
   },
 );
 
@@ -765,7 +801,7 @@ export function listUniversitySummaries(): UniversityManifestSummary[] {
           (u.sis.driver === "ellucian_banner_ssb" || u.sis.courseHistory || u.sis.postedGrades),
         ),
         degreeAudit: Boolean(u.audit),
-        singleSso: Boolean(u.ssoIdpHost && u.lms && u.sis),
+        singleSso: Boolean(u.ssoIdpHost && u.lms && u.sis && !u.separateSisSignIn),
       },
     };
   });
