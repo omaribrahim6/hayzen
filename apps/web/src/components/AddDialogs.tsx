@@ -99,6 +99,26 @@ function splitDue(
   return { date: (due.date ?? null) as IsoDate | null, time: null };
 }
 
+/**
+ * Computes the `due` patch for creating or editing a task/assessment.
+ * Leaves `due` unchanged on edits when date and time were not modified (preserving the original
+ * timezone and seconds), and keeps the item's existing timezone when editing an existing deadline.
+ */
+export function resolveSubmittedDue(params: {
+  readonly existingDue: DueAt | undefined;
+  readonly date: IsoDate | null;
+  readonly time: string | null;
+  readonly settingsTz: string;
+  readonly editing: boolean;
+}): { readonly changed: boolean; readonly due: DueAt | undefined } {
+  const { existingDue, date, time, settingsTz, editing } = params;
+  const initial = splitDue(existingDue, settingsTz);
+  const changed = !editing || date !== initial.date || time !== initial.time;
+  if (!changed) return { changed: false, due: existingDue };
+  const tz = existingDue?.tz || settingsTz;
+  return { changed: true, due: date ? makeDueAt(date, time, tz) : undefined };
+}
+
 function Field(props: {
   readonly label: string;
   readonly children: ReactNode;
@@ -212,7 +232,9 @@ function ItemEditor({
       ? semester?.assessments.find((a) => a.id === req.assessmentId)
       : undefined;
   const editing = Boolean(task ?? assessment);
-  const existingDue = splitDue(task?.due ?? assessment?.due, tz);
+  const [initialDue] = useState<DueAt | undefined>(() => task?.due ?? assessment?.due);
+  const [initialTz] = useState(() => tz);
+  const existingDue = splitDue(initialDue, initialTz);
 
   const [title, setTitle] = useState(task?.title ?? assessment?.title ?? "");
   const [courseId, setCourseId] = useState<string>(
@@ -282,7 +304,14 @@ function ItemEditor({
       setError("Give it a title.");
       return;
     }
-    const due = date ? makeDueAt(date, time, tz) : undefined;
+    const resolvedDue = resolveSubmittedDue({
+      existingDue: initialDue,
+      date,
+      time,
+      settingsTz: initialTz,
+      editing,
+    });
+    const due = resolvedDue.due;
     if (isTask) {
       const course = courseId !== "none" ? (courseId as CourseId) : undefined;
       void run(() =>
@@ -291,7 +320,7 @@ function ItemEditor({
               id: task.id,
               title: t,
               courseId: course ?? null,
-              due: due ?? null,
+              ...(resolvedDue.changed ? { due: due ?? null } : {}),
             })
           : mutate("task.create", {
               title: t,
@@ -323,7 +352,7 @@ function ItemEditor({
             title: t,
             kind,
             weight: w,
-            due: due ?? null,
+            ...(resolvedDue.changed ? { due: due ?? null } : {}),
             notes: notes.trim(),
             ...(state !== assessment.state ? { state } : {}),
             ...(categoryId && categoryId !== "none" && categoryId !== assessment.categoryId
