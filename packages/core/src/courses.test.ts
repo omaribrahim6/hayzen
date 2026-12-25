@@ -51,6 +51,17 @@ describe("course code & academic term extraction", () => {
     expect(extractCourseCode("CLUB_ROBOTICS_2026")).toBeNull();
   });
 
+  it("keeps numbered COMM courses while leaving COMM community shells out", () => {
+    const isCourse = (rawCode: string, name: string) =>
+      isLikelyAcademicCourse(makeEnrollment({ orgId: "1", code: rawCode, rawCode, name }));
+    for (const code of ["COMM 1001", "COMM-1001", "COMM_1001A_202630", "COMM 101"]) {
+      expect(isCourse(code, "Foundations in Communication"), code).toBe(true);
+    }
+    for (const code of ["COMM_HUB", "COMM 2026", "COMM-2026-HUB", "COMM_202630", "COMM"]) {
+      expect(isCourse(code, "Student Community"), code).toBe(false);
+    }
+  });
+
   it("reads U of T codes from every campus, not the section that follows them", () => {
     expect(
       [

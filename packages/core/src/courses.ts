@@ -119,9 +119,12 @@ const NON_SUBJECT_PREFIXES = new Set([
   "COURSE",
 ]);
 
-/** Shell code prefixes that strongly indicate a non-course Brightspace org unit. */
+/**
+ * Shell code prefixes that strongly indicate a non-course Brightspace org unit. COMM with a course number
+ * ("COMM 1001") is Communication; with a year ("COMM 2026") it is a community shell.
+ */
 const NON_COURSE_CODE_PREFIX_RE =
-  /^(?:CLUB|ORG|SOC|TRN|TRAIN|ORIENT|SANDBOX|SBX|DEV|TEST|DEMO|COMM|COMMUNITY|HUB|ADVISING|LIB|LIBRARY|SUPPORT|MENTOR|COOP[-_]?INFO|STUDENT[-_]?LIFE|WELLNESS|CAREER|SAFETY|WHMIS|INTEGRITY|HELP[-_]?DESK)(?:[-_:\s.]|$)/i;
+  /^(?:CLUB|ORG|SOC|TRN|TRAIN|ORIENT|SANDBOX|SBX|DEV|TEST|DEMO|COMM(?![-_\s](?!20[23]\d)\d{3,4}(?!\d))|COMMUNITY|HUB|ADVISING|LIB|LIBRARY|SUPPORT|MENTOR|COOP[-_]?INFO|STUDENT[-_]?LIFE|WELLNESS|CAREER|SAFETY|WHMIS|INTEGRITY|HELP[-_]?DESK)(?:[-_:\s.]|$)/i;
 
 /** Strong non-course phrases that override even incidental code-like substrings. */
 const STRONG_NON_COURSE_NAME_RE =
