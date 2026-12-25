@@ -14,7 +14,7 @@ export function Download() {
             <h2 className="poster mt-3 text-[clamp(3rem,1.6rem+5.5vw,6.4rem)]">Get Hayzen.</h2>
             <p className="mt-5 max-w-[46ch] text-[17px] leading-relaxed text-muted-foreground">
               Free for every student, forever. Native installers for Windows, macOS, and Linux with
-              built-in auto-updates and a nightly channel.
+              built-in updates.
             </p>
             <div className="mt-8">
               <DownloadPicker />
@@ -55,7 +55,7 @@ export function Download() {
               </a>
             </div>
             <p className="px-1 text-[13px] text-muted-foreground">
-              Looking for all installers, nightly builds, or iPad setup?{" "}
+              Looking for all installers or iPad setup?{" "}
               <Link to="/downloads" className="text-foreground underline underline-offset-4">
                 Open the full downloads page
               </Link>

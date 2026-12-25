@@ -19,7 +19,7 @@
 ## Operations & Maintenance (`docs/operations/`)
 
 - [00 · Development Runbook](operations/00_development.md) — Prerequisites, local dev commands, Windows `ELECTRON_RUN_AS_NODE` gotcha, and data directory locations.
-- [01 · Release & Maintenance](operations/01_release.md) — Cutting Stable and Nightly releases, installers and auto-updates, signing secrets, pre-release checklist, security triage.
+- [01 · Release & Maintenance](operations/01_release.md) — Shipping a release, installers and auto-updates, signing secrets, pre-release checklist, security triage.
 - [02 · Verified HTTPS for iPad pairing](operations/02_companion-tls.md) — Advanced private-network certificate, DNS name, and interface setup.
 - [05 · Deploying hayzen.ca](operations/05_site-deploy.md) — What the automatic deploy key can do, setup, rotation, and when a manual deploy is needed.
 

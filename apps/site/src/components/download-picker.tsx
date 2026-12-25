@@ -139,7 +139,7 @@ export function DownloadPicker({ className }: { className?: string }) {
 
       <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-[13px] text-muted-foreground">
         <Link to="/downloads" className="transition-colors hover:text-foreground">
-          All platforms &amp; nightly
+          All platforms
         </Link>
         <span aria-hidden className="text-border-strong">
           ·

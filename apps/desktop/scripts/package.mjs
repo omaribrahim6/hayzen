@@ -60,9 +60,6 @@ const version = (args.version ?? process.env.HAYZEN_RELEASE_VERSION ?? desktopPk
 );
 if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) fail(`Invalid version "${version}"`);
 
-// Must match buildChannelOf() in src/updates/state.ts.
-const channel = /^\d+\.\d+\.\d+-nightly\.\d{8}\.\d+$/.test(version) ? "nightly" : "stable";
-
 const defaultArchs = { win: ["x64"], mac: ["arm64", "x64"], linux: ["x64"] }[platform];
 const archNames = (args.arch ? args.arch.split(",") : defaultArchs)
   .map((a) => a.trim())
@@ -158,7 +155,7 @@ writeFileSync(
       author: { name: "Hayzen contributors", url: "https://github.com/omaribrahim6/hayzen" },
       main: "dist-electron/main.cjs",
       // Read at runtime by src/updates/controller.ts.
-      hayzenBuild: { channel, macSigned: platform === "mac" ? macSigned : undefined },
+      hayzenBuild: { macSigned: platform === "mac" ? macSigned : undefined },
     },
     null,
     2,
@@ -166,7 +163,6 @@ writeFileSync(
 );
 
 // ── electron-builder config ─────────────────────────────────────────────────
-const feedChannel = channel === "nightly" ? "nightly" : "latest";
 const config = {
   appId: "ca.hayzen.desktop",
   productName: "Hayzen",
@@ -195,8 +191,8 @@ const config = {
       }
     }
   },
-  // Every stable build writes latest*.yml and every nightly writes nightly*.yml, even for
-  // versions like 2.0.0-alpha.3 (electron-builder would otherwise invent an "alpha" channel).
+  // Every build writes latest*.yml, even for versions like 2.1.1-rc.57 (electron-builder would
+  // otherwise invent an "rc" channel).
   detectUpdateChannel: false,
   generateUpdatesFilesForAllChannels: false,
   electronFuses: {
@@ -217,8 +213,8 @@ const config = {
           provider: "github",
           owner: repo.owner,
           repo: repo.repo,
-          releaseType: channel === "nightly" ? "prerelease" : "release",
-          channel: feedChannel,
+          releaseType: "release",
+          channel: "latest",
         },
       ]
     : null,
@@ -255,9 +251,7 @@ const config = {
     desktop: { entry: { StartupWMClass: "Hayzen" } },
   },
   // electron-updater replaces an installed AppImage in place only when its name has no version in it.
-  appImage: {
-    artifactName: channel === "nightly" ? "Hayzen-Nightly-${arch}.${ext}" : "Hayzen-${arch}.${ext}",
-  },
+  appImage: { artifactName: "Hayzen-${arch}.${ext}" },
   deb: {
     depends: [
       "libasound2t64 | libasound2",
@@ -285,8 +279,8 @@ const targets =
       : Platform.LINUX.createTarget(["AppImage", "deb"], ...archs);
 
 console.log(
-  `[package] Hayzen ${version} (${channel}) for ${platform} ${archNames.join("+")}` +
-    `${repo ? `, update feed github:${repo.owner}/${repo.repo} (${feedChannel})` : ", no update feed"}` +
+  `[package] Hayzen ${version} for ${platform} ${archNames.join("+")}` +
+    `${repo ? `, update feed github:${repo.owner}/${repo.repo}` : ", no update feed"}` +
     `${platform === "mac" ? (macSigned ? ", signed" : ", unsigned") : ""}`,
 );
 

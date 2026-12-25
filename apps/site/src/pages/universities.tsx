@@ -4,7 +4,13 @@ import { Select, type SelectOption } from "@/components/select";
 import { UniversityCard } from "@/components/university-card";
 import { submitFeedback } from "@/lib/feedback";
 import { ISSUES_URL, UNIVERSITIES_GUIDE_URL } from "@/lib/site";
-import { ADAPTERS, DRIVERS, schoolCount, UNIVERSITIES } from "@/lib/universities";
+import {
+  ADAPTERS,
+  DRIVERS,
+  schoolCount,
+  UNIVERSITIES,
+  UPCOMING_UNIVERSITIES,
+} from "@/lib/universities";
 
 const LMS_OPTIONS: readonly SelectOption[] = [
   { value: "Brightspace", label: "Brightspace (D2L)" },
@@ -111,6 +117,17 @@ export function UniversitiesPage() {
               <UniversityCard key={u.id} university={u} />
             ))}
           </ul>
+
+          {UPCOMING_UNIVERSITIES.length > 0 && (
+            <>
+              <h2 className="eyebrow mt-10">Coming in the next update</h2>
+              <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {UPCOMING_UNIVERSITIES.map((u) => (
+                  <UniversityCard key={u.id} university={u} />
+                ))}
+              </ul>
+            </>
+          )}
 
           <div className="mt-16 border-t-[1.5px] border-border pt-14">
             <p className="eyebrow">Platform adapters</p>

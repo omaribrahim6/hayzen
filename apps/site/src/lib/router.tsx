@@ -34,12 +34,11 @@ const ROUTE_META: Record<RoutePath, { title: string; description: string }> = {
   "/downloads": {
     title: "Download Hayzen · Windows, macOS, Linux, iPad & Phone",
     description:
-      "Download the latest stable or nightly build of Hayzen for Windows, macOS (Apple Silicon & Intel), and Linux, or pair your iPad and phone.",
+      "Download the latest version of Hayzen for Windows, macOS (Apple Silicon & Intel), and Linux, or pair your iPad and phone.",
   },
   "/changelog": {
     title: "Changelog · Hayzen release notes",
-    description:
-      "Every stable release and nightly update to Hayzen, newest first, pulled directly from GitHub Releases.",
+    description: "Every Hayzen release, newest first, pulled directly from GitHub Releases.",
   },
   "/mcp": {
     title: "MCP & AI · Hayzen",

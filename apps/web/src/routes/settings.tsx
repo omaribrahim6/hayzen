@@ -3,7 +3,6 @@ import type {
   ChatGptAuthStatus,
   ClockTime,
   ConnectionProvider,
-  DesktopUpdateChannel,
   McpStatus,
   NotificationPrefs,
   ProviderConfig,
@@ -2444,13 +2443,8 @@ function DataGroup() {
 }
 
 // ── Updates ──────────────────────────────────────────────────────────────────
-const TRACKS: ReadonlyArray<{ readonly value: DesktopUpdateChannel; readonly label: string }> = [
-  { value: "stable", label: "Stable" },
-  { value: "nightly", label: "Nightly" },
-];
-
 function UpdatesGroup() {
-  const { state, error, run, setChannel } = useDesktopUpdate();
+  const { state, error, run } = useDesktopUpdate();
   const { syncing } = useHayzen();
   const now = useNow();
   if (!state) return null;
@@ -2507,40 +2501,6 @@ function UpdatesGroup() {
             )
           }
         />
-        {state.enabled && (
-          <SettingsRow
-            title="Update track"
-            description={
-              state.channel === "nightly"
-                ? "Nightly builds of the latest changes, shipped daily. Expect rough edges."
-                : "Tested releases. Switching back from Nightly applies once a newer stable release ships."
-            }
-            control={
-              <div className="w-36">
-                <Select
-                  value={state.channel}
-                  disabled={busy}
-                  onValueChange={(v) => {
-                    if (v) void setChannel(v as DesktopUpdateChannel);
-                  }}
-                >
-                  <SelectTrigger size="sm" aria-label="Update track">
-                    <SelectValue>
-                      {TRACKS.find((t) => t.value === state.channel)?.label}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectPopup>
-                    {TRACKS.map((t) => (
-                      <SelectItem key={t.value} value={t.value}>
-                        {t.label}
-                      </SelectItem>
-                    ))}
-                  </SelectPopup>
-                </Select>
-              </div>
-            }
-          />
-        )}
       </SettingsGroup>
       {error && (
         <Alert variant="error">

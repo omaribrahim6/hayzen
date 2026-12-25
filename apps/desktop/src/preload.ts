@@ -25,7 +25,6 @@ const bridge: HayzenDesktopBridge = {
   checkForUpdate: () => ipcRenderer.invoke("hayzen:checkForUpdate"),
   downloadUpdate: () => ipcRenderer.invoke("hayzen:downloadUpdate"),
   installUpdate: () => ipcRenderer.invoke("hayzen:installUpdate"),
-  setUpdateChannel: (channel) => ipcRenderer.invoke("hayzen:setUpdateChannel", channel),
   onUpdateState: (listener) => {
     // Wrap so the renderer never receives the IpcRendererEvent (and its sender handle).
     const handler = (_evt: IpcRendererEvent, state: DesktopUpdateState) => listener(state);

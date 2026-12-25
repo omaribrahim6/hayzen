@@ -525,7 +525,6 @@ if (!gotLock) {
 
     startUpdateController({
       assertTrustedSender,
-      dataDir,
       // Close SQLite and the RPC server before the installer replaces the app files.
       beforeInstall: async () => {
         const srv =

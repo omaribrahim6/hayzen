@@ -2,22 +2,36 @@
 
 ## Shipping a Release
 
-Hayzen ships installers and auto-updates the way t3code does: GitHub Releases are the update feed, `electron-builder` makes the installers and `electron-updater` manifests, and installed apps update from them.
+Hayzen ships installers and auto-updates through GitHub Releases: `electron-builder` makes the installers and `electron-updater` manifests, and installed apps update from the release marked **Latest**. There is one track. Every release goes to every student.
 
-| Track       | How it ships                                                                                                                         | Version                                                                        | GitHub release                                                                                                                      |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| **Stable**  | Push a tag: `git tag v2.0.0 && git push origin v2.0.0` (or run **Release** from the Actions tab with channel `stable` and a version) | the tag, e.g. `2.0.0` or `2.0.0-alpha.2`                                       | Published and marked **Latest**. hayzen.ca's download buttons and every Stable install follow it.                                   |
-| **Nightly** | Automatic every night at 08:17 UTC when `main` moved since the last nightly (or run **Release** by hand with channel `nightly`)      | `X.Y.(Z+1)-nightly.YYYYMMDD.RUN`, where `X.Y.Z` is `apps/desktop/package.json` | Prerelease, never Latest. Only the 10 newest are kept. Set the repository variable `PAUSE_NIGHTLY` to `true` to pause the schedule. |
+To release, open **Actions → Release → Run workflow** and pick what to ship, or run `gh workflow run release.yml -f release=patch`. CI works out the version from the latest release, so there is no tag to push and no version to bump in the repo (the `version` fields in `package.json` are only a fallback for local builds).
 
-[`.github/workflows/release.yml`](../../.github/workflows/release.yml) resolves the version, runs typecheck + tests, builds on Windows (NSIS x64), macOS (DMG + zip, arm64 and x64 in one job) and Linux (AppImage + .deb x64), boots each packaged app once against a throwaway data folder, then creates the release as a **draft**, uploads everything, and only then publishes it. Updaters never see a release whose manifest points at a file that isn't there yet.
+| Pick           | Version (after `2.1.0`) | Use it for                                                                                                           |
+| -------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| **patch**      | `2.1.1`                 | Fixes, a new school, small additions. The usual choice.                                                              |
+| **minor**      | `2.2.0`                 | A feature worth telling students about.                                                                              |
+| **major**      | `3.0.0`                 | A change students have to prepare for.                                                                               |
+| **test build** | `2.1.1-rc.57`           | Trying a risky change yourself first. Works on any branch and publishes nothing: the installers are on the run page. |
 
-After a Stable release, bump `version` in `apps/desktop/package.json` (and the other workspace `package.json` files) to the released version so nightlies keep sorting above it. The version in `package.json` does not need to match a tag before you push it: CI stamps the tag's version into the build.
+[`.github/workflows/release.yml`](../../.github/workflows/release.yml) resolves the version, runs typecheck + tests, builds on Windows (NSIS x64), macOS (DMG + zip, arm64 and x64 in one job) and Linux (AppImage + .deb x64), boots each packaged app once against a throwaway data folder, checks that it really updates itself from a local feed (`apps/desktop/scripts/update-check.mjs`), then creates the release as a **draft**, uploads everything, and only then publishes it. Updaters never see a release whose manifest points at a file that isn't there yet. Then it redeploys hayzen.ca, which lists schools that are on `main` but not in the latest release under **Coming in the next update**.
+
+A test build opens the same data folder as the installed app, so a database migration in it is permanent. It updates itself to the next release.
+
+### When to release
+
+- **Right away:** broken sync or sign-in, wrong grades or deadlines, lost data, a crash, or a school students are waiting for.
+- **Everything else:** at most once a day, batched.
+- **Test build first:** changes to the updater, packaging, database migrations, or sign-in.
+
+Decided 2026-12-25: the Nightly track (2026-12-06 to 2026-12-25) was dropped. Almost nobody installed it, and each stable release was built at the same moment as its nightly, so it never caught anything first.
 
 ### What installed apps do
 
-- 15 seconds after launch, every hour, and 15 seconds after the computer wakes, the app checks its track (`apps/desktop/src/updates/`).
-- An update never downloads or installs by itself. The sidebar shows **Update available** → **Downloading…** → **Restart to update**, and **Settings → Updates** has the same actions plus the Stable/Nightly switch.
-- Stable checks the release marked Latest and reads `latest*.yml`. Nightly reads the newest `-nightly.` prerelease and `nightly*.yml`. Downgrades are never offered, so switching Nightly → Stable takes effect at the next Stable release newer than the installed nightly.
+- 15 seconds after launch, every hour, and 15 seconds after the computer wakes, the app checks the release marked Latest (`apps/desktop/src/updates/`).
+- A newer version downloads in the background and installs when the student quits. The sidebar shows **Restart to update** once it is ready, and **Settings → Updates** shows progress and a manual check. A failed download is retried by the next check.
+- A `.deb` install asks for the administrator password, so it waits for the click. A macOS build that can't replace itself shows **Update available**, which opens the release page.
+- Downgrades are never offered, so a bad release is fixed by shipping a newer one.
+- Installs from the retired Nightly track (`X.Y.Z-nightly.*`) follow the same releases (since 2026-12-25).
 - Before installing, the app closes the SQLite worker and RPC server, then runs the installer silently and relaunches. Student data in `<appData>/@hayzen/desktop/hayzen-data` is untouched. Installed and dev builds deliberately share that folder (and so can't run at the same time).
 - Updates are off in dev (`pnpm dev`/`start`), in builds packaged with `--no-feed`, with `HAYZEN_DISABLE_AUTO_UPDATE=1`, and for Linux users running a loose binary instead of the AppImage or .deb.
 
@@ -26,7 +40,7 @@ After a Stable release, bump `version` in `apps/desktop/package.json` (and the o
 Without certificates the workflow still ships working unsigned installers:
 
 - **Windows** shows a SmartScreen warning on first install. Auto-updates work.
-- **macOS** needs System Settings → **Privacy & Security** → **Open Anyway** the first time, and an unsigned app **cannot update itself in place** (Squirrel.Mac refuses). Unsigned builds still check for updates, and **Get the update** opens the release page instead.
+- **macOS** needs System Settings → **Privacy & Security** → **Open Anyway** the first time, and Squirrel.Mac refuses to update an unsigned app. So unsigned builds swap their own `.app` (`apps/desktop/src/updates/mac-install.ts`). When they can't (run from the disk image, or no write access to the folder), **Get the update** opens the release page instead. Decided 2026-12-25: no paid Apple certificate for now.
 
 To sign, add these repository secrets (Settings → Secrets and variables → Actions). The workflow picks them up automatically:
 

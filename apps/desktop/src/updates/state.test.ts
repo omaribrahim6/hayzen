@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildChannelOf,
   createInitialState,
-  feedChannelOf,
   getDisabledReason,
-  onChannelChange,
   onCheckFailure,
   onCheckStart,
   onDownloadComplete,
@@ -24,24 +21,10 @@ const AT = "2026-12-06T12:00:00.000Z";
 const base = () =>
   createInitialState({
     currentVersion: "2.0.0",
-    channel: "stable",
     disabledReason: null,
     manualInstall: false,
+    installsOnQuit: true,
   });
-
-describe("channels", () => {
-  it("treats only workflow nightly versions as nightly builds", () => {
-    expect(buildChannelOf("2.0.1-nightly.20261206.14")).toBe("nightly");
-    expect(buildChannelOf("2.0.0")).toBe("stable");
-    expect(buildChannelOf("2.0.0-alpha.3")).toBe("stable");
-    expect(buildChannelOf("2.0.1-nightly")).toBe("stable");
-  });
-
-  it("maps tracks to electron-updater channel files", () => {
-    expect(feedChannelOf("stable")).toBe("latest");
-    expect(feedChannelOf("nightly")).toBe("nightly");
-  });
-});
 
 describe("getDisabledReason", () => {
   const ok = {
@@ -69,9 +52,9 @@ describe("getDisabledReason", () => {
   it("starts disabled with the reason as the message", () => {
     const s = createInitialState({
       currentVersion: "2.0.0",
-      channel: "stable",
       disabledReason: "nope",
       manualInstall: false,
+      installsOnQuit: true,
     });
     expect(s).toMatchObject({ enabled: false, status: "disabled", message: "nope" });
   });
@@ -126,15 +109,13 @@ describe("transitions", () => {
     });
   });
 
-  it("clears offers when the track changes or nothing is newer", () => {
+  it("clears the offer when nothing is newer", () => {
     const offered = onUpdateAvailable(base(), "2.0.1", "u", AT);
-    expect(onChannelChange(offered, "nightly")).toMatchObject({
-      channel: "nightly",
-      status: "idle",
+    expect(onNoUpdate(offered, AT)).toMatchObject({
+      status: "up-to-date",
       availableVersion: null,
       releaseUrl: null,
     });
-    expect(onNoUpdate(offered, AT)).toMatchObject({ status: "up-to-date", availableVersion: null });
   });
 
   it("broadcasts download progress once per 10% step", () => {

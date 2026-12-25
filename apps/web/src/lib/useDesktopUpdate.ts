@@ -1,4 +1,4 @@
-import type { DesktopUpdateChannel, DesktopUpdateState } from "@hayzen/contracts";
+import type { DesktopUpdateState } from "@hayzen/contracts";
 import { useCallback, useEffect, useState } from "react";
 import type { UpdateAction } from "./updates";
 
@@ -42,21 +42,5 @@ export function useDesktopUpdate() {
     }
   }, []);
 
-  const setChannel = useCallback(async (channel: DesktopUpdateChannel) => {
-    const b = bridge();
-    if (!b?.setUpdateChannel) return;
-    setError(null);
-    try {
-      setState(await b.setUpdateChannel(channel));
-    } catch (e) {
-      // ipcRenderer.invoke prefixes "Error invoking remote method '…': Error: ".
-      const msg =
-        e instanceof Error
-          ? e.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "")
-          : "";
-      setError(msg || "Couldn't switch update track.");
-    }
-  }, []);
-
-  return { state, error, run, setChannel };
+  return { state, error, run };
 }
