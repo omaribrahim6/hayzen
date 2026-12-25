@@ -260,6 +260,35 @@ describe("classifySsoPageState", () => {
         ssoButtonAlreadyClicked: true,
       }),
     ).toBe("interactive_prompt");
+
+    // CourseLink redirects /d2l/login to /shared/login/login.html with a hidden visitor form.
+    expect(
+      isBrightspaceLoginUrl("https://courselink.uoguelph.ca/shared/login/login.html", "guelph"),
+    ).toBe(true);
+    expect(
+      classifySsoPageState({
+        url: "https://courselink.uoguelph.ca/shared/login/login.html",
+        expectedOrigin: "https://courselink.uoguelph.ca",
+        universityId: "guelph",
+        isBrightspace: true,
+        hasSamlAutoPostForm: false,
+        hasInteractiveLoginPrompt: false,
+        isSsoButtonPresent: true,
+        ssoButtonAlreadyClicked: false,
+      }),
+    ).toBe("transit_sso_button");
+    expect(
+      classifySsoPageState({
+        url: "https://courselink.uoguelph.ca/shared/login/login.html",
+        expectedOrigin: "https://courselink.uoguelph.ca",
+        universityId: "guelph",
+        isBrightspace: true,
+        hasSamlAutoPostForm: false,
+        hasInteractiveLoginPrompt: false,
+        isSsoButtonPresent: true,
+        ssoButtonAlreadyClicked: true,
+      }),
+    ).toBe("transit_other");
   });
 
   it("immediately flags Banner logout bounces", () => {
