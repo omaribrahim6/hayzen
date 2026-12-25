@@ -64,10 +64,21 @@ export function swapBundle(bundle: string, stage: string): void {
 
 /** Once this process has exited, deletes the old app and, when asked, opens the new one. */
 export function finishAfterExit(bundle: string, stage: string, relaunch: boolean): void {
-  const script =
-    'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; rm -rf "$2"; [ -z "$3" ] || open "$3"';
-  spawn("/bin/sh", ["-c", script, "sh", String(process.pid), stage, relaunch ? bundle : ""], {
-    detached: true,
-    stdio: "ignore",
-  }).unref();
+  spawn(
+    "/bin/sh",
+    [
+      "-c",
+      'while kill -0 "$APP_PID" 2>/dev/null; do sleep 0.2; done; rm -rf "$STAGE"; [ -z "$REOPEN" ] || open "$REOPEN"',
+    ],
+    {
+      detached: true,
+      stdio: "ignore",
+      env: {
+        PATH: "/usr/bin:/bin",
+        APP_PID: String(process.pid),
+        STAGE: stage,
+        REOPEN: relaunch ? bundle : "",
+      },
+    },
+  ).unref();
 }
