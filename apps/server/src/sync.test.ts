@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { getUniversity, registerUniversity } from "@hayzen/core";
 import { createDemoSemester } from "@hayzen/core/demo";
@@ -35,7 +35,23 @@ function makeTempDir(): string {
   return dir;
 }
 
+const realSetTimeout = globalThis.setTimeout;
+const sleep = (ms: number) => new Promise<void>((resolve) => realSetTimeout(resolve, ms));
+
+// Every Brightspace read waits its turn behind the previous one. Only the tests about that spacing
+// sit through it; they call `keepRequestSpacing()`.
+let requestSpacing: { mockRestore: () => void };
+const keepRequestSpacing = () => requestSpacing.mockRestore();
+
+beforeEach(() => {
+  requestSpacing = vi
+    .spyOn(globalThis, "setTimeout")
+    .mockImplementation(((fn: () => void, ms = 0) =>
+      realSetTimeout(fn, ms <= 250 ? 0 : ms)) as typeof setTimeout);
+});
+
 afterEach(() => {
+  requestSpacing.mockRestore();
   while (tempDirs.length > 0) {
     rmSync(tempDirs.pop()!, { recursive: true, force: true });
   }
@@ -341,7 +357,7 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
         if (isCourseCall) {
           activeCourseFetches += 1;
           peakCourseFetches = Math.max(peakCourseFetches, activeCourseFetches);
-          await new Promise((r) => setTimeout(r, 20));
+          await sleep(20);
         }
         try {
           return await baseFetch(uni, path);
@@ -1019,20 +1035,12 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
         return ok([]);
       },
     };
-    // Skip the 250 ms politeness pause so 180-odd requests stay fast.
-    const realSetTimeout = globalThis.setTimeout;
-    const pacing = vi
-      .spyOn(globalThis, "setTimeout")
-      .mockImplementation(((fn: () => void, ms?: number) =>
-        realSetTimeout(fn, ms === 250 ? 0 : ms)) as never);
-
     try {
       const brightspace = createBrightspaceService({ store, bridge });
       const result = await brightspace.syncNow("carleton");
       expect(result.coursesSynced).toBe(10);
       expect(result.connection.state).toBe("connected");
     } finally {
-      pacing.mockRestore();
       await store.close();
     }
   }, 30_000);
@@ -2508,9 +2516,9 @@ describe("parallel Brightspace course sync", () => {
   };
 
   const ok = (data: unknown) => ({ status: 200, isJson: true, redirectedToSso: false, data });
-  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
   it("reads several Brightspace courses at once (peak 3..6) while keeping each shell at 2 or less and starts 50 ms apart", async () => {
+    keepRequestSpacing();
     const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
     const { payloadFor } = makeSyntheticMultiCourseData();
     let inFlightTotal = 0;
@@ -2707,6 +2715,7 @@ describe("parallel Brightspace course sync", () => {
 
     try {
       await createBrightspaceService({ store, bridge: seedBridge }).syncNow("carleton");
+      keepRequestSpacing();
       const before = await store.getSemester();
 
       await expect(
@@ -2786,6 +2795,7 @@ describe("parallel Brightspace course sync", () => {
 
     try {
       await createBrightspaceService({ store, bridge: seedBridge }).syncNow("carleton");
+      keepRequestSpacing();
       const before = await store.getSemester();
 
       let caught: unknown;
