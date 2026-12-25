@@ -60,6 +60,8 @@ To connect later, or to sign in again:
 
    Select **York University (Keele Campus)** and sign in to [eClass](https://eclass.yorku.ca/) with Passport York. This experimental connection reads active courses and due or closing dates visible in the Moodle timeline. Submitted work may disappear from the timeline. Grades, files, timetables and degree audits do not sync. Projections use York's undergraduate nine-point scale. Percentage cutoffs are guidelines.
 
+   Select **Concordia University (Montreal)**, click **LOGIN** on [Moodle](https://moodle.concordia.ca/moodle/my/) and sign in with your Concordia account. This experimental connection reads active courses and the due and closing dates on your Moodle timeline. Submitted work may disappear from the timeline. Grades, files, timetables, exams and degree audits do not sync. For GPA projections, enter letter grades on Concordia's undergraduate 4.3 scale. Hayzen leaves percentages unconverted because the university calendar lists no common cutoffs.
+
    At **Sheridan College**, sign in on SLATE with your Sheridan Microsoft account (click **Log into SLATE** on the SLATE login page if prompted). Hayzen syncs:
    - **SLATE** (Brightspace at `slate.sheridancollege.ca`) — active courses, assignments, quizzes, live gradebook, announcements, and course content files
 

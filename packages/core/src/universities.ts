@@ -121,6 +121,7 @@ export interface UniversityProfile {
   readonly portalUrl: string;
   readonly gpaMaximum: number;
   readonly courseExample: string;
+  /** Percentage cutoffs, highest first. Leave empty when the university has no common cutoffs. */
   readonly letterGrades: ReadonlyArray<readonly [string, number]>;
   /** Grade letter → numeric GPA points on this university's scale (used by deterministic CGPA engine). */
   readonly gradePoints: Readonly<Record<string, number>>;
@@ -221,6 +222,23 @@ const TMU_GRADE_POINTS: Readonly<Record<string, number>> = {
 /** U of T's undergraduate scale: A+ and A are both worth 4. */
 const UTORONTO_GRADE_POINTS: Readonly<Record<string, number>> = {
   "A+": 4,
+  A: 4,
+  "A-": 3.7,
+  "B+": 3.3,
+  B: 3,
+  "B-": 2.7,
+  "C+": 2.3,
+  C: 2,
+  "C-": 1.7,
+  "D+": 1.3,
+  D: 1,
+  "D-": 0.7,
+  F: 0,
+};
+
+/** Concordia Undergraduate Calendar §§ 16.1 and 16.3.3. */
+const CONCORDIA_GRADE_POINTS: Readonly<Record<string, number>> = {
+  "A+": 4.3,
   A: 4,
   "A-": 3.7,
   "B+": 3.3,
@@ -537,6 +555,28 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
         timeZone: "America/Toronto",
       },
     },
+    concordia: {
+      id: "concordia",
+      name: "Concordia University (Montreal)",
+      shortName: "Concordia",
+      domain: "concordia.ca",
+      portalName: "Moodle",
+      portalUrl: "https://moodle.concordia.ca/moodle/",
+      ssoIdpHost: "login.microsoftonline.com",
+      courseExample: "COMP 248",
+      gpaMaximum: 4.3,
+      // The undergraduate calendar specifies points for letters but no university-wide percentage cutoffs.
+      letterGrades: [],
+      gradePoints: CONCORDIA_GRADE_POINTS,
+      failingGrades: ["F", "FNS", "R", "NR", "NS", "NC", "NCS", "NCR"],
+      zeroPointGrades: ["FNS", "R", "NR"],
+      lms: {
+        driver: "moodle_lms",
+        origin: "https://moodle.concordia.ca",
+        basePath: "/moodle",
+        timeZone: "America/Toronto",
+      },
+    },
     ontariotechu: {
       id: "ontariotechu",
       name: "Ontario Tech University",
@@ -847,14 +887,14 @@ export function springStartsInMay(uni: UniversityProfile): boolean {
   return Boolean(uni.semesters?.includes("Winter") && uni.semesters.includes("Spring"));
 }
 
-/** Letter for a percentage, or null at a school that has no letters. */
+/** Letter for a percentage, or null when the school has no common percentage cutoffs. */
 export function universityLetterGrade(
   percent: number | null,
   universityId: UniversityId = "carleton",
   finalRounding = false,
 ): string | null {
   const uni = getUniversity(universityId);
-  if (uni.percentGrades) return null;
+  if (uni.letterGrades.length === 0) return null;
   if (percent === null || !Number.isFinite(percent)) return "—";
   const value = finalRounding && ROUNDS_FINAL_PERCENT.has(uni.id) ? Math.round(percent) : percent;
   const match = uni.letterGrades.find(([, min]) => value >= min);

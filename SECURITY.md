@@ -108,6 +108,8 @@ Continuing a thread began sharing selected tool summaries, prior attachment labe
 
 The York University (Keele Campus) profile uses `https://eclass.yorku.ca` for Moodle requests. Passport York handles interactive sign-in separately.
 
+The Concordia University (Montreal) profile sends Moodle requests to `https://moodle.concordia.ca/moodle/`. Interactive sign-in goes through Microsoft Entra. The profile does not connect to the Student Centre.
+
 The opt-in Moodle driver reads active courses and timeline events from the configured HTTPS dashboard. A script in an isolated world uses the current session for two allowlisted same-origin AJAX calls. It rejects redirects, caps each response at 4 MiB and keeps the session key inside the university window. Hayzen does not request a separate Moodle token.
 
 ## Encrypted academic snapshots
