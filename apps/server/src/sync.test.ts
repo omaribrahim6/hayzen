@@ -46,8 +46,8 @@ const keepRequestSpacing = () => requestSpacing.mockRestore();
 beforeEach(() => {
   requestSpacing = vi
     .spyOn(globalThis, "setTimeout")
-    .mockImplementation(((fn: () => void, ms = 0) =>
-      realSetTimeout(fn, ms <= 250 ? 0 : ms)) as typeof setTimeout);
+    .mockImplementation(((fn: (...args: unknown[]) => void, ms = 0, ...args: unknown[]) =>
+      realSetTimeout(fn, ms <= 250 ? 0 : ms, ...args)) as typeof setTimeout);
 });
 
 afterEach(() => {
