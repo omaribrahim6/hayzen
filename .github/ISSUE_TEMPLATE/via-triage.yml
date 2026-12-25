@@ -40,8 +40,8 @@ body:
     id: version
     attributes:
       label: Hayzen version
-      description: From Settings → Updates, with the channel.
-      placeholder: 2.0.1-nightly.20261216.23 (Nightly)
+      description: From Settings → Updates.
+      placeholder: 2.1.0
     validations:
       required: true
 

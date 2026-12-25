@@ -2,35 +2,27 @@ name: Release
 
 # Builds installers for Windows, macOS and Linux and publishes them, with electron-updater
 # manifests, to a GitHub Release. Installed apps update from those releases.
-# Modelled on t3code .github/workflows/release.yml (MIT):
-#   - pushing a tag vX.Y.Z (any suffix except -nightly) ships a Stable release marked Latest
-#   - a daily schedule ships a Nightly prerelease (X.Y.Z+1-nightly.YYYYMMDD.RUN) when main moved
-#   - workflow_dispatch runs either channel by hand
+# Build and publish steps modelled on t3code .github/workflows/release.yml (MIT).
+#
+# Run it from the Actions tab, or: gh workflow run release.yml -f release=patch
+#   - patch / minor / major ship main to every student as the next version
+#   - "test build" only builds installers, from any branch, and leaves them on the run page
 # See docs/operations/01_release.md.
 
 on:
-  push:
-    tags:
-      - "v*.*.*"
-      - "!v*-nightly.*"
-  schedule:
-    # 08:17 UTC, the middle of the night in Ottawa. Avoids minute zero, when GitHub is busiest.
-    - cron: "17 8 * * *"
   workflow_dispatch:
     inputs:
-      channel:
-        description: Release channel
+      release:
+        description: "What to ship (a test build publishes nothing)"
         type: choice
-        options: [nightly, stable]
-        default: nightly
-      version:
-        description: "Stable version to release from main, e.g. 2.0.0 (stable only)"
-        required: false
-        type: string
+        options: [patch, minor, major, test build]
+        default: patch
 
-# Never cancel a publisher halfway; stable and nightly queue separately.
+run-name: "Release: ${{ inputs.release }}"
+
+# Releases queue and are never cancelled halfway; test builds don't hold them up.
 concurrency:
-  group: release-${{ (github.event_name == 'push' || inputs.channel == 'stable') && 'stable' || 'nightly' }}
+  group: release-${{ inputs.release == 'test build' && github.run_id || 'publish' }}
   cancel-in-progress: false
 
 permissions:
@@ -39,95 +31,53 @@ permissions:
 jobs:
   preflight:
     name: Resolve release
-    # Set the repository variable PAUSE_NIGHTLY=true to stop scheduled nightlies (same switch as t3code).
-    if: github.repository == 'omaribrahim6/hayzen' && (github.event_name != 'schedule' || vars.PAUSE_NIGHTLY != 'true')
+    if: github.repository == 'omaribrahim6/hayzen'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      channel: ${{ steps.meta.outputs.channel }}
+      publish: ${{ steps.meta.outputs.publish }}
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
-      name: ${{ steps.meta.outputs.name }}
       previous_tag: ${{ steps.meta.outputs.previous_tag }}
-      should_release: ${{ steps.meta.outputs.should_release }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
       - id: meta
-        name: Resolve channel, version and tag
+        name: Resolve version and tag
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          DISPATCH_CHANNEL: ${{ inputs.channel }}
-          DISPATCH_VERSION: ${{ inputs.version }}
+          RELEASE: ${{ inputs.release }}
         run: |
           set -euo pipefail
-          channel=stable
-          if [[ "$GITHUB_EVENT_NAME" == "schedule" || ( "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "${DISPATCH_CHANNEL:-nightly}" == "nightly" ) ]]; then
-            channel=nightly
-          fi
+          publish=true
+          [[ "$RELEASE" == "test build" ]] && publish=false
 
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$GITHUB_REF" != "refs/heads/main" ]]; then
-            echo "::error::Releases are dispatched from main only (got $GITHUB_REF)."
+          if [[ "$publish" == "true" && "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::Only main can be released (got $GITHUB_REF). Pick \"test build\" for a branch."
             exit 1
           fi
 
-          # Newest published tag of each kind, for "should we ship" and release notes.
-          tags_json="$(gh release list --limit 100 --exclude-drafts --json tagName)"
-          last_nightly="$(jq -r '[.[].tagName | select(test("-nightly\\."))][0] // ""' <<<"$tags_json")"
-          last_stable="$(jq -r '[.[].tagName | select(test("-nightly\\.") | not)][0] // ""' <<<"$tags_json")"
-
-          should_release=true
-          if [[ "$channel" == "nightly" ]]; then
-            base="$(node -p "require('./apps/desktop/package.json').version.replace(/[-+].*$/, '')")"
-            IFS=. read -r major minor patch <<<"$base"
-            # Nightlies sit above the current stable line so a nightly user is never offered an older build.
-            version="${major}.${minor}.$((patch + 1))-nightly.$(date -u +%Y%m%d).${GITHUB_RUN_NUMBER}"
-            name="Hayzen Nightly ${version} (${GITHUB_SHA::12})"
-            previous_tag="$last_nightly"
-            if [[ "$GITHUB_EVENT_NAME" == "schedule" && -n "$last_nightly" ]]; then
-              if [[ "$(git rev-list -n 1 "$last_nightly" 2>/dev/null || true)" == "$GITHUB_SHA" ]]; then
-                echo "main hasn't moved since $last_nightly; skipping tonight's nightly."
-                should_release=false
-              fi
-            fi
-          else
-            if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-              raw="${DISPATCH_VERSION:-}"
-              [[ -n "$raw" ]] || { echo "::error::Stable dispatches need a version input."; exit 1; }
-            else
-              raw="$GITHUB_REF_NAME"
-            fi
-            version="${raw#v}"
-            name="Hayzen v${version}"
-            previous_tag="$last_stable"
-          fi
-
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::Invalid release version: $version"
+          previous_tag="$(gh release view --json tagName --jq .tagName)"
+          if [[ "$publish" == "true" && "$(git rev-list -n 1 "$previous_tag")" == "$GITHUB_SHA" ]]; then
+            echo "::error::Nothing to release: main hasn't moved since $previous_tag."
             exit 1
           fi
-          if [[ "$channel" == "stable" && "$version" == *-nightly.* ]]; then
-            echo "::error::Stable releases can't use a nightly version ($version)."
-            exit 1
-          fi
+          version="$(node .github/scripts/next-version.cjs "$previous_tag" "$RELEASE" "$GITHUB_RUN_NUMBER")"
 
           {
-            echo "channel=$channel"
+            echo "publish=$publish"
             echo "version=$version"
             echo "tag=v$version"
-            echo "name=$name"
             echo "previous_tag=$previous_tag"
-            echo "should_release=$should_release"
           } >> "$GITHUB_OUTPUT"
-          echo "### $name ($channel)" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Hayzen $version ($RELEASE)" >> "$GITHUB_STEP_SUMMARY"
 
   verify:
     name: Typecheck & test
     needs: preflight
-    if: needs.preflight.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -247,6 +197,7 @@ jobs:
   publish:
     name: Publish release
     needs: [preflight, build]
+    if: needs.preflight.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -261,19 +212,17 @@ jobs:
       - name: Check update manifests
         shell: bash
         env:
-          CHANNEL: ${{ needs.preflight.outputs.channel }}
           VERSION: ${{ needs.preflight.outputs.version }}
         run: |
           set -euo pipefail
-          feed=latest; [[ "$CHANNEL" == "nightly" ]] && feed=nightly
-          for manifest in "$feed.yml" "$feed-mac.yml" "$feed-linux.yml"; do
+          for manifest in latest.yml latest-mac.yml latest-linux.yml; do
             path="release-assets/$manifest"
             [[ -f "$path" ]] || { echo "::error::Missing $manifest"; exit 1; }
             grep -q "^version: '\?$VERSION'\?$" "$path" || { echo "::error::$manifest is not for $VERSION"; cat "$path"; exit 1; }
           done
           # electron-updater picks the mac zip by arch; both must be listed.
-          grep -q 'mac-arm64.zip' "release-assets/$feed-mac.yml" && grep -q 'mac-x64.zip' "release-assets/$feed-mac.yml" \
-            || { echo "::error::$feed-mac.yml must list both arm64 and x64 zips"; cat "release-assets/$feed-mac.yml"; exit 1; }
+          grep -q 'mac-arm64.zip' release-assets/latest-mac.yml && grep -q 'mac-x64.zip' release-assets/latest-mac.yml \
+            || { echo "::error::latest-mac.yml must list both arm64 and x64 zips"; cat release-assets/latest-mac.yml; exit 1; }
           ls -la release-assets
 
       # Draft first, publish after every asset is uploaded, so no updater ever sees a release
@@ -283,42 +232,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          CHANNEL: ${{ needs.preflight.outputs.channel }}
           TAG: ${{ needs.preflight.outputs.tag }}
-          NAME: ${{ needs.preflight.outputs.name }}
           PREVIOUS_TAG: ${{ needs.preflight.outputs.previous_tag }}
         run: |
           set -euo pipefail
-          args=(--title "$NAME" --draft --generate-notes)
-          [[ -n "$PREVIOUS_TAG" ]] && args+=(--notes-start-tag "$PREVIOUS_TAG")
-          if [[ "$CHANNEL" == "nightly" ]]; then
-            args+=(--prerelease --target "$GITHUB_SHA")
-          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "::error::Release $TAG already exists."
             exit 1
           fi
-          gh release create "$TAG" "${args[@]}"
+          gh release create "$TAG" --title "Hayzen $TAG" --target "$GITHUB_SHA" --draft \
+            --generate-notes --notes-start-tag "$PREVIOUS_TAG"
           gh release upload "$TAG" release-assets/* --clobber
-          if [[ "$CHANNEL" == "nightly" ]]; then
-            gh release edit "$TAG" --draft=false --prerelease --latest=false
-          else
-            gh release edit "$TAG" --draft=false --latest
-          fi
+          gh release edit "$TAG" --draft=false --latest
           echo "Published $(gh release view "$TAG" --json url --jq .url)" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Prune old nightlies
-        if: needs.preflight.outputs.channel == 'nightly'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          # Keep the 10 newest; older nightly builds are superseded and only clutter the releases page.
-          gh release list --limit 200 --json tagName,isPrerelease \
-            | jq -r '[.[] | select(.isPrerelease and (.tagName | test("-nightly\\.")))] | .[10:] | .[].tagName' \
-            | while read -r tag; do
-                echo "Deleting $tag"
-                gh release delete "$tag" --yes --cleanup-tag
-              done

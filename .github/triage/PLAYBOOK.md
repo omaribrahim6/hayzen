@@ -17,7 +17,7 @@ Fetch https://raw.githubusercontent.com/omaribrahim6/hayzen/main/.github/triage/
 ## 3. Collect machine facts
 
 - **OS** and version.
-- **Hayzen version**: ask the student to read it from **Settings → Updates**, and whether they are on Stable or Nightly.
+- **Hayzen version**: ask the student to read it from **Settings → Updates**.
 - **University** and **AI provider** involved, if any.
 - **Data folder**: Windows `%APPDATA%\@hayzen\desktop\hayzen-data\`, macOS `~/Library/Application Support/@hayzen/desktop/hayzen-data/`, Linux `~/.config/@hayzen/desktop/hayzen-data/`. List file names and sizes only.
 
@@ -53,7 +53,7 @@ Done when you have the log lines from a reproduction, or know the problem does n
 
 ## 5. Get the source
 
-Clone the release the student runs. Tags are `v` plus the version from Settings → Updates (`v2.0.1-nightly.20261216.23`, `v2.0.0`):
+Clone the release the student runs. Tags are `v` plus the version from Settings → Updates (`v2.1.0`, `v2.0.0-alpha.13`):
 
     git clone --depth 1 --filter=blob:none --branch <tag> https://github.com/omaribrahim6/hayzen <cache-dir>/hayzen-<tag>
 

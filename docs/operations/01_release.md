@@ -2,16 +2,28 @@
 
 ## Shipping a Release
 
-Hayzen ships installers and auto-updates the way t3code does: GitHub Releases are the update feed, `electron-builder` makes the installers and `electron-updater` manifests, and installed apps update from them.
+Hayzen ships installers and auto-updates through GitHub Releases: `electron-builder` makes the installers and `electron-updater` manifests, and installed apps update from the release marked **Latest**. There is one track. Every release goes to every student.
 
-| Track       | How it ships                                                                                                                         | Version                                                                        | GitHub release                                                                                                                      |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| **Stable**  | Push a tag: `git tag v2.0.0 && git push origin v2.0.0` (or run **Release** from the Actions tab with channel `stable` and a version) | the tag, e.g. `2.0.0` or `2.0.0-alpha.2`                                       | Published and marked **Latest**. hayzen.ca's download buttons and every Stable install follow it.                                   |
-| **Nightly** | Automatic every night at 08:17 UTC when `main` moved since the last nightly (or run **Release** by hand with channel `nightly`)      | `X.Y.(Z+1)-nightly.YYYYMMDD.RUN`, where `X.Y.Z` is `apps/desktop/package.json` | Prerelease, never Latest. Only the 10 newest are kept. Set the repository variable `PAUSE_NIGHTLY` to `true` to pause the schedule. |
+To release, open **Actions → Release → Run workflow** and pick what to ship, or run `gh workflow run release.yml -f release=patch`. CI works out the version from the latest release, so there is no tag to push and no version to bump in the repo (the `version` fields in `package.json` are only a fallback for local builds).
+
+| Pick           | Version (after `2.1.0`) | Use it for                                                                                                           |
+| -------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| **patch**      | `2.1.1`                 | Fixes, a new school, small additions. The usual choice.                                                              |
+| **minor**      | `2.2.0`                 | A feature worth telling students about.                                                                              |
+| **major**      | `3.0.0`                 | A change students have to prepare for.                                                                               |
+| **test build** | `2.1.1-rc.57`           | Trying a risky change yourself first. Works on any branch and publishes nothing: the installers are on the run page. |
 
 [`.github/workflows/release.yml`](../../.github/workflows/release.yml) resolves the version, runs typecheck + tests, builds on Windows (NSIS x64), macOS (DMG + zip, arm64 and x64 in one job) and Linux (AppImage + .deb x64), boots each packaged app once against a throwaway data folder, then creates the release as a **draft**, uploads everything, and only then publishes it. Updaters never see a release whose manifest points at a file that isn't there yet.
 
-After a Stable release, bump `version` in `apps/desktop/package.json` (and the other workspace `package.json` files) to the released version so nightlies keep sorting above it. The version in `package.json` does not need to match a tag before you push it: CI stamps the tag's version into the build.
+A test build opens the same data folder as the installed app, so a database migration in it is permanent. It updates itself to the next release.
+
+### When to release
+
+- **Right away:** broken sync or sign-in, wrong grades or deadlines, lost data, a crash, or a school students are waiting for.
+- **Everything else:** at most once a day, batched.
+- **Test build first:** changes to the updater, packaging, database migrations, or sign-in.
+
+Decided 2026-12-25: the Nightly track (2026-12-06 to 2026-12-25) was dropped. Almost nobody installed it, and each stable release was built at the same moment as its nightly, so it never caught anything first.
 
 ### What installed apps do
 
