@@ -113,7 +113,7 @@ export function FloatingWindows() {
   };
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-30 max-lg:hidden">
+    <div className="pointer-events-none fixed inset-0 z-30 max-lg:hidden" data-floating-windows="">
       {floating.map(({ tab, win }) => {
         const rect: WindowRect = drag?.id === tab.id ? drag.rect : placed(win);
         const snapped = Boolean(win.snapped) && drag?.id !== tab.id;
@@ -129,7 +129,7 @@ export function FloatingWindows() {
         return (
           <section
             key={tab.id}
-            role="dialog"
+            data-floating-window=""
             aria-label={tab.title}
             onPointerDownCapture={() => raiseWindow(tab.id)}
             style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, zIndex: win.z }}
@@ -176,7 +176,7 @@ export function FloatingWindows() {
               </WindowButton>
             </header>
             <div className="flex min-h-0 flex-1 flex-col">
-              <WindowContent tab={tab} active={front} />
+              <WindowContent tab={tab} active={front} visible={!win.minimized} />
             </div>
             {resizeModes.map((mode) => (
               <div
