@@ -2066,6 +2066,81 @@ describe("Sheridan SLATE (Brightspace) sync", () => {
   }, 30_000);
 });
 
+describe("Guelph CourseLink (Brightspace) sync", () => {
+  it("syncs asterisk courses including SOC and COOP, attaches a lab shell, and matches AI course lookups", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-15T15:00:00.000Z") });
+    const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+    const lms = makeWorkingBrightspaceJsonHandler();
+    const paths: string[] = [];
+    const bridge: BrightspaceBridge = {
+      openSignInWindow: async () => undefined,
+      checkSession: async () => true,
+      clearSession: async () => undefined,
+      fetchPortalPage: async () => ({
+        status: 404,
+        html: "",
+        finalUrl: "",
+        redirectedToSso: false,
+      }),
+      fetchJson: async (uni, path) => {
+        paths.push(path);
+        if (!path.includes("/enrollments/myenrollments/")) return lms(uni, path);
+        const shell = (Id: number, Name: string, Code: string) => ({
+          OrgUnit: { Id, Name, Code },
+          Access: { IsActive: true, CanAccess: true },
+        });
+        return {
+          status: 200,
+          isJson: true,
+          redirectedToSso: false,
+          data: {
+            PagingInfo: { HasMoreItems: false, Bookmark: "" },
+            Items: [
+              shell(1, "BIOL*1080*0101 (F26) Biological Concepts of Health", "BIOL*1080*0101_F26"),
+              shell(2, "SOC*1100*0101 (F26) Sociology", "SOC*1100*0101_F26"),
+              shell(
+                3,
+                "COOP*1100*DE01 (F26) Introduction to Co-operative Education",
+                "COOP*1100*DE01_F26",
+              ),
+              shell(4, "BIOL*1080*L01 (F26) Biological Concepts of Health", "BIOL*1080*L01_F26"),
+              shell(5, "Academic Integrity Training 2026", "COMM_HUB"),
+            ],
+          },
+        };
+      },
+    };
+    try {
+      const brightspace = createBrightspaceService({ store, bridge });
+      await syncUniversityAll({ store, bridge, brightspace, universityId: "guelph" });
+      const { courses } = await store.getSemester();
+      expect(courses.map((c) => `${c.brightspaceOrgId} ${c.code}: ${c.name}`).sort()).toEqual([
+        "1 BIOL*1080: Biological Concepts of Health",
+        "2 SOC*1100: Sociology",
+        "3 COOP*1100: Introduction to Co-operative Education",
+      ]);
+      // The lab shell's own work is read; the training/community shell's is not.
+      expect(paths.some((p) => /\/le\/[\d.]+\/4\//.test(p))).toBe(true);
+      expect(paths.some((p) => /\/le\/[\d.]+\/5\//.test(p))).toBe(false);
+
+      const getCourseTool = HAYZEN_TOOLS.find((t) => t.name === "get_course")!;
+      const byAsterisk = await getCourseTool.execute(
+        { courseCode: "BIOL*1080", view: "overview" },
+        store,
+      );
+      const bySpace = await getCourseTool.execute(
+        { courseCode: "BIOL 1080", view: "overview" },
+        store,
+      );
+      expect(byAsterisk.summary).toBe("BIOL*1080");
+      expect(bySpace.summary).toBe("BIOL*1080");
+    } finally {
+      vi.useRealTimers();
+      await store.close();
+    }
+  }, 30_000);
+});
+
 describe("TMU MyServiceHub (PeopleSoft) sync", () => {
   it("enters every page through the CAS launch URL and credits a passed course", async () => {
     const store = createSqliteSemesterStore({ dataDir: makeTempDir() });

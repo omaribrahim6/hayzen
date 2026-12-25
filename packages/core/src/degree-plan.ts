@@ -34,7 +34,11 @@ export interface DegreeFactSet {
 const rounded = (value: number) => Math.round(value * 1000) / 1000;
 const deficit = (minimum: number, count: number) => rounded(Math.max(0, minimum - count));
 const sum = (values: readonly number[]) => rounded(values.reduce((a, b) => a + b, 0));
-export const plannerCourseCode = (code: string) => code.trim().toUpperCase().replace(/[ -]+/g, "");
+export const plannerCourseCode = (code: string) =>
+  code
+    .trim()
+    .toUpperCase()
+    .replace(/[ *-]+/g, "");
 export function plannerTerm(label: string): { order: number; label: string } | null {
   const term = parseAcademicTerm(label);
   const season = term ? ["winter", "spring", "summer", "fall"].indexOf(term.season) : -1;
