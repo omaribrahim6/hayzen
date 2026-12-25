@@ -37,6 +37,37 @@ describe("Brightspace D2L parser", () => {
     expect(course.term).toBe("Fall 2026");
   });
 
+  it("retains Western's catalog suffixes and keeps closed and future enrollments out", () => {
+    const parsed = parseBrightspaceEnrollments(
+      {
+        Items: [
+          {
+            OrgUnit: { Id: 1, Name: "EXAMPLE 3000B Winter 2027", Code: "EXAMPLE3000B" },
+            Access: {
+              CanAccess: true,
+              StartDate: "2027-01-04T00:00:00Z",
+              EndDate: "2027-04-30T00:00:00Z",
+            },
+          },
+          {
+            OrgUnit: { Id: 2, Name: "EXAMPLE 3000A Fall 2026", Code: "EXAMPLE3000A" },
+            Access: { CanAccess: false },
+          },
+        ],
+        PagingInfo: { HasMoreItems: false },
+      },
+      "western",
+    );
+    expect(parsed.enrollments.map((e) => e.code)).toEqual(["EXAMPLE 3000B"]);
+    expect(
+      selectCurrentTermEnrollments(parsed.enrollments, { now: new Date("2026-12-10T17:00:00Z") }),
+    ).toEqual([]);
+    const active = selectCurrentTermEnrollments(parsed.enrollments, {
+      now: new Date("2027-01-15T17:00:00Z"),
+    });
+    expect(active.map((e) => enrollmentToCourse(e, 0, "western").code)).toEqual(["EXAMPLE 3000B"]);
+  });
+
   it("trusts weights only in Weighted gradebooks and never guesses in Points gradebooks", () => {
     const weightedBook = parseBrightspaceGradebook({ GradingSystem: "Weighted" }, [
       {

@@ -552,7 +552,7 @@ export function createBrightspaceService(deps: {
                 bookmark ? `&bookmark=${encodeURIComponent(bookmark)}` : ""
               }`,
             );
-            const parsed = parseBrightspaceEnrollments(raw, fiveDigitCourseCodes);
+            const parsed = parseBrightspaceEnrollments(raw, universityId);
             allEnrollments.push(...parsed.enrollments);
             enrolledOrgIds.push(...parsed.orgIds);
             complete = !parsed.hasMore;

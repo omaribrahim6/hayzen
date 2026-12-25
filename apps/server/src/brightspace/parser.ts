@@ -23,6 +23,7 @@ import {
   createQuoteAnchor,
   detectCourseCode,
   extractCompanionShellInfo,
+  extractWesternCourseCode,
   getUniversity,
   htmlToPlainText,
   inferAssessmentKind,
@@ -115,7 +116,7 @@ const MyEnrollmentsPageSchema = z.object({
 
 export function parseBrightspaceEnrollments(
   raw: unknown,
-  fiveDigitCourseCodes = false,
+  universityId?: UniversityId,
 ): {
   readonly enrollments: ParsedEnrollment[];
   /** Every org unit on the page, including closed courses the student is still enrolled in. */
@@ -124,15 +125,24 @@ export function parseBrightspaceEnrollments(
   readonly hasMore: boolean;
 } {
   const page = MyEnrollmentsPageSchema.parse(raw);
+  const lms = universityId ? getUniversity(universityId).lms : undefined;
+  const fiveDigitCourseCodes =
+    lms?.driver === "brightspace_d2l" && (lms.fiveDigitCourseCodes ?? false);
 
   const enrollments: ParsedEnrollment[] = page.Items.filter((item) => item.Access.CanAccess).map(
     ({ OrgUnit: o, Access: a, PinDate }) => {
-      const detectedCode = detectCourseCode([o.Name, o.Code ?? undefined], fiveDigitCourseCodes);
+      const catalogCode =
+        universityId === "western"
+          ? (extractWesternCourseCode(o.Name) ?? extractWesternCourseCode(o.Code ?? ""))
+          : null;
+      const detectedCode =
+        catalogCode ?? detectCourseCode([o.Name, o.Code ?? undefined], fiveDigitCourseCodes);
       const code = (detectedCode || o.Code || `COURSE ${o.Id}`).slice(0, 40);
       const parsedTerm = parseAcademicTerm(o.Name) ?? (o.Code ? parseAcademicTerm(o.Code) : null);
       return {
         orgId: o.Id,
         code,
+        ...(catalogCode ? { catalogCode } : {}),
         name: cleanCourseTitle(o.Name, code).slice(0, 180),
         term: parsedTerm?.label ?? "Current Semester",
         canAccess: true,

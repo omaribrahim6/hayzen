@@ -24,6 +24,8 @@ export interface SemesterOrgUnit {
 export interface EnrollmentCandidate {
   readonly orgId: string;
   readonly code: string;
+  /** A catalog code verified by the school's enrollment parser. */
+  readonly catalogCode?: string;
   readonly name: string;
   readonly term: string;
   readonly canAccess: boolean;
@@ -262,6 +264,18 @@ export function detectCourseCode(
     const code =
       (fiveDigitCourseCodes ? extractFiveDigitCourseCode(text) : null) ?? extractCourseCode(text);
     if (code) return code;
+  }
+  return null;
+}
+
+/** Western uses longer subject abbreviations and keeps the course's A/B/F/G/etc. suffix. */
+export function extractWesternCourseCode(text: string): string | null {
+  for (const match of text.matchAll(
+    /(?:^|[^A-Za-z0-9])([A-Z]{2,10})[\s_-]?(\d{4}[A-Z]?)(?=$|[^A-Za-z0-9])/g,
+  )) {
+    const [, subject, number] = match;
+    if (NON_SUBJECT_PREFIXES.has(subject!) || /^20\d{2}$/.test(number!)) continue;
+    return `${subject} ${number}`;
   }
   return null;
 }
@@ -587,7 +601,8 @@ export function isLikelyAcademicCourse(
   if (rawCode && !isCommCourse && NON_COURSE_CODE_PREFIX_RE.test(rawCode.trim())) return false;
   if (STRONG_NON_COURSE_NAME_RE.test(rawName)) return false;
 
-  if (detectCourseCode([rawName, rawCode, e.code], fiveDigitCourseCodes)) return true;
+  if (e.catalogCode || detectCourseCode([rawName, rawCode, e.code], fiveDigitCourseCodes))
+    return true;
 
   // No standard academic course code detected: reject weak non-course shells (clubs, hubs, training)
   if (WEAK_NON_COURSE_NAME_RE.test(rawName)) return false;
@@ -681,7 +696,8 @@ function getEnrollmentNormalizedCode(
   e: EnrollmentCandidate,
   fiveDigitCourseCodes: boolean,
 ): string {
-  const extracted = detectCourseCode([e.rawName, e.rawCode, e.code], fiveDigitCourseCodes);
+  const extracted =
+    e.catalogCode ?? detectCourseCode([e.rawName, e.rawCode, e.code], fiveDigitCourseCodes);
   return normalizeCourseCode(extracted ?? e.code);
 }
 
