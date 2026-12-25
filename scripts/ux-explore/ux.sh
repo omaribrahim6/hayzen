@@ -5,9 +5,10 @@
 HERE="$(cd "$(dirname "$0")" && pwd)"; N=${1:?lane number}; shift
 PLAYWRIGHT_CLI="@playwright/cli@0.1.26"
 # npx takes longer to find the CLI than most commands take to run, so remember where it put it.
-FOUND="${UX_RUN_DIR:-${TMPDIR:-/tmp}/hayzen-ux}/${PLAYWRIGHT_CLI//[@\/]/_}.path"
+# This file names a program to run, so it lives in the home folder, not in the shared temp folder.
+FOUND="${XDG_CACHE_HOME:-$HOME/.cache}/hayzen-ux/${PLAYWRIGHT_CLI//[@\/]/_}.path"
 CLI="$(cat "$FOUND" 2>/dev/null)"
-if [ ! -x "$CLI" ]; then
+if [ ! -f "$CLI" ] || [ ! -x "$CLI" ]; then
   CLI="$(npx --yes --package="$PLAYWRIGHT_CLI" -c 'command -v playwright-cli')" && [ -x "$CLI" ] || exit 1
   mkdir -p "$(dirname "$FOUND")" && echo "$CLI" >"$FOUND"
 fi
