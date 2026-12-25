@@ -29,11 +29,10 @@ import {
 } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
 import { providerName } from "~/lib/connections";
-import { openExternal } from "~/lib/external";
 import { cx, relativeTime } from "~/lib/format";
 import { hasOwnSemester } from "~/lib/onboarding";
 import { errorMessage } from "~/rpc/client";
-import { useHayzen, useNow, useSyncProgress } from "~/state/store";
+import { useHayzen, useNow, useStudy, useSyncProgress } from "~/state/store";
 
 const ADD_UNIVERSITY_URL =
   "https://github.com/omaribrahim6/hayzen/blob/main/CONTRIBUTING-UNIVERSITIES.md";
@@ -256,6 +255,7 @@ function plural(n: number, one: string, many = `${one}s`): string {
 
 function UniversityBand({ offline }: { readonly offline: boolean }) {
   const { semester, settings, updateSettings, signInAndSync, syncing } = useHayzen();
+  const { openBrowser } = useStudy();
   const { syncProgress } = useSyncProgress();
   const now = useNow();
   const universities = useUniversities();
@@ -385,7 +385,7 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
           size="sm"
           variant="outline"
           className={!own && !busy ? "" : "ml-8 sm:ml-auto"}
-          onClick={() => openExternal(profile.portalUrl)}
+          onClick={() => openBrowser(profile.portalUrl, profile.id)}
         >
           Open {profile.portalName}
         </Button>
