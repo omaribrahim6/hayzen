@@ -714,6 +714,26 @@ function requirementMatches(r: DegreeAuditRequirement, query: string): boolean {
   });
 }
 
+/** Why the audit section is empty. Never promises an audit Hayzen has no way to sync. */
+export function emptyAuditMessage(uni: UniversityProfile, connected: boolean): string {
+  if (!uni.audit)
+    return `Hayzen can't sync a degree audit from ${uni.shortName}. Use the graduation planner below to draft future courses, and check requirements with your academic advisor.`;
+  return connected
+    ? "Connected, but no completed audit was found on your account yet. Open your degree audit portal, run a declared-program audit, then sync again."
+    : "Your degree audit appears here once the audit platform is connected and synced.";
+}
+
+/** What will fill the page before anything has synced, naming only what this school supports. */
+export function emptyDegreeMessage(uni: UniversityProfile): string {
+  if (uni.sis)
+    return uni.audit
+      ? "Your program, transcript and degree audit appear here after your SIS and audit are connected."
+      : "Your program and transcript appear here after your SIS is connected.";
+  return uni.audit
+    ? "Your degree audit appears here once it is connected and synced."
+    : `Hayzen can't sync your program or transcript from ${uni.shortName} yet.`;
+}
+
 function DegreeAudit() {
   const semester = useSemester();
   const audit = semester.degreeAudit;
@@ -735,9 +755,7 @@ function DegreeAudit() {
             ) : undefined
           }
         >
-          {auditConn?.state === "connected"
-            ? "Connected, but no completed audit was found on your account yet. Open your degree audit portal, run a declared-program audit, then sync again."
-            : "Your degree audit appears here once the audit platform is connected and synced."}
+          {emptyAuditMessage(uni, auditConn?.state === "connected")}
         </EmptyNote>
       </Section>
     );
@@ -917,9 +935,7 @@ export default function DegreePage() {
             ) : undefined
           }
         >
-          {getUniversity(semester.universityId).sis
-            ? "Your program, transcript and degree audit appear here after your SIS and audit are connected."
-            : "Your degree audit appears here once it is connected and synced."}
+          {emptyDegreeMessage(getUniversity(semester.universityId))}
         </EmptyNote>
       ) : (
         <ProfileCard />

@@ -1,6 +1,6 @@
 import { createDemoSemester, getUniversity } from "@hayzen/core";
 import { describe, expect, it } from "vitest";
-import { plannedGrade, recordDate } from "./degree";
+import { emptyAuditMessage, emptyDegreeMessage, plannedGrade, recordDate } from "./degree";
 
 describe("plannedGrade", () => {
   const course = { ...createDemoSemester().courses[0]!, lmsGrade: undefined };
@@ -26,6 +26,18 @@ describe("plannedGrade", () => {
     expect(start(50, 50.4)).toBe("50");
     expect(start(59.5, 59.5)).toBe("60");
     expect(start(49.3, 49.4)).toBe("49.4");
+  });
+});
+
+describe("empty degree page", () => {
+  it("does not promise an audit where Hayzen cannot sync one", () => {
+    const western = getUniversity("western");
+    expect(emptyAuditMessage(western, false)).toContain("can't sync a degree audit from Western");
+    expect(emptyDegreeMessage(western)).not.toContain("audit");
+    const carleton = getUniversity("carleton");
+    expect(emptyAuditMessage(carleton, false)).toContain("appears here once");
+    expect(emptyAuditMessage(carleton, true)).toContain("no completed audit was found");
+    expect(emptyDegreeMessage(carleton)).toContain("degree audit");
   });
 });
 

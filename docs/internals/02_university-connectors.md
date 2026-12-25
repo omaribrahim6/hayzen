@@ -96,7 +96,7 @@ Verified live against uOttawa uoCampus (`www.uocampus.uottawa.ca/psc/csprpr9www/
   - **Grades need the Change link.** The Grades page shows one session. Posting the `DERIVED_AA3_DERIVED_STERM` dropdown alone does not switch the rows; the postback's `ICAction` must be `DERIVED_AA2_DERIVED_LINK3`. Sync rejects a page that shows another session or repeats rows it already read, so grades are never filed under the wrong session.
   - **Timetable** is a Fluid page that opens by date. Sync switches it to By Class, the view that lists weekdays and end times.
   - **Holds** shows one "Select Hold" row with a blank department when there are none.
-  - There is no degree audit page, so `audit` is not configured.
+  - **No degree audit.** Student Center links to none, and opening My Academic Requirements (`SA_LEARNER_SERVICES.SAA_SS_DPR_ADB.GBL`) directly answers "You are not authorized for this page", so `audit` is not configured.
 - **Western One Experience exams:** sign-in can end on the site's home page instead of the schedule. The raw HTML can omit `<tbody>`, and end times come from the "Assement Length" note (the site's spelling).
 
 ### Sign-in window checks
