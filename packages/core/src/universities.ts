@@ -113,6 +113,8 @@ export interface UniversityProfile {
   readonly brightspaceOrigin?: string;
   readonly portalName: string;
   readonly portalUrl: string;
+  /** Extra HTTPS origins the embedded university browser may visit for this portal and its SSO flow. */
+  readonly portalOrigins?: ReadonlyArray<string>;
   readonly gpaMaximum: number;
   readonly courseExample: string;
   readonly letterGrades: ReadonlyArray<readonly [string, number]>;
@@ -608,7 +610,8 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
       domain: "uoguelph.ca",
       brightspaceOrigin: "https://courselink.uoguelph.ca",
       portalName: "WebAdvisor",
-      portalUrl: "https://www.uoguelph.ca/webadvisor",
+      portalUrl: "https://colleague-ss.uoguelph.ca/Student?hideProxyDialog=false",
+      portalOrigins: ["https://www.uoguelph.ca", "https://colleague-ss.uoguelph.ca"],
       gpaMaximum: 100,
       courseExample: "BIOL*1080",
       // CourseLink redirects /d2l/login to /shared/login/login.html, then signs in via Microsoft Entra after clicking "Sign In".
@@ -678,6 +681,17 @@ export function registerUniversity(profile: UniversityProfile): void {
   }
   if (profile.brightspaceOrigin) assertHttpsUrl(profile.brightspaceOrigin, "brightspaceOrigin");
   assertHttpsUrl(profile.portalUrl, "portalUrl");
+  for (const origin of profile.portalOrigins ?? []) {
+    assertHttpsUrl(origin, "portalOrigins");
+    const parsedOrigin = new URL(origin);
+    if (
+      parsedOrigin.origin !== origin ||
+      parsedOrigin.pathname !== "/" ||
+      parsedOrigin.search ||
+      parsedOrigin.hash
+    )
+      throw new Error("portalOrigins entries must be HTTPS origins without paths or query strings");
+  }
   if (profile.lms) assertHttpsUrl(profile.lms.origin, "lms.origin");
   if (profile.lms && profile.lms.driver !== "brightspace_d2l") {
     assertBareOrigin(profile.lms.origin, "lms.origin");

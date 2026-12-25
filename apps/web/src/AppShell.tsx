@@ -88,11 +88,19 @@ function useFirstRun(): FirstRunDecision {
 
 /** Setup gets the whole window: no sidebar or workspace bars, just a strip to drag the frameless window by. */
 function WelcomeShell() {
+  const { sideView } = useStudy();
   return (
     <div className="hz-stage flex h-full flex-col bg-bg">
       <div className="drag-region h-(--titlebar-h) flex-none" />
-      <main id="main" className="min-h-0 flex-1 overflow-y-auto">
-        <Outlet />
+      <main id="main" data-desk className="flex min-h-0 flex-1">
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+          <Outlet />
+        </div>
+        {sideView.open && (
+          <Suspense fallback={null}>
+            <SideView />
+          </Suspense>
+        )}
       </main>
     </div>
   );

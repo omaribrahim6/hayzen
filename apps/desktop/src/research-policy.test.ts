@@ -13,6 +13,14 @@ it("isolates university pages and research destinations", () => {
   expect(allowedPage(campus + "/logout", false, campus)).toBe(false);
   expect(allowedPage(searchUrl("a & b", true), false, campus)).toBe(false);
   expect(allowedPage(searchUrl("a & b", true), true)).toBe(true);
+  const portal = "https://courselink.example.edu";
+  const portalPage = "https://student.example.edu/Student";
+  expect(allowedPage(portalPage, false, portal, ["https://student.example.edu"])).toBe(true);
+  expect(
+    allowedPage("https://other.example.edu/Student", false, portal, [
+      "https://student.example.edu",
+    ]),
+  ).toBe(false);
   expect(new URL(searchUrl("a & b")).searchParams.get("q")).toBe("a & b");
   for (const url of [
     "https://youtube.com.example.org",

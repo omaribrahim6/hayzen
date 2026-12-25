@@ -12,7 +12,12 @@ const researchHosts = [
   "docs.python.org",
   "ocw.mit.edu",
 ];
-export function allowedPage(raw: string, research = false, university?: string) {
+export function allowedPage(
+  raw: string,
+  research = false,
+  university?: string,
+  universityOrigins: ReadonlyArray<string> = [],
+) {
   try {
     const url = new URL(raw);
     if (
@@ -28,7 +33,12 @@ export function allowedPage(raw: string, research = false, university?: string) 
         !url.port &&
         (researchHosts.includes(url.hostname) || Object.values(deferralGuides).includes(url.href))
       );
-    if (university) return url.origin === university && !/logout|signout/i.test(url.pathname);
+    if (university)
+      return (
+        url.protocol === "https:" &&
+        (url.origin === university || universityOrigins.includes(url.origin)) &&
+        !/logout|signout/i.test(url.pathname)
+      );
     return true;
   } catch {
     return false;

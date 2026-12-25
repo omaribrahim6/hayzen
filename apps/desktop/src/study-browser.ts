@@ -14,6 +14,7 @@ interface Tab {
   view: WebContentsView;
   owner?: string;
   campus?: string;
+  universityOrigins?: ReadonlyArray<string>;
   controlled: boolean;
   error: string;
   visible: boolean;
@@ -52,7 +53,8 @@ export function createStudyBrowser(
   function reset() {
     for (const tab of tabs.values()) close(tab);
   }
-  const allowed = (tab: Tab, url: string) => allowedPage(url, !!tab.owner, tab.campus);
+  const allowed = (tab: Tab, url: string) =>
+    allowedPage(url, !!tab.owner, tab.campus, tab.universityOrigins);
   async function navigate(tab: Tab, url: string) {
     if (!allowed(tab, url))
       throw new Error("This destination is unavailable in this browser profile.");
@@ -68,8 +70,16 @@ export function createStudyBrowser(
   async function create(id: string, universityId?: UniversityId, owner?: string) {
     const win = window();
     if (!win || tabs.size >= 16) throw new Error("Close a browser tab before opening another.");
-    const campus = universityId ? getUniversity(universityId).brightspaceOrigin : undefined;
+    const university = universityId ? getUniversity(universityId) : undefined;
+    const campus = university?.brightspaceOrigin;
     if (universityId && !campus) throw new Error("No embedded study browser for this LMS.");
+    const universityOrigins = university
+      ? [
+          new URL(university.portalUrl).origin,
+          ...(university.portalOrigins ?? []),
+          ...(university.ssoIdpHost ? [`https://${university.ssoIdpHost}`] : []),
+        ]
+      : [];
     const ses = universityId
       ? await universitySession(universityId)
       : session.fromPartition(owner ? "research-" + id : "persist:hayzen-web");
@@ -97,6 +107,7 @@ export function createStudyBrowser(
       controlled: !!owner,
       visible: false,
       error: "",
+      ...(universityOrigins.length > 0 ? { universityOrigins } : {}),
       ...(owner ? { owner } : {}),
       ...(campus ? { campus: new URL(campus).origin } : {}),
     };
