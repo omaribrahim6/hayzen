@@ -612,6 +612,32 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
       // serves PeopleSoft Fluid pages (*_FL.GBL) and returns "not authorized" on the Classic
       // SA_LEARNER_SERVICES.* components that `peoplesoft_cs` parses.
     },
+    guelph: {
+      id: "guelph",
+      name: "University of Guelph",
+      shortName: "Guelph",
+      domain: "uoguelph.ca",
+      brightspaceOrigin: "https://courselink.uoguelph.ca",
+      portalName: "WebAdvisor",
+      portalUrl: "https://www.uoguelph.ca/webadvisor",
+      gpaMaximum: 100,
+      courseExample: "BIOL*1080",
+      // CourseLink redirects /d2l/login to /shared/login/login.html, then signs in via Microsoft Entra after clicking "Sign In".
+      ssoIdpHost: "login.microsoftonline.com",
+      letterGrades: [],
+      gradePoints: {},
+      // Non-numeric alternate grades (OP, P, F, CRD, CR, WF, NCR) stay out of the cumulative percentage average;
+      // numeric failing percentages (0–49) count in the average and earn no credit.
+      failingGrades: ["F", "WF", "NCR"],
+      creditGrades: ["OP", "CRD"],
+      percentGrades: { passMark: 50 },
+      lms: {
+        driver: "brightspace_d2l",
+        origin: "https://courselink.uoguelph.ca",
+        ssoButtonPattern: "^\\s*Sign In\\s*$",
+      },
+      // WebAdvisor runs Ellucian Colleague Self-Service, which the current SIS drivers do not support.
+    },
     western: {
       id: "western",
       name: "Western University",

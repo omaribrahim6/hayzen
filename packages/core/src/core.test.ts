@@ -15,6 +15,8 @@ import {
   inferAssessmentKind,
   isAssessmentMissed,
   isBrightspaceHomeUrl,
+  isBrightspaceLoginUrl,
+  isFailingGrade,
   isSsoIdpUrl,
   KeyedLock,
   listUniversitySummaries,
@@ -482,6 +484,67 @@ describe("university grade scales", () => {
     );
     expect(sim).toMatchObject({ projectedGpa: 1.95, gpaScale: 4, projectedTotalCredits: 6 });
     expect(sim.unmappedGrades).toEqual(["B-", "C-", "D-", "U"]);
+  });
+
+  it("ships University of Guelph with CourseLink Brightspace and percentage grades", () => {
+    const guelph = getUniversity("guelph");
+    expect(guelph).toMatchObject({
+      name: "University of Guelph",
+      portalName: "WebAdvisor",
+      gpaMaximum: 100,
+      ssoIdpHost: "login.microsoftonline.com",
+      failingGrades: ["F", "WF", "NCR"],
+      creditGrades: ["OP", "CRD"],
+      percentGrades: { passMark: 50 },
+      lms: {
+        driver: "brightspace_d2l",
+        origin: "https://courselink.uoguelph.ca",
+        ssoButtonPattern: "^\\s*Sign In\\s*$",
+      },
+    });
+    expect(() => registerUniversity(guelph)).not.toThrow();
+    expect(lmsHomeUrl(guelph)).toBe("https://courselink.uoguelph.ca/d2l/home");
+    expect(isBrightspaceHomeUrl("https://courselink.uoguelph.ca/d2l/home", guelph.id)).toBe(true);
+    expect(isBrightspaceHomeUrl("https://courselink.uoguelph.ca/d2l/login", guelph.id)).toBe(false);
+    expect(
+      isBrightspaceHomeUrl("https://courselink.uoguelph.ca/shared/login/login.html", guelph.id),
+    ).toBe(false);
+    expect(
+      isBrightspaceLoginUrl("https://courselink.uoguelph.ca/shared/login/login.html", guelph.id),
+    ).toBe(true);
+    expect(
+      isSsoIdpUrl("https://login.microsoftonline.com/tenant/saml2?SAMLRequest=abc", guelph.id),
+    ).toBe(true);
+    expect(universityLetterGrade(90, guelph.id)).toBeNull();
+    expect(isFailingGrade("WF", guelph)).toBe(true);
+    expect(isFailingGrade("NCR", guelph)).toBe(true);
+    expect(isFailingGrade("49", guelph)).toBe(true);
+    expect(isFailingGrade("50", guelph)).toBe(false);
+    const sim = simulateCgpa(
+      [],
+      [
+        { credits: 0.5, expectedGrade: "85" },
+        { credits: 0.5, expectedGrade: "49" },
+        { credits: 0.5, expectedGrade: "WF" },
+        { credits: 0.5, expectedGrade: "OP" },
+        { credits: 0.5, expectedGrade: "CRD" },
+      ],
+      guelph.id,
+    );
+    expect(sim).toMatchObject({ projectedGpa: 67, gpaScale: 100, projectedTotalCredits: 0.5 });
+    expect(sim.unmappedGrades).toEqual(["WF", "OP", "CRD"]);
+    expect(configuredProvidersForUniversity(guelph.id)).toEqual(["brightspace"]);
+    expect(listUniversitySummaries().find((u) => u.id === guelph.id)).toMatchObject({
+      drivers: ["brightspace_d2l"],
+      capabilities: {
+        lms: true,
+        timetable: false,
+        exams: false,
+        officialGrades: false,
+        degreeAudit: false,
+        singleSso: false,
+      },
+    });
   });
 
   it("projects a uOttawa CGPA from those values, and treats B- as not a uOttawa grade", () => {

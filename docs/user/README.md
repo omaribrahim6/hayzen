@@ -65,6 +65,11 @@ To connect later, or to sign in again:
 
    Your myStudentCentre timetable, exams, official grades, and academic requirements do not sync yet (Sheridan's PeopleSoft portal serves Fluid-only pages and restricts Classic student-center components). Projected letter grades and GPA use Sheridan's 4.0 scale (A+ from 90%, A from 85%, D from 50%; no B-, C- or D-; final percentages round to the nearest whole number).
 
+   At the **University of Guelph**, sign in on CourseLink with your Central Login Microsoft account (click **Sign In** on the CourseLink login page if prompted). Hayzen syncs:
+   - **CourseLink** (Brightspace at `courselink.uoguelph.ca`) — active courses, assignments, quizzes, live gradebook, announcements, and course content files
+
+   Your WebAdvisor timetable, exams, official grades, and academic evaluation do not sync yet (WebAdvisor runs Ellucian Colleague Self-Service). Grades and averages use Guelph's 0–100 percentage scale with 50% as the pass mark.
+
    At **Western University**, choose **Log in with your Western account** on [OWL Brightspace](https://westernu.brightspace.com/) for coursework and live grades. Use **Sign in** on the **Student Center** row to sync your timetable, holds, and posted grades from every academic session Student Center lists. Grade projections use the [undergraduate percentage rules](https://www.registrar.uwo.ca/services/transcripts.html).
 
    Use **Sign in** on the **Western Exam Schedule** row to connect One Experience separately and sync scheduled exams with published start times and durations.

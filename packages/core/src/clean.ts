@@ -15,12 +15,12 @@ const TITLE_CASE_ROMAN = /\b(Ii|Iii|Iv|Vi|Vii|Viii|Ix)\b/g;
 /** Brightspace/Banner course names carry section, delivery and term noise: keep the human course name. */
 export function cleanCourseTitle(raw: string, code = ""): string {
   let t = raw.replace(/\s+/g, " ").trim();
-  // Trailing term tags written as a PeopleSoft code ("20269") or season letter + year ("- F2026",
-  // or a full-year "- F2026/W2027" / "F2026-27").
+  // Trailing term tags written as a PeopleSoft code ("20269"), season letter + year ("- F2026",
+  // "- F26", "(F26)"), or a full-year "- F2026/W2027" / "F2026-27".
   t = t
     .replace(/(?:^|\s)20[23]\d[159]$/, "")
     .replace(
-      /[\s,\-–]{0,6}\b(?:FA?20[23]\d\s{0,2}[-/]\s{0,2}(?:(?:WI?)?20[23]\d|[23]\d)|(?:FA|WI|SP|SU|F|W|S)20[23]\d)$/,
+      /[\s,\-–]{0,6}(?:\((?:FA|WI|SP|SU|F|W|S)(?:20)?[23]\d\)|\b(?:FA?20[23]\d\s{0,2}[-/]\s{0,2}(?:(?:WI?)?20[23]\d|[23]\d)|(?:FA|WI|SP|SU|F|W|S)(?:20)?[23]\d))$/,
       "",
     )
     .trim();
@@ -52,17 +52,19 @@ export function cleanCourseTitle(raw: string, code = ""): string {
       t = withoutYear.slice(0, open).trimEnd();
     }
   }
+  t = t.replace(/^\((?:FA|WI|SP|SU|F|W|S)(?:20)?[23]\d\)\s+(?=\S)/, "");
   const compact = code.replace(/\s+/g, "");
   const codePattern = compact
     ? (() => {
-        const split = /^([A-Za-z]+)(\d+)([^\d].*)?$/.exec(compact);
+        const split = /^([A-Za-z]+)\*?(\d+)([^\d].*)?$/.exec(compact);
         const body = split
-          ? `${escapeRegExp(split[1]!)}\\s?${escapeRegExp(split[2]!)}${escapeRegExp(split[3] ?? "")}`
+          ? `${escapeRegExp(split[1]!)}[\\s*]?${escapeRegExp(split[2]!)}${escapeRegExp(split[3] ?? "")}`
           : escapeRegExp(compact);
-        return new RegExp(`^${body}(?:[LT]\\d+[A-Z]?|[A-Z]?\\d?)\\b`, "i");
+        return new RegExp(`^${body}(?:\\*[A-Z0-9]{2,6}|[LT]\\d+[A-Z]?|[A-Z]?\\d?)\\b`, "i");
       })()
-    : /^[A-Z]{3,4}\s?\d{4,5}(?:[LT]\d+[A-Z]?|[A-Z]?\d?)\b/i;
+    : /^(?:[A-Z]{2,5}\*|[A-Z]{3,4}\s?)\d{4,5}(?:\*[A-Z0-9]{2,6}|[LT]\d+[A-Z]?|[A-Z]?\d?)\b/i;
   t = t.replace(codePattern, "").trim();
+  t = t.replace(/^\((?:FA|WI|SP|SU|F|W|S)(?:20)?[23]\d\)\s+(?=\S)/, "");
   t = t.replace(/^(?:Fall|Winter|Summer|Spring|Automne|Hiver|Été|Printemps)\s+\d{4}\s+(?=\S)/i, "");
   t = t.replace(/^(?:[A-Z]\d?(?::[A-Z]\d?)+|[A-Z]\d{0,2}|[A-Z]\d{2})\s+(?=\S)/, "");
   t = trimTitleEdges(t, COURSE_EDGE_PUNCTUATION);
@@ -122,7 +124,7 @@ export function cleanAssessmentTitle(raw: string): string {
       .replace(/\s+/g, " ")
       .trim()
       .replace(
-        /^(?!(?:LAB|QUIZ|TEST|EXAM|TASK|WEEK|UNIT|PART|PAGE)\s?\d)[A-Z]{3,4}\s?\d{3,5}[A-Z]?\s*[-–:]\s*(?=\S)/,
+        /^(?!(?:LAB|QUIZ|TEST|EXAM|TASK|WEEK|UNIT|PART|PAGE)\s?\d)(?:[A-Z]{2,5}\*|[A-Z]{3,4}\s?)\d{3,5}[A-Z]?(?:\*[A-Z0-9]{2,6})?(?:\s*\((?:FA|WI|SP|SU|F|W|S)(?:20)?[23]\d\))?\s*[-–:]\s*(?=\S)/,
         "",
       ) || raw.trim();
   const t = tidyTitle(stripped);

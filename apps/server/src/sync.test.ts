@@ -6,6 +6,7 @@ import WebSocket from "ws";
 import { getUniversity, registerUniversity } from "@hayzen/core";
 import { createDemoSemester } from "@hayzen/core/demo";
 import {
+  HayzenRpcError,
   SemesterViewSchema,
   type ConnectionProvider,
   type RpcServerFrame,
@@ -220,12 +221,12 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
     }
   });
 
-  it("silently establishes SIS and audit sessions after sign-in and supports per-platform sign-in via brightspace.connect RPC", async () => {
+  it("connects every platform from one sign-in, opening each portal once, and supports per-platform sign-in via brightspace.connect RPC", async () => {
     const dir = makeTempDir();
     const store = createSqliteSemesterStore({ dataDir: dir });
     const secrets = createDevFileSecretStore(dir);
     const openedPlatforms: Array<ConnectionProvider | undefined> = [];
-    const warmedOrigins: string[] = [];
+    const portalPaths: string[] = [];
     let endSyncCalled = 0;
 
     const bridge: BrightspaceBridge = {
@@ -238,7 +239,7 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
       },
       fetchJson: makeWorkingBrightspaceJsonHandler(),
       fetchPortalPage: async (_uni, opts) => {
-        warmedOrigins.push(opts.expectedOrigin);
+        portalPaths.push(opts.path);
         return {
           status: 200,
           html: "<html><body>OK</body></html>",
@@ -275,14 +276,16 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
       });
 
     try {
-      // 1. Default brightspace.connect warms Brightspace, SIS, and Audit in one sign-in
+      // 1. Signing in leaves the portals to the sync that follows it, which connects all of them
       const conn = await brightspace.connect("carleton");
       expect(conn.provider).toBe("brightspace");
       expect(conn.state).toBe("connected");
-      expect(warmedOrigins).toEqual([
-        "https://central.carleton.ca",
-        "https://carleton.uachieve.com",
-      ]);
+      expect(portalPaths).toEqual([]);
+
+      await syncUniversityAll({ store, bridge, brightspace, universityId: "carleton" });
+      const schedule = "/prod/bwskfshd.P_CrseSchdDetl";
+      expect(portalPaths.filter((path) => path === schedule)).toHaveLength(1);
+      expect(portalPaths.filter((path) => path.startsWith("/selfservice/"))).toHaveLength(1);
       expect(endSyncCalled).toBeGreaterThan(0);
 
       const sem = await store.getSemester();
@@ -291,7 +294,8 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
       expect(byProvider.get("banner_sis")?.state).toBe("connected");
       expect(byProvider.get("uachieve_audit")?.state).toBe("connected");
 
-      // 2. Per-platform sign-in via brightspace.connect({ universityId, platform: "banner_sis" })
+      // 2. Per-platform sign-in via brightspace.connect({ universityId, platform: "banner_sis" }) checks that portal only
+      portalPaths.length = 0;
       const sisResp = await callRpc("brightspace.connect", {
         universityId: "carleton",
         platform: "banner_sis",
@@ -302,6 +306,7 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
         expect((sisResp.result as { provider: string; state: string }).state).toBe("connected");
       }
       expect(openedPlatforms).toEqual(["brightspace", "banner_sis"]);
+      expect(portalPaths).toEqual([schedule]);
 
       // 3. Invalid platform rejected cleanly with Invalid error code
       const badResp = await callRpc("brightspace.connect", {
@@ -1495,7 +1500,7 @@ describe("UIUC (Canvas + uAchieve under its own path) sync", () => {
     };
     try {
       const brightspace = createBrightspaceService({ store, bridge });
-      if (denied) await brightspace.connect("uiuc");
+      if (denied) await brightspace.connect("uiuc", "uachieve_audit");
       const connected = await store.getSemester();
       await syncUniversityAll({ store, bridge, brightspace, universityId: "uiuc" });
       if (thenBlankAudit) {
@@ -2066,6 +2071,81 @@ describe("Sheridan SLATE (Brightspace) sync", () => {
   }, 30_000);
 });
 
+describe("Guelph CourseLink (Brightspace) sync", () => {
+  it("syncs asterisk courses including SOC and COOP, attaches a lab shell, and matches AI course lookups", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-15T15:00:00.000Z") });
+    const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+    const lms = makeWorkingBrightspaceJsonHandler();
+    const paths: string[] = [];
+    const bridge: BrightspaceBridge = {
+      openSignInWindow: async () => undefined,
+      checkSession: async () => true,
+      clearSession: async () => undefined,
+      fetchPortalPage: async () => ({
+        status: 404,
+        html: "",
+        finalUrl: "",
+        redirectedToSso: false,
+      }),
+      fetchJson: async (uni, path) => {
+        paths.push(path);
+        if (!path.includes("/enrollments/myenrollments/")) return lms(uni, path);
+        const shell = (Id: number, Name: string, Code: string) => ({
+          OrgUnit: { Id, Name, Code },
+          Access: { IsActive: true, CanAccess: true },
+        });
+        return {
+          status: 200,
+          isJson: true,
+          redirectedToSso: false,
+          data: {
+            PagingInfo: { HasMoreItems: false, Bookmark: "" },
+            Items: [
+              shell(1, "BIOL*1080*0101 (F26) Biological Concepts of Health", "BIOL*1080*0101_F26"),
+              shell(2, "SOC*1100*0101 (F26) Sociology", "SOC*1100*0101_F26"),
+              shell(
+                3,
+                "COOP*1100*DE01 (F26) Introduction to Co-operative Education",
+                "COOP*1100*DE01_F26",
+              ),
+              shell(4, "BIOL*1080*L01 (F26) Biological Concepts of Health", "BIOL*1080*L01_F26"),
+              shell(5, "Academic Integrity Training 2026", "COMM_HUB"),
+            ],
+          },
+        };
+      },
+    };
+    try {
+      const brightspace = createBrightspaceService({ store, bridge });
+      await syncUniversityAll({ store, bridge, brightspace, universityId: "guelph" });
+      const { courses } = await store.getSemester();
+      expect(courses.map((c) => `${c.brightspaceOrgId} ${c.code}: ${c.name}`).sort()).toEqual([
+        "1 BIOL*1080: Biological Concepts of Health",
+        "2 SOC*1100: Sociology",
+        "3 COOP*1100: Introduction to Co-operative Education",
+      ]);
+      // The lab shell's own work is read; the training/community shell's is not.
+      expect(paths.some((p) => /\/le\/[\d.]+\/4\//.test(p))).toBe(true);
+      expect(paths.some((p) => /\/le\/[\d.]+\/5\//.test(p))).toBe(false);
+
+      const getCourseTool = HAYZEN_TOOLS.find((t) => t.name === "get_course")!;
+      const byAsterisk = await getCourseTool.execute(
+        { courseCode: "BIOL*1080", view: "overview" },
+        store,
+      );
+      const bySpace = await getCourseTool.execute(
+        { courseCode: "BIOL 1080", view: "overview" },
+        store,
+      );
+      expect(byAsterisk.summary).toBe("BIOL*1080");
+      expect(bySpace.summary).toBe("BIOL*1080");
+    } finally {
+      vi.useRealTimers();
+      await store.close();
+    }
+  }, 30_000);
+});
+
 describe("TMU MyServiceHub (PeopleSoft) sync", () => {
   it("enters every page through the CAS launch URL and credits a passed course", async () => {
     const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
@@ -2256,3 +2336,479 @@ it.each([true, false])(
     }
   },
 );
+
+describe("parallel Brightspace course sync", () => {
+  const makeSyntheticMultiCourseData = () => {
+    const nowYear = new Date().getFullYear();
+    const nowMonth = new Date().getMonth() + 1;
+    const suf = nowMonth <= 4 ? "10" : nowMonth <= 8 ? "20" : "30";
+    const season = nowMonth <= 4 ? "Winter" : nowMonth <= 8 ? "Summer" : "Fall";
+    const baseMs = Date.now();
+    const startIso = new Date(baseMs - 20 * 86_400_000).toISOString();
+    const endIso = new Date(baseMs + 20 * 86_400_000).toISOString();
+    const due = (days: number) => new Date(baseMs + days * 86_400_000).toISOString();
+    const access = { CanAccess: true, IsActive: true, StartDate: startIso, EndDate: endIso };
+    const items = [
+      {
+        OrgUnit: {
+          Id: 91001,
+          Name: `SYNT1001A Synthetic Systems (LEC) ${season} ${nowYear}`,
+          Code: `41001.${nowYear}${suf}`,
+          Type: { Id: 3 },
+        },
+        Access: access,
+      },
+      {
+        OrgUnit: {
+          Id: 92001,
+          Name: "SYNT1001L2A Synthetic Systems",
+          Code: `42001.${nowYear}${suf}`,
+          Type: { Id: 3 },
+        },
+        Access: access,
+      },
+      {
+        OrgUnit: {
+          Id: 91002,
+          Name: `SYNT1002B Synthetic Algorithms (LEC) ${season} ${nowYear}`,
+          Code: `41002.${nowYear}${suf}`,
+          Type: { Id: 3 },
+        },
+        Access: access,
+      },
+      {
+        OrgUnit: {
+          Id: 91003,
+          Name: `SYNT1003C Synthetic Networks (LEC) ${season} ${nowYear}`,
+          Code: `41003.${nowYear}${suf}`,
+          Type: { Id: 3 },
+        },
+        Access: access,
+      },
+      {
+        OrgUnit: {
+          Id: 91004,
+          Name: `SYNT1004D Synthetic Compilers (LEC) ${season} ${nowYear}`,
+          Code: `41004.${nowYear}${suf}`,
+          Type: { Id: 3 },
+        },
+        Access: access,
+      },
+    ];
+
+    const payloadFor = (path: string): unknown => {
+      if (path === "/d2l/api/versions/") {
+        return [
+          { ProductCode: "lp", LatestVersion: "1.64" },
+          { ProductCode: "le", LatestVersion: "1.100" },
+        ];
+      }
+      if (path.includes("/myenrollments/")) {
+        return { Items: items, PagingInfo: { Bookmark: null, HasMoreItems: false } };
+      }
+      if (path.includes("/content/myItems/")) {
+        return {
+          Objects: [
+            {
+              OrgUnitId: "91001",
+              ItemId: 1,
+              ActivityType: 3,
+              ItemName: "Assignment 1",
+              DueDate: due(-2),
+              DateCompleted: due(-3),
+              IsExempt: false,
+            },
+          ],
+          Next: null,
+        };
+      }
+      const org = Number(/\/le\/[\d.]+\/(\d+)\//.exec(path)?.[1] ?? 0);
+      if (path.endsWith("/news/")) {
+        return [
+          {
+            Id: org * 10 + 1,
+            Title: `Update for ${org}`,
+            Body: { Text: `Announcement body ${org}`, Html: "" },
+            StartDate: due(-1),
+            IsHidden: false,
+            IsPublished: true,
+          },
+        ];
+      }
+      if (path.endsWith("/dropbox/folders/")) {
+        return [
+          {
+            Id: org * 100 + 1,
+            Name: org === 92001 ? "Lab 1" : "Assignment 1",
+            DueDate: due(org === 91001 ? -2 : 5),
+            GradeItemId: org * 1000 + 1,
+          },
+          {
+            Id: org * 100 + 2,
+            Name: org === 92001 ? "Lab 2" : "Assignment 2",
+            DueDate: due(10),
+          },
+        ];
+      }
+      if (path.endsWith("/quizzes/")) {
+        return {
+          Objects: [
+            { QuizId: org * 10 + 5, Name: `Quiz ${org % 10}`, DueDate: due(7), IsActive: true },
+          ],
+        };
+      }
+      if (path.endsWith("/myGradeValues/")) {
+        return [
+          {
+            GradeObjectIdentifier: String(org * 1000 + 1),
+            GradeObjectName: org === 92001 ? "Lab 1" : "Assignment 1",
+            GradeObjectType: 1,
+            PointsNumerator: 9,
+            PointsDenominator: 10,
+            WeightedNumerator: 9,
+            WeightedDenominator: 10,
+            DisplayedGrade: "90 %",
+          },
+        ];
+      }
+      if (path.endsWith("/content/toc")) {
+        return {
+          Modules: [
+            {
+              Title: `Week 1 (${org})`,
+              Topics: [
+                {
+                  TopicId: org * 100 + 1,
+                  Title: `Lecture Notes ${org}`,
+                  Url: `/content/${org}/notes.pdf`,
+                  TopicType: 1,
+                  TypeIdentifier: "File",
+                },
+              ],
+            },
+          ],
+        };
+      }
+      if (path.endsWith("/updates/myUpdates")) {
+        return {
+          UnreadAssignmentFeedback: org % 3,
+          UnreadDiscussions: org % 4,
+          UnattemptedQuizzes: org % 2,
+        };
+      }
+      if (path.includes("/classlist/")) {
+        return {
+          Objects: [{ RoleId: 109, DisplayName: `Prof ${org}`, Email: `prof${org}@example.edu` }],
+        };
+      }
+      return [];
+    };
+
+    return { payloadFor };
+  };
+
+  const ok = (data: unknown) => ({ status: 200, isJson: true, redirectedToSso: false, data });
+  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+  it("reads several Brightspace courses at once (peak 3..6) while keeping each shell at 2 or less and starts 50 ms apart", async () => {
+    const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+    const { payloadFor } = makeSyntheticMultiCourseData();
+    let inFlightTotal = 0;
+    let peakTotal = 0;
+    const inFlightByOrg = new Map<string, number>();
+    const peakByOrg = new Map<string, number>();
+    const starts: number[] = [];
+
+    const bridge: BrightspaceBridge = {
+      openSignInWindow: async () => undefined,
+      checkSession: async () => true,
+      beginSync: async () => undefined,
+      endSync: async () => undefined,
+      clearSession: async () => undefined,
+      fetchJson: async (_uni, path) => {
+        starts.push(performance.now());
+        // A busy moment must not let the waiting reads out in one burst.
+        if (starts.length === 12) while (performance.now() - starts[11]! < 200);
+        inFlightTotal += 1;
+        peakTotal = Math.max(peakTotal, inFlightTotal);
+        const orgId = /\/le\/[\d.]+\/(\d+)\//.exec(path)?.[1];
+        if (orgId) {
+          const next = (inFlightByOrg.get(orgId) ?? 0) + 1;
+          inFlightByOrg.set(orgId, next);
+          peakByOrg.set(orgId, Math.max(peakByOrg.get(orgId) ?? 0, next));
+        }
+        try {
+          await sleep(350);
+          return ok(payloadFor(path));
+        } finally {
+          inFlightTotal -= 1;
+          if (orgId) inFlightByOrg.set(orgId, (inFlightByOrg.get(orgId) ?? 1) - 1);
+        }
+      },
+    };
+
+    try {
+      const brightspace = createBrightspaceService({ store, bridge });
+      const fetchingDone: number[] = [];
+      brightspace.subscribeProgress((e) => {
+        if (e.platform === "brightspace" && e.phase === "fetching") fetchingDone.push(e.done);
+      });
+
+      const res = await brightspace.syncNow("carleton");
+      expect(res.coursesSynced).toBe(4);
+      expect(peakTotal).toBeGreaterThan(2);
+      expect(peakTotal).toBeLessThanOrEqual(6);
+      for (const orgId of ["91001", "92001", "91002", "91003", "91004"]) {
+        expect(peakByOrg.get(orgId)).toBeGreaterThan(0);
+        expect(peakByOrg.get(orgId)).toBeLessThanOrEqual(2);
+      }
+      for (let i = 1; i < starts.length; i++) {
+        expect(starts[i]! - starts[i - 1]!).toBeGreaterThanOrEqual(45);
+      }
+      expect(fetchingDone.length).toBeGreaterThanOrEqual(5);
+      for (let i = 1; i < fetchingDone.length; i++) {
+        expect(fetchingDone[i]!).toBeGreaterThanOrEqual(fetchingDone[i - 1]!);
+      }
+    } finally {
+      await store.close();
+    }
+  }, 30_000);
+
+  it("saves the exact same semester when responses arrive in scrambled order, including a companion lab shell", async () => {
+    const { payloadFor } = makeSyntheticMultiCourseData();
+    const delayForScrambled = (path: string): number => {
+      if (path.includes("/content/myItems/")) return 90;
+      const org = /\/le\/[\d.]+\/(\d+)\//.exec(path)?.[1];
+      const shellDelay: Record<string, number> = {
+        "91001": 160,
+        "92001": 20,
+        "91002": 120,
+        "91003": 15,
+        "91004": 5,
+      };
+      const endpointDelay = path.endsWith("/news/")
+        ? 40
+        : path.endsWith("/dropbox/folders/")
+          ? 30
+          : path.endsWith("/quizzes/")
+            ? 20
+            : path.endsWith("/myGradeValues/")
+              ? 10
+              : 0;
+      return (org ? (shellDelay[org] ?? 0) : 0) + endpointDelay;
+    };
+
+    const runSync = async (delayFn: (path: string) => number) => {
+      const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+      const bridge: BrightspaceBridge = {
+        openSignInWindow: async () => undefined,
+        checkSession: async () => true,
+        beginSync: async () => undefined,
+        endSync: async () => undefined,
+        clearSession: async () => undefined,
+        fetchJson: async (_uni, path) => {
+          const delay = delayFn(path);
+          if (delay > 0) await sleep(delay);
+          return ok(payloadFor(path));
+        },
+      };
+      try {
+        await createBrightspaceService({ store, bridge }).syncNow("carleton");
+        const sem = await store.getSemester();
+        const materials = await store.listMaterials();
+        const normalize = (value: unknown) =>
+          JSON.parse(
+            JSON.stringify(value, (k, v) =>
+              k === "observedAt" ||
+              k === "syncedAt" ||
+              k === "lastSuccessAt" ||
+              k === "lastAttemptAt" ||
+              k === "updatedAt" ||
+              k === "createdAt" ||
+              k === "capturedAt"
+                ? "T"
+                : v,
+            ),
+          );
+        return normalize({
+          courses: sem.courses,
+          assessments: sem.assessments,
+          announcements: sem.announcements,
+          sources: sem.sources,
+          changes: sem.changes,
+          materials,
+        });
+      } finally {
+        await store.close();
+      }
+    };
+
+    const inOrder = await runSync(() => 0);
+    const scrambled = await runSync(delayForScrambled);
+
+    expect(inOrder.courses).toHaveLength(4);
+    expect(inOrder.assessments).toHaveLength(14);
+    expect(inOrder.announcements.length).toBeGreaterThanOrEqual(4);
+    expect(inOrder.materials.length).toBeGreaterThanOrEqual(5);
+    expect(inOrder.sources.length).toBeGreaterThan(0);
+    expect(scrambled).toEqual(inOrder);
+  }, 30_000);
+
+  it("keeps prior semester, starts no fetch after a dropped connection, and settles in-flight fetches before endSync", async () => {
+    const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+    const { payloadFor } = makeSyntheticMultiCourseData();
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+
+    const seedBridge: BrightspaceBridge = {
+      openSignInWindow: async () => undefined,
+      checkSession: async () => true,
+      beginSync: async () => undefined,
+      endSync: async () => undefined,
+      clearSession: async () => undefined,
+      fetchJson: async (_uni, path) => ok(payloadFor(path)),
+    };
+
+    let failureSeen = false;
+    let startedAfterFailure = 0;
+    let inFlight = 0;
+    let inFlightAtEndSync = -1;
+    let endSyncCalls = 0;
+
+    const failingBridge: BrightspaceBridge = {
+      openSignInWindow: async () => undefined,
+      checkSession: async () => true,
+      beginSync: async () => undefined,
+      endSync: async () => {
+        endSyncCalls += 1;
+        inFlightAtEndSync = inFlight;
+      },
+      clearSession: async () => undefined,
+      fetchJson: async (_uni, path) => {
+        if (failureSeen) startedAfterFailure += 1;
+        inFlight += 1;
+        try {
+          if (path === "/d2l/api/versions/" || path.includes("/myenrollments/")) {
+            return ok(payloadFor(path));
+          }
+          if (path.endsWith("/91001/dropbox/folders/")) {
+            await sleep(160);
+            failureSeen = true;
+            throw new Error("socket hang up");
+          }
+          await sleep(240);
+          return ok(payloadFor(path));
+        } finally {
+          inFlight -= 1;
+        }
+      },
+    };
+
+    try {
+      await createBrightspaceService({ store, bridge: seedBridge }).syncNow("carleton");
+      const before = await store.getSemester();
+
+      await expect(
+        createBrightspaceService({ store, bridge: failingBridge }).syncNow("carleton"),
+      ).rejects.toThrow(/socket hang up/);
+
+      const after = await store.getSemester();
+      const bsConn = after.connections.find((c) => c.provider === "brightspace");
+      expect(bsConn?.state).toBe("error");
+      expect(bsConn?.error).toMatch(/socket hang up/);
+      expect(after.courses).toEqual(before.courses);
+      expect(after.assessments).toEqual(before.assessments);
+      expect(startedAfterFailure).toBe(0);
+      expect(endSyncCalls).toBe(1);
+      expect(inFlightAtEndSync).toBe(0);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+      await store.close();
+    }
+  }, 30_000);
+
+  it("ends as needs_reauth with Unauthorized on 401 even alongside another shell failure, and settles all fetches before endSync", async () => {
+    const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+    const { payloadFor } = makeSyntheticMultiCourseData();
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+
+    const seedBridge: BrightspaceBridge = {
+      openSignInWindow: async () => undefined,
+      checkSession: async () => true,
+      beginSync: async () => undefined,
+      endSync: async () => undefined,
+      clearSession: async () => undefined,
+      fetchJson: async (_uni, path) => ok(payloadFor(path)),
+    };
+
+    let failureSeen = false;
+    let startedAfterFailure = 0;
+    let inFlight = 0;
+    let inFlightAtEndSync = -1;
+    let endSyncCalls = 0;
+
+    const failingBridge: BrightspaceBridge = {
+      openSignInWindow: async () => undefined,
+      checkSession: async () => true,
+      beginSync: async () => undefined,
+      endSync: async () => {
+        endSyncCalls += 1;
+        inFlightAtEndSync = inFlight;
+      },
+      clearSession: async () => undefined,
+      fetchJson: async (_uni, path) => {
+        if (failureSeen) startedAfterFailure += 1;
+        inFlight += 1;
+        try {
+          if (path === "/d2l/api/versions/" || path.includes("/myenrollments/")) {
+            return ok(payloadFor(path));
+          }
+          if (path.endsWith("/91001/dropbox/folders/")) {
+            await sleep(180);
+            failureSeen = true;
+            return { status: 500, isJson: false, redirectedToSso: false, data: null };
+          }
+          if (path.endsWith("/92001/news/")) {
+            await sleep(260);
+            return { status: 401, isJson: false, redirectedToSso: true, data: null };
+          }
+          await sleep(320);
+          return ok(payloadFor(path));
+        } finally {
+          inFlight -= 1;
+        }
+      },
+    };
+
+    try {
+      await createBrightspaceService({ store, bridge: seedBridge }).syncNow("carleton");
+      const before = await store.getSemester();
+
+      let caught: unknown;
+      try {
+        await createBrightspaceService({ store, bridge: failingBridge }).syncNow("carleton");
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(HayzenRpcError);
+      expect((caught as HayzenRpcError).code).toBe("Unauthorized");
+
+      const after = await store.getSemester();
+      const bsConn = after.connections.find((c) => c.provider === "brightspace");
+      expect(bsConn?.state).toBe("needs_reauth");
+      expect(after.courses).toEqual(before.courses);
+      expect(after.assessments).toEqual(before.assessments);
+      expect(startedAfterFailure).toBe(0);
+      expect(endSyncCalls).toBe(1);
+      expect(inFlightAtEndSync).toBe(0);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+      await store.close();
+    }
+  }, 30_000);
+});

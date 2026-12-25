@@ -246,6 +246,88 @@ describe("course code & academic term extraction", () => {
     expect(detectCourseCode(["COMP 3005 Databases 34567"], true)).toBe("COMP 3005");
   });
 
+  it("extracts and cleans Guelph asterisk course codes while keeping non-course shells out", () => {
+    expect(
+      [
+        "BIOL*1080*0101 (F26) Biological Concepts of Health",
+        "CIS*2500*DE01 (W26) Intermediate Programming",
+        "HK*2810*0101 Human Physiology I",
+        "HK*2010*0101 Applied Human Kinetics",
+        "SOC*1100*0101 (F26) Sociology",
+        "COOP*1100*DE01 Introduction to Co-operative Education",
+        "CVAOA*1000*0101 Clinical Studies",
+        "F26_CHEM*1040*0101",
+      ].map(extractCourseCode),
+    ).toEqual([
+      "BIOL*1080",
+      "CIS*2500",
+      "HK*2810",
+      "HK*2010",
+      "SOC*1100",
+      "COOP*1100",
+      "CVAOA*1000",
+      "CHEM*1040",
+    ]);
+
+    for (const nonCourse of [
+      "FALL*2026 Orientation",
+      "CLUB*2026 Robotics",
+      "WHMIS*2026 Safety Training",
+      "SOC*2026 Student Society",
+      "COOP*2026",
+      "FY*2026 Welcome",
+      "SOC_2026 Student Society",
+      "COOP_INFO_2026",
+      "FY2026 Welcome",
+    ]) {
+      expect(extractCourseCode(nonCourse), nonCourse).toBeNull();
+    }
+    for (const rawCode of ["CLUB*2026", "TEST*2026", "DEMO*2026", "SOC*2026"]) {
+      expect(
+        isLikelyAcademicCourse(
+          makeEnrollment({
+            orgId: "9001",
+            code: rawCode,
+            rawCode,
+            name: "Sociology Society 2026",
+            rawName: "Sociology Society 2026",
+            startDate: "2026-09-01T00:00:00Z",
+            endDate: "2026-12-20T00:00:00Z",
+            semesterId: "sem_f26",
+          }),
+        ),
+        rawCode,
+      ).toBe(false);
+    }
+
+    expect(extractCompanionShellInfo("BIOL*1080*L01 - Biological Concepts of Health")).toEqual({
+      kind: "Lab",
+      section: "L01",
+    });
+    expect(extractCompanionShellInfo("BIOL*1080*0101 Biological Concepts of Health")).toBeNull();
+    expect(extractCompanionShellInfo("CIS*2500*DE01 Intermediate Programming")).toBeNull();
+
+    expect(
+      cleanCourseTitle("BIOL*1080*0101 (F26) Biological Concepts of Health", "BIOL*1080"),
+    ).toBe("Biological Concepts of Health");
+    expect(cleanCourseTitle("CIS*2500*DE01 (W26) Intermediate Programming", "CIS*2500")).toBe(
+      "Intermediate Programming",
+    );
+    expect(
+      cleanCourseTitle("(F26) BIOL*1080*0101 Biological Concepts of Health", "BIOL*1080"),
+    ).toBe("Biological Concepts of Health");
+    expect(cleanCourseTitle("HK*2810*0101 Human Physiology I - F26", "HK*2810")).toBe(
+      "Human Physiology I",
+    );
+    expect(cleanCourseTitle("BIOL*1080 - Biological Concepts of Health (F2026)")).toBe(
+      "Biological Concepts of Health",
+    );
+    expect(cleanCourseTitle("In 2026 Modern History")).toBe("In 2026 Modern History");
+    expect(cleanAssessmentTitle("BIOL*1080 - Lab 1_Place to Upload Solution")).toBe("Lab 1");
+    expect(cleanAssessmentTitle("BIOL*1080*0101 (F26) - Lab 2")).toBe("Lab 2");
+    expect(cleanAssessmentTitle("HK*2810*0101: Assignment 2")).toBe("Assignment 2");
+  });
+
   it("reads a U of T Fall-Winter session as running into the next year", () => {
     expect(parseAcademicTerm("2026 Fall-Winter")).toEqual({
       season: "full_year",

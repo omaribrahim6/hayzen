@@ -49,6 +49,9 @@ describe("activityIdentity", () => {
     expect(activityIdentity("CECN801: Assignment 2")).toBe("assignment 2");
     expect(activityIdentity("SYST19866 - Lab 2_Place to Upload Solution")).toBe("lab 2");
     expect(activityIdentity("PROG 10004D: Assignment 1")).toBe("assignment 1");
+    expect(activityIdentity("BIOL*1080 - Lab 1_Place to Upload Solution")).toBe("lab 1");
+    expect(activityIdentity("BIOL*1080*0101 (F26) - Lab 2")).toBe("lab 2");
+    expect(activityIdentity("HK*2810*0101: Assignment 2")).toBe("assignment 2");
     expect(activityIdentity("Lab 101 - Safety")).toBe("lab 101 safety");
     expect(activityIdentity("Quiz 100: Loops")).not.toBe(activityIdentity("Quiz 200: Loops"));
   });

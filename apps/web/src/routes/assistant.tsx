@@ -36,6 +36,7 @@ import {
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { InlineError } from "~/components/bits";
 import { Button } from "~/components/ui/button";
@@ -73,6 +74,7 @@ import {
   type SlashCommand,
 } from "~/components/chat/slashCommands";
 import { ScrollToEndButton, useTimelineFollow } from "~/components/chat/TimelineFollow";
+import { useMessageWindow } from "~/components/chat/useMessageWindow";
 import { ChangeCard } from "~/components/ChangeCard";
 import { ProviderLogo } from "~/components/ProviderLogo";
 import { isElectron } from "~/env";
@@ -530,8 +532,9 @@ function EmptyState({
 
 const EMPTY_PROVIDERS: ReadonlyArray<ProviderConfig> = [];
 
-const CompletedMessages = memo(function CompletedMessages({
+export const CompletedMessages = memo(function CompletedMessages({
   shown,
+  scroller,
   canMutate,
   editingId,
   lastUserIndex,
@@ -546,6 +549,7 @@ const CompletedMessages = memo(function CompletedMessages({
   onSaveProgress,
 }: {
   readonly shown: ReadonlyArray<ChatMessage>;
+  readonly scroller: RefObject<HTMLElement | null>;
   readonly canMutate: boolean;
   readonly editingId: string | null;
   readonly lastUserIndex: number;
@@ -571,17 +575,25 @@ const CompletedMessages = memo(function CompletedMessages({
   }, [materials, fileUrl]);
 
   const lookupUrl = useCallback((id: string) => pdfUrlByMatId.get(id) ?? null, [pdfUrlByMatId]);
+  const { start, row, showEarlier } = useMessageWindow(shown.length, scroller);
 
   return (
     <>
-      {shown.map((m, i) => (
+      {start > 0 && (
+        <li ref={row} className="flex justify-center">
+          <Button type="button" size="xs" variant="ghost-muted" onClick={showEarlier}>
+            Show earlier messages
+          </Button>
+        </li>
+      )}
+      {shown.slice(start).map((m, offset) => (
         <li key={m.id}>
           {m.role === "user" ? (
             <UserMessage
               content={m.content}
               contextItems={m.contextItems}
               onEdit={
-                canMutate && i === lastUserIndex && editingId !== m.id
+                canMutate && start + offset === lastUserIndex && editingId !== m.id
                   ? () => onStartEdit(m)
                   : undefined
               }
@@ -601,8 +613,11 @@ const CompletedMessages = memo(function CompletedMessages({
               }
               providers={providers}
               onRegenerate={
-                canMutate && i === lastAssistantIndex && i === shown.length - 1 && providerReady
-                  ? () => onRegenerate(i)
+                canMutate &&
+                start + offset === lastAssistantIndex &&
+                start + offset === shown.length - 1 &&
+                providerReady
+                  ? () => onRegenerate(start + offset)
                   : undefined
               }
             />
@@ -760,8 +775,9 @@ export default function AssistantPage() {
     setEditing(null);
     setHistory(PROMPT_HISTORY_IDLE);
     const snap = conversation.snapshot();
-    if (snap.messages.length > 0 || snap.turn) scrollToEnd();
-    else if (scroller.current) scroller.current.scrollTop = 0;
+    scrollToEnd();
+    if (snap.messages.length === 0 && !snap.turn && scroller.current)
+      scroller.current.scrollTop = 0;
     // Only select on a change of view, never on a nonce change in the old URL.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversation, streams, scrollToEnd]);
@@ -1082,7 +1098,9 @@ export default function AssistantPage() {
           ) : (
             <ol className="mx-auto w-full max-w-(--chat-content-max-width) space-y-6 px-(--workspace-gutter-start) pb-6 pt-6">
               <CompletedMessages
+                key={threadId}
                 shown={shown}
+                scroller={scroller}
                 canMutate={!running && !turn}
                 editingId={editing?.id ?? null}
                 lastUserIndex={lastUserIndex}

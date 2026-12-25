@@ -29,6 +29,7 @@ import {
   findFreeStudySlots,
   formatDueLabel,
   getLocalParts,
+  normalizeCourseCode,
   selectRecentAnnouncements,
   selectToday,
   simulateCgpa,
@@ -412,9 +413,7 @@ const BASE_TOOLS = [
         ? semester.courses.find((c) => c.id === courseId)
         : courseCode
           ? semester.courses.find(
-              (c) =>
-                c.code.replace(/\s+/g, "").toLowerCase() ===
-                courseCode.replace(/\s+/g, "").toLowerCase(),
+              (c) => normalizeCourseCode(c.code) === normalizeCourseCode(courseCode),
             )
           : undefined;
       if (!course) {
@@ -1051,14 +1050,13 @@ const BASE_TOOLS = [
     async execute({ day, courseCode }, store) {
       const semester = await store.getSemester();
       const courseMap = new Map(semester.courses.map((c) => [c.id, c]));
-      const norm = (s: string) => s.replace(/\s+/g, "").toLowerCase();
       const select = (meetings: readonly ClassMeeting[]) =>
         meetings
           .filter((m) => (!day ? true : m.day === day))
           .filter((m) => {
             if (!courseCode) return true;
             const code = m.courseCode ?? courseMap.get(m.courseId)?.code ?? "";
-            return norm(code) === norm(courseCode);
+            return normalizeCourseCode(code) === normalizeCourseCode(courseCode);
           })
           .sort((a, b) => a.startTime.localeCompare(b.startTime));
       const filtered = select(semester.meetings);
