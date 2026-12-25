@@ -562,10 +562,11 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
       name: "Concordia University (Montreal)",
       shortName: "Concordia",
       domain: "concordia.ca",
-      // Moodle and the Student Centre require separate sign-ins.
       portalName: "Student Centre",
       portalUrl:
         "https://campus.concordia.ca/psp/pscsprd/EMPLOYEE/SA/c/SA_LEARNER_SERVICES.SSS_STUDENT_CENTER.GBL",
+      ssoIdpHost: "login.microsoftonline.com",
+      separateSisSignIn: true,
       courseExample: "COMP 248",
       gpaMaximum: 4.3,
       // The undergraduate calendar specifies points for letters but no university-wide percentage cutoffs.
@@ -584,6 +585,7 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
         driver: "peoplesoft_cs",
         origin: "https://campus.concordia.ca",
         componentBase: "/psc/pscsprd/EMPLOYEE/SA/c/",
+        // Classic Student Centre has its own holds box, not Western's standalone Fluid page.
         studentCenter: "SA_LEARNER_SERVICES.SSS_STUDENT_CENTER.GBL",
         classSchedule: "SA_LEARNER_SERVICES.SSR_SSENRL_LIST.GBL",
         examSchedule: "SA_LEARNER_SERVICES.SSR_SSENRL_EXAM_L.GBL",
