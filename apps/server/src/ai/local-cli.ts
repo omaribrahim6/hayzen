@@ -411,6 +411,12 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
       lines.push(
         `- Program: ${semester.profile.program ?? "Unknown"} | Major: ${semester.profile.major ?? "Unknown"} | Standing: ${semester.profile.academicStanding ?? "Unknown"}`,
       );
+      const progression = semester.profile.progression;
+      if (progression) {
+        lines.push(
+          `- University progression report: ${progression.termLabel} | Session average: ${progression.termAverage ?? "N/A"} | Cumulative average: ${progression.cumulativeAverage ?? "N/A"} | Grade review code: ${progression.reviewCode ?? "N/A"}`,
+        );
+      }
     }
     if (cgpa.cumulativeGpa !== null) {
       lines.push(
@@ -422,7 +428,7 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
     }
     for (const tr of (semester.transcript ?? []).slice(0, 16)) {
       lines.push(
-        `    * ${tr.termLabel} · ${tr.courseCode} (${tr.title}): ${tr.finalGrade} (${tr.earnedCredits} cr)`,
+        `    * ${tr.termLabel} · ${tr.courseCode} (${tr.title}): ${tr.finalGrade}${tr.repeatCode ? ` (${tr.repeatCode})` : ""} (${tr.earnedCredits} cr)`,
       );
     }
   }

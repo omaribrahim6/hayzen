@@ -125,6 +125,21 @@ function ProfileCard() {
     ["Campus", profile?.campus],
     ["Admitted", profile?.admitTerm],
     ["Catalog", profile?.catalogTerm ?? semester.degreeAudit?.catalogYear],
+    ["Progression session", profile?.progression?.termLabel],
+    ["Progression effective date", profile?.progression?.effectiveDate],
+    [
+      "Reported session average",
+      profile?.progression?.termAverage === undefined
+        ? undefined
+        : `${profile.progression.termAverage}%`,
+    ],
+    [
+      "Reported cumulative average",
+      profile?.progression?.cumulativeAverage === undefined
+        ? undefined
+        : `${profile.progression.cumulativeAverage}%`,
+    ],
+    ["Grade review code", profile?.progression?.reviewCode],
   ];
   const shown = rows.filter(([, v]) => v);
 
@@ -156,7 +171,7 @@ function ProfileCard() {
         </div>
         <div className="grid flex-none grid-cols-2 gap-x-8 gap-y-3 @lg/page:grid-cols-3">
           <Stat
-            label="CGPA"
+            label={uni.percentGrades ? "Average from synced grades" : "CGPA"}
             value={cgpa.value === null ? "—" : `${cgpa.value.toFixed(2)}`}
             sub={`out of ${cgpa.scale}`}
             tone="accent"
@@ -355,6 +370,7 @@ function Transcript() {
                             )}
                           >
                             {c.finalGrade}
+                            {c.repeatCode ? ` (${c.repeatCode})` : ""}
                           </td>
                         </tr>
                       ))}
