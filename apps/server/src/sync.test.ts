@@ -220,12 +220,12 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
     }
   });
 
-  it("silently establishes SIS and audit sessions after sign-in and supports per-platform sign-in via brightspace.connect RPC", async () => {
+  it("connects every platform from one sign-in, opening each portal once, and supports per-platform sign-in via brightspace.connect RPC", async () => {
     const dir = makeTempDir();
     const store = createSqliteSemesterStore({ dataDir: dir });
     const secrets = createDevFileSecretStore(dir);
     const openedPlatforms: Array<ConnectionProvider | undefined> = [];
-    const warmedOrigins: string[] = [];
+    const portalPaths: string[] = [];
     let endSyncCalled = 0;
 
     const bridge: BrightspaceBridge = {
@@ -238,7 +238,7 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
       },
       fetchJson: makeWorkingBrightspaceJsonHandler(),
       fetchPortalPage: async (_uni, opts) => {
-        warmedOrigins.push(opts.expectedOrigin);
+        portalPaths.push(opts.path);
         return {
           status: 200,
           html: "<html><body>OK</body></html>",
@@ -275,14 +275,16 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
       });
 
     try {
-      // 1. Default brightspace.connect warms Brightspace, SIS, and Audit in one sign-in
+      // 1. Signing in leaves the portals to the sync that follows it, which connects all of them
       const conn = await brightspace.connect("carleton");
       expect(conn.provider).toBe("brightspace");
       expect(conn.state).toBe("connected");
-      expect(warmedOrigins).toEqual([
-        "https://central.carleton.ca",
-        "https://carleton.uachieve.com",
-      ]);
+      expect(portalPaths).toEqual([]);
+
+      await syncUniversityAll({ store, bridge, brightspace, universityId: "carleton" });
+      const schedule = "/prod/bwskfshd.P_CrseSchdDetl";
+      expect(portalPaths.filter((path) => path === schedule)).toHaveLength(1);
+      expect(portalPaths.filter((path) => path.startsWith("/selfservice/"))).toHaveLength(1);
       expect(endSyncCalled).toBeGreaterThan(0);
 
       const sem = await store.getSemester();
@@ -291,7 +293,8 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
       expect(byProvider.get("banner_sis")?.state).toBe("connected");
       expect(byProvider.get("uachieve_audit")?.state).toBe("connected");
 
-      // 2. Per-platform sign-in via brightspace.connect({ universityId, platform: "banner_sis" })
+      // 2. Per-platform sign-in via brightspace.connect({ universityId, platform: "banner_sis" }) checks that portal only
+      portalPaths.length = 0;
       const sisResp = await callRpc("brightspace.connect", {
         universityId: "carleton",
         platform: "banner_sis",
@@ -302,6 +305,7 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
         expect((sisResp.result as { provider: string; state: string }).state).toBe("connected");
       }
       expect(openedPlatforms).toEqual(["brightspace", "banner_sis"]);
+      expect(portalPaths).toEqual([schedule]);
 
       // 3. Invalid platform rejected cleanly with Invalid error code
       const badResp = await callRpc("brightspace.connect", {
@@ -1495,7 +1499,7 @@ describe("UIUC (Canvas + uAchieve under its own path) sync", () => {
     };
     try {
       const brightspace = createBrightspaceService({ store, bridge });
-      if (denied) await brightspace.connect("uiuc");
+      if (denied) await brightspace.connect("uiuc", "uachieve_audit");
       const connected = await store.getSemester();
       await syncUniversityAll({ store, bridge, brightspace, universityId: "uiuc" });
       if (thenBlankAudit) {

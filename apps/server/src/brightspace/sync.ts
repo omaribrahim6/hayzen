@@ -263,14 +263,11 @@ export function createBrightspaceService(deps: {
           let sisConn: Connection | undefined = prevByProvider.get("banner_sis");
           let auditConn: Connection | undefined = prevByProvider.get("uachieve_audit");
 
-          // 2. Silently establish SIS and Degree Audit sessions using the same SSO cookie jar
-          //    before reporting connected, so one sign-in covers every platform.
-          const shouldWarmPortals =
-            Boolean(deps.bridge.fetchPortalPage) &&
-            (bsSignedIn || targetPlatform !== "brightspace");
-          if (shouldWarmPortals && deps.bridge.fetchPortalPage) {
+          // 2. Check the portal the student signed in to. The sync that follows every sign-in opens the
+          //    other platforms with the same SSO session and records their states.
+          if (targetPlatform !== "brightspace" && deps.bridge.fetchPortalPage) {
             try {
-              if (uni.sis) {
+              if (uni.sis && targetPlatform === "banner_sis") {
                 const sis = uni.sis;
                 const prevSis = prevByProvider.get("banner_sis");
                 const isPeopleSoft = sis.driver === "peoplesoft_cs";
@@ -332,7 +329,7 @@ export function createBrightspaceService(deps: {
                 }
               }
 
-              if (uni.audit) {
+              if (uni.audit && targetPlatform === "uachieve_audit") {
                 const audit = uni.audit;
                 const prevAudit = prevByProvider.get("uachieve_audit");
                 const auditUrl = auditEntryUrl(uni)!;
