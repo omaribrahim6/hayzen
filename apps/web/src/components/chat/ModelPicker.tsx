@@ -162,7 +162,6 @@ export function ModelPicker({
         side="top"
         align="end"
         sideOffset={8}
-        padding="none"
         aria-label="Choose AI model"
         className="w-[min(36rem,calc(100vw-2rem))]"
       >
