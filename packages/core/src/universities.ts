@@ -601,6 +601,25 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
       // serves PeopleSoft Fluid pages (*_FL.GBL) and returns "not authorized" on the Classic
       // SA_LEARNER_SERVICES.* components that `peoplesoft_cs` parses.
     },
+    guelph: {
+      id: "guelph",
+      name: "University of Guelph",
+      shortName: "Guelph",
+      domain: "uoguelph.ca",
+      brightspaceOrigin: "https://courselink.uoguelph.ca",
+      portalName: "WebAdvisor",
+      portalUrl: "https://www.uoguelph.ca/webadvisor",
+      gpaMaximum: 100,
+      courseExample: "BIOL*1080",
+      letterGrades: [],
+      gradePoints: {},
+      percentGrades: { passMark: 50 },
+      lms: {
+        driver: "brightspace_d2l",
+        origin: "https://courselink.uoguelph.ca",
+      },
+      // WebAdvisor is not supported by the current SIS drivers, so this manifest provides CourseLink only.
+    },
   },
 );
 
