@@ -58,13 +58,7 @@ export function useTimelineFollow(scroller: RefObject<HTMLElement | null>, conte
   return { showPill, scrollToEnd };
 }
 
-export function ScrollToEndButton({
-  onClick,
-  label = "Scroll to end",
-}: {
-  readonly onClick: () => void;
-  readonly label?: string;
-}) {
+export function ScrollToEndButton({ onClick }: { readonly onClick: () => void }) {
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-2 z-10 flex justify-center">
       <Button
@@ -77,7 +71,7 @@ export function ScrollToEndButton({
         onClick={onClick}
       >
         <ChevronDownIcon className="size-3.5" />
-        {label}
+        Scroll to end
       </Button>
     </div>
   );

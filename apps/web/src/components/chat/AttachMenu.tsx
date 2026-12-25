@@ -121,7 +121,6 @@ export function AttachMenu({
           disabled={disabled}
           render={
             <ComposerControl
-              size="sm"
               aria-label="Attach lectures, deadlines or files"
               className="size-8 rounded-full px-0"
             />

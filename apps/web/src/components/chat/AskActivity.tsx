@@ -14,7 +14,6 @@ interface ActivityProps {
   readonly running: boolean;
   readonly stopping?: boolean;
   readonly hasText?: boolean;
-  readonly error?: string | null;
   readonly startedAt?: number | undefined;
 }
 
@@ -104,12 +103,10 @@ export const ToolActivityRow = memo(function ToolActivityRow({
   running,
   stopping = false,
   hasText = false,
-  error,
   startedAt,
 }: ActivityProps) {
-  const active = running && error == null;
-  const current = active ? tools.findLast((tool) => tool.summary === null) : undefined;
-  const phase = !active
+  const current = running ? tools.findLast((tool) => tool.summary === null) : undefined;
+  const phase = !running
     ? null
     : stopping
       ? "Stopping"
@@ -123,7 +120,7 @@ export const ToolActivityRow = memo(function ToolActivityRow({
   const count = tools.length === 1 ? "1 step" : `${tools.length} steps`;
   const summary = tools.length === 1 ? label(tools[0]!.name, false) : count;
   const failures = tools.filter(failed).length;
-  const missing = !active && tools.some((tool) => !tool.summary);
+  const missing = !running && tools.some((tool) => !tool.summary);
   const status = (
     <>
       <span className={phase && !stopping ? "ask-sweep font-medium" : ""} key={phase}>
@@ -150,7 +147,7 @@ export const ToolActivityRow = memo(function ToolActivityRow({
     <details className="ask-activity mb-2 text-xs leading-5 text-fg-muted">
       <summary className="flex min-h-6 w-fit max-w-full cursor-pointer list-none items-center gap-1 rounded-md hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
         <span
-          aria-live={active ? "polite" : "off"}
+          aria-live={running ? "polite" : "off"}
           aria-atomic="true"
           className="flex min-w-0 flex-wrap items-center gap-x-2 [overflow-wrap:anywhere]"
         >
@@ -160,7 +157,7 @@ export const ToolActivityRow = memo(function ToolActivityRow({
       </summary>
       <ol aria-label="Steps" className="mt-1.5 pl-0.5">
         {tools.map((tool) => (
-          <Step key={tool.id} tool={tool} active={active} stopping={stopping} />
+          <Step key={tool.id} tool={tool} active={running} stopping={stopping} />
         ))}
       </ol>
     </details>

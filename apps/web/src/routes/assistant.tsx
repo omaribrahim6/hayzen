@@ -4,7 +4,6 @@ import type {
   ChatMessage,
   StudyRecord,
   MaterialId,
-  ProviderConfig,
   SourceId,
   ThreadId,
 } from "@hayzen/contracts";
@@ -54,7 +53,7 @@ import { ComposerSlashMenu } from "~/components/chat/ComposerSlashMenu";
 import { DictateButton } from "~/components/chat/DictateButton";
 import { ToolActivityRow } from "~/components/chat/AskActivity";
 import { citationOrder } from "~/components/chat/markdown";
-import { composerMainSurfaceClassName, ComposerSurface } from "~/components/chat/ComposerSurface";
+import { ComposerSurface } from "~/components/chat/ComposerSurface";
 import { MessageCopyButton } from "~/components/chat/MessageCopyButton";
 import { AttachMenu } from "~/components/chat/AttachMenu";
 import { ModelPicker } from "~/components/chat/ModelPicker";
@@ -274,13 +273,11 @@ function AssistantAvatar() {
 
 function AssistantMessage({
   m,
-  providers,
   onRegenerate,
   lesson,
 }: {
   readonly lesson: ChatMarkdownRenderers["lesson"];
   readonly m: ChatMessage;
-  readonly providers: ReadonlyArray<ProviderConfig>;
   /** Only the latest answer can be regenerated. */
   readonly onRegenerate?: (() => void) | undefined;
 }) {
@@ -289,9 +286,7 @@ function AssistantMessage({
     name: t.name,
     summary: t.outputSummary ?? null,
   }));
-  const providerLabel = m.providerId
-    ? (PROVIDER_SHORT[m.providerId] ?? providers.find((p) => p.id === m.providerId)?.label)
-    : null;
+  const providerLabel = m.providerId ? PROVIDER_SHORT[m.providerId] : null;
   return (
     <div className="flex gap-3">
       <AssistantAvatar />
@@ -530,18 +525,14 @@ function EmptyState({
   );
 }
 
-const EMPTY_PROVIDERS: ReadonlyArray<ProviderConfig> = [];
-
 export const CompletedMessages = memo(function CompletedMessages({
   shown,
   scroller,
   canMutate,
   editingId,
   lastUserIndex,
-  lastAssistantIndex,
   materials,
   fileUrl,
-  providers,
   providerReady,
   onStartEdit,
   onRegenerate,
@@ -553,10 +544,8 @@ export const CompletedMessages = memo(function CompletedMessages({
   readonly canMutate: boolean;
   readonly editingId: string | null;
   readonly lastUserIndex: number;
-  readonly lastAssistantIndex: number;
   readonly materials: ReadonlyArray<import("@hayzen/contracts").CourseMaterial>;
   readonly fileUrl: (sha256: string) => string | null;
-  readonly providers: ReadonlyArray<ProviderConfig>;
   readonly providerReady: boolean | null;
   readonly onStartEdit: (m: ChatMessage) => void;
   readonly onRegenerate: (index: number) => void;
@@ -611,12 +600,8 @@ export const CompletedMessages = memo(function CompletedMessages({
                     }
                   : undefined
               }
-              providers={providers}
               onRegenerate={
-                canMutate &&
-                start + offset === lastAssistantIndex &&
-                start + offset === shown.length - 1 &&
-                providerReady
+                canMutate && start + offset === shown.length - 1 && providerReady
                   ? () => onRegenerate(start + offset)
                   : undefined
               }
@@ -937,7 +922,6 @@ export default function AssistantPage() {
   const shownRef = useRef(shown);
   shownRef.current = shown;
   const lastUserIndex = shown.findLastIndex((m) => m.role === "user");
-  const lastAssistantIndex = shown.findLastIndex((m) => m.role === "assistant");
 
   const startEdit = useCallback((m: ChatMessage) => {
     setEditing(m);
@@ -1104,10 +1088,8 @@ export default function AssistantPage() {
                 canMutate={!running && !turn}
                 editingId={editing?.id ?? null}
                 lastUserIndex={lastUserIndex}
-                lastAssistantIndex={lastAssistantIndex}
                 materials={materials}
                 fileUrl={fileUrl}
-                providers={providerState.providers ?? EMPTY_PROVIDERS}
                 providerReady={providerReady}
                 onStartEdit={startEdit}
                 onRegenerate={regenerate}
@@ -1141,7 +1123,6 @@ export default function AssistantPage() {
                         startedAt={turn.startedAt}
                         hasText={!!turn.text}
                         stopping={turn.stopping}
-                        error={turn.error}
                       />
                       {turn.text && (
                         <div aria-live="polite" aria-busy={turn.running}>
@@ -1221,10 +1202,7 @@ export default function AssistantPage() {
             }}
           >
             <ComposerSurface.Host>
-              <div
-                data-chat-composer-main-surface="true"
-                className={composerMainSurfaceClassName()}
-              >
+              <div className="group relative z-10 rounded-2xl p-px">
                 <div className="rounded-2xl">
                   {editing && (
                     <div className="flex items-center gap-2 px-3 pt-2.5 text-xs text-muted-foreground sm:px-4">
@@ -1353,10 +1331,7 @@ export default function AssistantPage() {
                       className="block max-h-52 min-h-[calc(2lh)] w-full resize-none bg-transparent text-(length:--font-size-prompt,var(--text-sm)) leading-relaxed text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground"
                     />
                   </div>
-                  <div
-                    data-chat-composer-footer="true"
-                    className="flex min-w-0 flex-nowrap items-center gap-2 px-2 pb-2"
-                  >
+                  <div className="flex min-w-0 flex-nowrap items-center gap-2 px-2 pb-2">
                     <div className="flex min-w-0 flex-1 items-center">
                       <AttachMenu disabled={running} uploadRef={uploadRef} />
                     </div>

@@ -268,8 +268,8 @@ const INLINE = new RegExp(
     String.raw`(?<code>\x60[^\x60\n]+\x60)`,
     String.raw`(?<math>\\\[[\s\S]+?\\\]|\\\([^\n]+?\\\)|\$\$[\s\S]+?\$\$|(?<![\\$])\$(?![\s$])[^$\n]+?(?<!\s)\$(?![\d$]))`,
     String.raw`(?<cite>\[S:[A-Za-z0-9_.:-]+\])`,
-    String.raw`(?<material>\[M:[A-Za-z0-9_.-]+:p\d+\])`,
-    String.raw`(?<link>\[[^\]\n]+\]\(\s*https?:\/\/[^\s)]+\s*\))`,
+    String.raw`(?<material>\[M:(?<matId>[A-Za-z0-9_.-]+):p(?<matPage>\d+)\])`,
+    String.raw`(?<link>\[(?<linkLabel>[^\]\n]+)\]\(\s*(?<linkHref>https?:\/\/[^\s)]+)\s*\))`,
     String.raw`(?<url>https?:\/\/[^\s<>()\[\]]+[^\s<>()\[\].,;:!?'"])`,
     String.raw`(?<strong>\*\*[^\n]+?\*\*|__[^_\n]+__)`,
     String.raw`(?<del>~~[^~\n]+~~)`,
@@ -293,18 +293,15 @@ export function parseInline(text: string): Inline[] {
       const width = !display && tok.startsWith("$") ? 1 : 2;
       out.push({ type: "math", text: tok.slice(width, -width).trim(), display });
     } else if (g.cite) out.push({ type: "cite", id: tok.slice(3, -1) });
-    else if (g.material) {
-      const mm = /^\[M:([A-Za-z0-9_.-]+):p(\d+)\]$/.exec(tok);
+    else if (g.material)
       out.push({
         type: "material",
-        materialId: mm?.[1] ?? "",
-        page: Math.max(1, Number(mm?.[2] ?? 1)),
+        materialId: g.matId!,
+        page: Math.max(1, Number(g.matPage!)),
       });
-    } else if (g.link) {
-      const lm = /^\[([^\]]+)\]\(\s*(\S+?)\s*\)$/.exec(tok);
-      out.push({ type: "link", href: lm?.[2] ?? "", children: parseInline(lm?.[1] ?? "") });
-    } else if (g.url)
-      out.push({ type: "link", href: tok, children: [{ type: "text", text: tok }] });
+    else if (g.link)
+      out.push({ type: "link", href: g.linkHref!, children: parseInline(g.linkLabel!) });
+    else if (g.url) out.push({ type: "link", href: tok, children: [{ type: "text", text: tok }] });
     else if (g.strong) out.push({ type: "strong", children: parseInline(tok.slice(2, -2)) });
     else if (g.del) out.push({ type: "del", children: parseInline(tok.slice(2, -2)) });
     else if (g.em) out.push({ type: "em", children: parseInline(tok.slice(1, -1)) });

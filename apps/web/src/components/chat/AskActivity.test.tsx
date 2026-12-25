@@ -49,9 +49,7 @@ describe("Ask activity", () => {
     );
     expect(header(stopping)).toContain("Stopping");
     expect(stopping).not.toMatch(/ask-sweep|ask-pending|Calculating/);
-    const interrupted = renderToStaticMarkup(
-      <ToolActivityRow tools={[grade]} running={false} error="Stopped." />,
-    );
+    const interrupted = renderToStaticMarkup(<ToolActivityRow tools={[grade]} running={false} />);
     expect(header(interrupted)).toContain("No result");
     expect(interrupted).not.toMatch(/ask-sweep|ask-pending|Calculating/);
   });

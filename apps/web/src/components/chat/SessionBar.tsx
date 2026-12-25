@@ -145,7 +145,7 @@ export const SessionBar = memo(function SessionBar({
       </p>
       {turns.map((m, i) => (
         <p key={m.id}>
-          {i + 1}. {m.providerId ? (PROVIDER_SHORT[m.providerId] ?? m.providerId) : "?"} /{" "}
+          {i + 1}. {m.providerId ? PROVIDER_SHORT[m.providerId] : "?"} /{" "}
           {m.model ? modelFullName(m.model) : "Unknown model"} · requested effort{" "}
           {m.usage?.effort ?? "default"} · {m.usage?.input?.toLocaleString() ?? "?"} in /{" "}
           {m.usage?.output?.toLocaleString() ?? "?"} out
