@@ -165,3 +165,24 @@ it("caches and deduplicates an unreadable import without exposing invented page 
     await store.close();
   }
 });
+
+it("reads the right document after an earlier one was cancelled mid-read or unreadable", async () => {
+  const read = (bytes: Buffer, signal?: AbortSignal) =>
+    extractDocumentPages(bytes, "application/pdf", "lecture.pdf", signal);
+  const controller = new AbortController();
+  await read(cmapPdf);
+  const cancelled = read(pageTreeFixture(), controller.signal);
+  setImmediate(() => controller.abort());
+  const next = read(cmapPdf);
+  expect(await cancelled).toEqual({ pageCount: 0, pages: [] });
+  expect((await next).pages[0]?.textContent).toBe("中文");
+
+  const [bad, first, second] = await Promise.all([
+    read(encryptedPdf),
+    read(pageTreeFixture()),
+    read(cmapPdf),
+  ]);
+  expect(bad).toEqual({ pageCount: 0, pages: [] });
+  expect(first.pages[2]?.textContent).toBe("Ωπλ");
+  expect(second.pages[0]?.textContent).toBe("中文");
+});
