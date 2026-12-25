@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Connection, ConnectionProvider, ConnectionState } from "@hayzen/contracts";
 import { getUniversity } from "@hayzen/core";
-import { platformName, signInRequest } from "./connections";
+import { platformName, signInRequest, visibleProviders } from "./connections";
 
 const at = (provider: ConnectionProvider, state: ConnectionState): Connection => ({
   provider,
@@ -15,6 +15,29 @@ describe("platformName", () => {
     expect(platformName("brightspace", getUniversity("uiuc"))).toBe("Canvas");
     expect(platformName("brightspace", getUniversity("carleton"))).toBe("Brightspace");
     expect(platformName("uachieve_audit", getUniversity("uiuc"))).toBe("Degree Audit");
+  });
+});
+
+describe("visibleProviders", () => {
+  it("lists the exam schedule only at a school that has one", () => {
+    const caps = { timetable: true, degreeAudit: false };
+    expect(visibleProviders(getUniversity("western"), caps, [])).toEqual([
+      "brightspace",
+      "banner_sis",
+      "western_exams",
+    ]);
+    expect(visibleProviders(getUniversity("carleton"), caps, [])).toEqual([
+      "brightspace",
+      "banner_sis",
+    ]);
+  });
+
+  it("keeps a connected portal listed until the school summary loads", () => {
+    const saved = [at("uachieve_audit", "connected")];
+    expect(visibleProviders(getUniversity("uiuc"), undefined, saved)).toEqual([
+      "brightspace",
+      "uachieve_audit",
+    ]);
   });
 });
 

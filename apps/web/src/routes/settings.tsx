@@ -66,7 +66,7 @@ import {
   CONNECTION_WORD,
   connectionOf,
   providerName,
-  PROVIDER_ORDER,
+  visibleProviders,
   stateDot,
 } from "~/lib/connections";
 import { clockLabel, cx, relativeTime } from "~/lib/format";
@@ -784,14 +784,11 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
   const [signingInPlatform, setSigningInPlatform] = useState<ConnectionProvider | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
 
-  const visiblePlatforms = PROVIDER_ORDER.filter((p) => {
-    if (p === "brightspace") return true;
-    if (p === "banner_sis")
-      return summary?.capabilities.timetable ?? Boolean(connectionOf(semester?.connections, p));
-    if (p === "uachieve_audit")
-      return summary?.capabilities.degreeAudit ?? Boolean(connectionOf(semester?.connections, p));
-    return false;
-  });
+  const visiblePlatforms = visibleProviders(
+    getUniversity(current),
+    summary?.capabilities,
+    semester?.connections,
+  );
 
   const anyConnected = visiblePlatforms.some(
     (p) => connectionOf(semester?.connections, p)?.state === "connected",
@@ -804,7 +801,8 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
     try {
       const conn = await transport.call("brightspace.connect", { universityId: current, platform });
       await refresh();
-      if (conn.state === "connected") {
+      // Signing in to the exam schedule already syncs it.
+      if (conn.state === "connected" && platform !== "western_exams") {
         await syncAll({ fresh: true });
       }
     } catch (e) {

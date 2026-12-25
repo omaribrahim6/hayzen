@@ -32,6 +32,22 @@ export const PROVIDER_ORDER: readonly ConnectionProvider[] = [
   "western_exams",
 ];
 
+/** Connection rows to show for a school. A saved SIS or audit row stays until its summary has loaded. */
+export function visibleProviders(
+  uni: UniversityProfile,
+  capabilities: { readonly timetable: boolean; readonly degreeAudit: boolean } | undefined,
+  connections: readonly Connection[] | undefined,
+): ConnectionProvider[] {
+  const shown: Readonly<Record<ConnectionProvider, boolean>> = {
+    brightspace: true,
+    banner_sis: capabilities?.timetable ?? Boolean(connectionOf(connections, "banner_sis")),
+    uachieve_audit:
+      capabilities?.degreeAudit ?? Boolean(connectionOf(connections, "uachieve_audit")),
+    western_exams: Boolean(uni.examPortalUrl),
+  };
+  return PROVIDER_ORDER.filter((p) => shown[p]);
+}
+
 export function emptyCoursesMessage(connections: readonly Connection[] | undefined): string {
   const state = connectionOf(connections, "brightspace")?.state;
   return state === "connected"
