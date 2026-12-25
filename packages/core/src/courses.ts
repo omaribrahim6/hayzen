@@ -49,6 +49,8 @@ export interface CurrentTermSelectionOptions {
   readonly maxCourses?: number;
   /** The school's Spring term runs May to August (see `springStartsInMay` in universities.ts). */
   readonly springStartsInMay?: boolean;
+  /** The school's course numbers have five digits (see `fiveDigitCourseCodes` in universities.ts). */
+  readonly fiveDigitCourseCodes?: boolean;
 }
 
 const DAY_MS = 86_400_000;
@@ -121,7 +123,7 @@ const NON_SUBJECT_PREFIXES = new Set([
 
 /** Shell code prefixes that strongly indicate a non-course Brightspace org unit. */
 const NON_COURSE_CODE_PREFIX_RE =
-  /^(?:CLUB|ORG|SOC|TRN|TRAIN|ORIENT|SANDBOX|SBX|DEV|TEST|DEMO|COMM(?!(?:[-_:.]\s{0,4}|\s{1,4}(?:[-_:.]\s{0,4})?)\d{3,5}(?:[A-Z]?[LT]\d+[A-Z]?|[A-Z]\d*[A-Z]?)?(?:$|[^A-Za-z0-9]))|COMMUNITY|HUB|ADVISING|LIB|LIBRARY|SUPPORT|MENTOR|COOP[-_]?INFO|STUDENT[-_]?LIFE|WELLNESS|CAREER|SAFETY|WHMIS|INTEGRITY|HELP[-_]?DESK)(?:[-_:\s.]|$)/i;
+  /^(?:CLUB|ORG|SOC|TRN|TRAIN|ORIENT|SANDBOX|SBX|DEV|TEST|DEMO|COMM|COMMUNITY|HUB|ADVISING|LIB|LIBRARY|SUPPORT|MENTOR|COOP[-_]?INFO|STUDENT[-_]?LIFE|WELLNESS|CAREER|SAFETY|WHMIS|INTEGRITY|HELP[-_]?DESK)(?:[-_:\s.]|$)/i;
 
 /** Strong non-course phrases that override even incidental code-like substrings. */
 const STRONG_NON_COURSE_NAME_RE =
@@ -148,6 +150,28 @@ const LEVEL_LETTER_CODE_RE =
 export function extractLevelLetterCourseCode(text: string): string | null {
   const m = text.match(LEVEL_LETTER_CODE_RE);
   return m ? `${m[1]} ${m[2]}`.toUpperCase() : null;
+}
+
+/** Letters, then five digits with an optional designation letter; a glued lab or section is left out. */
+const FIVE_DIGIT_CODE_RE =
+  /(?:^|[^A-Za-z0-9])([A-Z]{2,5})[\s_-]?(\d{5}(?:[A-Z](?=(?:[LT]\d+[A-Z]?)?(?:$|[^A-Za-z0-9]))|(?=(?:[LT]\d+[A-Z]?|[A-Z]\d+[A-Z]?)?(?:$|[^A-Za-z0-9]))))/g;
+
+/**
+ * Extract a five-digit code, like Sheridan's `"INFO16611L1"` (`"INFO 16611"`) or `"PROG 10004D"`. Used only for
+ * schools whose manifest sets `fiveDigitCourseCodes`; elsewhere five digits are a term, section or class number.
+ */
+export function extractFiveDigitCourseCode(text: string): string | null {
+  const source = /\s/.test(text) ? text : text.toUpperCase();
+  for (const m of source.matchAll(FIVE_DIGIT_CODE_RE)) {
+    const subject = m[1]!;
+    const num = m[2]!;
+    // A last word like "20269" is a PeopleSoft term, while "PROG 20261 Mobile Web" and "PROG20261_1269" are courses.
+    if (/^\s20[23]\d[159]\s*$/.test(source.slice(m.index + m[0].length - num.length - 1))) continue;
+    // INFO is a real department here ("INFO 16611").
+    if (NON_SUBJECT_PREFIXES.has(subject) && subject !== "INFO") continue;
+    return `${subject} ${num}`;
+  }
+  return null;
 }
 
 /** Normalize a course code like `"COMP 3005"` or `"comp-3005"` to `"COMP3005"`. */
@@ -202,13 +226,10 @@ export function extractCourseCode(text: string): string | null {
   // Checked first: the pattern below would read the section in "CSC207H1Y LEC5101" as the course.
   const utoronto = text.match(UTORONTO_CODE_RE);
   if (utoronto) return utoronto[1]!;
-  // Match 2-5 letter department code +:
-  // - 5-digit course number with optional trailing designation letter (Sheridan: INFO16611, CULT10001G, PROG10004D)
-  //   and optional glued lab/tutorial/section suffix (INFO16611L1, PROG10004DL1, SYST19866A1)
-  // - 4-digit course number (ignoring glued section/lab suffix like COMP3005A, SYSC2310L4E, COMP2401T2)
-  // - 3-digit course number with optional single letter suffix (e.g. PHYS 201A, CS 101).
+  // Match 2-5 letter department code + 4-digit course number (ignoring glued section/lab suffix like COMP3005A, SYSC2310L4E, COMP2401T2)
+  // OR 3-digit course number with optional single letter suffix (e.g. PHYS 201A, CS 101).
   const re =
-    /(?:^|[^A-Za-z0-9])([A-Z]{2,5})[\s_-]?(\d{5}(?:[A-Z](?=(?:[LT]\d+[A-Z]?)?(?:$|[^A-Za-z0-9]))|(?=(?:[LT]\d+[A-Z]?|[A-Z]\d+[A-Z]?)?(?:$|[^A-Za-z0-9])))|\d{4}(?=(?:[LT]\d+[A-Z]?|[A-Z]\d?[A-Z]?)?(?:$|[^A-Za-z0-9]))|\d{3}[A-Z]?(?=$|[^A-Za-z0-9]))/g;
+    /(?:^|[^A-Za-z0-9])([A-Z]{2,5})[\s_-]?(\d{4}(?=(?:[LT]\d+[A-Z]?|[A-Z]\d?[A-Z]?)?(?:$|[^A-Za-z0-9]))|\d{3}[A-Z]?(?=$|[^A-Za-z0-9]))/g;
   const upper = text.toUpperCase();
   // First pass: check exact-case uppercase subject codes in the original text to avoid matching normal words like "Fall 2026" or "Lab 101".
   for (const source of [text, upper]) {
@@ -217,18 +238,27 @@ export function extractCourseCode(text: string): string | null {
     while ((m = re.exec(source)) !== null) {
       const subject = m[1]!.toUpperCase();
       const num = m[2]!.toUpperCase();
-      // Skip a PeopleSoft 5-digit term code (e.g. "20269") only when it is a whitespace-separated
-      // final token, so real Sheridan codes like "PROG 20261 Mobile Web..." and "PROG20261_1269" stay.
-      if (/^\s20[23]\d[159]\s*$/.test(source.slice(re.lastIndex - num.length - 1))) continue;
-      // "INFO" is a real 5-digit department code at Sheridan (e.g. INFO 16611), while "INFO 2026" is a hub year.
-      if (NON_SUBJECT_PREFIXES.has(subject) && !(subject === "INFO" && /^\d{5}[A-Z]?$/.test(num)))
-        continue;
+      if (NON_SUBJECT_PREFIXES.has(subject)) continue;
       // Avoid matching a bare 4-digit year glued to a generic short word like "FY2026" or "CO2026"
       if (subject.length <= 2 && /^20\d{2}$/.test(num)) continue;
       return `${subject} ${num}`;
     }
     // If original text had spaces/prose, don't fall back to uppercasing arbitrary lowercase words.
     if (/\s/.test(text)) break;
+  }
+  return null;
+}
+
+/** The first course code in `texts`, reading five-digit codes first at schools that use them. */
+export function detectCourseCode(
+  texts: ReadonlyArray<string | undefined>,
+  fiveDigitCourseCodes = false,
+): string | null {
+  for (const text of texts) {
+    if (!text) continue;
+    const code =
+      (fiveDigitCourseCodes ? extractFiveDigitCourseCode(text) : null) ?? extractCourseCode(text);
+    if (code) return code;
   }
   return null;
 }
@@ -539,19 +569,22 @@ export function pickCurrentSemesterOrgUnit(
  * Heuristic check for whether a Brightspace org unit represents an actual academic course
  * rather than a club, society, orientation, training, advising hub, or sandbox shell.
  */
-export function isLikelyAcademicCourse(e: EnrollmentCandidate): boolean {
+export function isLikelyAcademicCourse(
+  e: EnrollmentCandidate,
+  fiveDigitCourseCodes = false,
+): boolean {
   if (e.orgUnitTypeId !== undefined && e.orgUnitTypeId !== 3) return false;
   if (e.hasGradebook === false) return false;
 
   const rawName = e.rawName ?? e.name;
   const rawCode = e.rawCode ?? e.code;
 
-  if (rawCode && NON_COURSE_CODE_PREFIX_RE.test(rawCode.trim())) return false;
+  // COMM is a community shell unless a five-digit course number follows ("COMM 19999").
+  const isCommCourse = fiveDigitCourseCodes && /^\s*COMM[\s._:-]{0,3}\d{5}/i.test(rawCode);
+  if (rawCode && !isCommCourse && NON_COURSE_CODE_PREFIX_RE.test(rawCode.trim())) return false;
   if (STRONG_NON_COURSE_NAME_RE.test(rawName)) return false;
 
-  const detectedCode =
-    extractCourseCode(rawName) ?? extractCourseCode(rawCode) ?? extractCourseCode(e.code);
-  if (detectedCode) return true;
+  if (detectCourseCode([rawName, rawCode, e.code], fiveDigitCourseCodes)) return true;
 
   // No standard academic course code detected: reject weak non-course shells (clubs, hubs, training)
   if (WEAK_NON_COURSE_NAME_RE.test(rawName)) return false;
@@ -641,11 +674,11 @@ function getEnrollmentTerm(e: EnrollmentCandidate): ParsedAcademicTerm | null {
   );
 }
 
-function getEnrollmentNormalizedCode(e: EnrollmentCandidate): string {
-  const extracted =
-    extractCourseCode(e.rawName ?? "") ??
-    extractCourseCode(e.rawCode ?? "") ??
-    extractCourseCode(e.code);
+function getEnrollmentNormalizedCode(
+  e: EnrollmentCandidate,
+  fiveDigitCourseCodes: boolean,
+): string {
+  const extracted = detectCourseCode([e.rawName, e.rawCode, e.code], fiveDigitCourseCodes);
   return normalizeCourseCode(extracted ?? e.code);
 }
 
@@ -656,9 +689,10 @@ function rankCandidate(
   currentSemesterId: string | null,
   registeredSet: ReadonlySet<string>,
   springStartsInMay: boolean,
+  fiveDigitCourseCodes: boolean,
 ): number {
   let score = 0;
-  const normCode = getEnrollmentNormalizedCode(e);
+  const normCode = getEnrollmentNormalizedCode(e, fiveDigitCourseCodes);
   const term = getEnrollmentTerm(e);
   const win = classifyDateWindow(e.startDate, e.endDate, now, term);
   const termRel = term ? classifyTermRelativeToDate(term, now, tz, true, springStartsInMay) : null;
@@ -693,10 +727,27 @@ function compareCandidates(
   currentSemesterId: string | null,
   registeredSet: ReadonlySet<string>,
   springStartsInMay: boolean,
+  fiveDigitCourseCodes: boolean,
 ): number {
   const rankDiff =
-    rankCandidate(b, now, tz, currentSemesterId, registeredSet, springStartsInMay) -
-    rankCandidate(a, now, tz, currentSemesterId, registeredSet, springStartsInMay);
+    rankCandidate(
+      b,
+      now,
+      tz,
+      currentSemesterId,
+      registeredSet,
+      springStartsInMay,
+      fiveDigitCourseCodes,
+    ) -
+    rankCandidate(
+      a,
+      now,
+      tz,
+      currentSemesterId,
+      registeredSet,
+      springStartsInMay,
+      fiveDigitCourseCodes,
+    );
   if (rankDiff !== 0) return rankDiff;
 
   const startDiff = (parseIsoMs(b.startDate) ?? 0) - (parseIsoMs(a.startDate) ?? 0);
@@ -726,6 +777,7 @@ export function selectCurrentTermCourses<T extends EnrollmentCandidate>(
   const now = options.now ?? new Date();
   const tz = options.timezone ?? DEFAULT_TIMEZONE;
   const springStartsInMay = options.springStartsInMay ?? false;
+  const fiveDigitCourseCodes = options.fiveDigitCourseCodes ?? false;
   const maxCourses = options.maxCourses ?? 12;
 
   // 1. Deduplicate by orgId and enforce hard eligibility
@@ -785,7 +837,7 @@ export function selectCurrentTermCourses<T extends EnrollmentCandidate>(
     options.semesters?.map((s) => [s.orgId, parseAcademicTerm(s.name + " " + (s.code ?? ""))]),
   );
   const termOf = (e: T) => getEnrollmentTerm(e) ?? semesterTerms.get(e.semesterId ?? "");
-  const academic = eligible.filter(isLikelyAcademicCourse);
+  const academic = eligible.filter((e) => isLikelyAcademicCourse(e, fiveDigitCourseCodes));
   const strict = academic.filter((e) => {
     const term = termOf(e);
     return (
@@ -800,7 +852,9 @@ export function selectCurrentTermCourses<T extends EnrollmentCandidate>(
   const inSession = new Set(strict);
   const candidates = hasSeason ? academic.filter((e) => !termOf(e) || inSession.has(e)) : academic;
   let pool = candidates.filter(
-    (e) => registeredSet.has(getEnrollmentNormalizedCode(e)) && !isExplicitlyPastOrFuture(e),
+    (e) =>
+      registeredSet.has(getEnrollmentNormalizedCode(e, fiveDigitCourseCodes)) &&
+      !isExplicitlyPastOrFuture(e),
   );
 
   // An annual registration alone cannot identify the incoming season for rollover.
@@ -821,12 +875,21 @@ export function selectCurrentTermCourses<T extends EnrollmentCandidate>(
 
   // 4. Deduplicate retakes / duplicate shells by normalized course code (keep best current-term offering)
   const sorted = [...pool].sort((a, b) =>
-    compareCandidates(a, b, now, tz, currentSemesterId, registeredSet, springStartsInMay),
+    compareCandidates(
+      a,
+      b,
+      now,
+      tz,
+      currentSemesterId,
+      registeredSet,
+      springStartsInMay,
+      fiveDigitCourseCodes,
+    ),
   );
   const seenCodes = new Set<string>();
   const deduped: T[] = [];
   for (const e of sorted) {
-    const normCode = getEnrollmentNormalizedCode(e);
+    const normCode = getEnrollmentNormalizedCode(e, fiveDigitCourseCodes);
     if (normCode && seenCodes.has(normCode)) continue;
     if (normCode) seenCodes.add(normCode);
     deduped.push(e);
@@ -852,6 +915,7 @@ export function selectCurrentTermCourseGroups<T extends EnrollmentCandidate>(
 ): GroupedCourseSelection<T>[] {
   const primaries = selectCurrentTermCourses(enrollments, options);
   if (primaries.length === 0) return [];
+  const fiveDigitCourseCodes = options.fiveDigitCourseCodes ?? false;
 
   const primaryByCode = new Map<string, GroupedCourseSelection<T> & { companions: T[] }>();
   const primaryOrgIds = new Set<string>();
@@ -861,7 +925,7 @@ export function selectCurrentTermCourseGroups<T extends EnrollmentCandidate>(
     const g = { primary: p, companions: [] as T[] };
     groups.push(g);
     primaryOrgIds.add(p.orgId);
-    const code = getEnrollmentNormalizedCode(p);
+    const code = getEnrollmentNormalizedCode(p, fiveDigitCourseCodes);
     if (code) primaryByCode.set(code, g);
   }
 
@@ -892,7 +956,7 @@ export function selectCurrentTermCourseGroups<T extends EnrollmentCandidate>(
     if (win === "past" || win === "future" || win === "evergreen") continue;
     if ((termRel === "past" || termRel === "future") && win !== "current") continue;
 
-    const code = getEnrollmentNormalizedCode(e);
+    const code = getEnrollmentNormalizedCode(e, fiveDigitCourseCodes);
     const parent = code ? primaryByCode.get(code) : undefined;
     const parentTerm = parent && getEnrollmentTerm(parent.primary);
     if (

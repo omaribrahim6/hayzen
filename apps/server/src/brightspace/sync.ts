@@ -540,6 +540,7 @@ export function createBrightspaceService(deps: {
             done: 0,
             total: 1,
           });
+          const fiveDigitCourseCodes = uni.lms?.fiveDigitCourseCodes ?? false;
           const allEnrollments = [];
           const enrolledOrgIds: string[] = [];
           let complete = false;
@@ -551,7 +552,7 @@ export function createBrightspaceService(deps: {
                 bookmark ? `&bookmark=${encodeURIComponent(bookmark)}` : ""
               }`,
             );
-            const parsed = parseBrightspaceEnrollments(raw);
+            const parsed = parseBrightspaceEnrollments(raw, fiveDigitCourseCodes);
             allEnrollments.push(...parsed.enrollments);
             enrolledOrgIds.push(...parsed.orgIds);
             complete = !parsed.hasMore;
@@ -576,6 +577,7 @@ export function createBrightspaceService(deps: {
             timezone: settings.timezone,
             registeredCourseCodes,
             springStartsInMay: springStartsInMay(uni),
+            fiveDigitCourseCodes,
           });
           const courses: Course[] = courseGroups.map((g, idx) =>
             enrollmentToCourse(g.primary, idx, universityId),

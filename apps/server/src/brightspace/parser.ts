@@ -21,8 +21,8 @@ import {
   cleanAssessmentTitle,
   cleanCourseTitle,
   createQuoteAnchor,
+  detectCourseCode,
   extractCompanionShellInfo,
-  extractCourseCode,
   getUniversity,
   htmlToPlainText,
   inferAssessmentKind,
@@ -113,7 +113,10 @@ const MyEnrollmentsPageSchema = z.object({
   }),
 });
 
-export function parseBrightspaceEnrollments(raw: unknown): {
+export function parseBrightspaceEnrollments(
+  raw: unknown,
+  fiveDigitCourseCodes = false,
+): {
   readonly enrollments: ParsedEnrollment[];
   /** Every org unit on the page, including closed courses the student is still enrolled in. */
   readonly orgIds: string[];
@@ -124,7 +127,7 @@ export function parseBrightspaceEnrollments(raw: unknown): {
 
   const enrollments: ParsedEnrollment[] = page.Items.filter((item) => item.Access.CanAccess).map(
     ({ OrgUnit: o, Access: a, PinDate }) => {
-      const detectedCode = extractCourseCode(o.Name) ?? (o.Code ? extractCourseCode(o.Code) : null);
+      const detectedCode = detectCourseCode([o.Name, o.Code ?? undefined], fiveDigitCourseCodes);
       const code = (detectedCode || o.Code || `COURSE ${o.Id}`).slice(0, 40);
       const parsedTerm = parseAcademicTerm(o.Name) ?? (o.Code ? parseAcademicTerm(o.Code) : null);
       return {

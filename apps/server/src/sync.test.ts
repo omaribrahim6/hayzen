@@ -2011,6 +2011,56 @@ describe("a PeopleSoft school with percentage grades and a May to August Spring"
   }, 30_000);
 });
 
+describe("Sheridan SLATE (Brightspace) sync", () => {
+  it("syncs five-digit INFO and COMM courses, attaches a lab shell, and leaves the community hub out", async () => {
+    const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+    const lms = makeWorkingBrightspaceJsonHandler();
+    const bridge: BrightspaceBridge = {
+      openSignInWindow: async () => undefined,
+      checkSession: async () => true,
+      clearSession: async () => undefined,
+      fetchPortalPage: async () => ({
+        status: 404,
+        html: "",
+        finalUrl: "",
+        redirectedToSso: false,
+      }),
+      fetchJson: async (uni, path) => {
+        if (!path.includes("/enrollments/myenrollments/")) return lms(uni, path);
+        const shell = (Id: number, Name: string, Code: string) => ({
+          OrgUnit: { Id, Name, Code },
+          Access: { IsActive: true, CanAccess: true },
+        });
+        return {
+          status: 200,
+          isJson: true,
+          redirectedToSso: false,
+          data: {
+            PagingInfo: { HasMoreItems: false, Bookmark: "" },
+            Items: [
+              shell(1, "INFO16611 - Information Systems", "INFO16611_1269_10001"),
+              shell(2, "COMM 19999 Essential Communication Skills", "COMM 19999"),
+              shell(3, "INFO16611L1 - Information Systems", "INFO16611L1_1269_10002"),
+              shell(4, "Student Community Hub", "COMM_HUB"),
+            ],
+          },
+        };
+      },
+    };
+    try {
+      const brightspace = createBrightspaceService({ store, bridge });
+      await syncUniversityAll({ store, bridge, brightspace, universityId: "sheridan" });
+      const { courses } = await store.getSemester();
+      expect(courses.map((c) => `${c.code}: ${c.name}`).sort()).toEqual([
+        "COMM 19999: Essential Communication Skills",
+        "INFO 16611: Information Systems",
+      ]);
+    } finally {
+      await store.close();
+    }
+  }, 30_000);
+});
+
 describe("TMU MyServiceHub (PeopleSoft) sync", () => {
   it("enters every page through the CAS launch URL and credits a passed course", async () => {
     const store = createSqliteSemesterStore({ dataDir: makeTempDir() });

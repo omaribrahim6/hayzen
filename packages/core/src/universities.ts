@@ -15,6 +15,8 @@ export interface BrightspaceDriverConfig {
    * Sync asks only for these roles, so classmates are never read; leave unset to skip the lookup.
    */
   readonly instructorRoleIds?: ReadonlyArray<number>;
+  /** Course numbers have five digits (Sheridan: "INFO 16611"); elsewhere those are terms, sections or class numbers. */
+  readonly fiveDigitCourseCodes?: boolean;
 }
 
 export interface CanvasDriverConfig {
@@ -593,6 +595,7 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
         driver: "brightspace_d2l",
         origin: "https://slate.sheridancollege.ca",
         ssoButtonPattern: "Log into SLATE",
+        fiveDigitCourseCodes: true,
       },
       // No `sis` or `audit`: myStudentCentre (campus.sheridancollege.ca/psc/SHCOCP1D/EMPLOYEE/SA/c/)
       // serves PeopleSoft Fluid pages (*_FL.GBL) and returns "not authorized" on the Classic

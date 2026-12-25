@@ -4,8 +4,10 @@ import { cleanAssessmentTitle, cleanCourseTitle, tidyTitle } from "./clean.js";
 import {
   classifyDateWindow,
   classifyTermRelativeToDate,
+  detectCourseCode,
   extractCompanionShellInfo,
   extractCourseCode,
+  extractFiveDigitCourseCode,
   extractLevelLetterCourseCode,
   extractRegisteredCourseCodes,
   isLikelyAcademicCourse,
@@ -127,7 +129,7 @@ describe("course code & academic term extraction", () => {
         "PROG 20261L1",
         "CADD 20229 Technical Drawing",
         "info16611",
-      ].map(extractCourseCode),
+      ].map(extractFiveDigitCourseCode),
     ).toEqual([
       "INFO 16611",
       "SYST 19866",
@@ -162,7 +164,7 @@ describe("course code & academic term extraction", () => {
       "LAB 20269",
       "Student Info 2026",
     ]) {
-      expect(extractCourseCode(nonCourse)).toBeNull();
+      expect(detectCourseCode([nonCourse], true)).toBeNull();
     }
 
     expect(cleanCourseTitle("INFO16611 - Information Systems Fall 2026", "INFO 16611")).toBe(
@@ -196,6 +198,7 @@ describe("course code & academic term extraction", () => {
             name: "Essential Communication Skills",
             rawName: `${rawCode} Essential Communication Skills Fall 2026`,
           }),
+          true,
         ),
       ).toBe(true);
     }
@@ -208,8 +211,24 @@ describe("course code & academic term extraction", () => {
           name: "Student Community Hub",
           rawName: "Student Community Hub",
         }),
+        true,
       ),
     ).toBe(false);
+  });
+
+  it("reads five digits as a course code only at a school that sets fiveDigitCourseCodes", () => {
+    for (const name of [
+      "OSAP 20269 Portal",
+      "BIO_20269",
+      "INFO 20269 Announcements",
+      "COMM 19999",
+    ]) {
+      const shell = makeEnrollment({ orgId: "1", code: name, name, rawName: name, rawCode: name });
+      expect(detectCourseCode([name])).toBeNull();
+      expect(isLikelyAcademicCourse(shell)).toBe(false);
+      expect(selectCurrentTermCourses([shell])).toEqual([]);
+    }
+    expect(detectCourseCode(["COMP 3005 Databases 34567"], true)).toBe("COMP 3005");
   });
 
   it("reads a U of T Fall-Winter session as running into the next year", () => {
