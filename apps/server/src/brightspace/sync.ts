@@ -93,6 +93,8 @@ const ALLOWED_D2L_PATH = /^\/d2l\/api\/(?:versions\/|(?:lp|le)\/\d+\.\d+\/)/;
 const REQUEST_LIMIT = 160;
 const SHELL_PATHS = 8;
 const MY_ITEMS_PAGES = 6;
+/** With 2 requests per shell this stays within the browser's 6 connections per host. */
+const MAX_SHELLS_AT_ONCE = 3;
 
 export interface BrightspaceService {
   readonly status: () => Promise<Connection>;
@@ -451,9 +453,26 @@ export function createBrightspaceService(deps: {
         let requestCount = 0;
         let requestLimit = REQUEST_LIMIT;
         const MIN_D2L_SPACING_MS = 50;
-        let nextSlotAt = 0;
-        const getD2l = async (path: string, optional = false): Promise<unknown> => {
-          if (signal?.aborted) throw new HayzenRpcError("Unavailable", "Sync cancelled.");
+        let lastStartAt = 0;
+        let queue = Promise.resolve();
+        // Queued on real start times, so a busy event loop cannot let several waiting reads out together.
+        const nextSlot = () =>
+          (queue = queue.then(async () => {
+            const waitMs = lastStartAt + MIN_D2L_SPACING_MS - Date.now();
+            if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
+            lastStartAt = Date.now();
+          }));
+        // Several shells are read at once, so the first failure has to stop the others.
+        const stop = new AbortController();
+        const readSignal = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
+        const reads: Promise<unknown>[] = [];
+        const getD2l = (path: string, optional = false): Promise<unknown> => {
+          const read = readD2l(path, optional);
+          reads.push(read);
+          return read;
+        };
+        const readD2l = async (path: string, optional: boolean): Promise<unknown> => {
+          if (readSignal.aborted) throw new HayzenRpcError("Unavailable", "Sync cancelled.");
           if (!ALLOWED_D2L_PATH.test(path)) {
             throw new HayzenRpcError("Invalid", `Blocked non-D2L path: ${path}`);
           }
@@ -461,13 +480,9 @@ export function createBrightspaceService(deps: {
             throw new HayzenRpcError("Unavailable", "Reached per-sync Brightspace request cap.");
           }
           // Polite minimum spacing so campus Brightspace never rate-limits without adding fixed sleep on top of slow RTTs.
-          const nowMs = Date.now();
-          const waitMs = Math.max(0, nextSlotAt - nowMs);
-          nextSlotAt = Math.max(nowMs, nextSlotAt) + MIN_D2L_SPACING_MS;
-          if (waitMs > 0) {
-            await new Promise((r) => setTimeout(r, waitMs));
-          }
-          const res = await deps.bridge!.fetchJson(universityId, path, signal);
+          await nextSlot();
+          if (readSignal.aborted) throw new HayzenRpcError("Unavailable", "Sync cancelled.");
+          const res = await deps.bridge!.fetchJson(universityId, path, readSignal);
           if (res.redirectedToSso || res.status === 401 || (res.status === 200 && !res.isJson)) {
             throw new SsoReauthRequiredError();
           }
@@ -616,39 +631,43 @@ export function createBrightspaceService(deps: {
               courseGroups.length * Math.min(3, uni.lms?.instructorRoleIds?.length ?? 0),
           );
           let completions: CompletionLookup | undefined;
-          try {
-            const isoSecond = (ms: number) =>
-              new Date(ms).toISOString().replace(/\.\d{3}Z$/, ".000Z");
-            const windowStart = isoSecond(syncNowDate.getTime() - 240 * 86_400_000);
-            const windowEnd = isoSecond(syncNowDate.getTime() + 240 * 86_400_000);
-            const found: LmsCompletion[] = [];
-            for (let at = 0; at < shellOrgIds.length; at += 20) {
-              const csv = shellOrgIds.slice(at, at + 20).join(",");
-              let path: string | null =
-                `/d2l/api/le/${le}/content/myItems/?orgUnitIdsCSV=${encodeURIComponent(csv)}` +
-                `&startDateTime=${encodeURIComponent(windowStart)}&endDateTime=${encodeURIComponent(windowEnd)}`;
-              for (let page = 0; path && page < MY_ITEMS_PAGES; page++) {
-                const raw = await getD2l(path, true);
-                if (!raw) break;
-                const parsed = parseBrightspaceMyItems(raw);
-                found.push(...parsed.items);
-                path = parsed.next
-                  ? sameOriginNextPath(parsed.next, uni.brightspaceOrigin ?? "")
-                  : null;
+          const readCompletions = async () => {
+            try {
+              const isoSecond = (ms: number) =>
+                new Date(ms).toISOString().replace(/\.\d{3}Z$/, ".000Z");
+              const windowStart = isoSecond(syncNowDate.getTime() - 240 * 86_400_000);
+              const windowEnd = isoSecond(syncNowDate.getTime() + 240 * 86_400_000);
+              const found: LmsCompletion[] = [];
+              for (let at = 0; at < shellOrgIds.length; at += 20) {
+                const csv = shellOrgIds.slice(at, at + 20).join(",");
+                let path: string | null =
+                  `/d2l/api/le/${le}/content/myItems/?orgUnitIdsCSV=${encodeURIComponent(csv)}` +
+                  `&startDateTime=${encodeURIComponent(windowStart)}&endDateTime=${encodeURIComponent(windowEnd)}`;
+                for (let page = 0; path && page < MY_ITEMS_PAGES; page++) {
+                  const raw = await getD2l(path, true);
+                  if (!raw) break;
+                  const parsed = parseBrightspaceMyItems(raw);
+                  found.push(...parsed.items);
+                  path = parsed.next
+                    ? sameOriginNextPath(parsed.next, uni.brightspaceOrigin ?? "")
+                    : null;
+                }
               }
+              completions = createCompletionLookup(found);
+            } catch (err) {
+              // Completion is a bonus: without it items fall back to date-based status and manual marking.
+              if (err instanceof SsoReauthRequiredError || signal?.aborted) throw err;
             }
-            completions = createCompletionLookup(found);
-          } catch (err) {
-            // Completion is a bonus: without it items fall back to date-based status and manual marking.
-            if (err instanceof SsoReauthRequiredError || signal?.aborted) throw err;
-          }
+          };
 
           const instructorRoleIds = (uni.lms?.instructorRoleIds ?? []).slice(0, 3);
-          const fetchShellPayload = async (
-            targetCourse: Course,
-            shellOrgId: string,
-            includeInstructors = false,
-          ) => {
+          const companionLabel = (comp: (typeof courseGroups)[number]["companions"][number]) => {
+            const info =
+              extractCompanionShellInfo(comp.rawName ?? comp.name) ??
+              extractCompanionShellInfo(comp.rawCode ?? comp.code);
+            return info ? `${info.kind} ${info.section}` : comp.code;
+          };
+          const readShell = (shellOrgId: string, includeInstructors: boolean) => {
             const basePaths = [
               `/d2l/api/le/${le}/${shellOrgId}/news/`,
               `/d2l/api/le/${le}/${shellOrgId}/dropbox/folders/`,
@@ -664,7 +683,7 @@ export function createBrightspaceService(deps: {
                   (roleId) => `/d2l/api/le/${le}/${shellOrgId}/classlist/paged/?roleId=${roleId}`,
                 )
               : [];
-            const responses = await mapWithConcurrency([...basePaths, ...rolePaths], 2, (path) =>
+            return mapWithConcurrency([...basePaths, ...rolePaths], 2, (path) =>
               getD2l(path, true).catch((err) => {
                 if (err instanceof SsoReauthRequiredError || signal?.aborted) throw err;
                 // Instructor classlist lookups are best-effort; rethrow only on non-classlist errors
@@ -672,6 +691,12 @@ export function createBrightspaceService(deps: {
                 throw err;
               }),
             );
+          };
+          const parseShell = (
+            targetCourse: Course,
+            shellOrgId: string,
+            responses: ReadonlyArray<unknown>,
+          ) => {
             const [
               announcementsRaw,
               assignmentsRaw,
@@ -681,11 +706,12 @@ export function createBrightspaceService(deps: {
               gradeCats,
               contentTocRaw,
               updatesRaw,
+              ...rosters
             ] = responses;
             let staff: { instructor?: string; email?: string } = {};
-            if (includeInstructors && instructorRoleIds.length > 0) {
+            if (rosters.length > 0) {
               const rows: unknown[] = [];
-              for (const raw of responses.slice(basePaths.length)) {
+              for (const raw of rosters) {
                 const list = (raw as { Objects?: unknown } | null)?.Objects;
                 if (Array.isArray(list)) rows.push(...list);
               }
@@ -721,22 +747,48 @@ export function createBrightspaceService(deps: {
             return { ...parsedShell, updates, staff };
           };
 
+          // Responses are gathered in any order, then merged below in course order.
+          const shellResponses = new Map<string, ReadonlyArray<unknown>>();
+          let coursesRead = 0;
+          const shells = courses.flatMap((course, i) => {
+            const { companions } = courseGroups[i]!;
+            return [
+              {
+                orgId: course.brightspaceOrgId!,
+                label: companions.length > 0 ? `${course.code} (+ lab/tutorial)` : course.code,
+                primary: true,
+              },
+              ...companions.map((comp) => ({
+                orgId: comp.orgId,
+                label: `${course.code} (${companionLabel(comp)})`,
+                primary: false,
+              })),
+            ];
+          });
+          await mapWithConcurrency(
+            [
+              readCompletions,
+              ...shells.map((shell) => async () => {
+                emit({
+                  platform: "brightspace",
+                  phase: "fetching",
+                  message: `Reading ${shell.label}…`,
+                  done: coursesRead,
+                  total: courses.length,
+                });
+                shellResponses.set(shell.orgId, await readShell(shell.orgId, shell.primary));
+                if (shell.primary) coursesRead += 1;
+              }),
+            ],
+            MAX_SHELLS_AT_ONCE,
+            (read) => read(),
+          );
+
           for (let i = 0; i < courses.length; i++) {
             const course = courses[i]!;
             const group = courseGroups[i]!;
             const orgId = course.brightspaceOrgId!;
-            emit({
-              platform: "brightspace",
-              phase: "fetching",
-              message:
-                group.companions.length > 0
-                  ? `Reading ${course.code} (+ lab/tutorial)…`
-                  : `Reading ${course.code}…`,
-              done: i,
-              total: courses.length,
-            });
-
-            const parsed = await fetchShellPayload(course, orgId, true);
+            const parsed = parseShell(course, orgId, shellResponses.get(orgId)!);
             const staff = parsed.staff;
             let unreadFeedback = parsed.updates?.unreadFeedback ?? 0;
             let unreadDiscussions = parsed.updates?.unreadDiscussions ?? 0;
@@ -766,18 +818,8 @@ export function createBrightspaceService(deps: {
 
             // Merge companion Lab/Tutorial Brightspace shells (e.g. SYSC2310L4E) cleanly under the parent course
             for (const comp of group.companions) {
-              const compInfo =
-                extractCompanionShellInfo(comp.rawName ?? comp.name) ??
-                extractCompanionShellInfo(comp.rawCode ?? comp.code);
-              const compLabel = compInfo ? `${compInfo.kind} ${compInfo.section}` : comp.code;
-              emit({
-                platform: "brightspace",
-                phase: "fetching",
-                message: `Reading ${course.code} (${compLabel})…`,
-                done: i,
-                total: courses.length,
-              });
-              const compParsed = await fetchShellPayload(course, comp.orgId);
+              const compLabel = companionLabel(comp);
+              const compParsed = parseShell(course, comp.orgId, shellResponses.get(comp.orgId)!);
               unreadFeedback += compParsed.updates?.unreadFeedback ?? 0;
               unreadDiscussions += compParsed.updates?.unreadDiscussions ?? 0;
               unattemptedQuizzes += compParsed.updates?.unattemptedQuizzes ?? 0;
@@ -907,7 +949,13 @@ export function createBrightspaceService(deps: {
             coursesSynced: saved.coursesSynced,
             changesProposed: saved.changesProposed,
           };
-        } catch (err) {
+        } catch (failure) {
+          stop.abort();
+          const settled = await Promise.allSettled(reads);
+          const reauth = settled.find(
+            (r) => r.status === "rejected" && r.reason instanceof SsoReauthRequiredError,
+          ) as PromiseRejectedResult | undefined;
+          const err: unknown = signal?.aborted ? failure : (reauth?.reason ?? failure);
           if (
             err instanceof SsoReauthRequiredError ||
             (err instanceof HayzenRpcError && err.code === "Unauthorized")
