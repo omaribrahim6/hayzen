@@ -2,95 +2,21 @@ import { ScrollArea as ScrollAreaPrimitive } from "@base-ui/react/scroll-area";
 
 import { cn } from "~/lib/utils";
 
-function getVirtualizedScrollFadeClassName({ top, bottom }: { top: boolean; bottom: boolean }) {
-  if (!top && !bottom) return undefined;
-
-  return cn(
-    "virtualized-scroll-fade [--fade-size:1.5rem]",
-    top &&
-      bottom &&
-      "[--virtualized-scroll-fade-mask:linear-gradient(to_bottom,transparent,black_var(--fade-size),black_calc(100%-var(--fade-size)),transparent)]",
-    top &&
-      !bottom &&
-      "[--virtualized-scroll-fade-mask:linear-gradient(to_bottom,transparent,black_var(--fade-size))]",
-    !top &&
-      bottom &&
-      "[--virtualized-scroll-fade-mask:linear-gradient(to_bottom,black_calc(100%-var(--fade-size)),transparent)]",
-  );
-}
-
-function ScrollArea({
-  className,
-  children,
-  scrollFade = false,
-  scrollFadePadding = true,
-  scrollbarGutter = false,
-  hideScrollbars = false,
-  chainVerticalScroll = false,
-  observeContent = false,
-  radius = "inherit",
-  viewportTabIndex,
-  focusRing = true,
-  ...props
-}: ScrollAreaPrimitive.Root.Props & {
-  scrollFade?: boolean;
-  scrollFadePadding?: boolean;
-  scrollbarGutter?: boolean;
-  hideScrollbars?: boolean;
-  chainVerticalScroll?: boolean;
-  observeContent?: boolean;
-  radius?: "inherit" | "none";
-  viewportTabIndex?: number;
-  /**
-   * Off for a pane whose own contents take the keys, where a ring would only outline the
-   * whole pane, clipped at its edges. Such a pane is then no Tab stop either, so Tab never
-   * lands on something it cannot show; a click still focuses it.
-   */
-  focusRing?: boolean;
-}) {
+function ScrollArea({ className, children, ...props }: ScrollAreaPrimitive.Root.Props) {
   return (
     <ScrollAreaPrimitive.Root
-      className={cn(
-        "relative size-full min-h-0 overflow-hidden",
-        radius === "none" ? "rounded-none" : "rounded-[inherit]",
-        className,
-      )}
+      className={cn("relative size-full min-h-0 overflow-hidden rounded-[inherit]", className)}
       {...props}
     >
       <ScrollAreaPrimitive.Viewport
-        {...(viewportTabIndex === undefined
-          ? focusRing
-            ? {}
-            : { tabIndex: -1 }
-          : { tabIndex: viewportTabIndex })}
-        className={cn(
-          "h-full max-h-[inherit] overflow-auto overscroll-contain rounded-[inherit] outline-none data-has-overflow-x:overscroll-x-contain",
-          focusRing &&
-            "transition-shadow focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
-          chainVerticalScroll && "overscroll-y-auto",
-          scrollFade && scrollFadePadding && "scroll-p-6",
-          scrollbarGutter && "scrollbar-gutter-stable",
-          hideScrollbars &&
-            "[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-        )}
+        className="h-full max-h-[inherit] overflow-auto overscroll-contain rounded-[inherit] outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background data-has-overflow-x:overscroll-x-contain"
         data-slot="scroll-area-viewport"
       >
-        {observeContent ? (
-          // Base UI only observes content resizes through Content; minWidth overrides its fit-content default.
-          <ScrollAreaPrimitive.Content style={{ minWidth: 0 }}>
-            {children}
-          </ScrollAreaPrimitive.Content>
-        ) : (
-          children
-        )}
+        {children}
       </ScrollAreaPrimitive.Viewport>
-      {!hideScrollbars && (
-        <>
-          <ScrollBar orientation="vertical" />
-          <ScrollBar orientation="horizontal" />
-          <ScrollAreaPrimitive.Corner data-slot="scroll-area-corner" />
-        </>
-      )}
+      <ScrollBar orientation="vertical" />
+      <ScrollBar orientation="horizontal" />
+      <ScrollAreaPrimitive.Corner data-slot="scroll-area-corner" />
     </ScrollAreaPrimitive.Root>
   );
 }
@@ -118,4 +44,4 @@ function ScrollBar({
   );
 }
 
-export { getVirtualizedScrollFadeClassName, ScrollArea, ScrollBar };
+export { ScrollArea };
