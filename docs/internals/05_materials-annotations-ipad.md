@@ -157,7 +157,6 @@ To give the AI **45+ student tools** while keeping per-turn schema overhead unde
 Before exposing tool schemas to any LLM provider or MCP client:
 
 - Strip `additionalProperties: true`, `MAX_SAFE_INTEGER`/`MIN_SAFE_INTEGER` bounds, and redundant nullable `anyOf` wrappers on optional fields.
-- Flatten tagged unions into a single object with a string `enum` discriminator.
 - Enforce string-only enums (Gemini compatibility) and 1-sentence tool/parameter descriptions.
 
 ### C. Progressive Disclosure & Clickable Citations

@@ -188,10 +188,10 @@ const BASE_TOOLS = [
       const now = new Date();
       const today = selectToday(semester, now, settings.timezone);
       const courseMap = new Map(semester.courses.map((c) => [c.id, c]));
-      const recentAnnouncements = selectRecentAnnouncements(
-        semester.announcements ?? [],
-        now,
-      ).slice(0, 8);
+      const recentAnnouncements = selectRecentAnnouncements(semester.announcements, now).slice(
+        0,
+        8,
+      );
       const sourceIds = new Set<SourceId>();
       for (const item of [...today.urgentAssessments, ...today.missedAssessments]) {
         for (const sid of item.assessment.sourceIds) sourceIds.add(sid);
@@ -301,24 +301,24 @@ const BASE_TOOLS = [
           return matches(`${c?.code ?? ""} ${s.title} ${s.quote} ${s.fullText ?? ""}`);
         })
         .slice(0, 10);
-      const announcements = (semester.announcements ?? [])
+      const announcements = semester.announcements
         .filter((ann) => {
           const c = courseMap.get(ann.courseId);
           return matches(`${c?.code ?? ""} ${c?.name ?? ""} ${ann.title} ${ann.body}`);
         })
         .slice(0, 10);
-      const exams = (semester.exams ?? []).filter((e) =>
+      const exams = semester.exams.filter((e) =>
         matches(`${e.courseCode} ${e.title} ${e.location ?? ""} ${e.date} ${e.examType}`),
       );
-      const transcript = (semester.transcript ?? [])
+      const transcript = semester.transcript
         .filter((t) => matches(`${t.courseCode} ${t.title} ${t.termLabel} ${t.finalGrade}`))
         .slice(0, 12);
-      const tasks = (semester.tasks ?? [])
+      const tasks = semester.tasks
         .filter((t) =>
           matches(`${(t.courseId && courseMap.get(t.courseId)?.code) ?? ""} ${t.title}`),
         )
         .slice(0, 15);
-      const pendingChanges = (semester.changes ?? [])
+      const pendingChanges = semester.changes
         .filter(
           (c) =>
             c.status === "pending" &&
@@ -432,7 +432,7 @@ const BASE_TOOLS = [
       }
       const assessments = semester.assessments.filter((a) => a.courseId === course.id);
       const meetings = semester.meetings.filter((m) => m.courseId === course.id);
-      const announcements = (semester.announcements ?? [])
+      const announcements = semester.announcements
         .filter((ann) => ann.courseId === course.id)
         .slice(0, 10);
       const allSources = semester.sources.filter((s) => s.courseId === course.id);
@@ -441,7 +441,7 @@ const BASE_TOOLS = [
       const outlines = (
         termId
           ? (await store.getArchivedStudy(termId)).materials.filter((m) => m.courseId === course.id)
-          : ((await store.listMaterials?.(course.id)) ?? [])
+          : await store.listMaterials(course.id)
       )
         .filter(
           (m) =>
@@ -453,7 +453,7 @@ const BASE_TOOLS = [
               course.syllabus?.materialId === m.id),
         )
         .map((m) => {
-          const prior = semester.changes?.find(
+          const prior = semester.changes.find(
             (c) =>
               c.entityId === course.id &&
               c.field === "syllabus" &&
@@ -807,7 +807,7 @@ const BASE_TOOLS = [
           "The requested item has no positive weight. Confirm the grading rules before calculating its target.",
         );
       }
-      if (solveFor && (!target || !open.includes(target))) {
+      if (solveFor && !open.includes(target!)) {
         return invalid(
           "Choose one ungraded item by ID or exact title, without assuming its score: " + solveFor,
         );
@@ -839,9 +839,7 @@ const BASE_TOOLS = [
         );
       }
       if (!plan && course.syllabus?.plan) {
-        const outline = await store.getMaterial?.(
-          MaterialIdSchema.parse(course.syllabus.materialId),
-        );
+        const outline = await store.getMaterial(MaterialIdSchema.parse(course.syllabus.materialId));
         if (
           !outline ||
           outline.courseId !== course.id ||
@@ -853,7 +851,7 @@ const BASE_TOOLS = [
         }
       }
       if (
-        semester.changes?.some(
+        semester.changes.some(
           (c) =>
             c.status === "pending" &&
             c.courseId === course.id &&
@@ -937,7 +935,6 @@ const BASE_TOOLS = [
       newDue: DueAtSchema.optional(),
       newNumber: z.number().min(0).max(150).optional(),
       newNotes: z.string().max(4000).optional(),
-      newDisplay: z.string().min(1).max(300).optional(),
       reason: z.string().min(1).max(1000),
       sourceIds: z.array(SourceIdSchema).default([]),
     }),
@@ -1088,7 +1085,7 @@ const BASE_TOOLS = [
     inputSchema: z.object({}),
     async execute(_input, store) {
       const [semester, settings] = await Promise.all([store.getSemester(), store.getSettings()]);
-      const exams = [...(semester.exams ?? [])].sort((a, b) =>
+      const exams = [...semester.exams].sort((a, b) =>
         `${a.date}T${a.startTime}`.localeCompare(`${b.date}T${b.startTime}`),
       );
       const todayIso = getLocalParts(new Date(), settings.timezone).date;
@@ -1133,7 +1130,7 @@ const BASE_TOOLS = [
     inputSchema: z.object({}),
     async execute(_input, store) {
       const semester = await store.getSemester();
-      const cgpa = computeCgpaSummary(semester.transcript ?? [], semester.universityId);
+      const cgpa = computeCgpaSummary(semester.transcript, semester.universityId);
       const sourceIds = semester.sources
         .filter(
           (s) =>
@@ -1143,15 +1140,15 @@ const BASE_TOOLS = [
       return {
         data: {
           profile: semester.profile ?? null,
-          holds: semester.holds ?? [],
+          holds: semester.holds,
           cgpa,
-          transcript: semester.transcript ?? [],
+          transcript: semester.transcript,
         },
         sourceIds,
         summary:
           cgpa.cumulativeGpa !== null
-            ? `CGPA ${cgpa.cumulativeGpa}/${cgpa.gpaScale} across ${semester.transcript?.length ?? 0} courses`
-            : `${semester.transcript?.length ?? 0} transcript courses`,
+            ? `CGPA ${cgpa.cumulativeGpa}/${cgpa.gpaScale} across ${semester.transcript.length} courses`
+            : `${semester.transcript.length} transcript courses`,
       };
     },
   }),
@@ -1175,7 +1172,7 @@ const BASE_TOOLS = [
     }),
     async execute({ plannedCourses }, store) {
       const semester = await store.getSemester();
-      const sim = simulateCgpa(semester.transcript ?? [], plannedCourses, semester.universityId);
+      const sim = simulateCgpa(semester.transcript, plannedCourses, semester.universityId);
       const sourceIds = semester.sources.filter((s) => s.kind === "banner_grades").map((s) => s.id);
       return {
         data: sim,
@@ -1333,7 +1330,7 @@ const META_TOOLS: ReadonlyArray<HayzenToolDef> = [
           summary: `Unknown tool: ${name}`,
         };
       }
-      const parsed = target.inputSchema.safeParse(rawArgs ?? {});
+      const parsed = target.inputSchema.safeParse(rawArgs);
       if (!parsed.success) {
         return {
           data: { error: "Invalid arguments", issues: parsed.error.issues.slice(0, 5) },

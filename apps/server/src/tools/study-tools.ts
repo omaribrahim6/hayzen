@@ -1,7 +1,5 @@
 import { z } from "zod";
 import {
-  AnnotationColorSchema,
-  AnnotationIdSchema,
   AnnotationLayerSchema,
   AnnotationTagSchema,
   CourseIdSchema,
@@ -9,8 +7,6 @@ import {
   ExamEventSchema,
   ClockTimeSchema,
   IsoDateSchema,
-  FlashcardIdSchema,
-  FsrsRatingSchema,
   MaterialIdSchema,
   type MaterialPage,
 } from "@hayzen/contracts";
@@ -386,73 +382,6 @@ export const STUDY_TOOLS = [
   }),
 
   defineStudyTool({
-    name: "annotation_add_ai_note",
-    description:
-      "Add a non-destructive AI margin note on the toggleable AI layer of a course material page (syncs live to Desktop Side View & iPad).",
-    readOnly: false,
-    inputSchema: z.object({
-      materialId: MaterialIdSchema,
-      pageNumber: z.number().int().min(1),
-      quote: z.string().max(1000).optional(),
-      comment: z.string().min(1).max(2000),
-      tag: AnnotationTagSchema.default("note"),
-      color: AnnotationColorSchema.default("purple"),
-    }),
-    async execute({ materialId, pageNumber, quote, comment, tag, color }, store) {
-      const { annotation } = await store.upsertAnnotation({
-        materialId,
-        pageNumber,
-        kind: "ai_note",
-        layer: "ai",
-        color,
-        tag,
-        ...(quote ? { quote } : {}),
-        comment,
-        deviceId: "hayzen-ai",
-      });
-      return {
-        data: { annotation },
-        sourceIds: [],
-        summary: `Added AI margin note on p.${pageNumber}`,
-      };
-    },
-  }),
-
-  defineStudyTool({
-    name: "flashcard_create_batch",
-    description:
-      "Create FSRS spaced-repetition flashcards anchored to course materials or annotations so the student can review them immediately.",
-    readOnly: false,
-    inputSchema: z.object({
-      cards: z
-        .array(
-          z.object({
-            courseId: CourseIdSchema.optional(),
-            materialId: MaterialIdSchema.optional(),
-            pageNumber: z.number().int().min(1).optional(),
-            annotationId: AnnotationIdSchema.optional(),
-            front: z.string().min(1).max(1500),
-            back: z.string().min(1).max(3000),
-            tags: z.array(z.string().max(40)).optional(),
-          }),
-        )
-        .min(1)
-        .max(25),
-    }),
-    async execute({ cards }, store) {
-      const created = await store.createFlashcards(cards);
-      return {
-        data: {
-          createdCount: created.length,
-          cards: created.map((c) => ({ id: c.id, front: c.front, dueAt: c.dueAt })),
-        },
-        sourceIds: [],
-        summary: `Created ${created.length} flashcard${created.length === 1 ? "" : "s"}`,
-      };
-    },
-  }),
-
-  defineStudyTool({
     name: "flashcard_due_list",
     description:
       "List due (or all) FSRS flashcards across courses with memory stability and due dates.",
@@ -473,25 +402,6 @@ export const STUDY_TOOLS = [
         },
         sourceIds: [],
         summary: `${cards.length} ${filter.dueOnly ? "due " : ""}flashcard${cards.length === 1 ? "" : "s"}`,
-      };
-    },
-  }),
-
-  defineStudyTool({
-    name: "flashcard_review_record",
-    description:
-      "Record an FSRS flashcard review rating (1=Again, 2=Hard, 3=Good, 4=Easy) and return the next due date.",
-    readOnly: false,
-    inputSchema: z.object({
-      id: FlashcardIdSchema,
-      rating: FsrsRatingSchema,
-    }),
-    async execute({ id, rating }, store) {
-      const updated = await store.reviewFlashcard(id, rating);
-      return {
-        data: { card: updated },
-        sourceIds: [],
-        summary: `Next review due ${updated.dueAt.slice(0, 10)}`,
       };
     },
   }),
@@ -546,11 +456,11 @@ export const STUDY_TOOLS = [
     inputSchema: z.object({}),
     async execute(_input, store) {
       const semester = await store.getSemester();
-      const findings = checkExamConflicts(semester.exams ?? []);
-      const sourceIds = (semester.exams ?? []).flatMap((e) => e.sourceIds);
+      const findings = checkExamConflicts(semester.exams);
+      const sourceIds = semester.exams.flatMap((e) => e.sourceIds);
       return {
         data: {
-          examCount: (semester.exams ?? []).length,
+          examCount: semester.exams.length,
           conflictCount: findings.length,
           findings,
         },
@@ -640,7 +550,7 @@ export const STUDY_TOOLS = [
       if (!course)
         return { data: { error: "Course not found." }, sourceIds: [], summary: "Course not found" };
       const meetings = semester.meetings.filter((m) => m.courseId === courseId);
-      const exams = (semester.exams ?? []).filter(
+      const exams = semester.exams.filter(
         (e) => normalizeCourseCode(e.courseCode) === normalizeCourseCode(course.code),
       );
       const upcoming = semester.assessments
