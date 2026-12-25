@@ -13,6 +13,7 @@ describe("nextTerm", () => {
   it("suggests the semesters the school runs", () => {
     expect(year("carleton")).toEqual(["Winter 2027", "Summer 2027", "Fall 2027"]);
     expect(year("uiuc")).toEqual(["Spring 2027", "Summer 2027", "Fall 2027"]);
+    expect(year("waterloo")).toEqual(["Winter 2027", "Spring 2027", "Fall 2027"]);
   });
 
   it("moves on from a term outside that list, and leaves an undated one blank", () => {

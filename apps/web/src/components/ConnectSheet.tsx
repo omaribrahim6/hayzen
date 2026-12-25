@@ -105,6 +105,7 @@ function PlatformRow(props: {
   readonly conn: Connection | undefined;
   readonly provider: ConnectionProvider;
   readonly providerLabel: string;
+  readonly what: string;
   readonly supported: boolean;
   readonly isActivelySyncing: boolean;
   readonly isSigningIn: boolean;
@@ -115,6 +116,7 @@ function PlatformRow(props: {
     conn,
     provider,
     providerLabel,
+    what,
     supported,
     isActivelySyncing,
     isSigningIn,
@@ -122,7 +124,6 @@ function PlatformRow(props: {
     onSignIn,
   } = props;
   const now = useNow();
-  const meta = PROVIDER_LABEL[provider];
   const rawState = conn?.state ?? "disconnected";
   const effectiveState = isSigningIn
     ? "waiting_for_signin"
@@ -173,7 +174,7 @@ function PlatformRow(props: {
           )}
         </div>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          {supported ? meta.what : "Not configured for this university yet"}
+          {supported ? what : "Not configured for this university yet"}
         </p>
         {supported &&
           conn?.error &&
@@ -424,6 +425,11 @@ export function ConnectSheet() {
                 key={p}
                 provider={p}
                 providerLabel={providerName(p, summary)}
+                what={
+                  p === "banner_sis" && summary?.capabilities.officialGrades === false
+                    ? "Timetable, holds"
+                    : PROVIDER_LABEL[p].what
+                }
                 conn={connFor(p)}
                 supported={supported[p]}
                 isActivelySyncing={syncing && activeProgress?.platform === p}

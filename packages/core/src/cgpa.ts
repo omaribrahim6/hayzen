@@ -135,6 +135,12 @@ export function computeCgpaSummary(
   };
 }
 
+/** Whether a course can count in the school's average. Waterloo's PD courses, for example, never do. */
+export function countsInAverage(courseCode: string, uni: UniversityProfile): boolean {
+  const subject = /^[A-Z]+/.exec(courseCode.trim().toUpperCase())?.[0];
+  return !subject || !uni.uncountedSubjects?.includes(subject);
+}
+
 export interface PlannedCourseProjection {
   readonly courseCode?: string | undefined;
   readonly credits: number;
@@ -148,6 +154,8 @@ export interface CgpaSimulationResult {
   readonly delta: number | null;
   readonly projectedTotalCredits: number;
   readonly unmappedGrades: ReadonlyArray<string>;
+  /** Planned courses left out because their subject never counts in the average. */
+  readonly uncountedCourses: ReadonlyArray<string>;
 }
 
 export function simulateCgpa(
@@ -161,9 +169,14 @@ export function simulateCgpa(
   let extraQp = 0;
   let extraCredits = 0;
   const unmappedGrades: string[] = [];
+  const uncountedCourses: string[] = [];
   const zeroPoint = new Set((uni.zeroPointGrades ?? []).map((g) => g.toUpperCase()));
 
   for (const p of planned) {
+    if (p.courseCode && !countsInAverage(p.courseCode, uni)) {
+      uncountedCourses.push(p.courseCode);
+      continue;
+    }
     const grade = p.expectedGrade.trim().toUpperCase();
     // Zero-point grades (uOttawa EIN/ABS) count in the GPA at 0 without being on the letter scale.
     const pts = zeroPoint.has(grade) ? 0 : finalGradePoints(p.expectedGrade, uni);
@@ -194,6 +207,7 @@ export function simulateCgpa(
     delta,
     projectedTotalCredits: round2(base.totalEarnedCredits + extraCredits),
     unmappedGrades,
+    uncountedCourses,
   };
 }
 

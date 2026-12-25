@@ -10,6 +10,7 @@ import {
   extractFiveDigitCourseCode,
   extractLevelLetterCourseCode,
   extractRegisteredCourseCodes,
+  extractWaterlooCourseCode,
   extractWesternCourseCode,
   isLikelyAcademicCourse,
   parseAcademicTerm,
@@ -353,6 +354,22 @@ describe("course code & academic term extraction", () => {
         }),
       ),
     ).toBe(true);
+  });
+
+  it("reads Waterloo's course codes from LEARN org codes that end in a term number", () => {
+    expect(
+      [
+        "PD1_081_online_1271",
+        "SOC101_lect_001_1269",
+        "ARABIC101R_lect_001_1275",
+        "ECE6601PD_lect_001_1269",
+        "LAB2_2026",
+      ].map(extractWaterlooCourseCode),
+    ).toEqual(["PD 1", "SOC 101", "ARABIC 101R", "ECE 6601PD", null]);
+    // These names hold no title, so they stay as LEARN writes them.
+    for (const name of ["CS 135 (001) - Fall 2026", "CS 135 Online - Fall 2026"]) {
+      expect(cleanCourseTitle(name, "CS 135")).toBe(name);
+    }
   });
 
   it("reads a U of T Fall-Winter session as running into the next year", () => {
@@ -854,6 +871,18 @@ it("uses the buffered offering even when the empty in-session parent semester is
       registeredCourseCodes: [winter.code],
     }),
   ).toEqual([winter]);
+});
+
+it("keeps this term's courses that the timetable does not list, such as online ones", () => {
+  const listed = makeEnrollment({ orgId: "1" });
+  const online = makeEnrollment({ orgId: "2", code: "FR 151" });
+  const winter = makeEnrollment({ orgId: "3", code: "CS 201", term: "Winter 2027" });
+  const selected = selectCurrentTermCourses([listed, online, winter], {
+    now: DEC_5_2026,
+    registeredCourseCodes: [listed.code],
+    timetableOmitsOnlineCourses: true,
+  });
+  expect(selected).toEqual([listed, online]);
 });
 
 it("does not attach an ended Fall companion to a Winter retake", () => {

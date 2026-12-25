@@ -7,6 +7,7 @@ import {
   computeWorkloadHeatmap,
   getLocalParts,
   getUniversity,
+  universityCapabilities,
   type WorkloadWeekBucket,
 } from "@hayzen/core";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
@@ -241,8 +242,9 @@ function ExamSchedule({ today }: { readonly today: IsoDate }) {
       ),
     [semester.exams],
   );
-  // Without a student system to read, no exam schedule can ever arrive.
-  if (exams.length === 0 && !getUniversity(semester.universityId).sis) return null;
+  // Without a student system that shows it, no exam schedule can ever arrive.
+  if (exams.length === 0 && !universityCapabilities(getUniversity(semester.universityId)).exams)
+    return null;
   return (
     <Section
       title={

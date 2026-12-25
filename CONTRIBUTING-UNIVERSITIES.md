@@ -2,11 +2,11 @@
 
 Hayzen is designed so any student from any university can add first-class support for their school — often in **under 40 lines of TypeScript** — because most universities run on a small set of shared platforms:
 
-| Layer                                                                  | Supported Reusable Drivers                                  | Examples                                                                                                                                                                                    |
-| ---------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **LMS** (courses, live grades, assignments, quizzes, syllabi)          | `brightspace_d2l`, `canvas_lms` _(Moodle drivers welcome!)_ | Brightspace: Carleton, uOttawa, Waterloo, McGill, TMU, Queen's, Sheridan, Guelph, Western. Canvas: UIUC, U of T, Ontario Tech                                                               |
-| **SIS** (weekly timetable, rooms, official grades, CGPA, holds, exams) | `ellucian_banner_ssb`, `peoplesoft_cs`                      | Banner: Carleton Central, McGill Minerva, Dalhousie, MUN. PeopleSoft Campus Solutions: uOttawa uoCampus, TMU MyServiceHub, Western Student Center, and many schools with a "Student Center" |
-| **Degree Audit** (remaining graduation requirements, major CGPA)       | `uachieve_audit`, `peoplesoft_cs`                           | uAchieve: Carleton myAudit, UIUC. PeopleSoft "My Academic Requirements": uOttawa                                                                                                            |
+| Layer                                                                  | Supported Reusable Drivers                                  | Examples                                                                                                                                                                                                    |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **LMS** (courses, live grades, assignments, quizzes, syllabi)          | `brightspace_d2l`, `canvas_lms` _(Moodle drivers welcome!)_ | Brightspace: Carleton, uOttawa, Waterloo, McGill, TMU, Queen's, Sheridan, Guelph, Western. Canvas: UIUC, U of T, Ontario Tech                                                                               |
+| **SIS** (weekly timetable, rooms, official grades, CGPA, holds, exams) | `ellucian_banner_ssb`, `peoplesoft_cs`                      | Banner: Carleton Central, McGill Minerva, Dalhousie, MUN. PeopleSoft Campus Solutions: uOttawa uoCampus, TMU MyServiceHub, Western Student Center, Waterloo Quest, and many schools with a "Student Center" |
+| **Degree Audit** (remaining graduation requirements, major CGPA)       | `uachieve_audit`, `peoplesoft_cs`                           | uAchieve: Carleton myAudit, UIUC. PeopleSoft "My Academic Requirements": uOttawa                                                                                                                            |
 
 ## How Single-SSO Works
 
@@ -15,7 +15,7 @@ When your university uses one shared Identity Provider (Microsoft Entra, ADFS, S
 ## Step-by-Step: Add Your School
 
 1. Open [packages/core/src/universities.ts](packages/core/src/universities.ts).
-2. Add an entry to `BUILTIN_UNIVERSITIES` with your school's slug (e.g. `mcgill`, `waterloo`, `dalhousie`):
+2. Add an entry to `BUILTIN_UNIVERSITIES` with your school's slug (e.g. `mcgill`, `dalhousie`):
 
 ```ts
 mcgill: {
@@ -60,6 +60,12 @@ If the student portal needs its own sign-in after the LMS, set `separateSisSignI
 An expired LMS session then does not stop the portal from syncing. On PeopleSoft, also set `sis.holdsPage`: Hayzen
 reads it to confirm sign-in finished. If there is no My Course History, set `sis.postedGrades` to the grades page
 instead. That parser currently reads Western's layout, so check yours before relying on it.
+
+If online courses have no class time in the timetable, set `timetableOmitsOnlineCourses: true` (see the `waterloo`
+entry). Hayzen otherwise hides LMS courses that the timetable does not list, and skips a term with only such courses.
+
+If some subjects count in neither the average nor the credit total, such as credit/no credit co-op courses, list them
+in `uncountedSubjects` (see the `waterloo` entry). CGPA projections then leave their courses out.
 
 If course numbers at a Brightspace school have five digits ("INFO 16611"), set `lms.fiveDigitCourseCodes: true`
 (see the `sheridan` entry). Elsewhere Hayzen reads five digits as a term, section or class number.

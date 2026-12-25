@@ -36,6 +36,8 @@ export interface MoodleDriverConfig {
   /** Installation prefix such as "/moodle"; omit when Moodle is at the origin root. */
   readonly basePath?: string;
   readonly timeZone: string;
+  /** Use a leading course code and dated term in Moodle titles to match the SIS timetable. */
+  readonly courseDetailsInTitle?: boolean;
 }
 
 export interface BannerSsbDriverConfig {
@@ -120,6 +122,7 @@ export interface UniversityProfile {
   readonly portalUrl: string;
   readonly gpaMaximum: number;
   readonly courseExample: string;
+  /** Percentage cutoffs, highest first. Leave empty when the university has no common cutoffs. */
   readonly letterGrades: ReadonlyArray<readonly [string, number]>;
   /** Grade letter → numeric GPA points on this university's scale (used by deterministic CGPA engine). */
   readonly gradePoints: Readonly<Record<string, number>>;
@@ -136,11 +139,19 @@ export interface UniversityProfile {
    * raises marks below that threshold for average calculations only.
    */
   readonly percentGrades?: { readonly passMark: number; readonly averageFloor?: number };
+  /** Subjects that count in neither the average nor the credits, so projections leave them out (Waterloo: PD). */
+  readonly uncountedSubjects?: ReadonlyArray<string>;
   /**
    * Semesters the school runs, for naming the next one (default: Winter, Summer and Fall). Listing both Winter and
    * Spring means Spring runs May to August.
    */
   readonly semesters?: ReadonlyArray<"Winter" | "Spring" | "Summer" | "Fall">;
+  /**
+   * The timetable leaves out online courses, which have no class time (Waterloo: PD 1). LMS courses missing from it
+   * are then kept instead of hidden, so a dropped course stays until the LMS removes it. A term with only online
+   * courses is read too, not skipped.
+   */
+  readonly timetableOmitsOnlineCourses?: boolean;
   /** Shared SSO identity provider hostname (when one sign-in unlocks LMS + SIS + Audit). */
   readonly ssoIdpHost?: string;
   /** Student Center requires its own sign-in even after signing into the LMS. */
@@ -220,6 +231,23 @@ const TMU_GRADE_POINTS: Readonly<Record<string, number>> = {
 /** U of T's undergraduate scale: A+ and A are both worth 4. */
 const UTORONTO_GRADE_POINTS: Readonly<Record<string, number>> = {
   "A+": 4,
+  A: 4,
+  "A-": 3.7,
+  "B+": 3.3,
+  B: 3,
+  "B-": 2.7,
+  "C+": 2.3,
+  C: 2,
+  "C-": 1.7,
+  "D+": 1.3,
+  D: 1,
+  "D-": 0.7,
+  F: 0,
+};
+
+/** Concordia Undergraduate Calendar §§ 16.1 and 16.3.3. */
+const CONCORDIA_GRADE_POINTS: Readonly<Record<string, number>> = {
+  "A+": 4.3,
   A: 4,
   "A-": 3.7,
   "B+": 3.3,
@@ -534,6 +562,41 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
         timeZone: "America/Toronto",
       },
     },
+    concordia: {
+      id: "concordia",
+      name: "Concordia University (Montreal)",
+      shortName: "Concordia",
+      domain: "concordia.ca",
+      portalName: "Student Centre",
+      portalUrl:
+        "https://campus.concordia.ca/psp/pscsprd/EMPLOYEE/SA/c/SA_LEARNER_SERVICES.SSS_STUDENT_CENTER.GBL",
+      ssoIdpHost: "login.microsoftonline.com",
+      separateSisSignIn: true,
+      courseExample: "COMP 248",
+      gpaMaximum: 4.3,
+      // The undergraduate calendar specifies points for letters but no university-wide percentage cutoffs.
+      letterGrades: [],
+      gradePoints: CONCORDIA_GRADE_POINTS,
+      failingGrades: ["F", "FNS", "R", "NR", "NS", "NC", "NCS", "NCR"],
+      zeroPointGrades: ["FNS", "R", "NR"],
+      lms: {
+        driver: "moodle_lms",
+        origin: "https://moodle.concordia.ca",
+        basePath: "/moodle",
+        timeZone: "America/Toronto",
+        courseDetailsInTitle: true,
+      },
+      sis: {
+        driver: "peoplesoft_cs",
+        origin: "https://campus.concordia.ca",
+        componentBase: "/psc/pscsprd/EMPLOYEE/SA/c/",
+        // Classic Student Centre has its own holds box, not Western's standalone Fluid page.
+        studentCenter: "SA_LEARNER_SERVICES.SSS_STUDENT_CENTER.GBL",
+        classSchedule: "SA_LEARNER_SERVICES.SSR_SSENRL_LIST.GBL",
+        examSchedule: "SA_LEARNER_SERVICES.SSR_SSENRL_EXAM_L.GBL",
+        courseHistory: "SA_LEARNER_SERVICES.SSS_MY_CRSEHIST.GBL",
+      },
+    },
     ontariotechu: {
       id: "ontariotechu",
       name: "Ontario Tech University",
@@ -669,6 +732,46 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
         progressionReport: "UWO_RECORDS_UP.WSA_ES_GRADE_LIST.GBL",
         holdsPage: "SCC_TASKS_FL.SCC_TASK_HOLDS_FL.GBL",
       },
+    },
+    waterloo: {
+      id: "waterloo",
+      name: "University of Waterloo",
+      shortName: "Waterloo",
+      domain: "uwaterloo.ca",
+      brightspaceOrigin: "https://learn.uwaterloo.ca",
+      portalName: "Quest",
+      portalUrl: "https://uwaterloo.ca/the-centre/quest",
+      gpaMaximum: 100,
+      courseExample: "CS 135",
+      // LEARN signs in through Duo Single Sign-On, which asks for the password on Waterloo's ADFS.
+      ssoIdpHost: "adfs.uwaterloo.ca",
+      letterGrades: [],
+      // These, and any percentage below 32, count as 32 in an average:
+      // https://uwaterloo.ca/academic-calendar/undergraduate-studies/catalog#/policy/rkrb6r5V6
+      gradePoints: { DNW: 32, FTC: 32, NMR: 32, WF: 32 },
+      failingGrades: ["DNW", "FTC", "NMR", "WF"],
+      // Most undergraduate courses pass at 50.
+      percentGrades: { passMark: 50, averageFloor: 32 },
+      // Co-op work terms, PD courses and work-term reports count in neither the average nor the credits:
+      // PD FAQ: https://uwaterloo.ca/centre-for-work-integrated-learning/courses/frequently-asked-questions
+      // Engineering rule 14: https://uwaterloo.ca/academic-calendar/undergraduate-studies/catalog#/policy/HyLCpCs4a
+      uncountedSubjects: ["COOP", "PD", "PDARCH", "PDPHRM", "WKRPT"],
+      semesters: ["Winter", "Spring", "Fall"],
+      timetableOmitsOnlineCourses: true,
+      lms: {
+        driver: "brightspace_d2l",
+        origin: "https://learn.uwaterloo.ca",
+        // The site redirects straight to single sign-on, so there is no SSO button to click.
+      },
+      sis: {
+        driver: "peoplesoft_cs",
+        origin: "https://quest.pecs.uwaterloo.ca",
+        componentBase: "/psc/SS/ACADEMIC/SA/c/",
+        studentCenter: "SA_LEARNER_SERVICES.SSS_STUDENT_CENTER.GBL",
+        classSchedule: "SA_LEARNER_SERVICES.SSR_SSENRL_LIST.GBL",
+        // No `examSchedule`: exam times are in Odyssey. No `courseHistory`: students are not authorized to open it.
+      },
+      // No `audit` yet: its page name is still to be confirmed.
     },
   },
 );
@@ -806,6 +909,27 @@ export function getUniversity(id: UniversityId = "carleton"): UniversityProfile 
   );
 }
 
+/** What Hayzen can sync at a school, from its manifest. */
+export function universityCapabilities(
+  uni: UniversityProfile,
+): UniversityManifestSummary["capabilities"] {
+  return {
+    lms: Boolean(uni.lms),
+    timetable: Boolean(uni.sis),
+    exams: Boolean(
+      uni.examPortalUrl ||
+      (uni.sis &&
+        (uni.sis.driver === "ellucian_banner_ssb" ? uni.sis.examListProc : uni.sis.examSchedule)),
+    ),
+    officialGrades: Boolean(
+      uni.sis &&
+      (uni.sis.driver === "ellucian_banner_ssb" || uni.sis.courseHistory || uni.sis.postedGrades),
+    ),
+    degreeAudit: Boolean(uni.audit),
+    singleSso: Boolean(uni.ssoIdpHost && uni.lms && uni.sis && !uni.separateSisSignIn),
+  };
+}
+
 export function listUniversitySummaries(): UniversityManifestSummary[] {
   return Object.values(BUILTIN_UNIVERSITIES).map((u) => {
     const drivers: PlatformDriverKind[] = [];
@@ -820,21 +944,7 @@ export function listUniversitySummaries(): UniversityManifestSummary[] {
       portalName: u.portalName,
       gpaMaximum: u.gpaMaximum,
       drivers,
-      capabilities: {
-        lms: Boolean(u.lms),
-        timetable: Boolean(u.sis),
-        exams: Boolean(
-          u.examPortalUrl ||
-          (u.sis &&
-            (u.sis.driver === "ellucian_banner_ssb" ? u.sis.examListProc : u.sis.examSchedule)),
-        ),
-        officialGrades: Boolean(
-          u.sis &&
-          (u.sis.driver === "ellucian_banner_ssb" || u.sis.courseHistory || u.sis.postedGrades),
-        ),
-        degreeAudit: Boolean(u.audit),
-        singleSso: Boolean(u.ssoIdpHost && u.lms && u.sis && !u.separateSisSignIn),
-      },
+      capabilities: universityCapabilities(u),
     };
   });
 }
@@ -844,14 +954,14 @@ export function springStartsInMay(uni: UniversityProfile): boolean {
   return Boolean(uni.semesters?.includes("Winter") && uni.semesters.includes("Spring"));
 }
 
-/** Letter for a percentage, or null at a school that has no letters. */
+/** Letter for a percentage, or null when the school has no common percentage cutoffs. */
 export function universityLetterGrade(
   percent: number | null,
   universityId: UniversityId = "carleton",
   finalRounding = false,
 ): string | null {
   const uni = getUniversity(universityId);
-  if (uni.percentGrades) return null;
+  if (uni.letterGrades.length === 0) return null;
   if (percent === null || !Number.isFinite(percent)) return "—";
   const value = finalRounding && ROUNDS_FINAL_PERCENT.has(uni.id) ? Math.round(percent) : percent;
   const match = uni.letterGrades.find(([, min]) => value >= min);

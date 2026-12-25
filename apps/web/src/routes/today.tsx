@@ -46,7 +46,7 @@ import {
   dueLabel,
 } from "~/lib/format";
 import { examLabel, findNextClass, minutesLabel, upcomingExams } from "~/lib/schedule";
-import { todayLead, type TodayLead } from "~/lib/todayLead";
+import { timesUnknown, todayLead, type TodayLead } from "~/lib/todayLead";
 import { openExternal } from "~/lib/external";
 import { toast } from "~/lib/toast";
 import { errorMessage } from "~/rpc/client";
@@ -988,7 +988,7 @@ function DayTimeline({
   /** Minutes of the day right now, when this is today. */
   readonly nowMin: number | null;
   readonly best: string | null;
-  /** True when no class times are known, so an empty day may still have classes. */
+  /** True when class times or exams are unknown, so an empty day may still have some. */
   readonly noTimetable: boolean;
 }) {
   const rows: ReactNode[] = [];
@@ -1120,7 +1120,7 @@ export default function TodayPage() {
   );
   const next = useMemo(() => findNextClass(semester, now, tz), [semester, now, tz]);
   const best = useMemo(() => rankStudyRoi(semester, now, tz)[0], [semester, now, tz]);
-  const noTimetable = semester.meetings.length === 0;
+  const noTimetable = timesUnknown(semester);
   const lead = todayLead({
     noTimetable,
     coming: termBreak(semester, local.date),

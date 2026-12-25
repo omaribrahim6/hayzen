@@ -1165,7 +1165,7 @@ const BASE_TOOLS = [
       plannedCourses: z
         .array(
           z.object({
-            courseCode: z.string().optional(),
+            courseCode: z.string().optional().describe("Add it if known: some courses never count"),
             credits: z.number().positive().default(0.5),
             expectedGrade: z.string().min(1).max(6),
           }),

@@ -17,6 +17,7 @@ import {
   isBrightspaceHomeUrl,
   isBrightspaceLoginUrl,
   isFailingGrade,
+  isSessionLmsHomeUrl,
   KeyedLock,
   listUniversitySummaries,
   lmsHomeUrl,
@@ -376,6 +377,52 @@ describe("university grade scales", () => {
     });
   });
 
+  it("offers Concordia Moodle and Student Centre with separate sign-ins", () => {
+    const uni = getUniversity("concordia");
+    expect(() => registerUniversity(uni)).not.toThrow();
+    expect(listUniversitySummaries().find((u) => u.id === uni.id)).toMatchObject({
+      drivers: ["moodle_lms", "peoplesoft_cs"],
+      capabilities: {
+        lms: true,
+        timetable: true,
+        exams: true,
+        officialGrades: true,
+        degreeAudit: false,
+        singleSso: false,
+      },
+    });
+    expect(configuredProvidersForUniversity(uni.id)).toEqual(["brightspace", "banner_sis"]);
+    expect(uni.lms).toMatchObject({ driver: "moodle_lms", timeZone: "America/Toronto" });
+    expect(lmsHomeUrl(uni)).toBe("https://moodle.concordia.ca/moodle/my/");
+    expect(isSessionLmsHomeUrl(lmsHomeUrl(uni), uni)).toBe(true);
+    expect(isSessionLmsHomeUrl("https://moodle.concordia.ca/my/", uni)).toBe(false);
+    const login = "https://moodle.concordia.ca/moodle/login/index.php";
+    expect(isSessionLmsHomeUrl(login, uni)).toBe(false);
+  });
+
+  it("uses Concordia's undergraduate points without inferring letters from percentages", () => {
+    const uni = getUniversity("concordia");
+    expect(universityLetterGrade(100, uni.id)).toBeNull();
+    expect(universityLetterGrade(49, uni.id, true)).toBeNull();
+    const grades = ["A+", "A", "A-", "B+", "B", "B-", "C+", "C", "C-", "D+", "D", "D-", "F"];
+    expect(grades.map((g) => uni.gradePoints[g])).toEqual([
+      4.3, 4, 3.7, 3.3, 3, 2.7, 2.3, 2, 1.7, 1.3, 1, 0.7, 0,
+    ]);
+    const failures = ["F", "FNS", "R", "NR"];
+    const excluded = ["NS", "NC", "NCS", "NCR"];
+    for (const grade of [...failures, ...excluded]) expect(isFailingGrade(grade, uni)).toBe(true);
+    const planned = ["A+", "D-", ...failures, ...excluded].map((expectedGrade) => ({
+      credits: 3,
+      expectedGrade,
+    }));
+    expect(simulateCgpa([], planned, uni.id)).toMatchObject({
+      gpaScale: 4.3,
+      projectedGpa: 0.83,
+      projectedTotalCredits: 6,
+      unmappedGrades: excluded,
+    });
+  });
+
   it("uses Sheridan College's 4.0 scale (no B-, C- or D-), rounds final percentages, counts FNE and TM as zero, and ships a valid SLATE manifest", () => {
     const sheridan = getUniversity("sheridan");
     expect(sheridan.id).toBe("sheridan");
@@ -516,6 +563,72 @@ describe("university grade scales", () => {
         degreeAudit: false,
         singleSso: false,
       },
+    });
+  });
+
+  it("offers Waterloo with LEARN and the Quest timetable, signing in on the university's ADFS host", () => {
+    const waterloo = getUniversity("waterloo");
+    expect(waterloo.id).toBe("waterloo");
+    expect(() => registerUniversity(waterloo)).not.toThrow();
+    expect(listUniversitySummaries().find((u) => u.id === "waterloo")).toMatchObject({
+      drivers: ["brightspace_d2l", "peoplesoft_cs"],
+      capabilities: {
+        lms: true,
+        timetable: true,
+        exams: false,
+        officialGrades: false,
+        degreeAudit: false,
+      },
+    });
+    expect(configuredProvidersForUniversity("waterloo")).toEqual(["brightspace", "banner_sis"]);
+    expect(lmsHomeUrl(waterloo)).toBe("https://learn.uwaterloo.ca/d2l/home");
+    expect(isBrightspaceHomeUrl(lmsHomeUrl(waterloo), "waterloo")).toBe(true);
+    expect(isBrightspaceHomeUrl("https://learn.uwaterloo.ca/d2l/login", "waterloo")).toBe(false);
+  });
+
+  it("averages Waterloo's percentages by unit with a floor of 32", () => {
+    const average = (...grades: Array<readonly [expectedGrade: string, credits: number]>) =>
+      simulateCgpa(
+        [],
+        grades.map(([expectedGrade, credits]) => ({ expectedGrade, credits })),
+        "waterloo",
+      );
+    // Waterloo's Faculty of Science works this example through and gets 78.82.
+    expect(
+      average(["85", 0.5], ["78", 0.5], ["91", 0.5], ["74", 0.5], ["68", 0.5], ["75", 0.25]),
+    ).toMatchObject({ projectedGpa: 78.82, gpaScale: 100, projectedTotalCredits: 2.75 });
+    // 50 earns credit and 49 does not, but both count at face value.
+    expect(average(["50", 0.5], ["49", 0.5])).toMatchObject({
+      projectedGpa: 49.5,
+      projectedTotalCredits: 0.5,
+    });
+    expect(average(["100", 0.5]).projectedGpa).toBe(100);
+    for (const grade of ["31.5", "31%", "0", "DNW", "FTC", "NMR", "WF"]) {
+      expect(average([grade, 0.5]), grade).toMatchObject({
+        projectedGpa: 32,
+        projectedTotalCredits: 0,
+      });
+    }
+    // CR and NCR stay out of every average.
+    expect(average(["CR", 0.5], ["NCR", 0.5]).projectedGpa).toBeNull();
+  });
+
+  it("leaves PD courses, work terms and their reports out of Waterloo's average, and only there", () => {
+    const planned = [
+      { courseCode: "CS 135", credits: 0.5, expectedGrade: "80" },
+      { courseCode: "pd 11", credits: 0.5, expectedGrade: "90" },
+      { courseCode: "COOP 2", credits: 0.5, expectedGrade: "90" },
+      { courseCode: "WKRPT 200", credits: 0.5, expectedGrade: "100" },
+    ];
+    expect(simulateCgpa([], planned, "waterloo")).toMatchObject({
+      projectedGpa: 80,
+      projectedTotalCredits: 0.5,
+      uncountedCourses: ["pd 11", "COOP 2", "WKRPT 200"],
+    });
+    expect(simulateCgpa([], planned, "western")).toMatchObject({
+      projectedGpa: 90,
+      projectedTotalCredits: 2,
+      uncountedCourses: [],
     });
   });
 

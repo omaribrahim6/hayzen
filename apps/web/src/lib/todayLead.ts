@@ -1,5 +1,5 @@
-import type { ClassMeeting } from "@hayzen/contracts";
-import type { DayEntry, TermBreak } from "@hayzen/core";
+import type { ClassMeeting, SemesterView } from "@hayzen/contracts";
+import { getUniversity, universityCapabilities, type DayEntry, type TermBreak } from "@hayzen/core";
 import { formatDay } from "./format";
 import { examLabel, minutesLabel, type NextClassInfo } from "./schedule";
 
@@ -21,7 +21,7 @@ export interface TodayLead {
 }
 
 export interface TodayLeadInput {
-  /** True when no class times are known, so having no next class says nothing about the week. */
+  /** True when class times or exams are unknown, so having no next class says nothing about the week. */
   readonly noTimetable?: boolean;
   /** The coming semester, while it has not started. */
   readonly coming?: TermBreak | null;
@@ -32,6 +32,14 @@ export interface TodayLeadInput {
   readonly clock: (minutes: number) => string;
   /** "Friday" style name for a date that isn't today. */
   readonly dayName: (date: string) => string;
+}
+
+/** Without class times, or where exams are not read, an empty day may still have some. */
+export function timesUnknown(semester: SemesterView): boolean {
+  if (semester.meetings.length === 0) return true;
+  // Sample Data has exams at every school.
+  if (semester.exams.length > 0) return false;
+  return !universityCapabilities(getUniversity(semester.universityId)).exams;
 }
 
 function dueWhen(atMin: number | null, clock: (m: number) => string): string {

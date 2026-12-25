@@ -68,7 +68,8 @@ export function cleanCourseTitle(raw: string, code = ""): string {
   t = t.replace(/^(?:Fall|Winter|Summer|Spring|Automne|Hiver|Été|Printemps)\s+\d{4}\s+(?=\S)/i, "");
   t = t.replace(/^(?:[A-Z]\d?(?::[A-Z]\d?)+|[A-Z]\d{0,2}|[A-Z]\d{2})\s+(?=\S)/, "");
   t = trimTitleEdges(t, COURSE_EDGE_PUNCTUATION);
-  if (t.length < 3) return raw.trim();
+  // Nothing is left of a name like "ECE 105 (001) - Fall 2026" or "FR 151 Online - Spring 2026".
+  if (t.length < 3 || /^(?:\(\d{3}\)|Online)$/.test(t)) return raw.trim();
   return t
     .replace(TITLE_CASE_ROMAN, (n) => n.toUpperCase())
     .replace(MINOR_TITLE_WORDS, (w) => w.toLowerCase());

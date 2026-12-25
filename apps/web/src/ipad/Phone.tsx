@@ -25,7 +25,7 @@ import { useEffect, useMemo, useState } from "react";
 import { HayzenMark } from "~/components/HayzenMark";
 import { COURSE_COLOR, cx, dueLabel, formatDay } from "~/lib/format";
 import { examLabel, findNextClass } from "~/lib/schedule";
-import { todayLead } from "~/lib/todayLead";
+import { timesUnknown, todayLead } from "~/lib/todayLead";
 import { type LiveRpcClient, type TransportStatus } from "~/rpc/client";
 import { AskPanel } from "./AskPanel";
 import { ChangeRow } from "./TodayList";
@@ -200,7 +200,7 @@ function TodayTab({
     () => buildDayTimeline(semester, tomorrow, now, tz),
     [semester, tomorrow, now, tz],
   );
-  const noTimetable = semester.meetings.length === 0;
+  const noTimetable = timesUnknown(semester);
   const lead = todayLead({
     noTimetable,
     coming: termBreak(semester, local.date),
