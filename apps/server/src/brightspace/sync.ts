@@ -48,6 +48,7 @@ import type {
 } from "../interfaces.js";
 import { syncMoodleLms } from "../connectors/moodle-sync.js";
 import { syncCanvasLms } from "../connectors/canvas-sync.js";
+import { syncWesternExams } from "../connectors/western-exams-sync.js";
 import { incomingCourseTerm, singleAcademicTerm } from "../db/term-archive.js";
 import { parseBrightspaceContentToc } from "../materials/service.js";
 import {
@@ -208,6 +209,15 @@ export function createBrightspaceService(deps: {
         await deps.store.updateSettings({ universityId });
         const uni = getUniversity(universityId);
         const targetPlatform: ConnectionProvider = requestedPlatform ?? "brightspace";
+        if (
+          targetPlatform === "western_exams" &&
+          (!uni.examPortalUrl || !deps.bridge.fetchPortalPage)
+        ) {
+          throw new HayzenRpcError(
+            "Unavailable",
+            "Western Exam Schedule is unavailable for this connection.",
+          );
+        }
 
         const prevSemester = await deps.store.getSemester();
         const prevByProvider = new Map(
@@ -231,6 +241,31 @@ export function createBrightspaceService(deps: {
         try {
           await deps.bridge.openSignInWindow(universityId, targetPlatform);
           const now = new Date().toISOString();
+
+          if (targetPlatform === "western_exams" && deps.bridge.fetchPortalPage) {
+            try {
+              await syncWesternExams(
+                {
+                  store: deps.store,
+                  fetchPortalPage: deps.bridge.fetchPortalPage,
+                  universityId,
+                  uni,
+                  syncedAt: now,
+                  emit: () => undefined,
+                  lookupCourseId: (code) =>
+                    prevSemester.courses.find((course) => course.code === code)?.id,
+                },
+                prevTarget,
+              );
+              const latest = await deps.store.getSemester();
+              return (
+                latest.connections.find((connection) => connection.provider === targetPlatform) ??
+                waiting
+              );
+            } finally {
+              await deps.bridge.endSync?.().catch(() => undefined);
+            }
+          }
 
           // 1. Verify Brightspace session in the shared cookie jar
           const prevBs = prevByProvider.get("brightspace");

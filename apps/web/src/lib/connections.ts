@@ -22,12 +22,14 @@ export const PROVIDER_LABEL: Readonly<
   brightspace: { name: "Brightspace", what: "Courses, assessments, grades, announcements" },
   banner_sis: { name: "SIS Portal", what: "Timetable, exams, official grades, holds" },
   uachieve_audit: { name: "Degree Audit", what: "Program requirements and remaining courses" },
+  western_exams: { name: "Western Exam Schedule", what: "Personal exam dates, times, and rooms" },
 };
 
 export const PROVIDER_ORDER: readonly ConnectionProvider[] = [
   "brightspace",
   "banner_sis",
   "uachieve_audit",
+  "western_exams",
 ];
 
 /** Platform name for this school: the LMS slot is Canvas or Moodle at some of them. */

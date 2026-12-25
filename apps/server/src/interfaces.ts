@@ -261,6 +261,7 @@ export interface SemesterStore {
   }) => Promise<{ coursesSynced: number; changesProposed: number }>;
   readonly applySisSync: (payload: {
     universityId: UniversityId;
+    provider?: "western_exams";
     meetings: ReadonlyArray<ClassMeeting>;
     exams: ReadonlyArray<ExamEvent>;
     transcript: ReadonlyArray<TranscriptCourse>;

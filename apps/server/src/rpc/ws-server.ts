@@ -1099,7 +1099,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
         delete input.model;
       }
       // Reuse `brightspace.connect` for per-platform sign-in without changing RPC_METHODS contracts:
-      // if the caller supplies `platform: "brightspace" | "banner_sis" | "uachieve_audit"`, validate and forward it.
+      // Validate and forward an optional platform from the caller.
       if (
         methodName === "brightspace.connect" &&
         frame.params &&

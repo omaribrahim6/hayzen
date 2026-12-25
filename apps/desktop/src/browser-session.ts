@@ -15,6 +15,7 @@ import {
   isPlatformSignInCompleteUrl,
   isPortalOriginReady,
   isSsoLogoutUrl,
+  isWesternExamSchedulePage,
   portalDirectRetryUrl,
   KeyedLock,
   sisEntryUrl,
@@ -273,6 +274,7 @@ export function createElectronBrightspaceBridge(
       lmsOrigin(uni),
       uni.sis?.origin,
       uni.audit?.origin,
+      uni.examPortalUrl && new URL(uni.examPortalUrl).origin,
       uni.ssoIdpHost && "https://" + uni.ssoIdpHost,
     ]);
     const trusted = (raw: string) => {
@@ -1266,6 +1268,9 @@ export function createElectronBrightspaceBridge(
     } else if (platform === "uachieve_audit" && auditStart) {
       startUrl = auditStart;
       windowTitle = `Sign in to ${uni.shortName} Degree Audit — Hayzen`;
+    } else if (platform === "western_exams" && uni.examPortalUrl) {
+      startUrl = uni.examPortalUrl;
+      windowTitle = "Sign in to Western Exam Schedule — Hayzen";
     } else {
       targetPlatform = "brightspace";
     }
@@ -1368,6 +1373,10 @@ export function createElectronBrightspaceBridge(
         void win.loadURL(dataUrl).catch(() => undefined);
       };
 
+      const oneExperienceBase =
+        targetPlatform === "western_exams" && uni.examPortalUrl
+          ? new URL("../", uni.examPortalUrl).href
+          : undefined;
       const readAuthenticatedMarker = (
         pageUrl: string,
         selector: string,
@@ -1407,7 +1416,11 @@ export function createElectronBrightspaceBridge(
           pendingTrigger = trigger; // replay the latest event, keeping whether its page has loaded
           return;
         }
-        if (!isPlatformSignInCompleteUrl(navUrl, universityId, targetPlatform)) return;
+        if (
+          !(oneExperienceBase && navUrl.startsWith(oneExperienceBase)) &&
+          !isPlatformSignInCompleteUrl(navUrl, universityId, targetPlatform)
+        )
+          return;
         checkingLanded = true;
         try {
           if (targetPlatform === "brightspace") {
@@ -1419,6 +1432,18 @@ export function createElectronBrightspaceBridge(
             if (authenticated) {
               void finish();
             }
+          } else if (targetPlatform === "western_exams" && uni.examPortalUrl) {
+            if (trigger === "commit") return;
+            // One Experience may land on its home page after sign-in. Verify the actual schedule
+            // from the same session even when its URL was not the final navigation target.
+            const heading = await readAuthenticatedMarker(uni.examPortalUrl, "h1.applicationTitle");
+            if (
+              typeof heading === "string" &&
+              isWesternExamSchedulePage(heading) &&
+              !win.isDestroyed() &&
+              win.webContents.getURL() === navUrl
+            )
+              void finish();
           } else if (
             targetPlatform === "banner_sis" &&
             uni.separateSisSignIn &&
@@ -1775,6 +1800,47 @@ export function createElectronBrightspaceBridge(
       clearTimeout(slot.idleTimer);
       slot.idleTimer = undefined;
       try {
+        const examPortalUrl = getUniversity(universityId).examPortalUrl;
+        if (
+          examPortalUrl &&
+          effectiveOpts.entryUrl === examPortalUrl &&
+          effectiveOpts.path === new URL(examPortalUrl).pathname &&
+          (effectiveOpts.method ?? "GET") === "GET" &&
+          isPlatformSignInCompleteUrl(landedUrl, universityId, "western_exams")
+        ) {
+          // One Experience can render a different document on navigation than on an in-page GET.
+          // Read only the schedule heading and tables from the authenticated document already loaded.
+          const rendered: unknown = await win.webContents
+            .executeJavaScriptInIsolatedWorld(
+              1001,
+              [
+                {
+                  code: `(() => {
+              const heading = document.querySelector("h1.applicationTitle");
+              const container = heading?.closest(".container-fluid");
+              const tables = container?.querySelectorAll("table");
+              if (!heading || !tables?.length) return "";
+              const html = heading.outerHTML + Array.from(tables, (table) => table.outerHTML).join("");
+              return html.length <= 1_000_000 ? html : "";
+            })()`,
+                },
+              ],
+              true,
+            )
+            .catch(() => "");
+          if (
+            typeof rendered === "string" &&
+            isWesternExamSchedulePage(rendered) &&
+            !signal?.aborted &&
+            !win.isDestroyed() &&
+            win.webContents.getURL() === landedUrl
+          ) {
+            return {
+              res: { status: 200, html: rendered, finalUrl: landedUrl, redirectedToSso: false },
+              win,
+            };
+          }
+        }
         const res = await executePortalFetch(win, effectiveOpts);
         return { res, win };
       } finally {

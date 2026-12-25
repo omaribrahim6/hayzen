@@ -194,6 +194,19 @@ export function isPlatformSignInCompleteUrl(
         : isSessionLmsHomeUrl(url, uni);
     case "banner_sis":
       return isSisHomeUrl(url, universityId);
+    case "western_exams": {
+      if (!uni.examPortalUrl) return false;
+      try {
+        const target = new URL(url);
+        const expected = new URL(uni.examPortalUrl);
+        return (
+          target.origin === expected.origin &&
+          target.pathname.toLowerCase() === expected.pathname.toLowerCase()
+        );
+      } catch {
+        return false;
+      }
+    }
     case "uachieve_audit":
       if (!uni.audit) return false;
       return uni.audit.driver === "peoplesoft_cs"
@@ -282,6 +295,7 @@ export function configuredProvidersForUniversity(universityId: UniversityId): Co
   if (uni.lms) out.push("brightspace");
   if (uni.sis) out.push("banner_sis");
   if (uni.audit) out.push("uachieve_audit");
+  if (uni.examPortalUrl) out.push("western_exams");
   return out;
 }
 

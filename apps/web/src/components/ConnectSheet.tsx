@@ -252,6 +252,7 @@ export function ConnectSheet() {
     brightspace: summary?.capabilities.lms ?? true,
     banner_sis: summary?.capabilities.timetable ?? false,
     uachieve_audit: summary?.capabilities.degreeAudit ?? false,
+    western_exams: Boolean(profile.examPortalUrl),
   };
 
   const connFor = (p: ConnectionProvider): Connection | undefined =>
@@ -296,7 +297,7 @@ export function ConnectSheet() {
       await refresh();
     }
     // Seamless 1-click flow: once sign-in succeeds, immediately sync all platforms automatically.
-    if (signedIn) {
+    if (signedIn && platform !== "western_exams") {
       await sync({ fresh: true });
     }
   };
@@ -418,7 +419,7 @@ export function ConnectSheet() {
             role="status"
             aria-live="polite"
           >
-            {PROVIDER_ORDER.map((p) => (
+            {PROVIDER_ORDER.filter((p) => p !== "western_exams" || supported[p]).map((p) => (
               <PlatformRow
                 key={p}
                 provider={p}

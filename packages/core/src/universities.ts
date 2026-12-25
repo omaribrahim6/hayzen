@@ -146,6 +146,8 @@ export interface UniversityProfile {
   readonly ssoIdpHost?: string;
   /** Student Center requires its own sign-in even after signing into the LMS. */
   readonly separateSisSignIn?: boolean;
+  /** Western's personal exam schedule uses a separate One Experience session. */
+  readonly examPortalUrl?: string;
   readonly lms?: BrightspaceDriverConfig | CanvasDriverConfig | MoodleDriverConfig;
   readonly sis?: SisDriverConfig;
   readonly audit?: AuditDriverConfig;
@@ -631,6 +633,7 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
         ssoButtonPattern: "Log in with your Western account",
       },
       separateSisSignIn: true,
+      examPortalUrl: "https://studentservices.uwo.ca/secure/oneexperience/Examschedule/index.cfm",
       sis: {
         driver: "peoplesoft_cs",
         origin: "https://student.uwo.ca",
@@ -695,6 +698,11 @@ export function registerUniversity(profile: UniversityProfile): void {
   }
   if (profile.brightspaceOrigin) assertHttpsUrl(profile.brightspaceOrigin, "brightspaceOrigin");
   assertHttpsUrl(profile.portalUrl, "portalUrl");
+  if (
+    profile.examPortalUrl !== undefined &&
+    profile.examPortalUrl !== getUniversity("western").examPortalUrl
+  )
+    throw new Error("examPortalUrl must be Western's personal exam schedule URL.");
   if (profile.lms) assertHttpsUrl(profile.lms.origin, "lms.origin");
   if (profile.lms && profile.lms.driver !== "brightspace_d2l") {
     assertBareOrigin(profile.lms.origin, "lms.origin");
@@ -793,8 +801,9 @@ export function listUniversitySummaries(): UniversityManifestSummary[] {
         lms: Boolean(u.lms),
         timetable: Boolean(u.sis),
         exams: Boolean(
-          u.sis &&
-          (u.sis.driver === "ellucian_banner_ssb" ? u.sis.examListProc : u.sis.examSchedule),
+          u.examPortalUrl ||
+          (u.sis &&
+            (u.sis.driver === "ellucian_banner_ssb" ? u.sis.examListProc : u.sis.examSchedule)),
         ),
         officialGrades: Boolean(
           u.sis &&

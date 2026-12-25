@@ -37,6 +37,7 @@ import {
   transitionConnection,
 } from "@hayzen/core";
 import type { BrightspaceService } from "../brightspace/sync.js";
+import { syncWesternExams } from "./western-exams-sync.js";
 import {
   heldTermNote,
   syncPeopleSoftAudit,
@@ -243,6 +244,10 @@ export async function syncUniversityAll(deps: {
         meetingsSynced = saved.meetingsSynced;
         examsSynced = saved.examsSynced;
         transcriptCoursesSynced = saved.transcriptCoursesSynced;
+      }
+
+      if (uni.examPortalUrl && !deps.signal?.aborted) {
+        examsSynced += await syncWesternExams(peopleSoft, prevByProvider.get("western_exams"));
       }
 
       // Phase 2: Ellucian Banner SSB (Timetable, Exams, Official Grades, Registration Status, Holds)

@@ -1704,6 +1704,7 @@ export class SqliteEngine {
 
   applySisSync(payload: {
     universityId: UniversityId;
+    provider?: "western_exams";
     meetings: ReadonlyArray<ClassMeeting>;
     exams: ReadonlyArray<ExamEvent>;
     transcript: ReadonlyArray<TranscriptCourse>;
@@ -1795,7 +1796,7 @@ export class SqliteEngine {
         }
       }
 
-      if (exams.length > 0) {
+      if (exams.length > 0 || payload.provider === "western_exams") {
         const moves = this.readAllJson<ExamEvent>("exams").filter((e) => e.deferral);
         this.activeDb.exec("DELETE FROM exams;");
         const insExam = this.activeDb.prepare(
@@ -1863,16 +1864,19 @@ export class SqliteEngine {
 
       this.setMeta(this.activeDb, "last_synced_at", payload.syncedAt);
       const conn: Connection = {
-        provider: "banner_sis",
+        provider: payload.provider ?? "banner_sis",
         universityId: payload.universityId,
         state: "connected",
         lastSuccessAt: payload.syncedAt,
         lastAttemptAt: payload.syncedAt,
-        courseCount: new Set(
-          (heldTerm ? this.readAllJson<ClassMeeting>("meetings") : meetings).map(
-            (m) => m.courseCode ?? m.courseId,
-          ),
-        ).size,
+        courseCount:
+          payload.provider === "western_exams"
+            ? new Set(exams.map((exam) => exam.courseCode)).size
+            : new Set(
+                (heldTerm ? this.readAllJson<ClassMeeting>("meetings") : meetings).map(
+                  (m) => m.courseCode ?? m.courseId,
+                ),
+              ).size,
       };
       this.activeDb
         .prepare(

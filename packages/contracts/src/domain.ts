@@ -709,7 +709,12 @@ export const ConnectionStateSchema = z.enum([
 ]);
 export type ConnectionState = z.infer<typeof ConnectionStateSchema>;
 
-export const ConnectionProviderSchema = z.enum(["brightspace", "banner_sis", "uachieve_audit"]);
+export const ConnectionProviderSchema = z.enum([
+  "brightspace",
+  "banner_sis",
+  "uachieve_audit",
+  "western_exams",
+]);
 export type ConnectionProvider = z.infer<typeof ConnectionProviderSchema>;
 
 export const ConnectionSchema = z.object({

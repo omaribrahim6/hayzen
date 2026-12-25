@@ -382,6 +382,32 @@ describe("portal fetch when the first attempt hits SSO", () => {
     expect(navigations()).toEqual([`${origin}/dashboard`, `${origin}${path}`]);
     await bridge.endSync?.();
   });
+
+  it("reads Western's rendered exam table on the current schedule URL", async () => {
+    const bridge = createElectronBrightspaceBridge(() => null);
+    const origin = "https://studentservices.uwo.ca";
+    const path = "/secure/oneexperience/Examschedule/index.cfm";
+    const html =
+      '<h1 class="applicationTitle">Your December Exam Schedule</h1><table><tbody></tbody></table>';
+    const rawFetch = vi.fn(() => ({ status: 500, redirectedToSso: false }));
+    servePortal((url) => ({ url }), rawFetch);
+    const serve = onLoadURLHook!;
+    onLoadURLHook = (win, url) => {
+      serve(win, url);
+      const execute = win.webContents.executeJavaScript;
+      win.webContents.executeJavaScript = vi.fn((script: string) =>
+        script.includes('querySelectorAll("table")') ? Promise.resolve(html) : execute(script),
+      );
+    };
+    const result = await bridge.fetchPortalPage!("western", {
+      entryUrl: `${origin}${path}`,
+      expectedOrigin: origin,
+      path,
+    });
+    expect(result).toMatchObject({ status: 200, html });
+    expect(rawFetch).not.toHaveBeenCalled();
+    await bridge.endSync?.();
+  });
 });
 
 describe("openSignInWindow load errors", () => {
@@ -459,6 +485,35 @@ describe("Western Student Center sign-in", () => {
     win.webContents.url = componentUrl;
     win.webContents.emit("did-finish-load");
     await vi.waitFor(() => expect(win.isDestroyed()).toBe(true));
+    await signIn;
+  });
+});
+
+describe("Western Exam Schedule sign-in", () => {
+  it("verifies the schedule after a One Experience landing page instead of waiting for an exact URL", async () => {
+    const bridge = createElectronBrightspaceBridge(() => null);
+    const signIn = bridge.openSignInWindow("western", "western_exams");
+    const win = await vi.waitFor(() => {
+      expect(createdWindows[0]?.loadURL).toHaveBeenCalled();
+      return createdWindows[0]!;
+    });
+    win.webContents.executeJavaScript
+      .mockResolvedValueOnce("")
+      .mockResolvedValueOnce(
+        '<h1 class="applicationTitle">Your <u>December</u> Exam Schedule</h1>',
+      );
+
+    win.webContents.url = "https://studentservices.uwo.ca/secure/oneexperience/login.cfm";
+    win.webContents.emit("did-finish-load");
+    await vi.waitFor(() => expect(win.webContents.executeJavaScript).toHaveBeenCalledTimes(1));
+    expect(win.isDestroyed()).toBe(false);
+
+    win.webContents.url = "https://studentservices.uwo.ca/secure/oneexperience/index.cfm";
+    win.webContents.emit("did-finish-load");
+    await vi.waitFor(() => expect(win.isDestroyed()).toBe(true));
+    expect(win.webContents.executeJavaScript).toHaveBeenLastCalledWith(
+      expect.stringContaining("/secure/oneexperience/Examschedule/index.cfm"),
+    );
     await signIn;
   });
 });
