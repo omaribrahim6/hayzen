@@ -278,7 +278,7 @@ export function createBrightspaceService(deps: {
                   ? isPeopleSoftSessionExpired
                   : isBannerSessionExpired;
                 const path = isPeopleSoft
-                  ? `${sis.componentBase}${sis.studentCenter}`
+                  ? `${sis.componentBase}${sis.studentCenter ?? sis.classSchedule}`
                   : `${sis.basePath.replace(/\/$/, "")}/${(sis.detailScheduleProc ?? "bwskfshd.P_CrseSchdDetl").replace(/^\//, "")}`;
                 try {
                   const res = await deps.bridge.fetchPortalPage(universityId, {

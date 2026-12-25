@@ -79,13 +79,19 @@ export interface PeopleSoftCsDriverConfig {
   /** Content-servlet prefix that serves bare component HTML, e.g. "/psc/csprpr9www/EMPLOYEE/SA/c/". */
   readonly componentBase: string;
   /** Student Center: where sign-in lands, and the source of the Holds box. */
-  readonly studentCenter: string;
+  readonly studentCenter?: string;
   /** My Class Schedule (list view), e.g. "SA_LEARNER_SERVICES.SSR_SSENRL_LIST.GBL". */
   readonly classSchedule: string;
   /** My Exam Schedule; leave unset when the school does not publish exams there. */
   readonly examSchedule?: string;
   /** My Course History: every graded course in one page, used for the transcript and CGPA. */
-  readonly courseHistory: string;
+  readonly courseHistory?: string;
+  /** Posted grades for the academic session selected by the portal. */
+  readonly postedGrades?: string;
+  readonly academicProgram?: string;
+  readonly progressionReport?: string;
+  /** Standalone Holds component when the Student Center home page has no holds box. */
+  readonly holdsPage?: string;
   /**
    * URL that starts single sign-on when a bare component URL does not (TMU's PeopleSoft only
    * accepts a CAS service ticket handed to its launch script). Must be on `origin` or on the
@@ -673,11 +679,27 @@ export function registerUniversity(profile: UniversityProfile): void {
     else {
       assertBareOrigin(profile.sis.origin, "sis.origin");
       assertComponentBase(profile.sis.componentBase, "sis.componentBase");
-      assertComponentName(profile.sis.studentCenter, "sis.studentCenter");
-      assertComponentName(profile.sis.classSchedule, "sis.classSchedule");
+      if (
+        profile.sis.studentCenter !== undefined ||
+        profile.sis.courseHistory ||
+        profile.sis.examSchedule
+      )
+        assertComponentName(profile.sis.studentCenter, "sis.studentCenter");
+      assertComponentName(profile.sis.classSchedule.split("?", 1)[0], "sis.classSchedule");
+      if (/[#\\\p{Cc}]|[?&]cmd=/iu.test(profile.sis.classSchedule))
+        throw new Error("sis.classSchedule must be a PeopleSoft component with an optional query.");
       if (profile.sis.examSchedule !== undefined)
         assertComponentName(profile.sis.examSchedule, "sis.examSchedule");
-      assertComponentName(profile.sis.courseHistory, "sis.courseHistory");
+      if (profile.sis.courseHistory !== undefined)
+        assertComponentName(profile.sis.courseHistory, "sis.courseHistory");
+      if (profile.sis.postedGrades !== undefined)
+        assertComponentName(profile.sis.postedGrades, "sis.postedGrades");
+      if (profile.sis.academicProgram !== undefined)
+        assertComponentName(profile.sis.academicProgram, "sis.academicProgram");
+      if (profile.sis.progressionReport !== undefined)
+        assertComponentName(profile.sis.progressionReport, "sis.progressionReport");
+      if (profile.sis.holdsPage !== undefined)
+        assertComponentName(profile.sis.holdsPage, "sis.holdsPage");
       if (profile.sis.ssoEntryUrl !== undefined) {
         assertHttpsUrl(profile.sis.ssoEntryUrl, "sis.ssoEntryUrl");
         const entry = new URL(profile.sis.ssoEntryUrl);
@@ -738,7 +760,10 @@ export function listUniversitySummaries(): UniversityManifestSummary[] {
           u.sis &&
           (u.sis.driver === "ellucian_banner_ssb" ? u.sis.examListProc : u.sis.examSchedule),
         ),
-        officialGrades: Boolean(u.sis),
+        officialGrades: Boolean(
+          u.sis &&
+          (u.sis.driver === "ellucian_banner_ssb" || u.sis.courseHistory || u.sis.postedGrades),
+        ),
         degreeAudit: Boolean(u.audit),
         singleSso: Boolean(u.ssoIdpHost && u.lms && u.sis),
       },
@@ -823,7 +848,8 @@ export function sisEntryUrl(uni: UniversityProfile): string | null {
   if (!uni.sis) return null;
   return uni.sis.driver === "ellucian_banner_ssb"
     ? uni.sis.ssoEntryUrl
-    : (uni.sis.ssoEntryUrl ?? `${uni.sis.origin}${uni.sis.componentBase}${uni.sis.studentCenter}`);
+    : (uni.sis.ssoEntryUrl ??
+        `${uni.sis.origin}${uni.sis.componentBase}${uni.sis.studentCenter ?? uni.sis.classSchedule}`);
 }
 
 /** Page that opens the student's degree audit (uAchieve audit list or front page, or PeopleSoft My Academic Requirements). */
