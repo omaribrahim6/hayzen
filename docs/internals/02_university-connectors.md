@@ -90,6 +90,18 @@ Verified live against uOttawa uoCampus (`www.uocampus.uottawa.ca/psc/csprpr9www/
   component URL with HTTP 404 and an "Error Page" ("a session could not be created", checked
   2026-12-23 with no account). A portal fetch is therefore never retried on the target page when the entry URL is on the university's `ssoIdpHost` (`portalDirectRetryUrl`), so the row asks for sign-in.
 - **uOttawa Brightspace:** `/d2l/login` redirects straight to Entra (no SSO button needed), and every `classlist` route returns 403 for students, so the manifest sets no `instructorRoleIds`.
+- **Western Student Center (`student.uwo.ca/psc/heprdweb/EMPLOYEE/SA/c/`, checked on a live account 2026-12-25):**
+  - **Three sign-ins.** OWL, Student Center and One Experience each keep their own session, so the manifest sets `separateSisSignIn` and an expired OWL session does not skip the other two. Exams come from a site that is not PeopleSoft, so they have their own `western_exams` row instead of sharing the SIS slot.
+  - **A component URL is not proof of sign-in.** It can load before Duo finishes. The sign-in window closes only after a same-origin read finds the Holds page.
+  - **Grades need the Change link.** The Grades page shows one session. Posting the `DERIVED_AA3_DERIVED_STERM` dropdown alone does not switch the rows; the postback's `ICAction` must be `DERIVED_AA2_DERIVED_LINK3`. Sync rejects a page that shows another session or repeats rows it already read, so grades are never filed under the wrong session.
+  - **Timetable** is a Fluid page that opens by date. Sync switches it to By Class, the view that lists weekdays and end times.
+  - **Holds** shows one "Select Hold" row with a blank department when there are none.
+  - There is no degree audit page, so `audit` is not configured.
+- **Western One Experience exams:** sign-in can end on the site's home page instead of the schedule. The raw HTML can omit `<tbody>`, and end times come from the "Assement Length" note (the site's spelling).
+
+### Sign-in window checks
+
+Electron never settles `executeJavaScript` when the page navigates away while the script is waiting. A check started on a login page that redirects would then block every later check, and the window would stay open after sign-in. `readAuthenticatedMarker` in [`apps/desktop/src/browser-session.ts`](../../apps/desktop/src/browser-session.ts) gives up on `did-navigate` or after 10 seconds.
 
 ## Adding a New University or Platform Driver
 
