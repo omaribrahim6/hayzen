@@ -1,17 +1,16 @@
 import type { ThemeId, ThemePack } from "@hayzen/contracts";
+import { serializeThemePack } from "@hayzen/core";
 import { useCallback, useMemo } from "react";
 import { downloadText } from "~/lib/download";
 import {
-  activeThemePack,
   galleryEntries,
   installThemePatch,
-  isThemeFileName,
   readThemeFile,
   removeThemePatch,
-  serializeThemePack,
   stockPalettePatch,
   themeFileName,
 } from "~/lib/themePacks";
+import { activeThemePack } from "~/lib/themeRuntime";
 import { useHayzen } from "~/state/store";
 
 export interface ThemeImportResult {
@@ -55,7 +54,7 @@ export function useThemeGallery() {
       const errors: string[] = [];
       let next = { installedThemes: settings.installedThemes, themePackId: settings.themePackId };
       for (const file of files) {
-        if (!isThemeFileName(file.name) && !file.name.toLowerCase().endsWith(".json")) {
+        if (!file.name.toLowerCase().endsWith(".json")) {
           errors.push(`${file.name}: not a .hayzen-theme.json file`);
           continue;
         }
@@ -67,11 +66,7 @@ export function useThemeGallery() {
           continue;
         }
         try {
-          const patch = installThemePatch(next, res.pack);
-          next = {
-            installedThemes: patch.installedThemes ?? next.installedThemes,
-            themePackId: patch.themePackId ?? next.themePackId,
-          };
+          next = installThemePatch(next, res.pack);
           installed.push(res.pack);
         } catch (e) {
           errors.push(`${file.name}: ${e instanceof Error ? e.message : String(e)}`);

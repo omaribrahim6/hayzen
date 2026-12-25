@@ -6,9 +6,6 @@
  * t3code zinc + indigo palette and sets nothing here. applyAppearance() in state/store.tsx sets
  * html[data-palette], [data-contrast] and [data-text-size]; the light/dark class is separate.
  *
- * Keep this attribute distinct from `data-theme-id`: t3code.css remaps every semantic token under
- * `html[data-theme-id]` to JS-injected `--app-theme-*` variables Hayzen does not define, which
- * would invalidate `--border`, `--input`, `--primary`, etc.
  * Course colours and urgency colours never change with the palette.
  *
  * The stock palette wears the folder look, styled after the folder-H mark (html[data-folder]):

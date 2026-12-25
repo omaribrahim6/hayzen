@@ -11,19 +11,22 @@ const LAYER_ID = "hz-theme-layer";
 const OVERLAY_ID = "hz-theme-overlay";
 
 /** Creates the decorative layers once, outside React, so bootTheme can paint before mount. */
-export function ensureThemeLayers(doc: Document = document): void {
-  if (!doc.body || doc.getElementById(LAYER_ID)) return;
-  const layer = doc.createElement("div");
+function ensureThemeLayers(): readonly [HTMLElement, HTMLElement] {
+  const existingLayer = document.getElementById(LAYER_ID);
+  const existingOverlay = document.getElementById(OVERLAY_ID);
+  if (existingLayer && existingOverlay) return [existingLayer, existingOverlay];
+  const layer = document.createElement("div");
   layer.id = LAYER_ID;
   layer.setAttribute("aria-hidden", "true");
-  const grain = doc.createElement("div");
+  const grain = document.createElement("div");
   grain.className = "hz-grain";
   layer.append(grain);
-  const overlay = doc.createElement("div");
+  const overlay = document.createElement("div");
   overlay.id = OVERLAY_ID;
   overlay.setAttribute("aria-hidden", "true");
-  doc.body.prepend(layer);
-  doc.body.append(overlay);
+  document.body.prepend(layer);
+  document.body.append(overlay);
+  return [layer, overlay];
 }
 
 function effectsOn(root: HTMLElement): Set<string> {
@@ -59,11 +62,8 @@ function startAsciiField(layer: HTMLElement, root: HTMLElement): () => void {
   let lastStyleSig = "";
   const drawAll = (force = false) => {
     const css = getComputedStyle(root);
-    const nextColor =
-      css.getPropertyValue("--hz-glow").trim() ||
-      css.getPropertyValue("--t-accent").trim() ||
-      "#888";
-    const nextAlpha = (Number.parseFloat(css.getPropertyValue("--hz-tex-alpha")) || 8) / 100;
+    const nextColor = css.getPropertyValue("--hz-glow").trim();
+    const nextAlpha = Number.parseFloat(css.getPropertyValue("--hz-tex-alpha")) / 100;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -200,15 +200,12 @@ let started = false;
 
 /** Starts and stops the scripted effects as <html> attributes change. Call once at boot. */
 export function startThemeEffects(): void {
-  if (started || typeof document === "undefined") return;
+  if (started) return;
   started = true;
-  ensureThemeLayers();
+  const [layer, overlay] = ensureThemeLayers();
   const root = document.documentElement;
   const running = new Map<string, () => void>();
   const sync = () => {
-    const layer = document.getElementById(LAYER_ID);
-    const overlay = document.getElementById(OVERLAY_ID);
-    if (!layer || !overlay) return;
     const want = effectsOn(root);
     for (const [name, stop] of running) {
       if (!want.has(name)) {

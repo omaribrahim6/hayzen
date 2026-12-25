@@ -47,7 +47,7 @@ import { cx, relativeTime } from "~/lib/format";
 import { NAV_SHORTCUTS } from "~/lib/shortcuts";
 import { THEME_PRESETS } from "~/lib/themes";
 import { galleryEntries, installThemePatch, stockPalettePatch } from "~/lib/themePacks";
-import { useCalendarExportOptional } from "~/lib/calendarExport";
+import { useCalendarExport } from "~/lib/calendarExport";
 import { useHayzen, useNow, useStudy, useUi } from "~/state/store";
 
 interface Command {
@@ -104,7 +104,7 @@ export function CommandPalette({
   const [index, setIndex] = useState(0);
   useRestoreFocusOnUnmount();
   const listRef = useRef<HTMLDivElement>(null);
-  const exportCalendar = useCalendarExportOptional();
+  const { exportCalendar } = useCalendarExport();
 
   const activeThread = useRouterState({
     select: (s) =>

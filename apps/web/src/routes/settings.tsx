@@ -65,7 +65,7 @@ import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import {
   CONNECTION_WORD,
   connectionOf,
-  providerName,
+  platformName,
   visibleProviders,
   stateDot,
 } from "~/lib/connections";
@@ -780,15 +780,12 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
   const now = useNow();
   const universities = useUniversities();
   const current = settings?.universityId ?? semester?.universityId ?? "carleton";
+  const profile = getUniversity(current);
   const summary = universities.find((u) => u.id === current);
   const [signingInPlatform, setSigningInPlatform] = useState<ConnectionProvider | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
 
-  const visiblePlatforms = visibleProviders(
-    getUniversity(current),
-    summary?.capabilities,
-    semester?.connections,
-  );
+  const visiblePlatforms = visibleProviders(profile, summary?.capabilities, semester?.connections);
 
   const anyConnected = visiblePlatforms.some(
     (p) => connectionOf(semester?.connections, p)?.state === "connected",
@@ -898,7 +895,7 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-medium text-foreground">
-                    {providerName(p, summary)}
+                    {platformName(p, profile)}
                   </span>
                   <span
                     className={cx(

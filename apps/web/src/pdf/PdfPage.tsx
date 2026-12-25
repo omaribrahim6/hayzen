@@ -1,5 +1,6 @@
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { cx } from "~/lib/format";
 import { loadPdfJs } from "./pdfjs";
 import "./pdf.css";
 
@@ -9,6 +10,14 @@ const MAX_CANVAS_PIXELS = 12_000_000;
 /** Active `usePdfPage` holders per `PDFPageProxy`, so `cleanup()` only runs when the last holder unmounts. */
 const pageHolders = new WeakMap<PDFPageProxy, number>();
 
+function cleanupPage(p: PDFPageProxy): void {
+  try {
+    p.cleanup();
+  } catch {
+    // ignore cleanup errors on destroyed docs
+  }
+}
+
 function releasePdfPage(p: PDFPageProxy): void {
   const next = (pageHolders.get(p) ?? 1) - 1;
   if (next > 0) {
@@ -16,11 +25,7 @@ function releasePdfPage(p: PDFPageProxy): void {
     return;
   }
   pageHolders.delete(p);
-  try {
-    p.cleanup();
-  } catch {
-    // ignore cleanup errors on destroyed docs
-  }
+  cleanupPage(p);
 }
 
 export function usePdfPage(doc: PDFDocumentProxy | null, pageNumber: number): PDFPageProxy | null {
@@ -33,13 +38,7 @@ export function usePdfPage(doc: PDFDocumentProxy | null, pageNumber: number): PD
     doc.getPage(pageNumber).then(
       (p) => {
         if (!alive) {
-          if (!pageHolders.has(p)) {
-            try {
-              p.cleanup();
-            } catch {
-              // ignore cleanup errors on destroyed docs
-            }
-          }
+          if (!pageHolders.has(p)) cleanupPage(p);
           return;
         }
         pageHolders.set(p, (pageHolders.get(p) ?? 0) + 1);
@@ -174,9 +173,7 @@ export function PdfPage({
 
   return (
     <div
-      className={["hz-pdf-page relative overflow-hidden bg-white", className]
-        .filter(Boolean)
-        .join(" ")}
+      className={cx("hz-pdf-page relative overflow-hidden bg-white", className)}
       style={{ width, height }}
       data-page-number={page?.pageNumber}
     >

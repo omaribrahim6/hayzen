@@ -10,7 +10,7 @@ import {
   type ThemeMode,
 } from "@hayzen/core";
 
-type ThemeSettings = Pick<AppSettings, "installedThemes" | "themePackId">;
+export type ThemeSettings = Pick<AppSettings, "installedThemes" | "themePackId">;
 
 /** The installed pack in use, validated, or null for a stock palette. */
 export function activeThemePack(settings: ThemeSettings | null | undefined): ThemePack | null {

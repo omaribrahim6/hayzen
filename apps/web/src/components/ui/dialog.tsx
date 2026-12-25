@@ -1,6 +1,5 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useRender } from "@base-ui/react/use-render";
-import { useGT } from "~/lib/i18n";
 import { XIcon } from "lucide-react";
 import {
   type ComponentProps,
@@ -123,7 +122,6 @@ function DialogPopup({
   variant?: "default" | "media";
   mediaControlsPlacement?: "inside" | "outside";
 }) {
-  const gt = useGT();
   const { popupRef, initialFocus } = useDialogActionInitialFocus();
   const popup = useRender({
     ref: popupRef,
@@ -144,7 +142,7 @@ function DialogPopup({
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close
-            aria-label={gt({ context: "button, closes the dialog" })`Close`}
+            aria-label="Close"
             className="absolute end-2 top-2"
             render={<Button size={closeButtonSize} variant="ghost" />}
           >

@@ -4,7 +4,7 @@
 
 /*
  * Hayzen-specific styles on top of t3code's design system (t3code.css).
- * Dark/light follow the `.dark` class and `html[data-theme]`, both set by applyTheme().
+ * Dark/light follow the `.dark` class set by applyTheme().
  */
 
 /* ── Hayzen tokens, aliased onto t3code's design system ───────────────────────

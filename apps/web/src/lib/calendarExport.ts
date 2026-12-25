@@ -57,8 +57,3 @@ export function useCalendarExport(): {
   );
   return { exportCalendar: hasAnything ? run : null, exporting };
 }
-
-/** Null while there is nothing to put on a calendar. */
-export function useCalendarExportOptional(): (() => void) | null {
-  return useCalendarExport().exportCalendar;
-}

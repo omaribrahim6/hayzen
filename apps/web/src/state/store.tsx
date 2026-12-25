@@ -48,7 +48,7 @@ import {
   paintThemePack,
   readCachedThemePack,
 } from "~/lib/themeRuntime";
-import { ensureThemeLayers, startThemeEffects } from "~/lib/themeEffects";
+import { startThemeEffects } from "~/lib/themeEffects";
 import { signInRequest } from "~/lib/connections";
 
 export interface HayzenStore {
@@ -163,7 +163,6 @@ export function applyTheme(pref: ThemePreference): ResolvedTheme {
   const preferred = pref === "system" ? systemTheme() : pref;
   const resolved = activePack ? themePackMode(activePack, preferred) : preferred;
   const root = document.documentElement;
-  root.dataset.theme = resolved;
   root.classList.toggle("dark", resolved === "dark");
   paintThemePack(root as unknown as Parameters<typeof paintThemePack>[0], activePack, resolved);
   void window.hayzen?.setTitleBarTheme?.(resolved === "dark").catch(() => undefined);
@@ -177,8 +176,6 @@ export function applyTheme(pref: ThemePreference): ResolvedTheme {
 
 function applyPalette(): void {
   const root = document.documentElement;
-  // Never set data-theme-id: t3code.css maps html[data-theme-id] to --app-theme-* vars Hayzen does not define.
-  delete root.dataset.themeId;
   if (activePack) root.dataset.palette = "pack";
   else if (lastAppearance.themeId === "hayzen" || lastAppearance.themeId === "classic")
     delete root.dataset.palette;
@@ -232,7 +229,6 @@ export function bootTheme(): void {
     // ignore
   }
   activePack = readCachedThemePack();
-  if (activePack) ensureThemeLayers();
   applyAppearance(appearance);
   applyTheme(pref);
   if (activePack) startThemeEffects();

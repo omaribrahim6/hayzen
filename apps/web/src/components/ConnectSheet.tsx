@@ -35,8 +35,8 @@ import { Spinner } from "~/components/ui/spinner";
 import {
   CONNECTION_WORD,
   connectionOf,
+  platformName,
   PROVIDER_LABEL,
-  providerName,
   PROVIDER_ORDER,
   stateDot,
 } from "~/lib/connections";
@@ -92,7 +92,9 @@ export function CapabilityChips({
           <li key={key}>
             <Badge variant={on ? "success" : "secondary"} size="sm">
               {on ? <Check className="size-3" /> : <Minus className="size-3" />}
-              {key === "lms" && on ? `${providerName("brightspace", summary)} LMS` : label}
+              {key === "lms" && on
+                ? `${platformName("brightspace", getUniversity(summary.id))} LMS`
+                : label}
             </Badge>
           </li>
         );
@@ -348,14 +350,14 @@ export function ConnectSheet() {
           title: `${countLine}${inboxNote}.`,
           detail:
             okPlatforms.length > 0
-              ? `Connected: ${okPlatforms.map((x) => providerName(x.p, summary)).join(", ")}.`
+              ? `Connected: ${okPlatforms.map((x) => platformName(x.p, profile)).join(", ")}.`
               : "Everything is up to date.",
         });
       } else if (okPlatforms.length > 0) {
         setOutcome({
           variant: "warning",
           title: `${countLine} (partial sync)`,
-          detail: `${problemPlatforms.map((x) => providerName(x.p, summary)).join(" and ")} couldn't finish — click Sign in on the row above to refresh.`,
+          detail: `${problemPlatforms.map((x) => platformName(x.p, profile)).join(" and ")} couldn't finish — click Sign in on the row above to refresh.`,
         });
       } else {
         setError(
@@ -408,7 +410,7 @@ export function ConnectSheet() {
               <KeyRound />
               <AlertTitle>One sign-in, every platform</AlertTitle>
               <AlertDescription>
-                {profile.shortName}'s SSO session can unlock {providerName("brightspace", summary)},{" "}
+                {profile.shortName}'s SSO session can unlock {platformName("brightspace", profile)},{" "}
                 {summary.portalName}, and degree audit together inside an isolated, encrypted
                 browser profile.
               </AlertDescription>
@@ -424,7 +426,7 @@ export function ConnectSheet() {
               <PlatformRow
                 key={p}
                 provider={p}
-                providerLabel={providerName(p, summary)}
+                providerLabel={platformName(p, profile)}
                 what={
                   p === "banner_sis" && summary?.capabilities.officialGrades === false
                     ? "Timetable, holds"
@@ -485,7 +487,7 @@ export function ConnectSheet() {
                         )}
                         {entry.platform && (
                           <span className="flex-none rounded bg-muted px-1 py-px text-[10px] font-medium text-muted-foreground">
-                            {providerName(entry.platform, summary)}
+                            {platformName(entry.platform, profile)}
                           </span>
                         )}
                         <span
@@ -516,7 +518,7 @@ export function ConnectSheet() {
                 Finish signing in to{" "}
                 {signingInPlatform === "all"
                   ? profile.shortName
-                  : providerName(signingInPlatform, summary)}{" "}
+                  : platformName(signingInPlatform, profile)}{" "}
                 in the browser window that opened.
               </AlertDescription>
             </Alert>

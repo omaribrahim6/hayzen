@@ -22,10 +22,6 @@ interface NavigatorWithWindowControlsOverlay extends Navigator {
 }
 
 function getWindowControlsOverlay(): WindowControlsOverlayLike | null {
-  if (typeof navigator === "undefined") {
-    return null;
-  }
-
   return (navigator as NavigatorWithWindowControlsOverlay).windowControlsOverlay ?? null;
 }
 

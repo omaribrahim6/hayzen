@@ -24,10 +24,7 @@ function isFocusTarget(el: unknown): el is FocusTarget {
 let pendingOpener: FocusTarget | null = null;
 
 /** Capture the non-dialog element that had focus before a dialog opened, preserving it across dialog handoffs. */
-export function captureFocusOpener(
-  doc: FocusDocument | undefined = typeof document === "undefined" ? undefined : document,
-): FocusTarget | null {
-  if (!doc) return null;
+export function captureFocusOpener(doc: FocusDocument = document): FocusTarget | null {
   const el = doc.activeElement;
   if (
     isFocusTarget(el) &&
@@ -43,9 +40,8 @@ export function captureFocusOpener(
 /** Restore focus after a dialog closes, unless another dialog or non-body element already claimed focus. */
 export function restoreFocusOpener(
   opener: FocusTarget | null,
-  doc: FocusDocument | undefined = typeof document === "undefined" ? undefined : document,
+  doc: FocusDocument = document,
 ): void {
-  if (!doc) return;
   if (doc.querySelector("[role=dialog]")) return;
   if (pendingOpener === opener) pendingOpener = null;
   if (doc.activeElement && doc.activeElement !== doc.body) return;

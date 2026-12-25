@@ -3,7 +3,6 @@ import type {
   ConnectionProvider,
   ConnectionState,
   UniversityId,
-  UniversityManifestSummary,
 } from "@hayzen/contracts";
 import { lmsName, type UniversityProfile } from "@hayzen/core";
 
@@ -73,12 +72,6 @@ export function connectionOf(
   return connections?.find((c) => c.provider === provider);
 }
 
-export function brightspaceOf(
-  connections: ReadonlyArray<Connection> | undefined,
-): Connection | undefined {
-  return connectionOf(connections, "brightspace");
-}
-
 /** Dot colour class for a connection state. Always shown next to a word. */
 export function stateDot(state: ConnectionState | undefined): string {
   switch (state) {
@@ -133,18 +126,8 @@ export function signInRequest(
   // Until the first sync at a new school, the stored connections still belong to the old one.
   const own = connections?.filter((c) => !universityId || c.universityId === universityId);
   const platform =
-    brightspaceOf(own)?.state === "connected"
+    connectionOf(own, "brightspace")?.state === "connected"
       ? PROVIDER_ORDER.find((p) => connectionOf(own, p)?.state === "needs_reauth")
       : undefined;
   return { ...(universityId ? { universityId } : {}), ...(platform ? { platform } : {}) };
-}
-
-export function providerName(
-  provider: ConnectionProvider,
-  summary: UniversityManifestSummary | undefined,
-): string {
-  if (provider === "brightspace" && summary?.drivers.includes("moodle_lms")) return "Moodle";
-  return provider === "brightspace" && summary?.drivers.includes("canvas_lms")
-    ? "Canvas"
-    : PROVIDER_LABEL[provider].name;
 }

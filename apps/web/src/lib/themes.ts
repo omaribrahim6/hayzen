@@ -123,7 +123,3 @@ export const THEME_PRESETS: ReadonlyArray<ThemePreset> = [
     },
   },
 ];
-
-export function themeLabel(id: ThemeId): string {
-  return THEME_PRESETS.find((t) => t.id === id)?.label ?? "Hayzen";
-}

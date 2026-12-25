@@ -10,6 +10,7 @@ import type {
   NotebookPageId,
   NormalizedRect,
 } from "@hayzen/contracts";
+import { CONTEXT_EXCERPT_MAX_CHARS } from "@hayzen/contracts/protocol";
 import {
   AlertCircle,
   Check,
@@ -56,7 +57,6 @@ import {
 } from "~/lib/studyContext";
 import {
   isLassoSelection,
-  MAX_SELECTION_CHARS,
   renderLassoImage,
   selectionContextItem,
   textInLasso,
@@ -1113,8 +1113,10 @@ export function MaterialViewer({
       setActionError("Couldn't capture that area. Try again or attach the page.");
       return;
     }
-    if (text.length > MAX_SELECTION_CHARS) {
-      setActionError(`Select up to ${MAX_SELECTION_CHARS} characters or attach the whole page.`);
+    if (text.length > CONTEXT_EXCERPT_MAX_CHARS) {
+      setActionError(
+        `Select up to ${CONTEXT_EXCERPT_MAX_CHARS} characters or attach the whole page.`,
+      );
       return;
     }
     if (!attach(selectionContextItem({ material, course, pageNumber: page, text, image }))) {

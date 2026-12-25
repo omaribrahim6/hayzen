@@ -18,8 +18,6 @@ const IMAGE_MAX_SIDE = 1100;
 const MAX_PDF_SCALE = 8;
 const RENDER_TIMEOUT_MS = 5000;
 const LASSO_PAD = 0.006;
-/** Don't silently shorten a student's selected text. */
-export const MAX_SELECTION_CHARS = CONTEXT_EXCERPT_MAX_CHARS;
 
 /** The lasso's bounding box on the page, padded a hair so strokes on the edge stay in. */
 export function lassoBounds(points: ReadonlyArray<LassoPoint>): NormalizedRect {
@@ -54,8 +52,7 @@ export function pointInPolygon([x, y]: LassoPoint, polygon: ReadonlyArray<LassoP
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const [xi, yi] = polygon[i]!;
     const [xj, yj] = polygon[j]!;
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi || Number.EPSILON) + xi)
-      inside = !inside;
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
   }
   return inside;
 }
@@ -71,7 +68,7 @@ export function textInLasso(
     .join(" ")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, MAX_SELECTION_CHARS);
+    .slice(0, CONTEXT_EXCERPT_MAX_CHARS);
 }
 
 /**
@@ -99,8 +96,8 @@ export async function renderLassoImage({
   )
     return undefined;
   const box = lassoBounds(polygon);
-  const boxW = Math.max(box.w, 0.001);
-  const boxH = Math.max(box.h * aspect, 0.001);
+  const boxW = box.w;
+  const boxH = box.h * aspect;
   const image = page instanceof HTMLImageElement ? page : null;
   const pdf = page instanceof HTMLImageElement ? null : page;
   const pdfWidth = pdf?.getViewport({ scale: 1 }).width ?? Infinity;
