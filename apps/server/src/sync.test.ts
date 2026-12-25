@@ -14,7 +14,6 @@ import {
 } from "@hayzen/contracts";
 import { projectAcademicSnapshot } from "./backup/academic-snapshot.js";
 import { createBrightspaceService } from "./brightspace/sync.js";
-import { buildSemesterContext } from "./ai/local-cli.js";
 import { syncUniversityAll } from "./connectors/university-sync.js";
 import type {
   AiService,
@@ -1166,14 +1165,6 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
       });
       expect(resynced.announcements).toHaveLength(1);
 
-      // AI local-cli context exposes announcements, availability windows, and unattempted quizzes
-      const ctx = await buildSemesterContext(store);
-      expect(ctx.contextText).toContain("RECENT COURSE ANNOUNCEMENTS:");
-      expect(ctx.contextText).toContain("Quiz 3 opens tomorrow");
-      expect(ctx.contextText).toContain("2 unattempted quizzes");
-      expect(ctx.contextText).toMatch(/Opens /);
-      expect(ctx.sourceIds).toContain("src_bs_610_ann_9001");
-
       // Shared AI/MCP tools expose announcements & availability windows
       const getTodayTool = HAYZEN_TOOLS.find((t) => t.name === "get_today")!;
       const todayRes = await getTodayTool.execute({}, store);
@@ -2008,7 +1999,6 @@ describe("a PeopleSoft school with percentage grades and a May to August Spring"
         "Spring 2026 82",
       ]);
       expect(sem.profile).toMatchObject({ cumulativeGpa: 82, gpaScale: 100 });
-      expect((await buildSemesterContext(store)).contextText).toContain("Cumulative GPA: 82/100");
       // The app and its backups accept an average on this scale too.
       const audited = { ...sem, degreeAudit: { requirements: [], overallGpa: 82, majorGpa: 84 } };
       expect(SemesterViewSchema.safeParse(audited).error).toBeUndefined();

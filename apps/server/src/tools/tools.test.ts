@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { AssessmentId, CourseId, MaterialId } from "@hayzen/contracts";
-import { buildSemesterContext } from "../ai/local-cli.js";
 import type { SemesterStore } from "../interfaces.js";
 import { importLocalMaterial } from "../materials/service.js";
 import { createSqliteSemesterStore } from "../store/sqlite-store.js";
@@ -475,9 +474,6 @@ describe("tool_call executes deferred tools against a real SQLite store", () => 
         missedAssessments: [],
       });
       expect(await run("get_course", { courseId })).toContain("not visible to the LMS");
-      const { contextText } = await buildSemesterContext(store);
-      expect(contextText).toContain("past, hand-in not visible to the LMS");
-      expect(contextText).not.toContain("| missed");
     } finally {
       await store.close();
     }

@@ -31,7 +31,7 @@ Compatible Codex CLIs use one ephemeral `codex exec` process for the whole Ask t
 
 Student-attached lasso images use Codex's documented [image input](https://developers.openai.com/codex/cli/reference), not a shell command. Hayzen uses at most two private temporary images per turn and removes them after completion or cancellation. The selected Codex model must accept image input. This does not add browser screenshot support.
 
-Older or shell-wrapped Codex installs, Claude Code, and Antigravity continue to use the existing text-based tool exchange. That path can supply the bounded academic context from `buildSemesterContext()`. Hayzen does not assume that flags or vision support in one CLI work in another.
+Older or shell-wrapped Codex installs, Claude Code, and Antigravity continue to use the existing text-based tool exchange. Hayzen does not assume that flags or vision support in one CLI work in another.
 
 ## Citation Verification
 

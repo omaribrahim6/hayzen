@@ -23,7 +23,7 @@ Before calling a cross-cutting change done, walk this list:
 - **Contracts:** Wire/schema changes live in `packages/contracts` so server, desktop, and web follow.
 - **Core math & parsers:** Pure deterministic logic lives in `packages/core` with unit tests.
 - **Server & SQLite:** Worker-safe persistence in `apps/server/src/db/` + service/RPC wiring in `apps/server/src/rpc/ws-server.ts`.
-- **AI & MCP tools:** If a new academic entity is added, expose it in `apps/server/src/tools/registry.ts` AND `buildSemesterContext()` in `apps/server/src/ai/local-cli.ts` so both tool-calling models and local CLI subscriptions benefit equally.
+- **AI & MCP tools:** If a new academic entity is added, expose it in `apps/server/src/tools/registry.ts` so tool-calling models, local CLI subscriptions, and MCP clients all read the same deterministic tools.
 - **Web UI & Offline preview:** Update both live views and `apps/web/src/rpc/offline.ts` (and `LONG_METHODS` in `apps/web/src/rpc/client.ts` for long-running RPCs).
 - **Security boundaries:** If a trust boundary changes, update [SECURITY.md](SECURITY.md) in the same PR.
 
