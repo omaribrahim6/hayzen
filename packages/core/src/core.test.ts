@@ -484,6 +484,44 @@ describe("university grade scales", () => {
     expect(sim.unmappedGrades).toEqual(["B-", "C-", "D-", "U"]);
   });
 
+  it("ships University of Guelph with CourseLink Brightspace and percentage grades", () => {
+    const guelph = getUniversity("guelph");
+    expect(guelph).toMatchObject({
+      name: "University of Guelph",
+      portalName: "WebAdvisor",
+      gpaMaximum: 100,
+      percentGrades: { passMark: 50 },
+      lms: { driver: "brightspace_d2l", origin: "https://courselink.uoguelph.ca" },
+    });
+    expect(() => registerUniversity(guelph)).not.toThrow();
+    expect(lmsHomeUrl(guelph)).toBe("https://courselink.uoguelph.ca/d2l/home");
+    expect(isBrightspaceHomeUrl("https://courselink.uoguelph.ca/d2l/home", guelph.id)).toBe(true);
+    expect(isBrightspaceHomeUrl("https://courselink.uoguelph.ca/d2l/login", guelph.id)).toBe(false);
+    expect(universityLetterGrade(90, guelph.id)).toBeNull();
+    expect(
+      simulateCgpa(
+        [],
+        [
+          { credits: 3, expectedGrade: "85" },
+          { credits: 3, expectedGrade: "49" },
+        ],
+        guelph.id,
+      ),
+    ).toMatchObject({ projectedGpa: 67, gpaScale: 100, projectedTotalCredits: 3 });
+    expect(configuredProvidersForUniversity(guelph.id)).toEqual(["brightspace"]);
+    expect(listUniversitySummaries().find((u) => u.id === guelph.id)).toMatchObject({
+      drivers: ["brightspace_d2l"],
+      capabilities: {
+        lms: true,
+        timetable: false,
+        exams: false,
+        officialGrades: false,
+        degreeAudit: false,
+        singleSso: false,
+      },
+    });
+  });
+
   it("projects a uOttawa CGPA from those values, and treats B- as not a uOttawa grade", () => {
     const sim = simulateCgpa(
       [],
