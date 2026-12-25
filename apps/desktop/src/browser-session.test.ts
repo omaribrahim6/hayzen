@@ -422,6 +422,47 @@ describe("openSignInWindow load errors", () => {
   });
 });
 
+describe("Western Student Center sign-in", () => {
+  it("keeps the window open until a same-origin request confirms Student Center access", async () => {
+    const bridge = createElectronBrightspaceBridge(() => null);
+    const signIn = bridge.openSignInWindow("western", "banner_sis");
+    const win = await vi.waitFor(() => {
+      expect(createdWindows[0]?.loadURL).toHaveBeenCalled();
+      return createdWindows[0]!;
+    });
+    const componentUrl = win.webContents.getURL();
+    const holdsHeading = '<span id="PANEL_TITLElbl">Holds</span>';
+    let finishProbe!: (heading: string) => void;
+    const pendingProof = new Promise<string>((resolve) => {
+      finishProbe = resolve;
+    });
+    win.webContents.executeJavaScript
+      .mockResolvedValueOnce("")
+      .mockReturnValueOnce(pendingProof)
+      .mockResolvedValueOnce(holdsHeading);
+
+    win.webContents.emit("did-finish-load");
+    await vi.waitFor(() => expect(win.webContents.executeJavaScript).toHaveBeenCalledTimes(1));
+    expect(win.webContents.executeJavaScript).toHaveBeenCalledWith(
+      expect.stringContaining("SCC_TASKS_FL.SCC_TASK_HOLDS_FL.GBL"),
+    );
+    expect(win.isDestroyed()).toBe(false);
+
+    win.webContents.emit("did-finish-load");
+    await vi.waitFor(() => expect(win.webContents.executeJavaScript).toHaveBeenCalledTimes(2));
+    win.webContents.url = "https://example.duosecurity.com/frame";
+    win.webContents.emit("did-finish-load");
+    finishProbe(holdsHeading);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(win.isDestroyed()).toBe(false);
+
+    win.webContents.url = componentUrl;
+    win.webContents.emit("did-finish-load");
+    await vi.waitFor(() => expect(win.isDestroyed()).toBe(true));
+    await signIn;
+  });
+});
+
 describe("sign-in window title", () => {
   const base = "Sign in to Carleton — Hayzen";
 

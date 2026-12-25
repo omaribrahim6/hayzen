@@ -1368,6 +1368,37 @@ export function createElectronBrightspaceBridge(
         void win.loadURL(dataUrl).catch(() => undefined);
       };
 
+      const readAuthenticatedMarker = (
+        pageUrl: string,
+        selector: string,
+        requiredElement?: string,
+      ) =>
+        win.webContents.executeJavaScriptInIsolatedWorld(
+          1001,
+          [
+            {
+              code: `(async () => {
+            const url = new URL(${JSON.stringify(pageUrl)});
+            const initialUrl = location.href;
+            const hasChallenge = () => Boolean(document.querySelector(
+              'input[type="password"], input[name="SAMLRequest"], input[name="SAMLResponse"], #duo_iframe, iframe[src*="duosecurity"], form[action*="duosecurity"]'
+            ));
+            if (url.origin !== location.origin || hasChallenge()) return "";
+            const response = await fetch(url, {
+              mode: "same-origin", credentials: "same-origin", redirect: "error", cache: "no-store",
+              signal: AbortSignal.timeout(5000),
+            });
+            if (!response.ok) return "";
+            const page = new DOMParser().parseFromString(await response.text(), "text/html");
+            const required = ${JSON.stringify(requiredElement ?? "")};
+            if (location.href !== initialUrl || hasChallenge() || (required && !page.querySelector(required))) return "";
+            return page.querySelector(${JSON.stringify(selector)})?.outerHTML ?? "";
+          })()`,
+            },
+          ],
+          true,
+        ) as Promise<unknown>;
+
       // `trigger` is "commit" for did-navigate (the new document exists but its body is not parsed
       // yet) and "loaded" for did-finish-load / did-stop-loading / in-page navigations.
       const checkLanded = async (navUrl: string, trigger: "commit" | "loaded" = "loaded") => {
@@ -1386,6 +1417,29 @@ export function createElectronBrightspaceBridge(
               ? await verifyLmsSession(win, uni)
               : await verifyAuthenticatedInWindow(win, lmsOrigin(uni));
             if (authenticated) {
+              void finish();
+            }
+          } else if (
+            targetPlatform === "banner_sis" &&
+            uni.separateSisSignIn &&
+            uni.sis?.driver === "peoplesoft_cs" &&
+            uni.sis.holdsPage
+          ) {
+            if (trigger === "commit") return;
+            // A Student Center component URL can serve an MFA handoff with HTTP 200. Verify an
+            // authenticated, same-origin Holds page before closing the interactive sign-in window.
+            const holdsUrl = `${uni.sis.origin}${uni.sis.componentBase}${uni.sis.holdsPage}`;
+            const heading = await readAuthenticatedMarker(
+              holdsUrl,
+              "#PANEL_TITLElbl",
+              "#win0divHOLDS1",
+            );
+            if (
+              typeof heading === "string" &&
+              />\s*Holds\s*<\//i.test(heading) &&
+              !win.isDestroyed() &&
+              win.webContents.getURL() === navUrl
+            ) {
               void finish();
             }
           } else if (targetPlatform === "banner_sis" || uni.audit?.driver === "peoplesoft_cs") {
