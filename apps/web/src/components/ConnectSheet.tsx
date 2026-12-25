@@ -42,7 +42,7 @@ import {
 } from "~/lib/connections";
 import { cx, relativeTime } from "~/lib/format";
 import { errorMessage } from "~/rpc/client";
-import { useHayzen, useNow, useSyncProgress, useUi } from "~/state/store";
+import { useHayzen, useNow, useStudy, useSyncProgress, useUi } from "~/state/store";
 import { Progress } from "./bits";
 import { Mascot } from "./Mascot";
 import { FieldLabel, Select } from "./controls";
@@ -110,6 +110,8 @@ function PlatformRow(props: {
   readonly isSigningIn: boolean;
   readonly disabled: boolean;
   readonly onSignIn: (provider: ConnectionProvider) => void;
+  readonly onOpenPortal?: () => void;
+  readonly portalName?: string;
 }) {
   const {
     conn,
@@ -120,6 +122,8 @@ function PlatformRow(props: {
     isSigningIn,
     disabled,
     onSignIn,
+    onOpenPortal,
+    portalName,
   } = props;
   const now = useNow();
   const meta = PROVIDER_LABEL[provider];
@@ -173,7 +177,11 @@ function PlatformRow(props: {
           )}
         </div>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          {supported ? meta.what : "Not configured for this university yet"}
+          {supported
+            ? meta.what
+            : onOpenPortal
+              ? `Native sync isn't configured yet. View your timetable and grades in ${portalName} inside Hayzen.`
+              : "Not configured for this university yet"}
         </p>
         {supported &&
           conn?.error &&
@@ -194,12 +202,18 @@ function PlatformRow(props: {
         </Button>
       )}
       {isSigningIn && <Spinner size="xs" className="mt-1 text-muted-foreground" />}
+      {onOpenPortal && (
+        <Button size="xs" variant="outline" disabled={disabled} onClick={onOpenPortal}>
+          Open {portalName} in Hayzen
+        </Button>
+      )}
     </li>
   );
 }
 
 export function ConnectSheet() {
   const { connectOpen, setConnectOpen } = useUi();
+  const { openBrowser } = useStudy();
   const { semester, settings, transport, refresh, mode, syncAll, syncing, updateSettings } =
     useHayzen();
   const { syncProgress, syncLog } = useSyncProgress();
@@ -372,11 +386,10 @@ export function ConnectSheet() {
         <DialogHeader>
           <DialogTitle>Connect your university</DialogTitle>
           <DialogDescription>
-            Sign in once through your university's official login page. Hayzen syncs your{" "}
-            {profile.sis
-              ? "courses, timetable, exams, and degree audit"
-              : "courses and degree audit"}{" "}
-            locally — your password never touches Hayzen.
+            Sign in through your university's official login page. Hayzen syncs your courses and
+            coursework grades from {providerName("brightspace", summary)} locally
+            {profile.sis ? ", plus timetable, exams, and official grades" : ""}
+            {profile.audit ? ", plus your degree audit" : ""}. Your password never touches Hayzen.
           </DialogDescription>
         </DialogHeader>
 
@@ -433,6 +446,15 @@ export function ConnectSheet() {
                 }
                 disabled={busy || syncing || mode === "offline"}
                 onSignIn={(prov) => void connect(prov)}
+                {...(p === "banner_sis" && !supported[p]
+                  ? {
+                      portalName: profile.portalName,
+                      onOpenPortal: () => {
+                        setConnectOpen(false);
+                        openBrowser(profile.portalUrl, profile.id);
+                      },
+                    }
+                  : {})}
               />
             ))}
           </ul>
