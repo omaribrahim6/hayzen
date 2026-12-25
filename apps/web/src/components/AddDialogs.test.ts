@@ -1,6 +1,6 @@
-import type { CategoryId, GradeCategory } from "@hayzen/contracts";
+import type { CategoryId, DueAt, GradeCategory, IsoDate } from "@hayzen/contracts";
 import { describe, expect, it } from "vitest";
-import { describeCategoryShare } from "./AddDialogs";
+import { describeCategoryShare, resolveSubmittedDue } from "./AddDialogs";
 
 describe("describeCategoryShare", () => {
   it("matches equal-split drop-lowest effective weight", () => {
@@ -54,5 +54,70 @@ describe("describeCategoryShare", () => {
       itemWeighting: "weighted",
     };
     expect(describeCategoryShare(labCat, 4)).toBe("Weighted inside Labs (15% of course).");
+  });
+});
+
+describe("resolveSubmittedDue", () => {
+  const chicagoDue: DueAt = {
+    date: "2026-03-10" as IsoDate,
+    instant: "2026-03-11T04:59:59.000Z",
+    tz: "America/Chicago",
+    dateOnly: false,
+  };
+
+  it("leaves due unchanged when editing other fields on an item in another time zone", () => {
+    const res = resolveSubmittedDue({
+      existingDue: chicagoDue,
+      date: "2026-03-10" as IsoDate,
+      time: "23:59",
+      settingsTz: "America/Toronto",
+      editing: true,
+    });
+    expect(res).toEqual({ changed: false, due: chicagoDue });
+  });
+
+  it("preserves the existing item timezone when the student changes the date or time", () => {
+    const res = resolveSubmittedDue({
+      existingDue: chicagoDue,
+      date: "2026-03-12" as IsoDate,
+      time: "23:59",
+      settingsTz: "America/Toronto",
+      editing: true,
+    });
+    expect(res.changed).toBe(true);
+    expect(res.due).toEqual({
+      date: "2026-03-12",
+      instant: "2026-03-13T04:59:00.000Z",
+      tz: "America/Chicago",
+      dateOnly: false,
+    });
+  });
+
+  it("clears the deadline when the date is removed", () => {
+    const res = resolveSubmittedDue({
+      existingDue: chicagoDue,
+      date: null,
+      time: null,
+      settingsTz: "America/Toronto",
+      editing: true,
+    });
+    expect(res).toEqual({ changed: true, due: undefined });
+  });
+
+  it("uses settings timezone when creating a new item", () => {
+    const res = resolveSubmittedDue({
+      existingDue: undefined,
+      date: "2026-03-10" as IsoDate,
+      time: "23:59",
+      settingsTz: "America/Toronto",
+      editing: false,
+    });
+    expect(res.changed).toBe(true);
+    expect(res.due).toEqual({
+      date: "2026-03-10",
+      instant: "2026-03-11T03:59:00.000Z",
+      tz: "America/Toronto",
+      dateOnly: false,
+    });
   });
 });

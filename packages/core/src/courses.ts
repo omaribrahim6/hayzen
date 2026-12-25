@@ -53,6 +53,8 @@ export interface CurrentTermSelectionOptions {
   readonly springStartsInMay?: boolean;
   /** The school's course numbers have five digits (see `fiveDigitCourseCodes` in universities.ts). */
   readonly fiveDigitCourseCodes?: boolean;
+  /** Keep courses that `registeredCourseCodes` lacks (see `timetableOmitsOnlineCourses` in universities.ts). */
+  readonly timetableOmitsOnlineCourses?: boolean;
 }
 
 const DAY_MS = 86_400_000;
@@ -286,6 +288,12 @@ export function extractWesternCourseCode(text: string): string | null {
     return `${subject} ${number}`;
   }
   return null;
+}
+
+/** Waterloo's LEARN org codes end in a term number: "PD1_081_online_1269" is PD 1 in Fall 2026. */
+export function extractWaterlooCourseCode(orgCode: string): string | null {
+  const match = /^([A-Z]{2,6})(\d{1,4}[A-Z]{0,2})_\w+_1\d{2}[159]$/.exec(orgCode);
+  return match && `${match[1]} ${match[2]}`;
 }
 
 const SEASON_WORD_MAP: Record<string, AcademicSeason> = {
@@ -898,6 +906,7 @@ export function selectCurrentTermCourses<T extends EnrollmentCandidate>(
     }
   }
 
+  if (options.timetableOmitsOnlineCourses) pool.push(...strict.filter((e) => !pool.includes(e)));
   pool.push(...strict.filter((e) => termOf(e)?.season === "full_year" && !pool.includes(e)));
 
   // 4. Deduplicate retakes / duplicate shells by normalized course code (keep best current-term offering)

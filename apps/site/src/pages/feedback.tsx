@@ -9,11 +9,10 @@ import { cn } from "@/lib/utils";
 const CATEGORIES: readonly {
   id: Exclude<FeedbackKind, "university">;
   label: string;
-  hint: string;
 }[] = [
-  { id: "bug", label: "Report a bug", hint: "Something broke, crashed, or synced wrong." },
-  { id: "idea", label: "Feature idea", hint: "Something that would make your semester easier." },
-  { id: "general", label: "Question / other", hint: "Anything else on your mind." },
+  { id: "bug", label: "Report a bug" },
+  { id: "idea", label: "Feature idea" },
+  { id: "general", label: "Question / other" },
 ];
 
 const PLATFORM_OPTIONS: readonly SelectOption[] = [
@@ -26,7 +25,6 @@ const PLATFORM_OPTIONS: readonly SelectOption[] = [
 ];
 
 function initialKind(): Exclude<FeedbackKind, "university"> {
-  if (typeof window === "undefined") return "bug";
   const k = new URLSearchParams(window.location.search).get("kind");
   if (k === "idea" || k === "general" || k === "bug") return k;
   return "bug";

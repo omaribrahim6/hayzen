@@ -55,3 +55,10 @@ export * from "./theme-pack.js";
 /** The desktop lecture-audio recorder and its authenticated local RPC have the same hard limits. */
 export const LECTURE_AUDIO_MAX_BYTES = 12 * 1024 * 1024;
 export const LECTURE_AUDIO_MAX_MS = 60 * 60 * 1_000;
+
+/**
+ * Routes a notification may open. The desktop main process, preload and renderer each check this,
+ * since a route crosses the IPC boundary.
+ */
+export const NOTIFICATION_ROUTE_PATTERN =
+  /^\/(?:today|calendar|inbox|settings|courses(?:\/[A-Za-z0-9_.:%-]{1,200})?)$/;

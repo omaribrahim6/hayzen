@@ -382,6 +382,33 @@ export async function forgetOfflineNotebook(): Promise<void> {
   if (typeof window !== "undefined") await removePublicOfflineShell();
 }
 
+/** True when this device holds unsent handwriting, offline notebook drafts, or queued card reviews. */
+export async function hasUnsyncedOfflineWork(): Promise<boolean> {
+  try {
+    const raw = localStorage.getItem("hayzen.ipad.pendingInk");
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return true;
+    }
+  } catch {
+    return true;
+  }
+  if (typeof indexedDB === "undefined") return false;
+  try {
+    return await access<boolean>("readonly", (store, done) => {
+      const pinsReq = store.get("pins");
+      const deckReq = store.get("deck");
+      deckReq.onsuccess = () => {
+        const pins = (pinsReq.result ?? []) as PinInfo[];
+        const deck = deckReq.result as { queue?: unknown[] } | undefined;
+        done(pins.some((p) => p.pending) || Boolean(deck?.queue?.length));
+      };
+    });
+  } catch {
+    return true;
+  }
+}
+
 /** The desktop switched workspaces: drop what this device kept outside the store, but stay paired. */
 export async function clearCompanionOfflineCache(): Promise<void> {
   if (typeof window !== "undefined") {

@@ -628,6 +628,7 @@ export function createBrightspaceService(deps: {
             registeredCourseCodes,
             springStartsInMay: springStartsInMay(uni),
             fiveDigitCourseCodes,
+            timetableOmitsOnlineCourses: uni.timetableOmitsOnlineCourses ?? false,
           });
           const courses: Course[] = courseGroups.map((g, idx) =>
             enrollmentToCourse(g.primary, idx, universityId),

@@ -5,7 +5,69 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { SideTab } from "~/state/store";
 import { Button } from "~/components/ui/button";
 
-export function BrowserTab({ tab, active }: { tab: SideTab; active: boolean }) {
+const MODAL_OVERLAY_SELECTOR =
+  '[role="dialog"],[role="menu"],[role="alertdialog"],[role="listbox"]';
+
+interface BoxRect {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+interface FloatingWindowLike {
+  getBoundingClientRect(): BoxRect;
+  readonly style?: { readonly zIndex?: string };
+}
+
+/**
+ * Native Electron WebContentsViews paint above DOM overlays, so hide the browser view when a modal
+ * or menu is open, or when a visible floating window overlaps it from above.
+ */
+export function isBrowserCovered(
+  host: {
+    getBoundingClientRect(): BoxRect;
+    closest(selector: string): FloatingWindowLike | null;
+  },
+  doc: {
+    querySelector(selector: string): Element | null;
+    querySelectorAll(selector: string): Iterable<FloatingWindowLike>;
+  } = document,
+): boolean {
+  if (doc.querySelector(MODAL_OVERLAY_SELECTOR)) return true;
+  const rect = host.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return true;
+  const ownWindow = host.closest("[data-floating-window]");
+  const ownZ = ownWindow ? Number(ownWindow.style?.zIndex || 0) : -Infinity;
+  for (const win of doc.querySelectorAll("[data-floating-window]")) {
+    if (win === ownWindow) continue;
+    if (ownWindow && Number(win.style?.zIndex || 0) <= ownZ) continue;
+    const r = win.getBoundingClientRect();
+    if (
+      r.width > 0 &&
+      r.height > 0 &&
+      r.left < rect.right &&
+      r.right > rect.left &&
+      r.top < rect.bottom &&
+      r.bottom > rect.top
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function BrowserTab({
+  tab,
+  active,
+  visible = active,
+}: {
+  tab: SideTab;
+  active: boolean;
+  visible?: boolean;
+}) {
   const attach = useAttachToAi();
   const frame = useRef<HTMLDivElement>(null);
   const [address, setAddress] = useState(tab.url ?? "");
@@ -47,15 +109,13 @@ export function BrowserTab({ tab, active }: { tab: SideTab; active: boolean }) {
   useEffect(() => {
     const host = frame.current;
     const send = window.hayzen?.browser;
-    if (!host || !send || !active || !ready) return;
+    if (!host || !send || !visible || !ready) return;
     let previous = "";
     let raf = 0;
     const sync = () => {
       raf = 0;
       const { x, y, width, height } = host.getBoundingClientRect();
-      const covered = document.querySelector(
-        '[role="dialog"],[role="menu"],[role="alertdialog"],[role="listbox"]',
-      );
+      const covered = isBrowserCovered(host);
       const key = covered ? "hide" : `${x},${y},${width},${height}`;
       if (key !== previous) {
         previous = key;
@@ -75,24 +135,47 @@ export function BrowserTab({ tab, active }: { tab: SideTab; active: boolean }) {
     if (host.parentElement) ro.observe(host.parentElement);
     const desk = host.closest("[data-desk]");
     if (desk) ro.observe(desk);
-    const mo = new MutationObserver(schedule);
+    let floatMo: MutationObserver | null = null;
+    let watchedFloat: Element | null = null;
+    const watchFloats = () => {
+      const next = document.querySelector("[data-floating-windows]");
+      if (next === watchedFloat) return;
+      floatMo?.disconnect();
+      floatMo = null;
+      watchedFloat = next;
+      if (next) {
+        floatMo = new MutationObserver(schedule);
+        floatMo.observe(next, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ["style", "class"],
+        });
+      }
+    };
+    watchFloats();
+    const mo = new MutationObserver(() => {
+      watchFloats();
+      schedule();
+    });
     mo.observe(document.body, {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["role", "data-open", "hidden"],
+      attributeFilter: ["role", "data-open", "hidden", "data-floating-window"],
     });
     window.addEventListener("resize", schedule);
     window.addEventListener("scroll", schedule, true);
     return () => {
       if (raf) cancelAnimationFrame(raf);
       ro.disconnect();
+      floatMo?.disconnect();
       mo.disconnect();
       window.removeEventListener("resize", schedule);
       window.removeEventListener("scroll", schedule, true);
       void send({ id: tab.id, action: "hide" });
     };
-  }, [active, ready, tab.id]);
+  }, [visible, ready, tab.id]);
 
   if (!window.hayzen?.browser)
     return (

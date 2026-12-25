@@ -1,10 +1,10 @@
-// Loaded by a short-lived Node worker. This module is never imported by Electron main.
+// Loaded by a short-lived Node worker that reads one PDF per message. Never imported by Electron main.
 // Only the local PDF bytes and the pinned character maps/font resources enter PDF.js.
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { parentPort, workerData } from "node:worker_threads";
+import { parentPort } from "node:worker_threads";
 
 const packed = existsSync(new URL("./pdf.min.mjs", import.meta.url));
 const root = packed
@@ -69,9 +69,12 @@ async function extract(data) {
   }
 }
 
-try {
-  parentPort.postMessage(await extract(workerData));
-} catch {
-  // Never send parser error strings: they may contain content, filenames or paths.
-  parentPort.postMessage(null);
-}
+parentPort.on("message", async (data) => {
+  let result = null;
+  try {
+    result = await extract(data);
+  } catch {
+    // Never send parser error strings: they may contain content, filenames or paths.
+  }
+  parentPort.postMessage(result);
+});

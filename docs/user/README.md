@@ -60,6 +60,13 @@ To connect later, or to sign in again:
 
    Select **York University (Keele Campus)** and sign in to [eClass](https://eclass.yorku.ca/) with Passport York. This experimental connection reads active courses and due or closing dates visible in the Moodle timeline. Submitted work may disappear from the timeline. Grades, files, timetables and degree audits do not sync. Projections use York's undergraduate nine-point scale. Percentage cutoffs are guidelines.
 
+   Select **Concordia University (Montreal)**, click **LOGIN** on [Moodle](https://moodle.concordia.ca/moodle/my/) and sign in with your Concordia account. Then click **Sign in again** beside **SIS Portal** to connect the Student Centre separately.
+   - **Moodle** syncs active courses and due or closing dates on your timeline. Submitted work may disappear from the timeline. Moodle grades and files do not sync.
+   - **Student Centre** syncs your weekly timetable and official grades from My Course History. Between terms, look for the upcoming schedule on **Today** or open a week in that term on **Calendar**. Degree requirements do not sync.
+   - **Exam dates** are experimental. Hayzen checks My Exam Schedule, but no exams were posted during testing. Confirm your dates in the Student Centre.
+
+   GPA projections use Concordia's undergraduate 4.3 scale. Hayzen leaves percentages unconverted because the university calendar lists no common cutoffs.
+
    At **Sheridan College**, sign in on SLATE with your Sheridan Microsoft account (click **Log into SLATE** on the SLATE login page if prompted). Hayzen syncs:
    - **SLATE** (Brightspace at `slate.sheridancollege.ca`) — active courses, assignments, quizzes, live gradebook, announcements, and course content files
 
@@ -75,6 +82,12 @@ To connect later, or to sign in again:
    Use **Sign in** on the **Western Exam Schedule** row to connect One Experience separately and sync scheduled exams with published start times and durations.
 
    **Degree & Transcript** shows your declared program and the averages and review code from your selected Grade Report – Progression session when Student Center makes them available.
+
+   At the **University of Waterloo**, sign in with your WatIAM account and Duo. Hayzen syncs:
+   - **LEARN** (D2L Brightspace) — active courses, assignments, quizzes, live gradebook, announcements, and course content files
+   - **Quest** — weekly class timetable (rooms, instructors, class numbers) and holds
+
+   Official grades, degree requirements and your Odyssey exam schedule do not sync yet. A midterm slot in Quest (TST) shows as a lecture, not as an exam. If a course has two LEARN sites, Hayzen may read only one of them. Grades show as percentages, without letters. Projected averages follow Waterloo's undergraduate rules: any grade below 32 counts as 32, and PD, COOP and WKRPT courses do not count.
 
 **How Hayzen keeps your course list honest and clean:**
 

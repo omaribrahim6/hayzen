@@ -69,10 +69,8 @@ export function startUpdateController(options: UpdateControllerOptions): void {
   const appUpdateYml = join(process.resourcesPath, "app-update.yml");
   let feedYml = "";
   try {
-    if (app.isPackaged && existsSync(appUpdateYml)) feedYml = readFileSync(appUpdateYml, "utf8");
-  } catch {
-    feedYml = "";
-  }
+    if (app.isPackaged) feedYml = readFileSync(appUpdateYml, "utf8");
+  } catch {}
   const feed = parseGithubFeed(feedYml);
 
   // electron-builder drops a `package-type` marker into resources for .deb installs.
@@ -136,7 +134,7 @@ export function startUpdateController(options: UpdateControllerOptions): void {
       },
       onDownloaded: (v) => {
         // A Mac update still has to be unpacked; download() finishes it.
-        if (!macBundle) setState(onDownloadComplete(state, v || state.availableVersion || ""));
+        if (!macBundle) setState(onDownloadComplete(state, v));
       },
       // Check and download reject their promises. Install can fail by event alone.
       onError: (err) => onInstallError?.(err),
@@ -164,13 +162,13 @@ export function startUpdateController(options: UpdateControllerOptions): void {
     if (retryTimer) clearTimeout(retryTimer);
     retryTimer = setTimeout(() => {
       retryTimer = null;
-      void check("retry");
+      void check();
     }, RETRY_DELAY_MS);
   };
 
   const result = (accepted: boolean): DesktopUpdateActionResult => ({ accepted, state });
 
-  async function check(_reason: string): Promise<DesktopUpdateActionResult> {
+  async function check(): Promise<DesktopUpdateActionResult> {
     if (!state.enabled || quitting || busy !== null) return result(false);
     // A downloaded update is already waiting for a restart; re-checking would only discard it.
     if (state.status === "downloaded") return result(false);
@@ -262,7 +260,7 @@ export function startUpdateController(options: UpdateControllerOptions): void {
     });
   };
   handle("hayzen:getUpdateState", () => state);
-  handle("hayzen:checkForUpdate", () => check("manual"));
+  handle("hayzen:checkForUpdate", () => check());
   handle("hayzen:downloadUpdate", () => download());
   handle("hayzen:installUpdate", () => install());
 
@@ -270,12 +268,12 @@ export function startUpdateController(options: UpdateControllerOptions): void {
 
   if (!state.enabled) return;
 
-  const startup = setTimeout(() => void check("startup"), STARTUP_DELAY_MS);
-  const poll = setInterval(() => void check("poll"), POLL_INTERVAL_MS);
+  const startup = setTimeout(() => void check(), STARTUP_DELAY_MS);
+  const poll = setInterval(() => void check(), POLL_INTERVAL_MS);
   let resumeTimer: ReturnType<typeof setTimeout> | null = null;
   powerMonitor.on("resume", () => {
     if (resumeTimer) clearTimeout(resumeTimer);
-    resumeTimer = setTimeout(() => void check("resume"), STARTUP_DELAY_MS);
+    resumeTimer = setTimeout(() => void check(), STARTUP_DELAY_MS);
   });
   app.on("quit", (_event, exitCode) => {
     if (exitCode !== 0) return;

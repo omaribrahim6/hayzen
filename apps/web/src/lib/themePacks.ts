@@ -1,25 +1,11 @@
-import type { AppSettings, AppSettingsPatch, ThemeId, ThemePack } from "@hayzen/contracts";
+import type { AppSettingsPatch, ThemeId, ThemePack } from "@hayzen/contracts";
 import {
   THEME_PACK_FILE_SUFFIX,
   THEME_PACK_MAX_FILE_CHARS,
   THEME_PACK_MAX_INSTALLED,
 } from "@hayzen/contracts/protocol";
-import {
-  parseThemePackJson,
-  serializeThemePack,
-  validateThemePack,
-  type ThemePackResult,
-} from "@hayzen/core";
-
-export {
-  activeThemePack,
-  cacheThemePack,
-  paintThemePack,
-  readCachedThemePack,
-  themePackData,
-  themePackVars,
-  type ThemeRoot,
-} from "./themeRuntime";
+import { parseThemePackJson, validateThemePack, type ThemePackResult } from "@hayzen/core";
+import type { ThemeSettings } from "./themeRuntime";
 
 // ── Gallery (bundled, read offline; kept out of main boot chunk via themeRuntime.ts) ──
 const BUNDLED = import.meta.glob<unknown>("../../../site/public/themes/*.hayzen-theme.json", {
@@ -49,8 +35,6 @@ export interface GalleryEntry {
   readonly imported: boolean;
 }
 
-type ThemeSettings = Pick<AppSettings, "installedThemes" | "themePackId">;
-
 /** Gallery themes first, then imported ones, each marked installed / active. */
 export function galleryEntries(
   settings: ThemeSettings | null | undefined,
@@ -76,19 +60,13 @@ export function galleryEntries(
   ];
 }
 
-export class ThemeLimitError extends Error {
-  constructor() {
-    super(`You can keep up to ${THEME_PACK_MAX_INSTALLED} themes. Remove one first.`);
-  }
-}
-
 /** Installs (or updates, by id) a pack and switches to it. Throws when the pack is invalid or the list is full. */
-export function installThemePatch(settings: ThemeSettings, pack: ThemePack): AppSettingsPatch {
+export function installThemePatch(settings: ThemeSettings, pack: ThemePack): ThemeSettings {
   const res = validateThemePack(pack);
   if (!res.ok) throw new Error(res.errors[0] ?? "This theme can't be used");
   const exists = settings.installedThemes.some((p) => p.id === res.pack.id);
   if (!exists && settings.installedThemes.length >= THEME_PACK_MAX_INSTALLED)
-    throw new ThemeLimitError();
+    throw new Error(`You can keep up to ${THEME_PACK_MAX_INSTALLED} themes. Remove one first.`);
   const installedThemes = exists
     ? settings.installedThemes.map((p) => (p.id === res.pack.id ? res.pack : p))
     : [...settings.installedThemes, res.pack];
@@ -128,5 +106,3 @@ export async function readThemeFile(
   }
   return parseThemePackJson(await file.text());
 }
-
-export { serializeThemePack };

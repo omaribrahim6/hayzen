@@ -7,6 +7,8 @@ export { isPdfDocument, PDF_TEXT_VERSION } from "@hayzen/core/materials";
 export const MAX_PDF_BYTES = 20 * 1024 * 1024;
 const MAX_IN_FLIGHT = 6;
 const WORKER_TIMEOUT_MS = 20_000;
+/** Loading PDF.js costs far more than reading a typical PDF, so a run of PDFs shares one worker. */
+const IDLE_WORKER_MS = 5_000;
 
 type Result = { pageCount: number; pages: ExtractedPageDraft[] };
 const unavailable = (): Result => ({ pageCount: 0, pages: [] });
@@ -53,6 +55,51 @@ function workerPath(): string {
   return join(import.meta.dirname, "pdf-runtime", "extract.mjs");
 }
 
+let idle: { worker: Worker; timer: NodeJS.Timeout } | undefined;
+
+function takeWorker(): Worker {
+  if (idle) {
+    const { worker, timer } = idle;
+    idle = undefined;
+    clearTimeout(timer);
+    worker.off("exit", forgetIdle);
+    worker.ref();
+    return worker;
+  }
+  const worker = new Worker(workerPath(), {
+    env: {},
+    stdout: true,
+    stderr: true,
+    execArgv: [],
+    resourceLimits: {
+      maxOldGenerationSizeMb: 128,
+      maxYoungGenerationSizeMb: 16,
+      stackSizeMb: 4,
+    },
+  });
+  // Stays attached through terminate() so late teardown errors cannot crash main.
+  worker.on("error", () => undefined);
+  worker.stdout.resume();
+  worker.stderr.resume();
+  return worker;
+}
+
+function forgetIdle(): void {
+  if (idle) clearTimeout(idle.timer);
+  idle = undefined;
+}
+
+function keepWorker(worker: Worker): void {
+  const timer = setTimeout(() => {
+    forgetIdle();
+    void worker.terminate().catch(() => undefined);
+  }, IDLE_WORKER_MS);
+  timer.unref();
+  worker.once("exit", forgetIdle);
+  worker.unref();
+  idle = { worker, timer };
+}
+
 /** A failure does not invent a page or index PDF syntax; callers can still cache the original. */
 export async function extractPdfPages(bytes: Buffer, signal?: AbortSignal): Promise<Result> {
   if (signal?.aborted || bytes.byteLength === 0 || bytes.byteLength > MAX_PDF_BYTES) {
@@ -62,47 +109,29 @@ export async function extractPdfPages(bytes: Buffer, signal?: AbortSignal): Prom
   try {
     if (signal?.aborted) return unavailable();
     const data = new Uint8Array(bytes); // Copy so transferring never detaches caller bytes or Buffer pool.
-    const worker = new Worker(workerPath(), {
-      workerData: data,
-      transferList: [data.buffer],
-      env: {},
-      stdout: true,
-      stderr: true,
-      execArgv: [],
-      resourceLimits: {
-        maxOldGenerationSizeMb: 128,
-        maxYoungGenerationSizeMb: 16,
-        stackSizeMb: 4,
-      },
+    const worker = takeWorker();
+    const result = await new Promise<Result | null>((resolve) => {
+      const settle = (value: Result | null) => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", abort);
+        worker.off("message", settle);
+        worker.off("messageerror", abort);
+        worker.off("exit", abort);
+        resolve(value);
+      };
+      const abort = () => settle(null);
+      const timer = setTimeout(abort, WORKER_TIMEOUT_MS);
+      timer.unref();
+      worker.once("message", settle);
+      worker.once("messageerror", abort);
+      worker.once("exit", abort);
+      signal?.addEventListener("abort", abort, { once: true });
+      worker.postMessage(data, [data.buffer]);
     });
-    worker.stdout.resume();
-    worker.stderr.resume();
-    try {
-      return await new Promise<Result>((resolve) => {
-        let settled = false;
-        const settle = (value?: Result | null) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          signal?.removeEventListener("abort", abort);
-          worker.off("message", settle);
-          worker.off("messageerror", abort);
-          worker.off("exit", abort);
-          resolve(signal?.aborted ? unavailable() : (value ?? unavailable()));
-        };
-        const abort = () => settle();
-        const timer = setTimeout(abort, WORKER_TIMEOUT_MS);
-        timer.unref();
-        // Keep the error listener attached through terminate() so late teardown errors cannot crash main.
-        worker.on("error", abort);
-        worker.once("message", settle);
-        worker.once("messageerror", abort);
-        worker.once("exit", abort);
-        signal?.addEventListener("abort", abort, { once: true });
-      });
-    } finally {
-      await worker.terminate().catch(() => undefined);
-    }
+    // A worker that failed, timed out or was cancelled is never reused for the next document.
+    if (result) keepWorker(worker);
+    else await worker.terminate().catch(() => undefined);
+    return result && !signal?.aborted ? result : unavailable();
   } catch {
     return unavailable();
   } finally {

@@ -696,13 +696,15 @@ function ResizeHandle({
 export function TabContent({
   tab,
   active,
+  visible = active,
 }: {
   readonly tab: SideTab;
   readonly active: boolean;
+  readonly visible?: boolean;
 }): ReactNode {
   switch (tab.kind) {
     case "browser":
-      return <BrowserTab tab={tab} active={active} />;
+      return <BrowserTab tab={tab} active={active} visible={visible} />;
     case "material":
       return <MaterialViewer tab={tab} visible={active} />;
     case "flashcards":

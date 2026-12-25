@@ -140,7 +140,6 @@ if (args.includes("--help")) {
   assert(args.includes("shell_tool"));
   assert(!args.some((arg) => arg.includes(secret)));
   assert(!prompt.includes("HAYZEN_TOOL"));
-  assert(!prompt.includes("DETERMINISTIC GRADE STANDING"));
   let id = 0;
   const rpc = async (method, params) => {
     const response = await fetch(url, {

@@ -158,18 +158,6 @@ function Boot() {
   );
 }
 
-const TITLES: ReadonlyArray<readonly [RegExp, string]> = [
-  [/^\/$/, "Today"],
-  [/^\/ask/, "Ask"],
-  [/^\/study/, "Study"],
-  [/^\/calendar/, "Calendar"],
-  [/^\/courses\/.+/, "Course"],
-  [/^\/courses/, "Courses & Grades"],
-  [/^\/degree/, "Degree & Transcript"],
-  [/^\/inbox/, "Inbox"],
-  [/^\/settings/, "Settings"],
-];
-
 function SideViewToggle() {
   const { sideView, toggleSideView } = useStudy();
   const open = sideView.open;
@@ -193,11 +181,16 @@ function TopBar() {
   const { sidebarOpen, setSidebarOpen } = useUi();
   const { semester, threads } = useHayzen();
   const location = useRouterState({ select: (s) => s.location });
-  let title = TITLES.find(([re]) => re.test(location.pathname))?.[1] ?? "Hayzen";
+  let title =
+    NAV_SHORTCUTS.find((n) =>
+      n.to === "/"
+        ? location.pathname === "/"
+        : location.pathname === n.to || location.pathname.startsWith(`${n.to}/`),
+    )?.label ?? (location.pathname.startsWith("/settings") ? "Settings" : "Hayzen");
   if (location.pathname.startsWith("/courses/")) {
     const id = location.pathname.split("/")[2];
     const course = semester?.courses.find((c) => c.id === id);
-    if (course) title = `${course.code} · ${course.name}`;
+    title = course ? `${course.code} · ${course.name}` : "Course";
   }
   if (location.pathname === "/ask") {
     const threadId = (location.search as { thread?: string }).thread;

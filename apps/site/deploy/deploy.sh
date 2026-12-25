@@ -5,14 +5,9 @@
 # pointing at the old directory after a rename. /var/www/hayzen/.env is never touched.
 set -euo pipefail
 : "${HAYZEN_DEPLOY_HOST:?set HAYZEN_DEPLOY_HOST=user@host}"
-DIR="${HAYZEN_DEPLOY_DIR:-/var/www/hayzen}"
+DIR=/var/www/hayzen
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SITE="$(cd "$HERE/.." && pwd)"
-
-if [[ ! "$DIR" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
-  echo "Invalid HAYZEN_DEPLOY_DIR: $DIR" >&2
-  exit 1
-fi
 
 RELEASED="$(bash "$HERE/released-universities.sh")"
 (cd "$SITE" && VITE_RELEASED_UNIVERSITIES="$RELEASED" pnpm build)

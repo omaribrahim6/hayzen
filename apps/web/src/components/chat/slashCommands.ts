@@ -135,9 +135,8 @@ export function filterSlashCommands(query: string): ReadonlyArray<SlashCommand> 
   const scored: Array<{
     readonly cmd: SlashCommand;
     readonly rank: number;
-    readonly order: number;
   }> = [];
-  SLASH_COMMANDS.forEach((cmd, order) => {
+  for (const cmd of SLASH_COMMANDS) {
     let rank = 0;
     if (cmd.command === q) rank = 4;
     else if (cmd.command.startsWith(q)) rank = 3;
@@ -148,9 +147,9 @@ export function filterSlashCommands(query: string): ReadonlyArray<SlashCommand> 
     ) {
       rank = 1;
     }
-    if (rank > 0) scored.push({ cmd, rank, order });
-  });
-  return scored.sort((a, b) => b.rank - a.rank || a.order - b.order).map((x) => x.cmd);
+    if (rank > 0) scored.push({ cmd, rank });
+  }
+  return scored.sort((a, b) => b.rank - a.rank).map((x) => x.cmd);
 }
 
 export type ExpandedSlashCommand =

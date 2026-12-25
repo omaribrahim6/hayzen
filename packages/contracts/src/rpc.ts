@@ -987,7 +987,6 @@ export interface DesktopUpdateState {
   /** Why updates are off, or what went wrong; never contains URLs or credentials. */
   readonly message: string | null;
   readonly errorContext: "check" | "download" | "install" | null;
-  readonly canRetry: boolean;
   /**
    * True when this build can't replace itself (an unsigned macOS app it has no write access to): the app still checks,
    * but "update" opens the release page instead of installing in place.
@@ -1012,10 +1011,7 @@ export interface HayzenDesktopBridge {
     listener: (state: import("./browser.js").BrowserState) => void,
   ) => () => void;
   readonly bootstrap: () => Promise<HayzenDesktopBootstrap>;
-  readonly openBrightspace: (universityId?: string) => Promise<void>;
   readonly openExternal: (url: string) => Promise<void>;
-  readonly showDataFolder: () => Promise<void>;
-  readonly getMemoryUsage: () => Promise<{ rssMb: number; heapUsedMb: number }>;
   /** Recolours the native window controls drawn over the renderer's title bar. */
   readonly setTitleBarTheme?: (dark: boolean) => Promise<void>;
   // Optional so a renderer served to an older desktop build degrades to "no updater".

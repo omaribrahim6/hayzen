@@ -65,9 +65,4 @@ export interface DesktopNotice {
   readonly route: string;
 }
 
-/**
- * Routes a notification may open. The desktop main process, preload and renderer each check this,
- * since a route crosses the IPC boundary.
- */
-export const NOTIFICATION_ROUTE_PATTERN =
-  /^\/(?:today|calendar|inbox|settings|courses(?:\/[A-Za-z0-9_.:%-]{1,200})?)$/;
+export { NOTIFICATION_ROUTE_PATTERN } from "./protocol.js";

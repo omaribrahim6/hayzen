@@ -18,6 +18,7 @@ import { parseBannerClockTime } from "./banner.js";
 import { finalGradePoints, isFailingGrade } from "./cgpa.js";
 import { escapeRegExp } from "./clean.js";
 import { stripHtml, validateIsoDate } from "./html-text.js";
+import { diffCalendarDays } from "./time.js";
 import type { UniversityProfile } from "./universities.js";
 
 /**
@@ -101,7 +102,6 @@ function innerHtmlAt(html: string, hit: IdHit): string {
 }
 
 interface PsPage {
-  readonly html: string;
   readonly ids: Map<string, IdHit>;
   /** Plain text of the element with this id ("" when absent). `<br>` becomes ", ". */
   text(id: string): string;
@@ -117,7 +117,6 @@ function psPage(html: string): PsPage {
     return hit ? innerHtmlAt(html, hit) : "";
   };
   return {
-    html,
     ids,
     inner,
     text: (id) =>
@@ -281,6 +280,8 @@ export interface PeopleSoftTermOption {
 export function parsePeopleSoftTermOptions(html: string): PeopleSoftTermOption[] {
   const page = psPage(html);
   const out: PeopleSoftTermOption[] = [];
+  // Concordia's second term grid numbers its rows from zero again.
+  const hasSecondGrid = page.idsMatching(/^TERM_(?:CAR|VAL|DESCR)1\$\d+$/).length > 0;
   const inputRe = /<input\b([^>]*)>/gi;
   let m: RegExpExecArray | null;
   while ((m = inputRe.exec(html)) !== null) {
@@ -292,10 +293,11 @@ export function parsePeopleSoftTermOptions(html: string): PeopleSoftTermOption[]
     const valueM = /\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
     const value = valueM?.[1] ?? valueM?.[2] ?? "";
     if (!/^\d+$/.test(value)) continue;
+    const suffix = hasSecondGrid && radioName.startsWith("SSR_DUMMY_RECV2$") ? "1" : "";
     const label =
-      page.text(`TERM_CAR$${value}`) ||
-      page.text(`TERM_VAL$${value}`) ||
-      page.text(`TERM_DESCR$${value}`);
+      page.text(`TERM_CAR${suffix}$${value}`) ||
+      page.text(`TERM_VAL${suffix}$${value}`) ||
+      page.text(`TERM_DESCR${suffix}$${value}`);
     if (!label) continue;
     out.push({ radioName, value, label, term: parsePeopleSoftTerm(label) });
   }
@@ -337,20 +339,46 @@ function headerTerm(page: PsPage): PeopleSoftTerm | null {
 
 // ── Dates, times, days ────────────────────────────────────────────────────────
 
-/** "09/09/2026" (MM/DD/YYYY, PeopleSoft's en-CA default), "2026/09/09" or "2026-09-09". */
-export function parsePeopleSoftDate(raw: string): IsoDate | undefined {
+/** "09/09/2026" (MM/DD/YYYY, PeopleSoft's en-CA default, unless `dayFirst`), "2026/09/09" or "2026-09-09". */
+export function parsePeopleSoftDate(raw: string, dayFirst = false): IsoDate | undefined {
   const s = raw.trim();
   const ymd = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(s);
   if (ymd) return validateIsoDate(ymd[1]!, ymd[2]!, ymd[3]!);
   const mdy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
   if (mdy) {
     const a = Number(mdy[1]);
-    // Day-first only when the first part cannot be a month.
-    return a > 12
+    // Also day-first when the first part cannot be a month.
+    return dayFirst || a > 12
       ? validateIsoDate(mdy[3]!, mdy[2]!, mdy[1]!)
       : validateIsoDate(mdy[3]!, mdy[1]!, mdy[2]!);
   }
   return undefined;
+}
+
+/** A class's first and last date. Quest can also write them with "-" or ".". */
+function parseDateRange(raw: string, dayFirst: boolean): Array<IsoDate | undefined> {
+  return raw
+    .split(/\s+-\s+/, 2)
+    .map((date) => parsePeopleSoftDate(date.replace(/[-.]/g, "/"), dayFirst));
+}
+
+/** Students pick the date order in Quest, so a page is day-first when more of its classes fit the term that way. */
+function isDayFirst(ranges: ReadonlyArray<string>, term: PeopleSoftTerm | null): boolean {
+  // One date like "30/07/2027" settles it.
+  if (ranges.some((range) => /(?:^|\s)(?:1[3-9]|[23]\d)[-/.]/.test(range))) return true;
+  if (!term) return false;
+  const [from, to] = TERM_MONTHS[term.season];
+  const termStart = `${term.year}-${String(from + 1).padStart(2, "0")}-01`;
+  const termEnd = `${term.year}-${String(to + 1).padStart(2, "0")}-31`;
+  const daysInTerm = (range: string, dayFirst: boolean): number => {
+    const [start = "", end = ""] = parseDateRange(range, dayFirst);
+    const inTerm = termStart <= start && start <= end && end <= termEnd;
+    return inTerm ? diffCalendarDays(start, end) + 1 : 0;
+  };
+  // "09/09/2026 - 12/09/2026" fits Fall both ways, so a class counts for the order in which it runs longer.
+  const classesFor = (dayFirst: boolean): number =>
+    ranges.filter((range) => daysInTerm(range, dayFirst) > daysInTerm(range, !dayFirst)).length;
+  return classesFor(true) > classesFor(false);
 }
 
 function parseTimeRange(raw: string): { start: ClockTime; end: ClockTime } | null {
@@ -376,15 +404,22 @@ const DAY_TOKENS: Record<string, Weekday> = {
   je: "Thu",
   ve: "Fri",
   di: "Sun",
+  // Waterloo writes one letter ("MWF"), except in "Th".
+  m: "Mon",
+  t: "Tue",
+  w: "Wed",
+  f: "Fri",
+  s: "Sat",
+  u: "Sun",
 };
 
-/** "MoWe" → Mon, Wed. Returns [] when any token is unknown, so garbage never becomes a meeting. */
+/** "MoWe" or "MW" → Mon, Wed. Returns [] when any token is unknown, so garbage never becomes a meeting. */
 function parseDays(raw: string): Weekday[] {
-  const s = raw.trim().toLowerCase();
-  if (!s || s.length % 2 !== 0 || !/^[a-z]+$/.test(s)) return [];
+  const s = raw.trim();
+  if (!/^(?:[A-Z][a-z]?)+$/.test(s)) return [];
   const out: Weekday[] = [];
-  for (let i = 0; i < s.length; i += 2) {
-    const d = DAY_TOKENS[s.slice(i, i + 2)];
+  for (const token of s.match(/[A-Z][a-z]?/g)!) {
+    const d = DAY_TOKENS[token.toLowerCase()];
     if (!d) return [];
     if (!out.includes(d)) out.push(d);
   }
@@ -394,8 +429,11 @@ function parseDays(raw: string): Weekday[] {
 const isPlaceholder = (s: string): boolean =>
   /^(?:tba|tbd|n\/?a|staff|to be announced|à déterminer|-)?$/i.test(s.trim());
 
-/** Subject plus number: four digits at uOttawa ("ITI 1120"), three at TMU ("CPS 109"). */
-const COURSE_CODE_RE = /^([A-Z]{2,5})\s*(\d{3,4}[A-Z]?)\b/;
+/**
+ * Subject plus number: "ITI 1120" at uOttawa, "CPS 109" at TMU, "COMMST 100", "PD 11" and "BUS 495RW" at
+ * Waterloo. A degree audit's "CSI 4###" or "CSI 4XX" is any course at that level, not a code.
+ */
+const COURSE_CODE_RE = /^([A-Z]{2,6})\s*(\d{1,4}[A-Z]?|\d{3,4}[A-Z]{2})\b(?!#)/;
 
 function normalizeCourseCode(raw: string): string | null {
   const m = COURSE_CODE_RE.exec(raw.trim().toUpperCase());
@@ -520,6 +558,11 @@ export function parsePeopleSoftClassSchedule(
   const headers = groupDividerCells(html);
   if (headers.length === 0)
     return { term, courses: parseFluidClassSchedule(page, resolveCourseId) };
+  // Only rows 0 to 99: reading an unclosed cell scans the rest of the page, so a hostile page could take very long.
+  const dayFirst = isDayFirst(
+    page.idsMatching(/^MTG_DATES\$\d{1,2}$/).map((id) => page.text(id)),
+    term,
+  );
 
   const courses: PeopleSoftScheduledCourse[] = [];
   const usedIds = new Set<string>();
@@ -528,7 +571,7 @@ export function parsePeopleSoftClassSchedule(
     const courseCode = normalizeCourseCode(header.text);
     if (!courseCode) continue;
     const title =
-      header.text.replace(/^[A-Z]{2,5}\s*\d{3,4}[A-Z]?\s*[-–—]\s*/i, "").trim() || courseCode;
+      header.text.replace(/^[A-Z]{2,6}\s*\d{1,4}[A-Z]{0,2}\s*[-–—]\s*/i, "").trim() || courseCode;
     const slice = html.slice(header.index, headers[i + 1]?.index ?? html.length);
     const rowsIn = (field: string): string[] => {
       const re = new RegExp(`\\bid\\s*=\\s*['"]${escapeRegExp(field)}\\$(\\d+)['"]`, "g");
@@ -554,9 +597,7 @@ export function parsePeopleSoftClassSchedule(
       if (days.length === 0 || !times) continue;
       const loc = page.text(`MTG_LOC$${r}`);
       const instr = page.text(`DERIVED_CLS_DTL_SSR_INSTR_LONG$${r}`);
-      const [rawFrom, rawTo] = page.text(`MTG_DATES$${r}`).split(/\s+-\s+/);
-      const startDate = rawFrom ? parsePeopleSoftDate(rawFrom) : undefined;
-      const endDate = rawTo ? parsePeopleSoftDate(rawTo) : undefined;
+      const [startDate, endDate] = parseDateRange(page.text(`MTG_DATES$${r}`), dayFirst);
       for (const day of days) {
         const base = `mtg_${classNbr || courseCode.replace(/\s+/g, "")}_${day}_${times.start.replace(":", "")}`;
         let id = base;
@@ -613,7 +654,7 @@ export function parsePeopleSoftExamSchedule(
       page.text(`DERIVED_REGFRM1_SSR_MTG_SCHED_LONG$${r}`).replace(/^[A-Za-z]+\s+(?=\d)/, ""),
     );
     if (!courseCode || !date || !times) continue;
-    const section = /^\s*[A-Z]{2,5}\s*\d{3,4}[A-Z]?\s*-\s*([A-Z0-9]+)/i
+    const section = /^\s*[A-Z]{2,6}\s*\d{1,4}[A-Z]{0,2}\s*-\s*([A-Z0-9]+)/i
       .exec(className)?.[1]
       ?.slice(0, 24);
     const classNbr = /\((\d{3,6})\)/.exec(className)?.[1];

@@ -33,19 +33,10 @@ export function createUpdaterEngine(
   autoUpdater.allowDowngrade = false;
   autoUpdater.logger = null;
 
-  const versionOf = (info: unknown) =>
-    typeof info === "object" &&
-    info !== null &&
-    typeof (info as { version?: unknown }).version === "string"
-      ? (info as { version: string }).version
-      : "";
-
-  autoUpdater.on("update-available", (info) => events.onAvailable(versionOf(info)));
+  autoUpdater.on("update-available", (info) => events.onAvailable(info.version));
   autoUpdater.on("update-not-available", () => events.onNotAvailable());
-  autoUpdater.on("download-progress", (p) =>
-    events.onProgress(typeof p?.percent === "number" ? p.percent : 0),
-  );
-  autoUpdater.on("update-downloaded", (info) => events.onDownloaded(versionOf(info)));
+  autoUpdater.on("download-progress", (p) => events.onProgress(p.percent));
+  autoUpdater.on("update-downloaded", (info) => events.onDownloaded(info.version));
   autoUpdater.on("error", (err) => events.onError(err));
 
   return {

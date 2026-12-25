@@ -1,5 +1,4 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { useGT } from "~/lib/i18n";
 import { XIcon } from "lucide-react";
 import { type ComponentProps, createContext, type ReactNode, use, useState } from "react";
 import { cn } from "~/lib/utils";
@@ -40,7 +39,6 @@ function Dialog<Payload>(props: DialogPrimitive.Root.Props<Payload>) {
 }
 
 function DialogPopup({ className, children, ...props }: DialogPrimitive.Popup.Props) {
-  const gt = useGT();
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Backdrop
@@ -66,7 +64,7 @@ function DialogPopup({ className, children, ...props }: DialogPrimitive.Popup.Pr
         >
           {children}
           <DialogPrimitive.Close
-            aria-label={gt({ context: "button, closes the dialog" })`Close`}
+            aria-label="Close"
             className="absolute end-2 top-2"
             render={<Button size="icon" variant="ghost" />}
           >

@@ -13,9 +13,7 @@ export interface FeedbackPayload {
   readonly startedAt: number;
 }
 
-export type SubmitResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly error: string; readonly rateLimited?: boolean };
+export type SubmitResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
 
 export async function submitFeedback(payload: FeedbackPayload): Promise<SubmitResult> {
   try {
@@ -30,7 +28,6 @@ export async function submitFeedback(payload: FeedbackPayload): Promise<SubmitRe
     }
     return {
       ok: false,
-      rateLimited: res.status === 429,
       error:
         json.error ||
         (res.status === 429

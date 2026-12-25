@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { observeResize } from "~/lib/observeResize";
+import { flushSync } from "react-dom";
 import { isPalmContact, pen, scrollBeforePalm, type TouchStart } from "./palm";
 
 export interface PageStackHandle {
@@ -57,7 +57,9 @@ export function PageStack({
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    return observeResize(el, () => setViewport(el.clientWidth));
+    const ro = new ResizeObserver(() => flushSync(() => setViewport(el.clientWidth)));
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
 
   const fit = Math.max(0, Math.min(viewport - GAP * 2, maxWidth));

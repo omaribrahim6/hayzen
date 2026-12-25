@@ -114,7 +114,7 @@ describe("exams on Today", () => {
   });
 });
 
-describe("a school whose class times Hayzen cannot read", () => {
+describe("a school whose class times or exams Hayzen cannot read", () => {
   it("says nothing is due on an empty day, not that there are no classes", () => {
     const now = new Date("2026-12-05T14:00:00-05:00");
     view.now = now;
@@ -126,6 +126,12 @@ describe("a school whose class times Hayzen cannot read", () => {
 
     const meetings = empty.meetings.filter((m) => m.day !== "Sat" && m.day !== "Sun");
     view.semester = { ...empty, meetings };
+    expect(renderToStaticMarkup(<TodayPage />)).toContain("No classes, exams or deadlines.");
+
+    // Waterloo's timetable syncs, but its exams do not. Sample Data has both.
+    view.semester = { ...empty, meetings, universityId: "waterloo" };
+    expect(renderToStaticMarkup(<TodayPage />)).toContain("Nothing due.");
+    view.semester = { ...view.semester, exams: createDemoSemester(now).exams };
     expect(renderToStaticMarkup(<TodayPage />)).toContain("No classes, exams or deadlines.");
   });
 });

@@ -9,11 +9,6 @@ services:
     env_file:
       - path: ./.env
         required: false
-    environment:
-      PORT: "3001"
-      ALLOWED_ORIGINS: "https://hayzen.ca,https://www.hayzen.ca"
-      RATE_LIMIT_PER_HOUR: "5"
-      RATE_LIMIT_PER_DAY: "100"
     networks: [hayzen_internal]
     mem_limit: 48m
     logging:

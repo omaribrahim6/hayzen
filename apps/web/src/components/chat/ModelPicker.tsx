@@ -126,7 +126,6 @@ export function ModelPicker({
       <PopoverTrigger
         render={
           <ComposerControl
-            size="sm"
             disabled={disabled}
             aria-label={
               selected

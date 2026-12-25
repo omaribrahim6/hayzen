@@ -9,17 +9,37 @@
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
-RUN="${UX_RUN_DIR:-${TMPDIR:-/tmp}/hayzen-ux}"
+RUN="${UX_RUN_DIR:-${TMPDIR:-/tmp}/hayzen-ux}"; RUN="${RUN%/}"
 N=${1:?lane number}; CMD=${2:?command}
+case "$N" in *[!0-9]*|0?*) echo "lane must be a number: $N" >&2; exit 2 ;; esac
 L="$RUN/lane$N"; SERVER_PORT=$((37900+N)); WEB_PORT=$((5180+N))
+mkdir -p -m 700 "$RUN"
+[ -d "$RUN" ] && [ ! -L "$RUN" ] && [ -O "$RUN" ] && chmod go-w "$RUN" ||
+  { echo "$RUN is not a folder of yours; set UX_RUN_DIR to one that is" >&2; exit 1; }
 mkdir -p "$L"
 
-# Servers run as plain node processes, so the recorded pid is the server itself on every OS.
+# Servers run as plain node processes, so the recorded pid is the server itself.
+# A pid can be reused after a crash or reboot, so stop it only if its command line has the lane's own arguments, $2.
+command_line() { { tr '\0' ' ' <"/proc/$1/cmdline" || ps -ww -p "$1" -o args=; } 2>/dev/null; }
+runs() { case "$(command_line "$1") " in *" $2 "*) ;; *) return 1 ;; esac; }
 stop_server() {
   local pid; pid="$(cat "$L/$1.pid" 2>/dev/null)" || return 0
-  kill "$pid" 2>/dev/null
-  for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+  case "$pid" in ""|*[!0-9]*|0*|1) rm -f "$L/$1.pid"; return 0 ;; esac
+  if kill -0 "$pid" 2>/dev/null && [ -z "$(command_line "$pid")" ]; then
+    echo "cannot tell whether pid $pid is lane $N's $1; stop it yourself and delete $L/$1.pid" >&2; return 1
+  fi
+  if runs "$pid" "$2"; then
+    kill "$pid" 2>/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10; do runs "$pid" "$2" || break; sleep 0.5; done
+    ! runs "$pid" "$2" || { echo "lane $N $1 (pid $pid) did not stop" >&2; return 1; }
+  fi
   rm -f "$L/$1.pid"
+}
+stop_lane() {
+  local failed=0
+  stop_server server "$HERE/lane-server.mts --lane=$N" || failed=1
+  stop_server web "--outDir $L/web" || failed=1
+  return $failed
 }
 answers() { curl -s -o /dev/null --max-time 1 "http://127.0.0.1:$1/"; }
 
@@ -29,9 +49,12 @@ case "$CMD" in
       npx vite build --outDir "$L/web" --emptyOutDir >"$L/build.log" 2>&1 && echo "built lane $N" || { tail -20 "$L/build.log"; exit 1; } ;;
   start)
     [ -d "$L/web" ] || bash "$HERE/lane.sh" "$N" build || exit 1
-    stop_server server; stop_server web
+    stop_lane || exit 1
+    for port in "$SERVER_PORT" "$WEB_PORT"; do
+      ! answers "$port" || { echo "port $port is already in use" >&2; exit 1; }
+    done
     mkdir -p "$L/data" "$L/shots"
-    (cd "$REPO/apps/server" && LANE=$N LANE_DATA="$L/data" LANE_WEB="$L/web" exec nohup node --import tsx "$HERE/lane-server.mts") >"$L/server.log" 2>&1 </dev/null &
+    (cd "$REPO/apps/server" && LANE=$N LANE_DATA="$L/data" LANE_WEB="$L/web" exec nohup node --import tsx "$HERE/lane-server.mts" "--lane=$N") >"$L/server.log" 2>&1 </dev/null &
     echo $! >"$L/server.pid"
     (cd "$REPO/apps/web" && exec nohup node node_modules/vite/bin/vite.js preview --outDir "$L/web" --host 127.0.0.1 --port "$WEB_PORT" --strictPort) >"$L/web.log" 2>&1 </dev/null &
     echo $! >"$L/web.pid"
@@ -39,8 +62,8 @@ case "$CMD" in
     cat "$L/server.log"
     answers "$SERVER_PORT" && answers "$WEB_PORT" || { cat "$L/web.log"; echo "lane $N did not start" >&2; exit 1; }
     echo "app: http://127.0.0.1:$WEB_PORT/  (data: $L/data)" ;;
-  stop) stop_server server; stop_server web; echo "stopped lane $N" ;;
-  restart) bash "$HERE/lane.sh" "$N" stop; bash "$HERE/lane.sh" "$N" start ;;
-  reset) bash "$HERE/lane.sh" "$N" stop; rm -rf "$L/data"; bash "$HERE/lane.sh" "$N" start ;;
+  stop) stop_lane && echo "stopped lane $N" ;;
+  restart) bash "$HERE/lane.sh" "$N" stop && bash "$HERE/lane.sh" "$N" start ;;
+  reset) bash "$HERE/lane.sh" "$N" stop && rm -rf "$L/data" && bash "$HERE/lane.sh" "$N" start ;;
   *) echo "unknown command: $CMD" >&2; exit 2 ;;
 esac

@@ -79,8 +79,6 @@ function InlineNodes({
             return <Fragment key={i}>{r.cite(n.id)}</Fragment>;
           case "material":
             return <Fragment key={i}>{r.material(n.materialId, n.page)}</Fragment>;
-          default:
-            return null;
         }
       })}
     </>
@@ -246,8 +244,6 @@ function BlockNode({
       );
     case "hr":
       return <hr className="border-line" />;
-    default:
-      return null;
   }
 }
 
@@ -270,12 +266,10 @@ const MessageBody = memo(function MessageBody({
   content,
   renderers,
   streaming = false,
-  className,
 }: {
   readonly content: string;
   readonly renderers: ChatMarkdownRenderers;
   readonly streaming?: boolean;
-  readonly className?: string;
 }) {
   const blocks = useMemo(() => parseBlocks(content), [content]);
   return (
@@ -283,7 +277,6 @@ const MessageBody = memo(function MessageBody({
       className={cx(
         "prose-chat space-y-3 text-[0.875rem] leading-[1.65] text-fg/90",
         streaming && "caret",
-        className,
       )}
     >
       {blocks.map((b, i) => (

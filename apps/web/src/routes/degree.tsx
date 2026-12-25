@@ -7,11 +7,13 @@ import type {
 import {
   auditEntryUrl,
   computeCgpaSummary,
+  countsInAverage,
   evaluateCourseGrades,
   finalGradePoints,
   getUniversity,
   simulateCgpa,
   currentLetterGrade,
+  universityCapabilities,
   universityLetterGrade,
   type UniversityProfile,
 } from "@hayzen/core";
@@ -281,8 +283,12 @@ function Transcript() {
     /marks|transcript|grade/i.test(`${h.holdType} ${h.reason}`),
   );
   const sisConnected = connectionOf(semester.connections, "banner_sis")?.state === "connected";
-  // Without a student system to read, no final grades can ever arrive.
-  if (transcript.length === 0 && !getUniversity(semester.universityId).sis) return null;
+  // Without a student system that shows them, no final grades can ever arrive.
+  if (
+    transcript.length === 0 &&
+    !universityCapabilities(getUniversity(semester.universityId)).officialGrades
+  )
+    return null;
 
   return (
     <Section
@@ -432,14 +438,15 @@ function CgpaSimulator() {
   const gradeOptions = useMemo(() => gradeOptionsOf(uni), [uni]);
   const defaultCredits = useMemo(() => {
     const credits = (semester.transcript ?? []).map((c) => c.attemptedCredits).filter((n) => n > 0);
-    if (credits.length === 0) return uni.gpaMaximum === 12 ? "0.5" : "3";
+    if (credits.length === 0) return uni.gpaMaximum >= 12 ? "0.5" : "3";
     const counts = new Map<number, number>();
     for (const c of credits) counts.set(c, (counts.get(c) ?? 0) + 1);
     return String([...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0.5);
   }, [semester.transcript, uni.gpaMaximum]);
 
   const initialRows = useMemo<PlannedRow[]>(() => {
-    return semester.courses.map((course) => {
+    const counted = semester.courses.filter((course) => countsInAverage(course.code, uni));
+    return counted.map((course) => {
       const items = semester.assessments.filter((a) => a.courseId === course.id);
       const current = evaluateCourseGrades(course, items).summary.currentPercent;
       return {
@@ -471,6 +478,11 @@ function CgpaSimulator() {
 
   const delta = result.delta;
   const unknownGrades = result.unmappedGrades.filter((g) => g.trim());
+  // Courses left out of the starting rows, and any typed in by hand.
+  const uncounted = new Set([
+    ...semester.courses.map((c) => c.code).filter((code) => !countsInAverage(code, uni)),
+    ...result.uncountedCourses,
+  ]);
   const hasTranscript = (semester.transcript ?? []).length > 0;
 
   return (
@@ -613,6 +625,11 @@ function CgpaSimulator() {
             Ignored unknown grades: {unknownGrades.join(", ")}
           </p>
         )}
+        {uncounted.size > 0 && (
+          <p className="mt-2 text-[0.72rem] text-fg-subtle">
+            Not counted in your average: {[...uncounted].join(", ")}
+          </p>
+        )}
         {!hasTranscript && (
           <p className="mt-2 text-[0.72rem] text-fg-subtle">
             No transcript yet — the projection covers only the courses above.
@@ -725,7 +742,7 @@ export function emptyAuditMessage(uni: UniversityProfile, connected: boolean): s
 
 /** What will fill the page before anything has synced, naming only what this school supports. */
 export function emptyDegreeMessage(uni: UniversityProfile): string {
-  if (uni.sis)
+  if (universityCapabilities(uni).officialGrades)
     return uni.audit
       ? "Your program, transcript and degree audit appear here after your SIS and audit are connected."
       : "Your program and transcript appear here after your SIS is connected.";

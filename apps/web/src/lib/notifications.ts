@@ -1,11 +1,5 @@
 import type { ClockTime, NotificationPrefs } from "@hayzen/contracts";
-
-/**
- * Same allowlist as `NOTIFICATION_ROUTE_PATTERN` in `@hayzen/contracts`, inlined here so the
- * browser bundle stays free of Zod. Checked in main, preload and renderer across the IPC boundary.
- */
-const NOTIFICATION_ROUTE =
-  /^\/(?:today|calendar|inbox|settings|courses(?:\/[A-Za-z0-9_.:%-]{1,200})?)$/;
+import { NOTIFICATION_ROUTE_PATTERN } from "@hayzen/contracts/protocol";
 
 export type NotificationRouteTarget =
   | { readonly to: "/today" | "/calendar" | "/inbox" | "/settings" | "/courses" }
@@ -16,7 +10,7 @@ export type NotificationRouteTarget =
  * click) and converts it into a typed TanStack Router target.
  */
 export function parseNotificationRoute(route: string): NotificationRouteTarget | null {
-  if (!NOTIFICATION_ROUTE.test(route)) return null;
+  if (!NOTIFICATION_ROUTE_PATTERN.test(route)) return null;
   if (
     route === "/today" ||
     route === "/calendar" ||

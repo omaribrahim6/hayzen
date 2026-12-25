@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { getUniversity, registerUniversity } from "@hayzen/core";
 import { createDemoSemester } from "@hayzen/core/demo";
+import { moodleCoursesCall } from "@hayzen/core/moodle";
 import {
   HayzenRpcError,
   SemesterViewSchema,
@@ -14,7 +15,6 @@ import {
 } from "@hayzen/contracts";
 import { projectAcademicSnapshot } from "./backup/academic-snapshot.js";
 import { createBrightspaceService } from "./brightspace/sync.js";
-import { buildSemesterContext } from "./ai/local-cli.js";
 import { syncUniversityAll } from "./connectors/university-sync.js";
 import type {
   AiService,
@@ -1166,14 +1166,6 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
       });
       expect(resynced.announcements).toHaveLength(1);
 
-      // AI local-cli context exposes announcements, availability windows, and unattempted quizzes
-      const ctx = await buildSemesterContext(store);
-      expect(ctx.contextText).toContain("RECENT COURSE ANNOUNCEMENTS:");
-      expect(ctx.contextText).toContain("Quiz 3 opens tomorrow");
-      expect(ctx.contextText).toContain("2 unattempted quizzes");
-      expect(ctx.contextText).toMatch(/Opens /);
-      expect(ctx.sourceIds).toContain("src_bs_610_ann_9001");
-
       // Shared AI/MCP tools expose announcements & availability windows
       const getTodayTool = HAYZEN_TOOLS.find((t) => t.name === "get_today")!;
       const todayRes = await getTodayTool.execute({}, store);
@@ -2008,7 +2000,6 @@ describe("a PeopleSoft school with percentage grades and a May to August Spring"
         "Spring 2026 82",
       ]);
       expect(sem.profile).toMatchObject({ cumulativeGpa: 82, gpaScale: 100 });
-      expect((await buildSemesterContext(store)).contextText).toContain("Cumulative GPA: 82/100");
       // The app and its backups accept an average on this scale too.
       const audited = { ...sem, degreeAudit: { requirements: [], overallGpa: 82, majorGpa: 84 } };
       expect(SemesterViewSchema.safeParse(audited).error).toBeUndefined();
@@ -2154,6 +2145,80 @@ describe("Guelph CourseLink (Brightspace) sync", () => {
   }, 30_000);
 });
 
+describe("Waterloo LEARN and Quest sync", () => {
+  it("reads both terms without the grades page and keeps an online course that has no class time", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-15T15:00:00.000Z") });
+    const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+    await store.updateSettings({ universityId: "waterloo" });
+    const portal = makeUoCampusPortal({ nextTerm: "Winter 2027" });
+    let winter = { code: "CS 136", time: "MWF 1:30PM - 2:20PM" };
+    const lms = makeWorkingBrightspaceJsonHandler();
+    const quest = "https://quest.pecs.uwaterloo.ca/psc/SS/ACADEMIC/SA/c/SA_LEARNER_SERVICES.";
+    const bridge: BrightspaceBridge = {
+      openSignInWindow: async () => undefined,
+      checkSession: async () => true,
+      clearSession: async () => undefined,
+      fetchJson: async (uni, path) => {
+        const res = await lms(uni, path);
+        if (!path.includes("/enrollments/myenrollments/")) return res;
+        const shell = (Id: number, Name: string, Code: string) => ({
+          OrgUnit: { Id, Name, Code },
+          Access: { IsActive: true, CanAccess: true },
+        });
+        const Items = [
+          shell(1, "CS 135 - Fall 2026", "CS135_lect_001_1269"),
+          shell(2, "PD 11 (081) - Fall 2026", "PD11_081_cel_1269"),
+          shell(3, "PD 12 (081) - Winter 2027", "PD12_081_cel_1271"),
+        ];
+        return { ...res, data: { PagingInfo: { HasMoreItems: false, Bookmark: "" }, Items } };
+      },
+      fetchPortalPage: async (uni, o) => {
+        expect(o.expectedOrigin).toBe("https://quest.pecs.uwaterloo.ca");
+        const page = await portal.fetchPortalPage(uni, { ...o, expectedOrigin: PS_ORIGIN });
+        const html = page.html
+          .replaceAll(`${PS_ORIGIN}${PS_BASE}`, quest)
+          .replaceAll("2026 Fall Term", "Fall 2026")
+          .replaceAll("SYNTH 1001", "CS 135")
+          .replace(/SYNTH 2002([\s\S]*)MoWe [^<]+/, `${winter.code}$1${winter.time}`)
+          .replace("MoWe 10:00AM", "TTh 10:00AM")
+          // This student picked day-first dates.
+          .replace("09/09/2026 - 12/09/2026", "09/09/2026 - 08/12/2026")
+          .replace("01/11/2099 - 04/14/2099", "04/01/2027 - 05/04/2027");
+        return { ...page, html };
+      },
+    };
+    try {
+      const brightspace = createBrightspaceService({ store, bridge });
+      const sync = () =>
+        syncUniversityAll({ store, bridge, brightspace, universityId: "waterloo" });
+      expect((await sync()).connections.map((c) => c.state)).toEqual(["connected", "connected"]);
+      // The second sync already has a saved timetable, which lists CS 135 but not PD 11.
+      expect((await sync()).coursesSynced).toBe(2);
+      const sem = await store.getSemester();
+      expect(sem.termLabel).toBe("Fall 2026");
+      expect(sem.courses.map((c) => c.code).sort()).toEqual(["CS 135", "PD 11"]);
+      expect(sem.meetings.map((m) => `${m.courseCode} ${m.day} ${m.startTime}`)).toEqual([
+        "CS 135 Tue 10:00",
+        "CS 135 Thu 10:00",
+      ]);
+      expect(sem.nextTerm).toMatchObject({ label: "Winter 2027", firstClassDate: "2027-01-04" });
+      expect(sem.transcript).toEqual([]);
+      const opened = portal.calls.map((c) => c.path).join(" ");
+      expect(opened).toContain("SSR_SSENRL_LIST");
+      expect(opened).not.toMatch(/SSS_MY_CRSEHIST|SSR_SSENRL_EXAM_L|SAA_SS_DPR_ADB/);
+
+      // In a co-op term, PD can be the only course.
+      winter = { code: "PD 12", time: "TBA" };
+      vi.setSystemTime(new Date("2027-02-15T15:00:00.000Z"));
+      expect((await sync()).connections.map((c) => c.state)).toEqual(["connected", "connected"]);
+      expect((await store.getSemester()).courses.map((c) => c.code)).toEqual(["PD 12"]);
+    } finally {
+      vi.useRealTimers();
+      await store.close();
+    }
+  }, 30_000);
+});
+
 describe("TMU MyServiceHub (PeopleSoft) sync", () => {
   it("enters every page through the CAS launch URL and credits a passed course", async () => {
     const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
@@ -2195,6 +2260,68 @@ describe("TMU MyServiceHub (PeopleSoft) sync", () => {
       await store.close();
     }
   }, 30_000);
+});
+
+it("keeps Concordia's Moodle work while importing next term's schedule and official grades", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-23T15:00:00Z") });
+  const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+  const courses = [
+    { id: 1, shortname: "site-1", fullname: "SYN 123 - An example (Fall 2026)" },
+    { id: 2, shortname: "INFO", fullname: "FALL 2026 Student resources" },
+  ];
+  const bridge: BrightspaceBridge = {
+    openSignInWindow: async () => {},
+    checkSession: async () => true,
+    clearSession: async () => {},
+    fetchJson: async (_, call) => ({
+      status: 200,
+      isJson: true,
+      redirectedToSso: false,
+      data: [{ error: false, data: call === moodleCoursesCall ? { courses } : { events: [] } }],
+    }),
+    fetchPortalPage: async (_, o) => {
+      let html = "";
+      if (o.path.includes("SSR_SSENRL_LIST")) {
+        html = `<table><tr><td class="PAGROUPDIVIDER">SYN 456 - Winter course</td></tr></table>
+          ${psSpan("DERIVED_REGFRM1_SSR_STDNTKEY_DESCR$0", "Winter 2027")}
+          ${psSpan("MTG_SCHED$0", "MoWe 10:00AM - 11:20AM")}
+          ${psSpan("MTG_DATES$0", "2027-01-11 - 2027-04-12")}`;
+      } else if (o.path.includes("SSR_SSENRL_EXAM_L")) {
+        html =
+          psSpan("CLASS_NAME$0", "SYN 123-A") +
+          psSpan("EXAM_DT$0", "2026-12-15") +
+          psSpan("DERIVED_REGFRM1_SSR_MTG_SCHED_LONG$0", "9:00AM - 12:00PM");
+      } else if (o.path.includes("SSS_MY_CRSEHIST")) {
+        html =
+          psSpan("CRSE_NAME$0", "SYN 100") +
+          psSpan("CRSE_TERM$0", "Fall 2025") +
+          psSpan("CRSE_UNITS$0", "3") +
+          psSpan("CRSE_GRADE$0", "D-");
+      }
+      return { status: 200, html, finalUrl: o.expectedOrigin + o.path, redirectedToSso: false };
+    },
+  };
+  try {
+    const universityId = "concordia";
+    await store.updateSettings({ universityId });
+    const brightspace = createBrightspaceService({ store, bridge });
+    for (let i = 0; i < 2; i++) {
+      await syncUniversityAll({ store, bridge, brightspace, universityId });
+      const semester = await store.getSemester();
+      expect(semester.termLabel).toBe("Fall 2026");
+      expect(semester.courses.map((c) => c.code).sort()).toEqual(["INFO", "SYN 123"]);
+      expect(semester.meetings).toHaveLength(0);
+      expect(semester.nextTerm?.meetings?.map((m) => m.day)).toEqual(["Mon", "Wed"]);
+      expect(semester.exams).toMatchObject([
+        { courseId: "course_moodle_concordia_1", date: "2026-12-15", startTime: "09:00" },
+      ]);
+      expect(semester.transcript).toMatchObject([{ finalGrade: "D-", earnedCredits: 3 }]);
+    }
+    expect(await store.listArchivedTerms()).toHaveLength(0);
+  } finally {
+    await store.close();
+    vi.useRealTimers();
+  }
 });
 
 describe("SIS that lists only the next term between terms", () => {

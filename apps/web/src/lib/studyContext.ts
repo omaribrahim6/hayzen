@@ -9,6 +9,7 @@ import type {
   MaterialAnnotation,
 } from "@hayzen/contracts";
 import type { DragEvent } from "react";
+import { examLabel } from "./schedule";
 
 /** dataTransfer type for structured items dragged onto the AI composer. */
 export const CONTEXT_MIME = "application/x-hayzen-context";
@@ -122,7 +123,7 @@ export function examContextItem(
   return {
     kind: "exam",
     id: exam.id,
-    label: `${exam.courseCode} ${exam.examType.toLowerCase()} exam`,
+    label: `${exam.courseCode} ${examLabel(exam).toLowerCase()}`,
     examId: exam.id,
     courseCode: exam.courseCode,
     ...(exam.courseId ? { courseId: exam.courseId } : {}),
@@ -292,8 +293,7 @@ function readAsBase64(file: File): Promise<string> {
     reader.onerror = () => reject(reader.error ?? new Error(`Couldn't read ${file.name}.`));
     reader.onload = () => {
       const url = String(reader.result ?? "");
-      const comma = url.indexOf(",");
-      resolve(comma >= 0 ? url.slice(comma + 1) : url);
+      resolve(url.slice(url.indexOf(",") + 1));
     };
     reader.readAsDataURL(file);
   });

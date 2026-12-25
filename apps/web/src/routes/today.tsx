@@ -46,7 +46,7 @@ import {
   dueLabel,
 } from "~/lib/format";
 import { examLabel, findNextClass, minutesLabel, upcomingExams } from "~/lib/schedule";
-import { todayLead, type TodayLead } from "~/lib/todayLead";
+import { timesUnknown, todayLead, type TodayLead } from "~/lib/todayLead";
 import { openExternal } from "~/lib/external";
 import { toast } from "~/lib/toast";
 import { errorMessage } from "~/rpc/client";
@@ -55,15 +55,13 @@ import { useHayzen, useNow, useSemester, useUi } from "~/state/store";
 // ── Exam conflicts (shared with the Calendar crunch strip) ──────────────────
 export interface ExamConflictView {
   readonly key: string;
-  readonly kind: ExamConflictFinding["kind"] | "same_day";
   readonly severity: "high" | "medium";
   readonly date: IsoDate;
-  readonly courseCodes: ReadonlyArray<string>;
   readonly label: string;
   readonly detail: string;
 }
 
-const CONFLICT_LABEL: Readonly<Record<ExamConflictView["kind"], string>> = {
+const CONFLICT_LABEL: Readonly<Record<ExamConflictFinding["kind"] | "same_day", string>> = {
   direct_overlap: "Overlapping exams",
   three_in_24h: "3 exams in 24 hours",
   back_to_back: "Back-to-back exams",
@@ -97,10 +95,8 @@ export function useUpcomingExamConflicts(): ReadonlyArray<ExamConflictView> {
             : `${day}: ${f.exams[0]?.courseCode} ends ${clockLabel(f.exams[0]?.endTime ?? "")}, ${f.exams[1]?.courseCode} starts ${clockLabel(f.exams[1]?.startTime ?? "")}.`;
       return {
         key: `${f.kind}:${f.exams.map((e) => e.id).join("+")}`,
-        kind: f.kind,
         severity: f.severity,
         date: first.date,
-        courseCodes: f.exams.map((e) => e.courseCode),
         label: CONFLICT_LABEL[f.kind],
         detail,
       };
@@ -112,10 +108,8 @@ export function useUpcomingExamConflicts(): ReadonlyArray<ExamConflictView> {
       const sorted = [...list].sort((a, b) => a.startTime.localeCompare(b.startTime));
       views.push({
         key: `same_day:${date}`,
-        kind: "same_day",
         severity: "medium",
         date,
-        courseCodes: sorted.map((e) => e.courseCode),
         label: CONFLICT_LABEL.same_day,
         detail: `${formatDay(date, { weekday: "short", month: "short", day: "numeric" })}: ${sorted.map((e) => `${e.courseCode} ${e.deferral?.timeTba ? "TBA" : clockLabel(e.startTime)}`).join(", ")}.`,
       });
@@ -305,7 +299,6 @@ export function CoursePills({
   value,
   onChange,
   total,
-  className,
 }: {
   readonly courses: ReadonlyArray<{
     readonly id: string;
@@ -315,14 +308,9 @@ export function CoursePills({
   readonly value: string | null;
   readonly onChange: (id: string | null) => void;
   readonly total: number;
-  readonly className?: string;
 }) {
   return (
-    <div
-      role="group"
-      aria-label="Filter by course"
-      className={cx("flex flex-wrap items-center gap-1", className)}
-    >
+    <div role="group" aria-label="Filter by course" className="flex flex-wrap items-center gap-1">
       <button
         type="button"
         aria-pressed={value === null}
@@ -677,41 +665,27 @@ function NextSemester() {
   );
 }
 
-type PlanView = "timeline" | "week" | "month";
-
 /** Today is the timeline; Week and Month open the calendar on that view. */
 function ViewSwitch() {
-  const views: ReadonlyArray<{ readonly id: PlanView; readonly label: string }> = [
-    { id: "timeline", label: "Timeline" },
-    { id: "week", label: "Week" },
-    { id: "month", label: "Month" },
-  ];
   return (
     <div
       role="group"
       aria-label="View"
       className="flex flex-none items-center rounded-lg border border-line p-0.5 text-[0.75rem] font-medium"
     >
-      {views.map((v) =>
-        v.id === "timeline" ? (
-          <span
-            key={v.id}
-            aria-current="page"
-            className="rounded-md bg-surface-3 px-2.5 py-1 text-fg"
-          >
-            {v.label}
-          </span>
-        ) : (
-          <Link
-            key={v.id}
-            to="/calendar"
-            search={{ view: v.id }}
-            className="rounded-md px-2.5 py-1 text-fg-muted hover:text-fg"
-          >
-            {v.label}
-          </Link>
-        ),
-      )}
+      <span aria-current="page" className="rounded-md bg-surface-3 px-2.5 py-1 text-fg">
+        Timeline
+      </span>
+      {(["week", "month"] as const).map((view) => (
+        <Link
+          key={view}
+          to="/calendar"
+          search={{ view }}
+          className="rounded-md px-2.5 py-1 text-fg-muted hover:text-fg"
+        >
+          {view === "week" ? "Week" : "Month"}
+        </Link>
+      ))}
     </div>
   );
 }
@@ -988,7 +962,7 @@ function DayTimeline({
   /** Minutes of the day right now, when this is today. */
   readonly nowMin: number | null;
   readonly best: string | null;
-  /** True when no class times are known, so an empty day may still have classes. */
+  /** True when class times or exams are unknown, so an empty day may still have some. */
   readonly noTimetable: boolean;
 }) {
   const rows: ReactNode[] = [];
@@ -1120,7 +1094,7 @@ export default function TodayPage() {
   );
   const next = useMemo(() => findNextClass(semester, now, tz), [semester, now, tz]);
   const best = useMemo(() => rankStudyRoi(semester, now, tz)[0], [semester, now, tz]);
-  const noTimetable = semester.meetings.length === 0;
+  const noTimetable = timesUnknown(semester);
   const lead = todayLead({
     noTimetable,
     coming: termBreak(semester, local.date),

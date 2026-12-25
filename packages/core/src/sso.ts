@@ -13,16 +13,6 @@ import {
  * Shared across @hayzen/desktop (Electron SSO redirect chain waiter) and @hayzen/server (truthful sync state).
  */
 
-const KNOWN_IDP_EXACT_HOSTS = new Set([
-  "login.microsoftonline.com",
-  "login.live.com",
-  "sts.windows.net",
-  "duosecurity.com",
-]);
-
-const IDP_PATH_PATTERN =
-  /\/adfs\/ls(?:\/|;|$)|\/cas\/(?:login|wsfedredirect)(?:\/|;|$)|\/idp\/profile\/saml2|\/shibboleth(?:\.sso)?(?:\/|;|$)|\/d2l\/login(?:\/|;|$)|\/d2l\/lp\/auth\/saml/i;
-
 const SSO_BOUNCE_PATH_PATTERN =
   /\/saml\/(?:login|sso)(?:\/|;|$)|\/general\/loginroute(?:\.html)?(?:\/|;|$)|\/d2l\/login(?:\/|;|$)|\/d2l\/lp\/auth\/|twbkwbis\.p_(?:idm_logout|logout|wwwlogin|vallogin)|\/ssomanager\/|IScript_(?:StartPage|LaunchPage)(?:$|[/;?])/i;
 
@@ -48,28 +38,6 @@ function decodeRepeatedly(value: string): string | null {
     current = next;
   }
   return null;
-}
-
-/** True when a URL belongs to an Identity Provider, MFA prompt, or login bounce endpoint. */
-export function isSsoIdpUrl(url: string, universityId?: UniversityId): boolean {
-  if (!url) return false;
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "https:") return false;
-    const host = parsed.hostname.toLowerCase();
-    if (universityId) {
-      const uni = getUniversity(universityId);
-      if (uni.ssoIdpHost && host === uni.ssoIdpHost.toLowerCase()) {
-        return true;
-      }
-    }
-    if (KNOWN_IDP_EXACT_HOSTS.has(host) || host.endsWith(".duosecurity.com")) {
-      return true;
-    }
-    return IDP_PATH_PATTERN.test(parsed.pathname);
-  } catch {
-    return false;
-  }
 }
 
 /** True when a URL is an intermediate SAML/SSO bounce or logout redirect rather than an authenticated landing page. */

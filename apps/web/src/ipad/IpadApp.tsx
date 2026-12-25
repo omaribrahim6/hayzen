@@ -1,6 +1,7 @@
 import { clearPdfDocumentCache } from "../pdf/pdfjs";
 import {
   COMPANION_OFFLINE_PURGED,
+  hasUnsyncedOfflineWork,
   installPublicOfflineShell,
   purgeCompanionOfflineSession,
   relayWorkspaceClear,
@@ -16,6 +17,7 @@ import {
   forgetInstallLink,
   getToken,
   prepareInstall,
+  probeSession,
   redeem,
   shouldOfferInstall,
   skipInstall,
@@ -27,10 +29,11 @@ import { Mascot } from "~/components/Mascot";
 type Phase =
   | { readonly kind: "booting" }
   | { readonly kind: "pair"; readonly message?: string }
+  | { readonly kind: "confirm-replace"; readonly code: string }
   | { readonly kind: "install"; readonly token: string }
   | { readonly kind: "ready"; readonly token: string };
 
-async function boot(): Promise<Phase> {
+export async function boot(): Promise<Phase> {
   const params = new URLSearchParams(location.search);
   const code = params.get("code");
 
@@ -45,11 +48,26 @@ async function boot(): Promise<Phase> {
       message = err instanceof Error ? err.message : String(err);
     }
   } else if (code) {
-    try {
-      await redeem({ code });
-    } catch (err) {
-      // A stale QR on a tablet that's already paired just opens the app.
-      if (!getToken()) message = err instanceof Error ? err.message : String(err);
+    const existing = getToken();
+    if (existing) {
+      const status = await probeSession(existing);
+      if (status === "unauthorized") {
+        if (await hasUnsyncedOfflineWork()) {
+          cleanUrl();
+          return { kind: "confirm-replace", code };
+        }
+        try {
+          await redeem({ code });
+        } catch (err) {
+          if (!getToken()) message = err instanceof Error ? err.message : String(err);
+        }
+      }
+    } else {
+      try {
+        await redeem({ code });
+      } catch (err) {
+        if (!getToken()) message = err instanceof Error ? err.message : String(err);
+      }
     }
   }
   const token = getToken();
@@ -78,6 +96,8 @@ export function IpadApp() {
       );
     case "pair":
       return <PairScreen message={phase.message} onPaired={() => void boot().then(setPhase)} />;
+    case "confirm-replace":
+      return <ConfirmReplaceScreen code={phase.code} onPaired={() => void boot().then(setPhase)} />;
     case "install":
       return (
         <InstallScreen
@@ -205,6 +225,73 @@ function Title({
         {children}
       </h1>
     </>
+  );
+}
+
+function ConfirmReplaceScreen({
+  code,
+  onPaired,
+}: {
+  readonly code: string;
+  readonly onPaired: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [kept, setKept] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const replace = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await redeem({ code });
+      onPaired();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Centered>
+      <div className="w-full max-w-[470px]">
+        <Title mark={<Mascot pose="reauth" className="-mb-2 -ml-3 size-24" />}>
+          {kept ? "Offline work kept" : "Replace this pairing?"}
+        </Title>
+        {kept ? (
+          <p className="mt-4 text-[0.9rem] leading-relaxed text-foreground/85">
+            Your local data was not cleared right now. Reopen Hayzen on your original computer to
+            sync it; if this device was revoked on that computer, reconnecting to it will still
+            clear offline data.
+          </p>
+        ) : (
+          <>
+            <p className="mt-4 text-[0.9rem] leading-relaxed text-foreground/85">
+              This device is no longer paired with this computer, and it still has unsynced
+              handwriting, notebook drafts, or flashcard reviews. Pairing with the new QR code will
+              delete them.
+            </p>
+            <div className="mt-6 flex flex-col gap-2.5">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void replace()}
+                className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] border-[1.5px] border-destructive bg-destructive text-sm font-semibold text-destructive-foreground disabled:opacity-60"
+              >
+                {busy && <Loader2 className="size-4 animate-spin" />} Replace and clear offline data
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setKept(true)}
+                className="inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-[10px] border-[1.5px] border-border bg-background text-sm font-semibold text-foreground disabled:opacity-60"
+              >
+                Keep local data
+              </button>
+            </div>
+            {error && <p className="mt-4 text-sm text-destructive-foreground">{error}</p>}
+          </>
+        )}
+      </div>
+    </Centered>
   );
 }
 

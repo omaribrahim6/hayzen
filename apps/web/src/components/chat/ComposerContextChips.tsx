@@ -14,11 +14,10 @@ import {
 } from "~/lib/studyContext";
 import { useHayzen, useStudy } from "~/state/store";
 
-function annotationTagOf(item: ChatContextItem): AnnotationTag | "ai" | null {
-  if (item.kind !== "annotation") return null;
-  if (item.label.startsWith("AI note")) return "ai";
+function annotationTagOf(label: string): AnnotationTag | "ai" {
+  if (label.startsWith("AI note")) return "ai";
   return (
-    (Object.keys(TAG_LABEL) as AnnotationTag[]).find((t) => item.label.startsWith(TAG_LABEL[t])) ??
+    (Object.keys(TAG_LABEL) as AnnotationTag[]).find((t) => label.startsWith(TAG_LABEL[t])) ??
     "note"
   );
 }
@@ -30,9 +29,8 @@ function ChipIcon({ item }: { readonly item: ChatContextItem }) {
     case "material_page":
       return <FileText className="size-3 shrink-0 text-muted-foreground" />;
     case "annotation": {
-      const tag = annotationTagOf(item);
-      const tone =
-        tag === "ai" ? ANNOTATION_TONE.purple : ANNOTATION_TONE[TAG_COLOR[tag ?? "note"]];
+      const tag = annotationTagOf(item.label);
+      const tone = tag === "ai" ? ANNOTATION_TONE.purple : ANNOTATION_TONE[TAG_COLOR[tag]];
       return (
         <span
           aria-hidden

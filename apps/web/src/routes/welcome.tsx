@@ -28,7 +28,7 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
-import { providerName } from "~/lib/connections";
+import { platformName } from "~/lib/connections";
 import { cx, relativeTime } from "~/lib/format";
 import { hasOwnSemester } from "~/lib/onboarding";
 import { errorMessage } from "~/rpc/client";
@@ -237,7 +237,8 @@ function whatSyncs(summary: UniversityManifestSummary | undefined): string | nul
   if (!summary) return null;
   const c = summary.capabilities;
   const parts: string[] = [];
-  if (c.lms) parts.push(`courses and grades from ${providerName("brightspace", summary)}`);
+  if (c.lms)
+    parts.push(`courses and grades from ${platformName("brightspace", getUniversity(summary.id))}`);
   if (c.timetable)
     parts.push(`your timetable${c.exams ? " and exams" : ""} from ${summary.portalName}`);
   if (c.degreeAudit) parts.push("your degree audit");
@@ -301,7 +302,7 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
         <Row
           icon={<Spinner size="sm" className="text-primary" />}
           title={syncProgress?.message ?? `Syncing ${profile.shortName}…`}
-          detail={syncProgress?.platform ? providerName(syncProgress.platform, summary) : undefined}
+          detail={syncProgress?.platform ? platformName(syncProgress.platform, profile) : undefined}
           action={
             syncProgress && syncProgress.total > 0 ? (
               <span className="text-xs tabular-nums text-muted-foreground">
@@ -400,7 +401,7 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
           <Row
             key={c.provider}
             icon={<AlertCircle className="size-4 text-warning-foreground" />}
-            title={`${providerName(c.provider, summary)} didn't finish`}
+            title={`${platformName(c.provider, profile)} didn't finish`}
             detail={c.error ?? "Sign in again to sync it."}
             action={
               <Button size="xs" variant="outline" onClick={() => void connect()}>

@@ -1,11 +1,9 @@
 import type { CourseId, MaterialAnnotation, MaterialId } from "@hayzen/contracts";
-import { CONTEXT_EXCERPT_MAX_CHARS } from "@hayzen/contracts/protocol";
 import { createRequire } from "node:module";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   isLassoSelection,
   lassoBounds,
-  MAX_SELECTION_CHARS,
   pointInPolygon,
   renderLassoImage,
   selectionContextItem,
@@ -51,7 +49,6 @@ describe("course and passage handoff to Ask", () => {
     expect(contextItemKey(item)).not.toBe(
       contextItemKey({ kind: "material_page", id: material.id, pageNumber: 7 }),
     );
-    expect(MAX_SELECTION_CHARS).toBe(CONTEXT_EXCERPT_MAX_CHARS);
   });
 });
 

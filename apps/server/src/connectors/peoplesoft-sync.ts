@@ -312,7 +312,9 @@ export async function syncPeopleSoftSis(
         sis.classSchedule,
         (html) => parsePeopleSoftClassSchedule(html, resolveCourseId),
         (p) =>
-          timetableOnly ? p.courses.length > 0 : p.courses.some((c) => c.meetings.length > 0),
+          timetableOnly || uni.timetableOmitsOnlineCourses
+            ? p.courses.length > 0
+            : p.courses.some((c) => c.meetings.length > 0),
         opts,
       );
     type Schedule = NonNullable<Awaited<ReturnType<typeof openSchedule>>>;

@@ -2,17 +2,13 @@ import type { DesktopUpdateState } from "@hayzen/contracts";
 import { useCallback, useEffect, useState } from "react";
 import type { UpdateAction } from "./updates";
 
-function bridge() {
-  return typeof window !== "undefined" ? window.hayzen : undefined;
-}
-
 /** Live desktop update state; null in the browser preview or on a desktop build without an updater. */
 export function useDesktopUpdate() {
   const [state, setState] = useState<DesktopUpdateState | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const b = bridge();
+    const b = window.hayzen;
     if (!b?.getUpdateState) return;
     let alive = true;
     b.getUpdateState()
@@ -30,7 +26,7 @@ export function useDesktopUpdate() {
   }, []);
 
   const run = useCallback(async (action: UpdateAction) => {
-    const b = bridge();
+    const b = window.hayzen;
     if (!b) return;
     setError(null);
     try {

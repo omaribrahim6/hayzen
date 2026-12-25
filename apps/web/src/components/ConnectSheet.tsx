@@ -35,8 +35,8 @@ import { Spinner } from "~/components/ui/spinner";
 import {
   CONNECTION_WORD,
   connectionOf,
+  platformName,
   PROVIDER_LABEL,
-  providerName,
   PROVIDER_ORDER,
   stateDot,
 } from "~/lib/connections";
@@ -92,7 +92,9 @@ export function CapabilityChips({
           <li key={key}>
             <Badge variant={on ? "success" : "secondary"}>
               {on ? <Check className="size-3" /> : <Minus className="size-3" />}
-              {key === "lms" && on ? `${providerName("brightspace", summary)} LMS` : label}
+              {key === "lms" && on
+                ? `${platformName("brightspace", getUniversity(summary.id))} LMS`
+                : label}
             </Badge>
           </li>
         );
@@ -105,6 +107,7 @@ function PlatformRow(props: {
   readonly conn: Connection | undefined;
   readonly provider: ConnectionProvider;
   readonly providerLabel: string;
+  readonly what: string;
   readonly supported: boolean;
   readonly isActivelySyncing: boolean;
   readonly isSigningIn: boolean;
@@ -115,6 +118,7 @@ function PlatformRow(props: {
     conn,
     provider,
     providerLabel,
+    what,
     supported,
     isActivelySyncing,
     isSigningIn,
@@ -122,7 +126,6 @@ function PlatformRow(props: {
     onSignIn,
   } = props;
   const now = useNow();
-  const meta = PROVIDER_LABEL[provider];
   const rawState = conn?.state ?? "disconnected";
   const effectiveState = isSigningIn
     ? "waiting_for_signin"
@@ -173,7 +176,7 @@ function PlatformRow(props: {
           )}
         </div>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          {supported ? meta.what : "Not configured for this university yet"}
+          {supported ? what : "Not configured for this university yet"}
         </p>
         {supported &&
           conn?.error &&
@@ -347,14 +350,14 @@ export function ConnectSheet() {
           title: `${countLine}${inboxNote}.`,
           detail:
             okPlatforms.length > 0
-              ? `Connected: ${okPlatforms.map((x) => providerName(x.p, summary)).join(", ")}.`
+              ? `Connected: ${okPlatforms.map((x) => platformName(x.p, profile)).join(", ")}.`
               : "Everything is up to date.",
         });
       } else if (okPlatforms.length > 0) {
         setOutcome({
           variant: "warning",
           title: `${countLine} (partial sync)`,
-          detail: `${problemPlatforms.map((x) => providerName(x.p, summary)).join(" and ")} couldn't finish — click Sign in on the row above to refresh.`,
+          detail: `${problemPlatforms.map((x) => platformName(x.p, profile)).join(" and ")} couldn't finish — click Sign in on the row above to refresh.`,
         });
       } else {
         setError(
@@ -407,7 +410,7 @@ export function ConnectSheet() {
               <KeyRound />
               <AlertTitle>One sign-in, every platform</AlertTitle>
               <AlertDescription>
-                {profile.shortName}'s SSO session can unlock {providerName("brightspace", summary)},{" "}
+                {profile.shortName}'s SSO session can unlock {platformName("brightspace", profile)},{" "}
                 {summary.portalName}, and degree audit together inside an isolated, encrypted
                 browser profile.
               </AlertDescription>
@@ -423,7 +426,12 @@ export function ConnectSheet() {
               <PlatformRow
                 key={p}
                 provider={p}
-                providerLabel={providerName(p, summary)}
+                providerLabel={platformName(p, profile)}
+                what={
+                  p === "banner_sis" && summary?.capabilities.officialGrades === false
+                    ? "Timetable, holds"
+                    : PROVIDER_LABEL[p].what
+                }
                 conn={connFor(p)}
                 supported={supported[p]}
                 isActivelySyncing={syncing && activeProgress?.platform === p}
@@ -479,7 +487,7 @@ export function ConnectSheet() {
                         )}
                         {entry.platform && (
                           <span className="flex-none rounded bg-muted px-1 py-px text-[10px] font-medium text-muted-foreground">
-                            {providerName(entry.platform, summary)}
+                            {platformName(entry.platform, profile)}
                           </span>
                         )}
                         <span
@@ -510,7 +518,7 @@ export function ConnectSheet() {
                 Finish signing in to{" "}
                 {signingInPlatform === "all"
                   ? profile.shortName
-                  : providerName(signingInPlatform, summary)}{" "}
+                  : platformName(signingInPlatform, profile)}{" "}
                 in the browser window that opened.
               </AlertDescription>
             </Alert>

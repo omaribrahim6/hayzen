@@ -3,20 +3,22 @@ import { THEME_PACK_MAX_INSTALLED } from "@hayzen/contracts/protocol";
 import { describe, expect, it } from "vitest";
 import { readOfflineLook } from "~/rpc/offline";
 import {
-  activeThemePack,
   galleryEntries,
   galleryThemes,
   installThemePatch,
   isThemeFileName,
-  paintThemePack,
   readThemeFile,
   removeThemePatch,
   stockPalettePatch,
   themeFileName,
+} from "./themePacks";
+import {
+  activeThemePack,
+  paintThemePack,
   themePackData,
   themePackVars,
   type ThemeRoot,
-} from "./themePacks";
+} from "./themeRuntime";
 
 const custom: ThemePack = {
   hayzenTheme: 1,
@@ -180,7 +182,6 @@ describe("painting", () => {
     paintThemePack(root, null, "dark");
     expect(root.vars.size).toBe(0);
     expect(root.dataset).toEqual({ palette: "grove" });
-    expect(root.dataset.themeId).toBeUndefined();
   });
 
   it("never paints an unvalidated pack", () => {

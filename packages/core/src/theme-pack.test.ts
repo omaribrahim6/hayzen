@@ -190,14 +190,6 @@ describe("shipped themes", () => {
     expect(serializeThemePack(r.pack)).toBe(text);
     expect(ThemePackSchema.safeParse(JSON.parse(text)).success).toBe(true);
   });
-
-  it("the catalog lists exactly the shipped files", () => {
-    const catalog = JSON.parse(readFileSync(join(THEMES_DIR, "catalog.json"), "utf8")) as {
-      themes: Array<{ id: string; file: string }>;
-    };
-    expect(catalog.themes.map((t) => t.file).sort()).toEqual([...shippedFiles].sort());
-    for (const t of catalog.themes) expect(t.file).toBe(`${t.id}.hayzen-theme.json`);
-  });
 });
 
 describe("Zod schema agrees with the plain validator on hostile input", () => {

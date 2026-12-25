@@ -1,4 +1,3 @@
-import { useGT } from "~/lib/i18n";
 import { LoaderCircleIcon } from "lucide-react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
@@ -19,10 +18,9 @@ function Spinner({
   size,
   ...props
 }: React.ComponentPropsWithoutRef<typeof LoaderCircleIcon> & VariantProps<typeof spinnerVariants>) {
-  const gt = useGT();
   return (
     <LoaderCircleIcon
-      aria-label={gt`Loading`}
+      aria-label="Loading"
       ref={observeVisibleAnimation}
       className={cn(spinnerVariants({ size }), className)}
       role="status"

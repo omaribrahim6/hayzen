@@ -20,12 +20,7 @@ import {
   rankPeopleSoftTerms,
 } from "./peoplesoft.js";
 import { getUniversity, isSisHomeUrl, registerUniversity, sisEntryUrl } from "./universities.js";
-import {
-  isPlatformSignInCompleteUrl,
-  isSsoBouncePath,
-  isSsoIdpUrl,
-  isSsoLogoutUrl,
-} from "./sso.js";
+import { isPlatformSignInCompleteUrl, isSsoBouncePath, isSsoLogoutUrl } from "./sso.js";
 
 // Synthetic fixtures shaped like uoCampus (PeopleSoft 9.2) server HTML: single-quoted attributes,
 // field ids `FIELD$row`, layout tables, `<br />\r` inside cells. No real student data.
@@ -361,7 +356,7 @@ ${status(false, "Satisfy the requirement at the 2000 level")}${units(6, 3)}
 <table>${reqCourse(3, "ABC 2001", "3.00", "In Progress")}${reqCourse(4, "ABC 2002", "3.00")}</table>
 ${section(3, 2, "3000-level (Major - Examples)", true)}
 ${status(false, "Satisfy the requirement at the 3000 level")}${units(6, 0)}
-<table>${reqCourse(5, "ABC 3001", "3.00", "Not Taken")}${reqCourse(6, "XYZ 3002", "3,00", "Planned")}${reqCourse(7, "XYZ 3003", "3.00", "Incomplete")}</table>
+<table>${reqCourse(5, "ABC 3001", "3.00", "Not Taken")}${reqCourse(6, "XYZ 3002", "3,00", "Planned")}${reqCourse(7, "XYZ 3003", "3.00", "Incomplete")}${reqCourse(8, "XYZ 3###", "3.00")}${reqCourse(9, "XYZ 3XX", "3.00")}</table>
 ${section(1, 2, "Elective Courses (#90003)", true)}
 ${status(true, "Satisfy the following requirements.")}${units(6, 6)}
 ${section(3, 3, "Elective Courses", true)}
@@ -419,6 +414,19 @@ describe("PeopleSoft terms and postbacks", () => {
     );
   });
 
+  it("keeps Concordia's second term grid from reusing the first grid's row labels", () => {
+    const grid =
+      termGrid("TERM_CAR", ["Fall 2026", "Winter 2027"]) + span("TERM_DESCR$1", "Winter 2027");
+    const other = termGrid("TERM_CAR1", ["Previous terms", ""]).replaceAll(
+      "SSR_DUMMY_RECV1",
+      "SSR_DUMMY_RECV2",
+    );
+    const terms = parsePeopleSoftTermOptions(grid + other);
+    const ranked = rankPeopleSoftTerms(terms, new Date("2026-12-15T12:00:00"));
+    expect(ranked.map((t) => t.label)).toEqual(["Fall 2026", "Winter 2027", "Previous terms"]);
+    expect(ranked[1]).toMatchObject({ radioName: "SSR_DUMMY_RECV1$sels$0", value: "1" });
+  });
+
   it("posts the page's own hidden state back with the chosen action", () => {
     const html = termGrid("TERM_CAR", ["2026 Fall Term"]);
     const parsed = parsePeopleSoftForm(html)!;
@@ -442,6 +450,8 @@ describe("PeopleSoft terms and postbacks", () => {
     expect(parsePeopleSoftDate("25/12/2026")).toBe("2026-12-25");
     expect(parsePeopleSoftDate("2026/12/14")).toBe("2026-12-14");
     expect(parsePeopleSoftDate("02/30/2026")).toBeUndefined();
+    // Only a class schedule can tell which order this is.
+    expect(parsePeopleSoftDate("10-12-2026")).toBeUndefined();
   });
 
   it("tells a sign-in page or timeout from a real component", () => {
@@ -490,6 +500,80 @@ describe("PeopleSoft class schedule", () => {
   });
 });
 
+describe("Waterloo class schedule", () => {
+  /** The course on a Quest page that has one class per [days, dates] pair. */
+  const questCourse = (term: string, ...classes: Array<readonly [days: string, dates: string]>) => {
+    const rows = classes.map(([days, dates], r) =>
+      meetingRow(r, {
+        nbr: `${1111 + r}`,
+        sec: "001",
+        comp: "LEC",
+        sched: `${days} 1:00PM - 2:20PM`,
+        loc: "EXM 101",
+        instr: "Pat Example",
+        dates,
+      }),
+    );
+    const header = span("DERIVED_REGFRM1_SSR_STDNTKEY_DESCR$11$", `${term} | Undergraduate`);
+    const page = course(0, "COMMST 10 - Interpersonal Example", "Enrolled", rows.join(""));
+    return parsePeopleSoftClassSchedule(
+      form("SSR_SSENRL_LIST", header + page),
+      (code) => code as CourseId,
+    ).courses[0]!;
+  };
+
+  it.each([
+    ["MW", ["Mon", "Wed"]],
+    ["TTh", ["Tue", "Thu"]],
+    ["MTWThF", ["Mon", "Tue", "Wed", "Thu", "Fri"]],
+    ["SU", ["Sat", "Sun"]],
+    ["MX", []],
+    ["TBA", []],
+  ])("reads the days in %s", (days, expected) => {
+    const c = questCourse("Fall 2026", [days, "09/09/2026 - 12/08/2026"]);
+    expect(c).toMatchObject({ courseCode: "COMMST 10", title: "Interpersonal Example" });
+    expect(c.meetings.map((m) => m.day)).toEqual(expected);
+  });
+
+  it.each([
+    ["Winter 2027", "01/04/2027 - 04/05/2027", "2027-01-04", "2027-04-05"],
+    ["Winter 2027", "04/01/2027 - 05/04/2027", "2027-01-04", "2027-04-05"],
+    ["Winter 2027", "2027/01/04 - 2027/04/05", "2027-01-04", "2027-04-05"],
+    ["Winter 2027", "04.01.2027 - 05.04.2027", "2027-01-04", "2027-04-05"],
+    ["Winter 2027", "01-04-2027 - 04-05-2027", "2027-01-04", "2027-04-05"],
+    ["Winter 2027", "05/02/2027 - 05/02/2027", "2027-02-05", "2027-02-05"],
+    ["Fall 2026", "09/02/2026 - 12/08/2026", "2026-09-02", "2026-12-08"],
+    ["Fall 2026", "09/09/2026 - 08/12/2026", "2026-09-09", "2026-12-08"],
+    ["Fall 2026", "09/09/2026 - 12/09/2026", "2026-09-09", "2026-12-09"],
+    ["Fall 2026", "08/10/2026 - 08/12/2026", "2026-10-08", "2026-12-08"],
+    ["Spring 2024", "06/07/2024 - 30/07/2024", "2024-07-06", "2024-07-30"],
+  ])("reads %s classes dated %s", (term, dates, startDate, endDate) => {
+    expect(questCourse(term, ["MW", dates]).meetings[0]).toMatchObject({ startDate, endDate });
+  });
+
+  it("keeps month-first dates when one class on the page starts in August", () => {
+    const usual = ["MW", "09/09/2026 - 12/09/2026"] as const;
+    const c = questCourse("Fall 2026", usual, ["F", "08/10/2026 - 08/12/2026"]);
+    expect(c.meetings[0]).toMatchObject({ startDate: "2026-09-09", endDate: "2026-12-09" });
+  });
+
+  it("reads a Laurier course whose number ends in two letters", () => {
+    const page = form("SSR_SSENRL_LIST", course(0, "BUS 495RW - Example", "Enrolled", ""));
+    expect(parsePeopleSoftClassSchedule(page, (code) => code as CourseId).courses).toMatchObject([
+      { courseCode: "BUS 495RW", title: "Example" },
+    ]);
+  });
+
+  it("reads a one-day class in the date order of the rest of the page", () => {
+    // In Winter this can be February 4 or April 2.
+    const oneDay = ["Th", "04/02/2027 - 04/02/2027"] as const;
+    const dayFirst = questCourse("Winter 2027", oneDay, ["M", "04/01/2027 - 05/04/2027"], oneDay);
+    expect(dayFirst.meetings[0]!.startDate).toBe("2027-02-04");
+    const monthFirst = questCourse("Winter 2027", ["M", "01/04/2027 - 04/05/2027"], oneDay);
+    expect(monthFirst.meetings[1]!.startDate).toBe("2027-04-02");
+  });
+});
+
 describe("PeopleSoft exam schedule", () => {
   it("merges split rooms, keeps midterms, and reads section and class number", () => {
     const exams = parsePeopleSoftExamSchedule(EXAMS, {
@@ -523,8 +607,8 @@ describe("PeopleSoft exam schedule edge cases", () => {
     const long = "A".repeat(30);
     const html = form(
       "SSR_SSENRL_EXAM_L",
-      `<table>${examRow(0, `ABC 1001-${long}<br />\r (1111)`, "X (Lecture)", "Final", "12/14/2026", "9:00AM - 12:00PM", "Room 1")}
-${examRow(1, `ABC 1001-${long}<br />\r (1111)`, "X (Lecture)", "Final", "12/14/2026", "9:00AM - 12:00PM", "Room 2")}</table>`,
+      `<table>${examRow(0, `BLG 10A-${long}<br />\r (1111)`, "X (Lecture)", "Final", "12/14/2026", "9:00AM - 12:00PM", "Room 1")}
+${examRow(1, `BLG 10A-${long}<br />\r (1111)`, "X (Lecture)", "Final", "12/14/2026", "9:00AM - 12:00PM", "Room 2")}</table>`,
     );
     const exams = parsePeopleSoftExamSchedule(html);
     expect(exams).toHaveLength(1);
@@ -752,7 +836,6 @@ describe("TMU manifest", () => {
     expect(sisEntryUrl(tmu)).toBe(
       `https://cas.torontomu.ca/login?service=${encodeURIComponent(launch)}`,
     );
-    expect(isSsoIdpUrl(sisEntryUrl(tmu)!, "tmu")).toBe(true);
     // The launch script is a hop, the Fluid home page it redirects to is the landing.
     expect(isSsoBouncePath(`${launch}?ticket=ST-1-x`)).toBe(true);
     expect(isSisHomeUrl(`${launch}?ticket=ST-1-x`, "tmu")).toBe(false);
@@ -791,9 +874,6 @@ describe("TMU manifest", () => {
     expect(isSisHomeUrl(`${TMU}NUI_FRAMEWORK.PT_LANDINGPAGE.GBL`, "tmu")).toBe(true);
     expect(isSisHomeUrl("https://sis.torontomu.ca/saml/sp", "tmu")).toBe(false);
     expect(isSisHomeUrl("https://my.torontomu.ca/uPortal/f/myservicehub/", "tmu")).toBe(false);
-    expect(
-      isSsoIdpUrl("https://cas.torontomu.ca/idp/profile/SAML2/Callback?entityId=x", "tmu"),
-    ).toBe(true);
     expect(isPlatformSignInCompleteUrl("https://cas.torontomu.ca/login", "tmu", "banner_sis")).toBe(
       false,
     );
@@ -870,6 +950,12 @@ describe("parsePeopleSoftClassSchedule on hostile input", () => {
   it("stays linear on many unclosed group headers", { timeout: 2_000 }, () => {
     const html = '<td class="PAGROUPDIVIDER">'.repeat(100_000);
     expect(parsePeopleSoftClassSchedule(html, (code) => code as CourseId).courses).toEqual([]);
+  });
+
+  it("stays linear on many unclosed date cells", { timeout: 2_000 }, () => {
+    const cells = Array.from({ length: 8_000 }, (_, n) => `<span id='MTG_DATES$${n}'>`).join("");
+    const html = `<td class='PAGROUPDIVIDER'>ABC 1001 - Example</td>${cells}`;
+    expect(parsePeopleSoftClassSchedule(html, (code) => code as CourseId).courses).toHaveLength(1);
   });
 
   it("stays linear on many unclosed td tags", { timeout: 2_000 }, () => {

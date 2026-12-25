@@ -651,7 +651,6 @@ export function createElectronBrightspaceBridge(
       readonly ssoButtonPattern?: string | undefined;
       readonly isCancelled: () => boolean;
       readonly signal?: AbortSignal | undefined;
-      readonly timeoutMs?: number | undefined;
     },
   ): Promise<{
     readonly outcome: "landed" | "needs_reauth" | "load_error" | "cancelled";
@@ -933,7 +932,7 @@ export function createElectronBrightspaceBridge(
             ? isBrightspaceHomeUrl(cur, opts.universityId)
             : isPortalOriginReady(cur, opts.expectedOrigin);
         finish(isReady ? "landed" : "needs_reauth", cur);
-      }, opts.timeoutMs ?? 25_000);
+      }, 25_000);
 
       if (opts.signal?.aborted || opts.isCancelled()) {
         finish("cancelled", "");

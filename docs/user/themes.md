@@ -90,8 +90,7 @@ To check a file before sharing it, import it: Settings → Appearance → Themes
 ## Submitting a theme to the gallery
 
 1. Fork [the repository](https://github.com/omaribrahim6/hayzen) and add your file as `apps/site/public/themes/<id>.hayzen-theme.json`, where `<id>` matches the file's `id`.
-2. Add an entry for it to `apps/site/public/themes/catalog.json` (id, file, name, description, tags, modes).
-3. Run `pnpm --filter @hayzen/core test`. The tests check every shipped theme against the same rules the app uses, and that the catalog matches the folder.
-4. Open a pull request with a screenshot of Today and Settings in your theme. Themes need a clear idea and have to stay comfortable to read for a whole study session.
+2. Run `pnpm --filter @hayzen/core test`. The tests check every shipped theme against the same rules the app uses.
+3. Open a pull request with a screenshot of Today and Settings in your theme. Themes need a clear idea and have to stay comfortable to read for a whole study session.
 
 New effects, fonts or backdrops are code changes (they live in `packages/contracts/src/theme-pack.ts`, `apps/web/src/styles/theme-packs.css` and `apps/web/src/lib/themeEffects.ts`), not something a theme file can add.

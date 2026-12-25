@@ -1,5 +1,6 @@
 import type { ChatContextItem, CourseMaterial, MaterialId, SemesterView } from "@hayzen/contracts";
 import { getLocalParts, selectToday } from "@hayzen/core";
+import { examLabel, upcomingExams } from "./schedule";
 import {
   assessmentContextItem,
   courseContextItem,
@@ -23,7 +24,6 @@ export interface AttachMenuModel {
   readonly courses: ReadonlyArray<AttachOption>;
 }
 
-const MAX_SUGGESTED = 3;
 const MAX_LISTED = 10;
 
 function fileOption(m: CourseMaterial, semester: SemesterView, hint?: string): AttachOption {
@@ -68,16 +68,13 @@ export function attachMenuModel(input: {
     code: r.course?.code,
     hint: r.assessment.due ? `Due ${input.dueLabel(r.assessment.due)}` : undefined,
   }));
-  const exams: AttachOption[] = (semester.exams ?? [])
-    .filter((e) => e.date >= today)
-    .toSorted((a, b) => a.date.localeCompare(b.date))
-    .map((e) => ({
-      key: `exam:${e.id}`,
-      item: examContextItem(e),
-      title: `${e.examType} exam`,
-      code: e.courseCode,
-      hint: e.date,
-    }));
+  const exams: AttachOption[] = upcomingExams(semester, today).map(({ exam }) => ({
+    key: `exam:${exam.id}`,
+    item: examContextItem(exam),
+    title: examLabel(exam),
+    code: exam.courseCode,
+    hint: exam.date,
+  }));
 
   const suggested: AttachOption[] = [];
   const open = openMaterialId ? materials.find((m) => m.id === openMaterialId) : undefined;
@@ -96,9 +93,9 @@ export function attachMenuModel(input: {
   if (firstDue) suggested.push(firstDue);
 
   const seen = new Set<string>();
-  const uniqueSuggested = suggested
-    .filter((o) => (seen.has(o.key) ? false : (seen.add(o.key), true)))
-    .slice(0, MAX_SUGGESTED);
+  const uniqueSuggested = suggested.filter((o) =>
+    seen.has(o.key) ? false : (seen.add(o.key), true),
+  );
 
   return {
     suggested: uniqueSuggested,

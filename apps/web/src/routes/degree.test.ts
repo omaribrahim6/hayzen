@@ -34,6 +34,8 @@ describe("empty degree page", () => {
     const western = getUniversity("western");
     expect(emptyAuditMessage(western, false)).toContain("can't sync a degree audit from Western");
     expect(emptyDegreeMessage(western)).not.toContain("audit");
+    // Hayzen reads no grades from Waterloo's student system.
+    expect(emptyDegreeMessage(getUniversity("waterloo"))).toContain("can't sync your program");
     const carleton = getUniversity("carleton");
     expect(emptyAuditMessage(carleton, false)).toContain("appears here once");
     expect(emptyAuditMessage(carleton, true)).toContain("no completed audit was found");

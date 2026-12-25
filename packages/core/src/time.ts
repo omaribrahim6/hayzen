@@ -279,15 +279,3 @@ export function formatClock(clock: ClockTime, hour12 = true): string {
   const mins = clockToMinutes(clock);
   return `${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
 }
-
-/** True if two time intervals [startA, endA) and [startB, endB) overlap. */
-export function meetingsOverlap(
-  a: { readonly day: Weekday; readonly startTime: ClockTime; readonly endTime: ClockTime },
-  b: { readonly day: Weekday; readonly startTime: ClockTime; readonly endTime: ClockTime },
-): boolean {
-  if (a.day !== b.day) return false;
-  return (
-    clockToMinutes(a.startTime) < clockToMinutes(b.endTime) &&
-    clockToMinutes(b.startTime) < clockToMinutes(a.endTime)
-  );
-}

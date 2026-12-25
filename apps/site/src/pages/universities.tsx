@@ -225,7 +225,7 @@ export function UniversitiesPage() {
                       maxLength={120}
                       value={school}
                       onChange={(e) => setSchool(e.target.value)}
-                      placeholder="e.g. University of Waterloo"
+                      placeholder="e.g. McGill University"
                       className="mt-2 h-11 w-full rounded-xl border-[1.5px] border-border bg-black px-3.5 text-[15px] text-foreground placeholder:text-muted-foreground/60 focus:border-foreground focus:outline-none"
                     />
                   </div>

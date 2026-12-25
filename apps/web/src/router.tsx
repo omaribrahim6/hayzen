@@ -25,17 +25,12 @@ function assistantSearch(s: Record<string, unknown>): AssistantSearch {
 
 const rootRoute = createRootRoute({ component: AppShell });
 
-// Plan is home: the day at a glance. Older builds kept chats at `/`, so `#/?thread=…` still opens Ask.
+// Plan is home: the day at a glance.
 const todayRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  validateSearch: (s: Record<string, unknown>) => ({
-    ...assistantSearch(s),
-    ...(s.tour === true || s.tour === "true" ? { tour: true } : {}),
-  }),
-  beforeLoad: ({ search }) => {
-    if (search.thread || search.q) throw redirect({ to: "/ask", search });
-  },
+  validateSearch: (s: Record<string, unknown>) =>
+    s.tour === true || s.tour === "true" ? { tour: true } : {},
   component: lazyRouteComponent(() => import("./routes/today")),
 });
 

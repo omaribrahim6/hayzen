@@ -81,7 +81,7 @@ export function upcomingExams(semester: SemesterView, today: IsoDate): UpcomingE
     );
 }
 
-export function examLabel(exam: ExamEvent): string {
+export function examLabel(exam: Pick<ExamEvent, "examType">): string {
   return exam.examType === "Other" ? "Exam" : `${exam.examType} exam`;
 }
 

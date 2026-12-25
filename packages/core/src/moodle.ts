@@ -7,6 +7,7 @@ import type {
   SourceId,
   UniversityId,
 } from "@hayzen/contracts";
+import { parseAcademicTerm } from "./courses.js";
 import { stripHtml } from "./html-text.js";
 import { parseDueAt } from "./time.js";
 import type { MoodleDriverConfig } from "./universities.js";
@@ -99,16 +100,20 @@ export function parseMoodleCourses(data: unknown, context: MoodleContext): Moodl
     const id = reqId(row.id);
     const name = optStr(row.fullname, 2000);
     if (row.visible === false || !name) return [];
+    const leading = context.courseDetailsInTitle && /^([A-Z]{2,5})\s*(\d{3,4}[A-Z]?)\b/.exec(name);
+    const code = leading && !parseAcademicTerm(leading[0]) ? `${leading[1]} ${leading[2]}` : null;
+    const shortName = optStr(row.shortname, 500)?.slice(0, 40);
+    const term = context.courseDetailsInTitle ? parseAcademicTerm(name) : null;
     return [
       {
         moodleId: id,
         course: {
           id: `course_moodle_${context.universityId}_${id}` as CourseId,
           universityId: context.universityId,
-          code: optStr(row.shortname, 500)?.slice(0, 40) || `Moodle ${id}`,
+          code: code ?? (shortName || `Moodle ${id}`),
           name: name.slice(0, 180),
           color: COLORS[Number(id.slice(-4)) % COLORS.length]!,
-          term: "Current Semester",
+          term: term?.label ?? "Current Semester",
           lmsUrl: moodleUrl(context, `/course/view.php?id=${id}`),
         },
       },
