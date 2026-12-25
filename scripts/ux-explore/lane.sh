@@ -14,24 +14,33 @@ N=${1:?lane number}; CMD=${2:?command}
 L="$RUN/lane$N"; SERVER_PORT=$((37900+N)); WEB_PORT=$((5180+N))
 mkdir -p "$L"
 
-free_port() { lsof -ti "tcp:$1" -sTCP:LISTEN 2>/dev/null | xargs -r kill 2>/dev/null; }
-listening() { lsof -ti "tcp:$1" -sTCP:LISTEN >/dev/null 2>&1; }
+# Servers run as plain node processes, so the recorded pid is the server itself on every OS.
+stop_server() {
+  local pid; pid="$(cat "$L/$1.pid" 2>/dev/null)" || return 0
+  kill "$pid" 2>/dev/null
+  for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+  rm -f "$L/$1.pid"
+}
+answers() { curl -s -o /dev/null --max-time 1 "http://127.0.0.1:$1/"; }
 
 case "$CMD" in
   build)
     cd "$REPO/apps/web" && VITE_HAYZEN_WS_URL="ws://127.0.0.1:$SERVER_PORT/rpc" VITE_HAYZEN_TOKEN="ux-lane-$N-token" \
       npx vite build --outDir "$L/web" --emptyOutDir >"$L/build.log" 2>&1 && echo "built lane $N" || { tail -20 "$L/build.log"; exit 1; } ;;
   start)
-    [ -d "$L/web" ] || "$0" "$N" build || exit 1
+    [ -d "$L/web" ] || bash "$HERE/lane.sh" "$N" build || exit 1
+    stop_server server; stop_server web
     mkdir -p "$L/data" "$L/shots"
-    (cd "$REPO/apps/server" && LANE=$N LANE_DATA="$L/data" LANE_WEB="$L/web" exec nohup npx tsx "$HERE/lane-server.mts") >"$L/server.log" 2>&1 </dev/null &
-    (cd "$REPO/apps/web" && exec nohup npx vite preview --outDir "$L/web" --host 127.0.0.1 --port "$WEB_PORT" --strictPort) >"$L/web.log" 2>&1 </dev/null &
-    sleep 4; cat "$L/server.log"; echo "app: http://127.0.0.1:$WEB_PORT/  (data: $L/data)" ;;
-  stop)
-    free_port "$SERVER_PORT"; free_port "$WEB_PORT"
-    for _ in 1 2 3 4 5 6 7 8 9 10; do listening "$SERVER_PORT" || listening "$WEB_PORT" || break; sleep 0.5; done
-    echo "stopped lane $N" ;;
-  restart) "$0" "$N" stop; "$0" "$N" start ;;
-  reset) "$0" "$N" stop; rm -rf "$L/data"; "$0" "$N" start ;;
+    (cd "$REPO/apps/server" && LANE=$N LANE_DATA="$L/data" LANE_WEB="$L/web" exec nohup node --import tsx "$HERE/lane-server.mts") >"$L/server.log" 2>&1 </dev/null &
+    echo $! >"$L/server.pid"
+    (cd "$REPO/apps/web" && exec nohup node node_modules/vite/bin/vite.js preview --outDir "$L/web" --host 127.0.0.1 --port "$WEB_PORT" --strictPort) >"$L/web.log" 2>&1 </dev/null &
+    echo $! >"$L/web.pid"
+    for _ in $(seq 100); do answers "$SERVER_PORT" && answers "$WEB_PORT" && break; sleep 0.2; done
+    cat "$L/server.log"
+    answers "$SERVER_PORT" && answers "$WEB_PORT" || { cat "$L/web.log"; echo "lane $N did not start" >&2; exit 1; }
+    echo "app: http://127.0.0.1:$WEB_PORT/  (data: $L/data)" ;;
+  stop) stop_server server; stop_server web; echo "stopped lane $N" ;;
+  restart) bash "$HERE/lane.sh" "$N" stop; bash "$HERE/lane.sh" "$N" start ;;
+  reset) bash "$HERE/lane.sh" "$N" stop; rm -rf "$L/data"; bash "$HERE/lane.sh" "$N" start ;;
   *) echo "unknown command: $CMD" >&2; exit 2 ;;
 esac
