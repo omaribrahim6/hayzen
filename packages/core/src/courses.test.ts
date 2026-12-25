@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ClassMeeting, CourseId, ExamEvent, ExamId, MeetingId } from "@hayzen/contracts";
-import { cleanCourseTitle, tidyTitle } from "./clean.js";
+import { cleanAssessmentTitle, cleanCourseTitle, tidyTitle } from "./clean.js";
 import {
   classifyDateWindow,
   classifyTermRelativeToDate,
@@ -108,6 +108,108 @@ describe("course code & academic term extraction", () => {
       null,
     ]);
     expect(parseAcademicTerm("Spring/Summer 2026")?.label).toBe("Summer 2026");
+  });
+
+  it("extracts Sheridan 5-digit course codes, keeps COMM courses, and ignores PeopleSoft 5-digit term codes", () => {
+    expect(
+      [
+        "INFO16611 - Information Systems",
+        "SYST19866_1261_34567",
+        "PROG 10004D Programming Fundamentals",
+        "CULT10001G Popular Culture",
+        "COMM 19999 Essential Communication Skills",
+        "INFO16611L1 - Lab",
+        "INFO16611T2 - Tutorial",
+        "PROG10004DL1 - Lab",
+        "SYST19866A1 - Section A1",
+        "PROG 20261 Mobile Web Application Development",
+        "PROG20261_1269_12345",
+        "PROG 20261L1",
+        "CADD 20229 Technical Drawing",
+        "info16611",
+      ].map(extractCourseCode),
+    ).toEqual([
+      "INFO 16611",
+      "SYST 19866",
+      "PROG 10004D",
+      "CULT 10001G",
+      "COMM 19999",
+      "INFO 16611",
+      "INFO 16611",
+      "PROG 10004D",
+      "SYST 19866",
+      "PROG 20261",
+      "PROG 20261",
+      "PROG 20261",
+      "CADD 20229",
+      "INFO 16611",
+    ]);
+
+    expect(extractCompanionShellInfo("INFO16611L1 - Lab")).toEqual({ kind: "Lab", section: "L1" });
+    expect(extractCompanionShellInfo("PROG10004DL1")).toEqual({ kind: "Lab", section: "L1" });
+    expect(extractCompanionShellInfo("PROG10004D L1")).toEqual({ kind: "Lab", section: "L1" });
+    expect(extractCompanionShellInfo("CULT 10001G - LAB 1")).toEqual({
+      kind: "Lab",
+      section: "LAB1",
+    });
+
+    for (const nonCourse of [
+      "Orientation II 20269",
+      "Part III 20269",
+      "BIO 20269",
+      "STUDENT INFO 20269",
+      "INFO 20269",
+      "LAB 20269",
+      "Student Info 2026",
+    ]) {
+      expect(extractCourseCode(nonCourse)).toBeNull();
+    }
+
+    expect(cleanCourseTitle("INFO16611 - Information Systems Fall 2026", "INFO 16611")).toBe(
+      "Information Systems",
+    );
+    expect(cleanCourseTitle("INFO16611 - Information Systems Fall 2026")).toBe(
+      "Information Systems",
+    );
+    expect(cleanCourseTitle("PROG 10004D - Programming Fundamentals")).toBe(
+      "Programming Fundamentals",
+    );
+    expect(cleanAssessmentTitle("SYST19866 - Lab 2_Place to Upload Solution")).toBe("Lab 2");
+
+    for (const rawCode of [
+      "COMM 19999",
+      "COMM 19999D",
+      "COMM 19999G",
+      "COMM 19999L1",
+      "COMM 19999DL1",
+      "COMM 19999A1",
+      "COMM 19999A1B",
+      "COMM 19999_1261",
+      "COMM.19999",
+    ]) {
+      expect(
+        isLikelyAcademicCourse(
+          makeEnrollment({
+            orgId: "7001",
+            code: "COMM 19999",
+            rawCode,
+            name: "Essential Communication Skills",
+            rawName: `${rawCode} Essential Communication Skills Fall 2026`,
+          }),
+        ),
+      ).toBe(true);
+    }
+    expect(
+      isLikelyAcademicCourse(
+        makeEnrollment({
+          orgId: "7002",
+          code: "COMM_HUB",
+          rawCode: "COMM_HUB",
+          name: "Student Community Hub",
+          rawName: "Student Community Hub",
+        }),
+      ),
+    ).toBe(false);
   });
 
   it("reads a U of T Fall-Winter session as running into the next year", () => {

@@ -55,6 +55,11 @@ To connect later, or to sign in again:
 
    Select **York University (Keele Campus)** and sign in to [eClass](https://eclass.yorku.ca/) with Passport York. This experimental connection reads active courses and due or closing dates visible in the Moodle timeline. Submitted work may disappear from the timeline. Grades, files, timetables and degree audits do not sync. Projections use York's undergraduate nine-point scale. Percentage cutoffs are guidelines.
 
+   At **Sheridan College**, sign in on SLATE with your Sheridan Microsoft account (click **Log into SLATE** on the SLATE login page if prompted). Hayzen syncs:
+   - **SLATE** (Brightspace at `slate.sheridancollege.ca`) — active courses, assignments, quizzes, live gradebook, announcements, and course content files
+
+   Your myStudentCentre timetable, exams, official grades, and academic requirements do not sync yet (Sheridan's PeopleSoft portal serves Fluid-only pages and restricts Classic student-center components). Projected letter grades and GPA use Sheridan's 4.0 scale (A+ from 90%, A from 85%, D from 50%; no B-, C- or D-; final percentages round to the nearest whole number).
+
 **How Hayzen keeps your course list honest and clean:**
 
 - **Honest session checks:** Hayzen checks whether a live session cookie exists in its isolated browser partition without spawning hidden windows or exposing cookies. If your university SSO expires, Hayzen marks the connection as needing sign-in rather than faking a successful sync.

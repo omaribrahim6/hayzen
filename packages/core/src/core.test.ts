@@ -396,6 +396,94 @@ describe("university grade scales", () => {
     });
   });
 
+  it("uses Sheridan College's 4.0 scale (no B-, C- or D-), rounds final percentages, counts FNE and TM as zero, and ships a valid SLATE manifest", () => {
+    const sheridan = getUniversity("sheridan");
+    expect(sheridan.id).toBe("sheridan");
+    expect(() => registerUniversity(sheridan)).not.toThrow();
+    expect(sheridan.gradePoints).toEqual({
+      "A+": 4,
+      A: 3.8,
+      "A-": 3.6,
+      "B+": 3.3,
+      B: 3,
+      "C+": 2.5,
+      C: 2,
+      "D+": 1.5,
+      D: 1,
+      F: 0,
+    });
+    const awarded = [...sheridan.letterGrades.map(([letter]) => letter), "F"].sort();
+    expect(Object.keys(sheridan.gradePoints).sort()).toEqual(awarded);
+    const points = sheridan.letterGrades.map(([letter]) => sheridan.gradePoints[letter]!);
+    expect(points).toEqual([...points].sort((a, b) => b - a));
+    expect(new Set(points).size).toBe(points.length);
+    expect(points[0]).toBe(sheridan.gpaMaximum);
+
+    expect(universityLetterGrade(90, "sheridan")).toBe("A+");
+    expect(universityLetterGrade(89.9, "sheridan")).toBe("A");
+    expect(universityLetterGrade(85, "sheridan")).toBe("A");
+    expect(universityLetterGrade(84.9, "sheridan")).toBe("A-");
+    expect(universityLetterGrade(80, "sheridan")).toBe("A-");
+    expect(universityLetterGrade(79.9, "sheridan")).toBe("B+");
+    expect(universityLetterGrade(75, "sheridan")).toBe("B+");
+    expect(universityLetterGrade(74.9, "sheridan")).toBe("B");
+    expect(universityLetterGrade(70, "sheridan")).toBe("B");
+    expect(universityLetterGrade(69.9, "sheridan")).toBe("C+");
+    expect(universityLetterGrade(65, "sheridan")).toBe("C+");
+    expect(universityLetterGrade(64.9, "sheridan")).toBe("C");
+    expect(universityLetterGrade(60, "sheridan")).toBe("C");
+    expect(universityLetterGrade(59.9, "sheridan")).toBe("D+");
+    expect(universityLetterGrade(55, "sheridan")).toBe("D+");
+    expect(universityLetterGrade(54.9, "sheridan")).toBe("D");
+    expect(universityLetterGrade(50, "sheridan")).toBe("D");
+    expect(universityLetterGrade(49.9, "sheridan")).toBe("F");
+    expect(universityLetterGrade(49.4, "sheridan", true)).toBe("F");
+    expect(universityLetterGrade(49.5, "sheridan", true)).toBe("D");
+    expect(universityLetterGrade(49.5, "sheridan")).toBe("F");
+    expect(universityLetterGrade(84.5, "sheridan", true)).toBe("A");
+
+    expect(isBrightspaceHomeUrl("https://slate.sheridancollege.ca/d2l/home", "sheridan")).toBe(
+      true,
+    );
+    expect(isBrightspaceHomeUrl("https://slate.sheridancollege.ca/d2l/login", "sheridan")).toBe(
+      false,
+    );
+    expect(
+      isSsoIdpUrl("https://login.microsoftonline.com/tenant/saml2?SAMLRequest=abc", "sheridan"),
+    ).toBe(true);
+    expect(configuredProvidersForUniversity("sheridan")).toEqual(["brightspace"]);
+    expect(listUniversitySummaries().find((u) => u.id === "sheridan")).toMatchObject({
+      drivers: ["brightspace_d2l"],
+      gpaMaximum: 4,
+      capabilities: {
+        lms: true,
+        timetable: false,
+        exams: false,
+        officialGrades: false,
+        degreeAudit: false,
+        singleSso: false,
+      },
+    });
+
+    // (4 × 3 + 3.8 × 3 + 0 × 3 + 0 × 3) / 12 = 1.95; B-/C-/D- are not awarded and U stays out of the GPA; only passes earn credit.
+    const sim = simulateCgpa(
+      [],
+      [
+        { credits: 3, expectedGrade: "A+" },
+        { credits: 3, expectedGrade: "A" },
+        { credits: 3, expectedGrade: "fne" },
+        { credits: 3, expectedGrade: "TM" },
+        { credits: 3, expectedGrade: "B-" },
+        { credits: 3, expectedGrade: "C-" },
+        { credits: 3, expectedGrade: "D-" },
+        { credits: 3, expectedGrade: "U" },
+      ],
+      "sheridan",
+    );
+    expect(sim).toMatchObject({ projectedGpa: 1.95, gpaScale: 4, projectedTotalCredits: 6 });
+    expect(sim.unmappedGrades).toEqual(["B-", "C-", "D-", "U"]);
+  });
+
   it("projects a uOttawa CGPA from those values, and treats B- as not a uOttawa grade", () => {
     const sim = simulateCgpa(
       [],

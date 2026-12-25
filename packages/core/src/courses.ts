@@ -121,7 +121,7 @@ const NON_SUBJECT_PREFIXES = new Set([
 
 /** Shell code prefixes that strongly indicate a non-course Brightspace org unit. */
 const NON_COURSE_CODE_PREFIX_RE =
-  /^(?:CLUB|ORG|SOC|TRN|TRAIN|ORIENT|SANDBOX|SBX|DEV|TEST|DEMO|COMM|COMMUNITY|HUB|ADVISING|LIB|LIBRARY|SUPPORT|MENTOR|COOP[-_]?INFO|STUDENT[-_]?LIFE|WELLNESS|CAREER|SAFETY|WHMIS|INTEGRITY|HELP[-_]?DESK)(?:[-_:\s.]|$)/i;
+  /^(?:CLUB|ORG|SOC|TRN|TRAIN|ORIENT|SANDBOX|SBX|DEV|TEST|DEMO|COMM(?!(?:[-_:.]\s{0,4}|\s{1,4}(?:[-_:.]\s{0,4})?)\d{3,5}(?:[A-Z]?[LT]\d+[A-Z]?|[A-Z]\d*[A-Z]?)?(?:$|[^A-Za-z0-9]))|COMMUNITY|HUB|ADVISING|LIB|LIBRARY|SUPPORT|MENTOR|COOP[-_]?INFO|STUDENT[-_]?LIFE|WELLNESS|CAREER|SAFETY|WHMIS|INTEGRITY|HELP[-_]?DESK)(?:[-_:\s.]|$)/i;
 
 /** Strong non-course phrases that override even incidental code-like substrings. */
 const STRONG_NON_COURSE_NAME_RE =
@@ -166,9 +166,9 @@ export interface CompanionShellInfo {
  */
 export function extractCompanionShellInfo(text: string): CompanionShellInfo | null {
   if (!text) return null;
-  // Glued Carleton/Banner lab/tutorial suffix like SYSC2310L4E, COMP3005L1, ECOR1031T2B
+  // Glued Carleton/Banner lab/tutorial suffix like SYSC2310L4E, COMP3005L1, ECOR1031T2B, INFO16611L1, PROG10004DL1
   const glued = text.match(
-    /(?:^|[^A-Za-z0-9])[A-Z]{2,5}[\s_-]?\d{3,4}([LT]\d+[A-Z]?|LAB\w*|TUT\w*)(?:$|[^A-Za-z0-9])/i,
+    /(?:^|[^A-Za-z0-9])[A-Z]{2,5}[\s_-]?(?:\d{5}(?:(?![LT]\d|LAB|TUT)[A-Z])?|\d{3,4})([LT]\d+[A-Z]?|LAB\w*|TUT\w*)(?:$|[^A-Za-z0-9])/i,
   );
   if (glued?.[1]) {
     const sec = glued[1].toUpperCase();
@@ -176,7 +176,7 @@ export function extractCompanionShellInfo(text: string): CompanionShellInfo | nu
     return { kind, section: sec };
   }
   const separated = text.match(
-    /(?:^|[^A-Za-z0-9])[A-Z]{2,5}[\s_-]?\d{3,4}[-–:\s]+(L\d+[A-Z]?|T\d+[A-Z]?|LAB\s*[A-Z0-9]*|TUT(?:ORIAL)?\s*[A-Z0-9]*)(?:$|[^A-Za-z0-9])/i,
+    /(?:^|[^A-Za-z0-9])[A-Z]{2,5}[\s_-]?(?:\d{5}[A-Z]?|\d{3,4})[-–:\s]+(L\d+[A-Z]?|T\d+[A-Z]?|LAB\s*[A-Z0-9]*|TUT(?:ORIAL)?\s*[A-Z0-9]*)(?:$|[^A-Za-z0-9])/i,
   );
   if (separated?.[1]) {
     const sec = separated[1].replace(/\s+/g, "").toUpperCase();
@@ -202,10 +202,13 @@ export function extractCourseCode(text: string): string | null {
   // Checked first: the pattern below would read the section in "CSC207H1Y LEC5101" as the course.
   const utoronto = text.match(UTORONTO_CODE_RE);
   if (utoronto) return utoronto[1]!;
-  // Match 2-5 letter department code + 4-digit course number (ignoring glued section/lab suffix like COMP3005A, SYSC2310L4E, COMP2401T2)
-  // OR 3-digit course number with optional single letter suffix (e.g. PHYS 201A, CS 101).
+  // Match 2-5 letter department code +:
+  // - 5-digit course number with optional trailing designation letter (Sheridan: INFO16611, CULT10001G, PROG10004D)
+  //   and optional glued lab/tutorial/section suffix (INFO16611L1, PROG10004DL1, SYST19866A1)
+  // - 4-digit course number (ignoring glued section/lab suffix like COMP3005A, SYSC2310L4E, COMP2401T2)
+  // - 3-digit course number with optional single letter suffix (e.g. PHYS 201A, CS 101).
   const re =
-    /(?:^|[^A-Za-z0-9])([A-Z]{2,5})[\s_-]?(\d{4}(?=(?:[LT]\d+[A-Z]?|[A-Z]\d?[A-Z]?)?(?:$|[^A-Za-z0-9]))|\d{3}[A-Z]?(?=$|[^A-Za-z0-9]))/g;
+    /(?:^|[^A-Za-z0-9])([A-Z]{2,5})[\s_-]?(\d{5}(?:[A-Z](?=(?:[LT]\d+[A-Z]?)?(?:$|[^A-Za-z0-9]))|(?=(?:[LT]\d+[A-Z]?|[A-Z]\d+[A-Z]?)?(?:$|[^A-Za-z0-9])))|\d{4}(?=(?:[LT]\d+[A-Z]?|[A-Z]\d?[A-Z]?)?(?:$|[^A-Za-z0-9]))|\d{3}[A-Z]?(?=$|[^A-Za-z0-9]))/g;
   const upper = text.toUpperCase();
   // First pass: check exact-case uppercase subject codes in the original text to avoid matching normal words like "Fall 2026" or "Lab 101".
   for (const source of [text, upper]) {
@@ -214,7 +217,12 @@ export function extractCourseCode(text: string): string | null {
     while ((m = re.exec(source)) !== null) {
       const subject = m[1]!.toUpperCase();
       const num = m[2]!.toUpperCase();
-      if (NON_SUBJECT_PREFIXES.has(subject)) continue;
+      // Skip a PeopleSoft 5-digit term code (e.g. "20269") only when it is a whitespace-separated
+      // final token, so real Sheridan codes like "PROG 20261 Mobile Web..." and "PROG20261_1269" stay.
+      if (/^\s20[23]\d[159]\s*$/.test(source.slice(re.lastIndex - num.length - 1))) continue;
+      // "INFO" is a real 5-digit department code at Sheridan (e.g. INFO 16611), while "INFO 2026" is a hub year.
+      if (NON_SUBJECT_PREFIXES.has(subject) && !(subject === "INFO" && /^\d{5}[A-Z]?$/.test(num)))
+        continue;
       // Avoid matching a bare 4-digit year glued to a generic short word like "FY2026" or "CO2026"
       if (subject.length <= 2 && /^20\d{2}$/.test(num)) continue;
       return `${subject} ${num}`;

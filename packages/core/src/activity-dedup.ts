@@ -88,7 +88,7 @@ const WORD_ALIASES: Readonly<Record<string, string>> = {
 };
 /** Leading course code; "lab 101" and the like name the work itself. */
 const COURSE_CODE =
-  /^(?!(?:lab|quiz|test|exam|task|week|unit|part|page)\s?\d)[a-z]{3,4}\s?\d{3,4}[a-z]?\s*[-–:]\s*/;
+  /^(?!(?:lab|quiz|test|exam|task|week|unit|part|page)\s?\d)[a-z]{3,4}\s?\d{3,5}[a-z]?\s*[-–:]\s*/;
 const TERM_TOKEN = /^(?:[fws][23]\d|20[23]\d|fall|winter|summer|spring|automne|hiver|été)$/;
 
 /**

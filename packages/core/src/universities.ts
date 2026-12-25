@@ -236,8 +236,22 @@ const ONTARIOTECHU_GRADE_POINTS: Readonly<Record<string, number>> = {
   F: 0,
 };
 
+/** Sheridan College's 4.0 grading scale: there is no B-, C- or D-. */
+const SHERIDAN_GRADE_POINTS: Readonly<Record<string, number>> = {
+  "A+": 4,
+  A: 3.8,
+  "A-": 3.6,
+  "B+": 3.3,
+  B: 3,
+  "C+": 2.5,
+  C: 2,
+  "D+": 1.5,
+  D: 1,
+  F: 0,
+};
+
 /** Schools that round a final percentage to a whole number before converting it to a letter. */
-const ROUNDS_FINAL_PERCENT: ReadonlySet<string> = new Set(["uottawa", "tmu"]);
+const ROUNDS_FINAL_PERCENT: ReadonlySet<string> = new Set(["uottawa", "tmu", "sheridan"]);
 
 const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
   Object.create(null) as Record<string, UniversityProfile>,
@@ -546,6 +560,43 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
         courseLevelLetter: true,
       },
       // No `sis` or `audit`: MyOntarioTech uses Banner 9 and a separate MyCampus IdP (sts.dc-uoit.ca).
+    },
+    sheridan: {
+      id: "sheridan",
+      name: "Sheridan College",
+      shortName: "Sheridan",
+      domain: "sheridancollege.ca",
+      brightspaceOrigin: "https://slate.sheridancollege.ca",
+      portalName: "myStudentCentre",
+      portalUrl: "https://mystudentcentre.sheridancollege.ca/",
+      gpaMaximum: 4,
+      courseExample: "INFO 16611",
+      // SLATE signs in via Sheridan's Microsoft Entra tenant after clicking "Log into SLATE".
+      ssoIdpHost: "login.microsoftonline.com",
+      letterGrades: [
+        ["A+", 90],
+        ["A", 85],
+        ["A-", 80],
+        ["B+", 75],
+        ["B", 70],
+        ["C+", 65],
+        ["C", 60],
+        ["D+", 55],
+        ["D", 50],
+      ],
+      gradePoints: SHERIDAN_GRADE_POINTS,
+      // FNE (Failure, Never-Evaluated) and TM (Enrolment Terminated) count as 0 in the GPA.
+      // U (Unsatisfactory) earns no credit and stays out of the GPA.
+      failingGrades: ["F", "U", "FNE", "TM"],
+      zeroPointGrades: ["FNE", "TM"],
+      lms: {
+        driver: "brightspace_d2l",
+        origin: "https://slate.sheridancollege.ca",
+        ssoButtonPattern: "Log into SLATE",
+      },
+      // No `sis` or `audit`: myStudentCentre (campus.sheridancollege.ca/psc/SHCOCP1D/EMPLOYEE/SA/c/)
+      // serves PeopleSoft Fluid pages (*_FL.GBL) and returns "not authorized" on the Classic
+      // SA_LEARNER_SERVICES.* components that `peoplesoft_cs` parses.
     },
   },
 );

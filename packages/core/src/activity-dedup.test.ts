@@ -47,6 +47,8 @@ describe("activityIdentity", () => {
   it("ignores a three-digit course code but keeps a numbered lab or quiz", () => {
     expect(activityIdentity("CPS 109 - Lab 1")).toBe("lab 1");
     expect(activityIdentity("CECN801: Assignment 2")).toBe("assignment 2");
+    expect(activityIdentity("SYST19866 - Lab 2_Place to Upload Solution")).toBe("lab 2");
+    expect(activityIdentity("PROG 10004D: Assignment 1")).toBe("assignment 1");
     expect(activityIdentity("Lab 101 - Safety")).toBe("lab 101 safety");
     expect(activityIdentity("Quiz 100: Loops")).not.toBe(activityIdentity("Quiz 200: Loops"));
   });

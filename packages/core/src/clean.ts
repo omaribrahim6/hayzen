@@ -61,7 +61,7 @@ export function cleanCourseTitle(raw: string, code = ""): string {
           : escapeRegExp(compact);
         return new RegExp(`^${body}(?:[LT]\\d+[A-Z]?|[A-Z]?\\d?)\\b`, "i");
       })()
-    : /^[A-Z]{3,4}\s?\d{4}(?:[LT]\d+[A-Z]?|[A-Z]?\d?)\b/i;
+    : /^[A-Z]{3,4}\s?\d{4,5}(?:[LT]\d+[A-Z]?|[A-Z]?\d?)\b/i;
   t = t.replace(codePattern, "").trim();
   t = t.replace(/^(?:Fall|Winter|Summer|Spring|Automne|Hiver|Été|Printemps)\s+\d{4}\s+(?=\S)/i, "");
   t = t.replace(/^(?:[A-Z]\d?(?::[A-Z]\d?)+|[A-Z]\d{0,2}|[A-Z]\d{2})\s+(?=\S)/, "");
@@ -122,7 +122,7 @@ export function cleanAssessmentTitle(raw: string): string {
       .replace(/\s+/g, " ")
       .trim()
       .replace(
-        /^(?!(?:LAB|QUIZ|TEST|EXAM|TASK|WEEK|UNIT|PART|PAGE)\s?\d)[A-Z]{3,4}\s?\d{3,4}[A-Z]?\s*[-–:]\s*(?=\S)/,
+        /^(?!(?:LAB|QUIZ|TEST|EXAM|TASK|WEEK|UNIT|PART|PAGE)\s?\d)[A-Z]{3,4}\s?\d{3,5}[A-Z]?\s*[-–:]\s*(?=\S)/,
         "",
       ) || raw.trim();
   const t = tidyTitle(stripped);
