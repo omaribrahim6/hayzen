@@ -1,9 +1,6 @@
 @import "tailwindcss";
 @import "@fontsource-variable/geist-mono";
 
-/* The site stays in Hayzen's monochrome folder dark look; components key dark styles off `.dark`. */
-@custom-variant dark (&:where(.dark, .dark *));
-
 /*
  * hayzen.ca, folder edition: Hayzen's monochrome dark palette (#000 / #0c0c0c / #f2f2f2, 1.5px rules),
  * set in Allo for display and reading with a subtle print-paper grain and wide editorial cadence.
@@ -15,12 +12,8 @@
   --color-surface-2: #121212;
   --color-border: #222;
   --color-border-strong: #3a3a3a;
-  --color-muted: #121212;
   --color-muted-foreground: #9a9a9a;
   --color-highlight: #f2f2f2;
-  --color-highlight-deep: #fff;
-  --color-ok: #f2f2f2;
-  --color-warn: #d4d4d4;
 
   --font-sans: "Allo", "Allo Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-display:

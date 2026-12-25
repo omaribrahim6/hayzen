@@ -93,7 +93,7 @@ export function Select({
     }
   };
 
-  const current = options[selectedIndex] ?? options[0];
+  const current = options[selectedIndex];
 
   return (
     <div ref={rootRef} className={cn("relative", className)}>

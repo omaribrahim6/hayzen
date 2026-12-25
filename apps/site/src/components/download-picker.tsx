@@ -25,7 +25,7 @@ const VARIANT_OPTIONS: Record<Platform, readonly { id: AssetVariant; label: stri
   ],
 };
 
-export function DownloadPicker({ className }: { className?: string }) {
+export function DownloadPicker() {
   const { status, latestStable } = useReleases();
   const [device] = useState(detectPlatform);
   const [platform, setPlatform] = useState<Platform>(device ?? "windows");
@@ -53,7 +53,7 @@ export function DownloadPicker({ className }: { className?: string }) {
     variantList.find((v) => v.id === activeVariant)?.label ?? variantList[0]!.label;
 
   return (
-    <div className={cn("w-full max-w-[560px]", className)}>
+    <div className="w-full max-w-[560px]">
       <div className="flex flex-col gap-2 rounded-2xl border-[1.5px] border-border-strong bg-[#0e0e0e] p-2 sm:flex-row sm:items-center">
         {asset ? (
           <a

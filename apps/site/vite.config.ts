@@ -10,16 +10,10 @@ export default defineConfig({
   },
   build: {
     target: "es2022",
-    outDir: "dist",
-    emptyOutDir: true,
-    sourcemap: false,
     rollupOptions: {
       output: {
-        manualChunks(id) {
-          if (!id.includes("node_modules")) return undefined;
-          if (/\/node_modules\/(react|react-dom|scheduler)\//.test(id)) return "react";
-          return undefined;
-        },
+        manualChunks: (id) =>
+          /\/node_modules\/(react|react-dom|scheduler)\//.test(id) ? "react" : undefined,
       },
     },
   },

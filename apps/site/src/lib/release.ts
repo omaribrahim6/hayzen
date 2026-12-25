@@ -25,12 +25,10 @@ export interface ChangeItem {
 }
 
 export interface ReleaseEntry {
-  readonly id: number;
   readonly tag: string;
   readonly name: string;
   readonly url: string;
   readonly publishedAt: string;
-  readonly body: string;
   readonly changes: readonly ChangeItem[];
   readonly assets: readonly ReleaseAsset[];
 }
@@ -48,7 +46,6 @@ interface GithubAsset {
 }
 
 interface GithubRelease {
-  id: number;
   tag_name: string;
   name: string | null;
   draft: boolean;
@@ -80,7 +77,6 @@ export function classifyAsset(
   name: string,
 ): { platform: Platform; variant: AssetVariant; label: string; shortLabel: string } | null {
   const n = name.toLowerCase();
-  if (n.endsWith(".blockmap") || n.endsWith(".yml") || n.endsWith(".sig")) return null;
   if (n.endsWith(".exe") || n.endsWith(".msi")) {
     return {
       platform: "windows",
@@ -106,12 +102,6 @@ export function classifyAsset(
         shortLabel: "Intel",
       };
     }
-    return {
-      platform: "mac",
-      variant: "mac-arm64",
-      label: "macOS · Universal (.dmg)",
-      shortLabel: "Universal",
-    };
   }
   if (n.endsWith(".appimage")) {
     return {
@@ -149,11 +139,8 @@ export function parseReleaseBody(body: string): ChangeItem[] {
       /\s+by\s+@[\w-]+\s+in\s+(https:\/\/github\.com\/[^\s]+\/pull\/(\d+))$/i,
     );
     if (prMatch) {
-      const candidateUrl = prMatch[1];
-      if (candidateUrl && isSafeReleaseUrl(candidateUrl)) {
-        prUrl = candidateUrl;
-        prNumber = prMatch[2] ?? null;
-      }
+      prUrl = prMatch[1] ?? null;
+      prNumber = prMatch[2] ?? null;
       line = line.slice(0, prMatch.index).trim();
     } else {
       line = line.replace(/\s+by\s+@[\w-]+$/i, "").trim();
@@ -170,7 +157,6 @@ export function parseReleaseBody(body: string): ChangeItem[] {
       if (type === "feat") category = "new";
       else if (type === "perf") category = "faster";
       else if (type === "fix") category = "fixed";
-      else category = "other";
     }
 
     // Capitalize first character cleanly for reading.
@@ -185,12 +171,10 @@ export function parseReleaseBody(body: string): ChangeItem[] {
 
 const FALLBACK_RELEASES: readonly ReleaseEntry[] = [
   {
-    id: 0,
     tag: "v2.0.0-alpha.11",
     name: "Hayzen v2.0.0-alpha.11",
     url: `${RELEASES_URL}/latest`,
     publishedAt: "2026-12-20T06:53:37Z",
-    body: "",
     changes: [
       {
         category: "new",
@@ -246,15 +230,12 @@ function toEntry(r: GithubRelease): ReleaseEntry | null {
       });
     }
   }
-  const body = r.body ?? "";
   return {
-    id: r.id,
     tag: r.tag_name,
     name: r.name || r.tag_name,
     url: r.html_url,
     publishedAt: r.published_at,
-    body,
-    changes: parseReleaseBody(body),
+    changes: parseReleaseBody(r.body ?? ""),
     assets,
   };
 }
@@ -308,13 +289,10 @@ export function useReleases(): ReleasesState {
 let starsPromise: Promise<number | null> | null = null;
 
 function fetchStars(): Promise<number | null> {
-  starsPromise ??= fetch(`https://api.github.com/repos/${REPO}`, {
-    headers: { Accept: "application/vnd.github+json" },
-  })
-    .then(async (res): Promise<number | null> => {
-      if (!res.ok) return null;
-      const json = (await res.json()) as { stargazers_count?: unknown };
-      return typeof json.stargazers_count === "number" ? json.stargazers_count : null;
+  starsPromise ??= getGithub("")
+    .then((json): number | null => {
+      const count = (json as { stargazers_count?: unknown }).stargazers_count;
+      return typeof count === "number" ? count : null;
     })
     .catch(() => null);
   return starsPromise;
@@ -336,7 +314,6 @@ export function useRepoStars(): number | null {
 
 /** The visitor's desktop OS, or null on a phone, tablet or Chromebook, which cannot run the installers. */
 export function detectPlatform(): Platform | null {
-  if (typeof navigator === "undefined") return "windows";
   const ua = navigator.userAgent;
   // iPadOS Safari calls itself a Mac; no Mac has a touch screen.
   if (/android|iphone|ipad|ipod|\bcros\b/i.test(ua)) return null;

@@ -178,11 +178,7 @@ export function ChangelogPage() {
               </div>
             ) : (
               releases.map((r) => (
-                <ReleaseRow
-                  key={r.id || r.tag}
-                  release={r}
-                  isLatest={latestStable?.tag === r.tag}
-                />
+                <ReleaseRow key={r.tag} release={r} isLatest={latestStable?.tag === r.tag} />
               ))
             )}
           </div>

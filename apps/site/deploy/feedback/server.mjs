@@ -86,7 +86,6 @@ export function validatePayload(raw, now = Date.now()) {
     const notes = sanitizeBodyText(raw.message, 2000);
     return {
       data: {
-        kind,
         replyEmail: replyEmail || null,
         subject: `[Hayzen University] ${school}`,
         body: [
@@ -113,7 +112,6 @@ export function validatePayload(raw, now = Date.now()) {
 
   return {
     data: {
-      kind,
       replyEmail: replyEmail || null,
       subject: summary ? `[Hayzen ${tag}] ${summary}` : `[Hayzen ${tag}] New submission`,
       body: [
@@ -338,10 +336,6 @@ function readJsonBody(req) {
 function getClientIp(req) {
   const xReal = req.headers["x-real-ip"];
   if (typeof xReal === "string" && xReal.trim()) return xReal.trim();
-  const xff = req.headers["x-forwarded-for"];
-  if (typeof xff === "string" && xff.trim()) {
-    return xff.split(",")[0].trim();
-  }
   return req.socket.remoteAddress || "unknown";
 }
 
@@ -353,12 +347,7 @@ export function createFeedbackServer({
   return createServer(async (req, res) => {
     const path = (req.url || "/").split("?")[0];
 
-    if (req.method === "GET" && path === "/health") {
-      const configured = Boolean(env.GMAIL_USER && env.GMAIL_APP_PASSWORD && env.FEEDBACK_TO);
-      return sendJson(res, 200, { ok: true, configured });
-    }
-
-    if (req.method !== "POST" || (path !== "/api/feedback" && path !== "/feedback")) {
+    if (req.method !== "POST" || path !== "/api/feedback") {
       return sendJson(res, 404, { ok: false, error: "Not found." });
     }
 

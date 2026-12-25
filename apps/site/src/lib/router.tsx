@@ -71,15 +71,11 @@ export function normalizeRoute(pathname: string): RoutePath {
   return ROUTE_ALIASES[cleaned.toLowerCase()] ?? "/";
 }
 
-function readLocation(): { path: RoutePath; hash: string } {
-  if (typeof window === "undefined") return { path: "/", hash: "" };
+function readLocation(): RoutePath {
   const path = normalizeRoute(window.location.pathname);
-  const hash = window.location.hash;
-  // Backward compatibility for docs linking to hayzen.ca/#themes.
-  if (path === "/" && hash === "#themes") {
-    return { path: "/themes", hash: "" };
-  }
-  return { path, hash };
+  // Backward compatibility for the app and docs linking to hayzen.ca/#themes.
+  if (path === "/" && window.location.hash === "#themes") return "/themes";
+  return path;
 }
 
 const listeners = new Set<() => void>();
@@ -89,33 +85,21 @@ function notify() {
 }
 
 export function navigate(to: string) {
-  if (typeof window === "undefined") return;
   const url = new URL(to, window.location.origin);
-  const nextPath = normalizeRoute(url.pathname);
-  const nextSearch = url.search;
-  const nextHash = url.hash;
-  const full = `${nextPath}${nextSearch}${nextHash}`;
+  const full = `${normalizeRoute(url.pathname)}${url.search}`;
 
   if (window.location.pathname + window.location.search + window.location.hash !== full) {
     window.history.pushState(null, "", full);
   }
   notify();
-
-  if (nextHash) {
-    const id = nextHash.slice(1);
-    requestAnimationFrame(() => {
-      document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
-    });
-  } else {
-    window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
-  }
+  window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
 }
 
 export function useRoute(): RoutePath {
-  const [loc, setLoc] = useState(readLocation);
+  const [path, setPath] = useState(readLocation);
 
   useEffect(() => {
-    const sync = () => setLoc(readLocation());
+    const sync = () => setPath(readLocation());
     listeners.add(sync);
     window.addEventListener("popstate", sync);
     window.addEventListener("hashchange", sync);
@@ -127,13 +111,13 @@ export function useRoute(): RoutePath {
   }, []);
 
   useEffect(() => {
-    const meta = ROUTE_META[loc.path];
+    const meta = ROUTE_META[path];
     document.title = meta.title;
     const desc = document.querySelector('meta[name="description"]');
     if (desc) desc.setAttribute("content", meta.description);
-  }, [loc.path]);
+  }, [path]);
 
-  return loc.path;
+  return path;
 }
 
 export interface LinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href"> {
