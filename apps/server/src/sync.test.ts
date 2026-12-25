@@ -2015,6 +2015,7 @@ describe("Sheridan SLATE (Brightspace) sync", () => {
   it("syncs five-digit INFO and COMM courses, attaches a lab shell, and leaves the community hub out", async () => {
     const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
     const lms = makeWorkingBrightspaceJsonHandler();
+    const paths: string[] = [];
     const bridge: BrightspaceBridge = {
       openSignInWindow: async () => undefined,
       checkSession: async () => true,
@@ -2026,6 +2027,7 @@ describe("Sheridan SLATE (Brightspace) sync", () => {
         redirectedToSso: false,
       }),
       fetchJson: async (uni, path) => {
+        paths.push(path);
         if (!path.includes("/enrollments/myenrollments/")) return lms(uni, path);
         const shell = (Id: number, Name: string, Code: string) => ({
           OrgUnit: { Id, Name, Code },
@@ -2051,10 +2053,13 @@ describe("Sheridan SLATE (Brightspace) sync", () => {
       const brightspace = createBrightspaceService({ store, bridge });
       await syncUniversityAll({ store, bridge, brightspace, universityId: "sheridan" });
       const { courses } = await store.getSemester();
-      expect(courses.map((c) => `${c.code}: ${c.name}`).sort()).toEqual([
-        "COMM 19999: Essential Communication Skills",
-        "INFO 16611: Information Systems",
+      expect(courses.map((c) => `${c.brightspaceOrgId} ${c.code}: ${c.name}`).sort()).toEqual([
+        "1 INFO 16611: Information Systems",
+        "2 COMM 19999: Essential Communication Skills",
       ]);
+      // The lab shell's own work is read; the community hub's is not.
+      expect(paths.some((p) => /\/le\/[\d.]+\/3\//.test(p))).toBe(true);
+      expect(paths.some((p) => /\/le\/[\d.]+\/4\//.test(p))).toBe(false);
     } finally {
       await store.close();
     }

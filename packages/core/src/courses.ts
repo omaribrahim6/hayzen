@@ -154,7 +154,7 @@ export function extractLevelLetterCourseCode(text: string): string | null {
 
 /** Letters, then five digits with an optional designation letter; a glued lab or section is left out. */
 const FIVE_DIGIT_CODE_RE =
-  /(?:^|[^A-Za-z0-9])([A-Z]{2,5})[\s_-]?(\d{5}(?:[A-Z](?=(?:[LT]\d+[A-Z]?)?(?:$|[^A-Za-z0-9]))|(?=(?:[LT]\d+[A-Z]?|[A-Z]\d+[A-Z]?)?(?:$|[^A-Za-z0-9]))))/g;
+  /(?:^|[^A-Za-z0-9])([A-Z]{2,5})[\s_-]?(\d{5}(?:[A-Z](?=(?:[A-Z]\d*[A-Z]?)?(?:$|[^A-Za-z0-9]))|(?=(?:[A-Z]\d+[A-Z]?)?(?:$|[^A-Za-z0-9]))))/g;
 
 /**
  * Extract a five-digit code, like Sheridan's `"INFO16611L1"` (`"INFO 16611"`) or `"PROG 10004D"`. Used only for
