@@ -65,6 +65,11 @@ To connect later, or to sign in again:
 
    Your myStudentCentre timetable, exams, official grades, and academic requirements do not sync yet (Sheridan's PeopleSoft portal serves Fluid-only pages and restricts Classic student-center components). Projected letter grades and GPA use Sheridan's 4.0 scale (A+ from 90%, A from 85%, D from 50%; no B-, C- or D-; final percentages round to the nearest whole number).
 
+   At the **University of Guelph**, sign in on CourseLink with your Central Login Microsoft account (click **Sign In** on the CourseLink login page if prompted). Hayzen syncs:
+   - **CourseLink** (Brightspace at `courselink.uoguelph.ca`) — active courses, assignments, quizzes, live gradebook, announcements, and course content files
+
+   Your WebAdvisor timetable, exams, official grades, and academic evaluation do not sync yet (WebAdvisor runs Ellucian Colleague Self-Service). Grades and averages use Guelph's 0–100 percentage scale with 50% as the pass mark.
+
 **How Hayzen keeps your course list honest and clean:**
 
 - **Honest session checks:** Hayzen checks whether a live session cookie exists in its isolated browser partition without spawning hidden windows or exposing cookies. If your university SSO expires, Hayzen marks the connection as needing sign-in rather than faking a successful sync.

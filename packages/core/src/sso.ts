@@ -166,14 +166,15 @@ export function portalDirectRetryUrl(
   return direct;
 }
 
-/** True when a URL is Brightspace's `/d2l/login` entry page for the given university. */
+/** True when a URL is Brightspace's `/d2l/login` or `/shared/login/` entry page for the given university. */
 export function isBrightspaceLoginUrl(url: string, universityId: UniversityId): boolean {
   if (!url) return false;
   try {
     const uni = getUniversity(universityId);
     const parsed = new URL(url);
     return (
-      parsed.origin === uni.brightspaceOrigin && /^\/d2l\/login(?:\/|$)/i.test(parsed.pathname)
+      parsed.origin === uni.brightspaceOrigin &&
+      /^\/(?:d2l\/login|shared\/login)(?:\/|$)/i.test(parsed.pathname)
     );
   } catch {
     return false;
@@ -228,7 +229,7 @@ export interface SsoPageSnapshot {
  * - `landed`: reached target origin (caller still verifies Brightspace API auth before settling)
  * - `logout_bounce`: hit Banner `p_idm_logout` / `wsignout1.0` — abort chain and report needs_reauth
  * - `transit_autopost`: ADFS / SAML / WS-Fed auto-POST form in flight — keep waiting for next hop
- * - `transit_sso_button`: Brightspace `/d2l/login` with unclicked university SSO button — click it
+ * - `transit_sso_button`: Brightspace `/d2l/login` or `/shared/login/` page with unclicked university SSO button — click it
  * - `interactive_prompt`: genuine user login / MFA prompt — settle as needs_reauth
  * - `transit_other`: intermediate redirect / loading page — wait for next navigation
  */
