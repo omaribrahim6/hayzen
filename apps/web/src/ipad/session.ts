@@ -94,6 +94,24 @@ async function postJson<T>(path: string, body: unknown, token?: string): Promise
   return data;
 }
 
+/** Checks whether an existing device token is still accepted by this server. */
+export async function probeSession(
+  token: string,
+): Promise<"valid" | "unauthorized" | "unreachable"> {
+  try {
+    const res = await fetch("/pair/session", {
+      headers: { authorization: "Bearer " + token },
+      cache: "no-store",
+      redirect: "error",
+    });
+    if (res.ok) return "valid";
+    if (res.status === 401) return "unauthorized";
+    return "unreachable";
+  } catch {
+    return "unreachable";
+  }
+}
+
 /** Redeems a QR pairing code or a Home Screen install ticket and stores the device token. */
 export async function redeem(
   input: { readonly code: string } | { readonly installTicket: string },
@@ -104,7 +122,7 @@ export async function redeem(
       : { installTicket: input.installTicket };
   const res = await postJson<{ deviceToken: string }>("/pair/redeem", body);
   clearToken();
-  localStorage.removeItem("hayzen.ipad.pendingInk");
+  write("hayzen.ipad.pendingInk", null);
   await forgetOfflineNotebook();
   write(TOKEN_KEY, res.deviceToken);
   write(INSTALL_TICKET_KEY, null);
