@@ -8,7 +8,6 @@
     "noEmit": true,
     // shadcn / 21st.dev components are written without this flag; keep them paste-able unmodified.
     "exactOptionalPropertyTypes": false,
-    "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"]
     }
