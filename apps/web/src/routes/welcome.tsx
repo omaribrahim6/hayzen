@@ -29,6 +29,7 @@ import {
 } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
 import { providerName } from "~/lib/connections";
+import { openExternal } from "~/lib/external";
 import { cx, relativeTime } from "~/lib/format";
 import { hasOwnSemester } from "~/lib/onboarding";
 import { errorMessage } from "~/rpc/client";
@@ -380,6 +381,14 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
             Sign in with {profile.shortName}
           </Button>
         )}
+        <Button
+          size="sm"
+          variant="outline"
+          className={!own && !busy ? "" : "ml-8 sm:ml-auto"}
+          onClick={() => openExternal(profile.portalUrl)}
+        >
+          Open {profile.portalName}
+        </Button>
       </div>
 
       {!own && !busy && (
