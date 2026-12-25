@@ -175,6 +175,11 @@ jobs:
           fi
           grep -q '"event":"hayzen-ready"' <<<"$output" || { echo "::error::Packaged app did not reach setup or the workspace."; exit 1; }
 
+      # Offers the packaged app a newer version and checks that it really replaces itself.
+      - name: Update check
+        timeout-minutes: 5
+        run: node apps/desktop/scripts/update-check.mjs
+
       - name: Collect release assets
         shell: bash
         run: |

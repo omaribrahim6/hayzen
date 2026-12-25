@@ -13,7 +13,8 @@ export interface UpdaterEvents {
 
 export interface UpdaterEngine {
   readonly check: () => Promise<void>;
-  readonly download: (options: { readonly disableDifferential: boolean }) => Promise<void>;
+  /** Resolves to the downloaded file, already checked against the manifest's SHA-512. */
+  readonly download: (options: { readonly disableDifferential: boolean }) => Promise<string>;
   readonly quitAndInstall: () => void;
 }
 
@@ -53,7 +54,9 @@ export function createUpdaterEngine(
     },
     async download({ disableDifferential }) {
       autoUpdater.disableDifferentialDownload = disableDifferential;
-      await autoUpdater.downloadUpdate();
+      const [file] = await autoUpdater.downloadUpdate();
+      if (!file) throw new Error("The download left no file.");
+      return file;
     },
     quitAndInstall() {
       // Silent installer, relaunch afterwards.

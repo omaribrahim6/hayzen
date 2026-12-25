@@ -10,6 +10,7 @@ const app = Object.assign(new EventEmitter(), {
   isPackaged: true,
   getVersion: () => "1.0.0",
   getAppPath: () => dir,
+  quit: vi.fn(),
 });
 const native = new EventEmitter();
 const handlers = new Map<string, (event: object) => unknown>();
@@ -19,7 +20,10 @@ const updater = Object.assign(new EventEmitter(), {
   allowDowngrade: true,
   channel: null as string | null,
   checkForUpdates: async () => updater.emit("update-available", { version: "2.0.0" }),
-  downloadUpdate: vi.fn(async () => updater.emit("update-downloaded", { version: "2.0.0" })),
+  downloadUpdate: vi.fn(async () => {
+    updater.emit("update-downloaded", { version: "2.0.0" });
+    return ["/cache/update.zip"];
+  }),
   quitAndInstall: vi.fn(),
 });
 vi.mock("electron", () => ({
@@ -30,6 +34,13 @@ vi.mock("electron", () => ({
   powerMonitor: { on: vi.fn() },
 }));
 vi.mock("electron-updater", () => ({ autoUpdater: updater }));
+const mac = {
+  replaceableBundle: vi.fn((): string | null => "/Applications/Hayzen.app"),
+  stageUpdate: vi.fn(async () => "/Applications/.hayzen-update-x"),
+  swapBundle: vi.fn(),
+  finishAfterExit: vi.fn(),
+};
+vi.mock("./mac-install.js", () => mac);
 
 const restore = vi.fn(async () => {});
 const openExternal = vi.fn(async () => {});
@@ -60,6 +71,11 @@ async function start(platform: NodeJS.Platform = "linux") {
   });
   await check();
   await setImmediate();
+}
+
+async function startUnsignedMac() {
+  writeFileSync(join(dir, "package.json"), '{"hayzenBuild":{"macSigned":false}}');
+  await start("darwin");
 }
 
 beforeEach(() => {
@@ -104,9 +120,9 @@ describe("background updates", () => {
     expect(updater.autoInstallOnAppQuit).toBe(false);
   });
 
-  it("only offers the release page to an unsigned Mac build", async () => {
-    writeFileSync(join(dir, "package.json"), '{"hayzenBuild":{"macSigned":false}}');
-    await start("darwin");
+  it("only offers the release page to an unsigned Mac app it can't replace", async () => {
+    mac.replaceableBundle.mockReturnValueOnce(null);
+    await startUnsignedMac();
     expect(state()).toMatchObject({ status: "available", manualInstall: true });
     expect(updater.downloadUpdate).not.toHaveBeenCalled();
     await handlers.get("hayzen:downloadUpdate")!({});
@@ -120,6 +136,51 @@ describe("background updates", () => {
     await check();
     await setImmediate();
     expect(state()).toMatchObject({ status: "downloaded", errorContext: null });
+  });
+});
+
+describe("unsigned Mac builds", () => {
+  const bundle = "/Applications/Hayzen.app";
+  const stage = "/Applications/.hayzen-update-x";
+  const manual = { status: "available", manualInstall: true, installsOnQuit: false };
+
+  it("replaces the app when the student quits", async () => {
+    await startUnsignedMac();
+    expect(mac.stageUpdate).toHaveBeenCalledWith("/cache/update.zip", bundle);
+    expect(state()).toMatchObject({ status: "downloaded", installsOnQuit: true });
+    // Squirrel.Mac must stay out of it.
+    expect(updater.autoInstallOnAppQuit).toBe(false);
+    expect(mac.swapBundle).not.toHaveBeenCalled();
+    app.emit("quit", {}, 0);
+    expect(mac.swapBundle).toHaveBeenCalledWith(bundle, stage);
+    expect(mac.finishAfterExit).toHaveBeenCalledWith(bundle, stage, false);
+  });
+
+  it("replaces the app once and reopens it on Restart to update", async () => {
+    await startUnsignedMac();
+    await install();
+    app.emit("quit", {}, 0);
+    expect(mac.swapBundle).toHaveBeenCalledTimes(1);
+    expect(mac.finishAfterExit).toHaveBeenCalledWith(bundle, stage, true);
+    expect(app.quit).toHaveBeenCalled();
+    expect(updater.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  it("keeps running and links to the release page when macOS blocks the swap", async () => {
+    mac.swapBundle.mockImplementationOnce(() => {
+      throw new Error("EPERM");
+    });
+    await startUnsignedMac();
+    await install();
+    expect(state()).toMatchObject({ ...manual, message: expect.stringContaining("EPERM") });
+    expect(restore).toHaveBeenCalledTimes(1);
+    expect(app.quit).not.toHaveBeenCalled();
+  });
+
+  it("links to the release page when the update can't be unpacked", async () => {
+    mac.stageUpdate.mockRejectedValueOnce(new Error("no space"));
+    await startUnsignedMac();
+    expect(state()).toMatchObject(manual);
   });
 });
 

@@ -13,7 +13,7 @@ To release, open **Actions → Release → Run workflow** and pick what to ship,
 | **major**      | `3.0.0`                 | A change students have to prepare for.                                                                               |
 | **test build** | `2.1.1-rc.57`           | Trying a risky change yourself first. Works on any branch and publishes nothing: the installers are on the run page. |
 
-[`.github/workflows/release.yml`](../../.github/workflows/release.yml) resolves the version, runs typecheck + tests, builds on Windows (NSIS x64), macOS (DMG + zip, arm64 and x64 in one job) and Linux (AppImage + .deb x64), boots each packaged app once against a throwaway data folder, then creates the release as a **draft**, uploads everything, and only then publishes it. Updaters never see a release whose manifest points at a file that isn't there yet. Then it redeploys hayzen.ca, which lists schools that are on `main` but not in the latest release under **Coming in the next update**.
+[`.github/workflows/release.yml`](../../.github/workflows/release.yml) resolves the version, runs typecheck + tests, builds on Windows (NSIS x64), macOS (DMG + zip, arm64 and x64 in one job) and Linux (AppImage + .deb x64), boots each packaged app once against a throwaway data folder, checks that it really updates itself from a local feed (`apps/desktop/scripts/update-check.mjs`), then creates the release as a **draft**, uploads everything, and only then publishes it. Updaters never see a release whose manifest points at a file that isn't there yet. Then it redeploys hayzen.ca, which lists schools that are on `main` but not in the latest release under **Coming in the next update**.
 
 A test build opens the same data folder as the installed app, so a database migration in it is permanent. It updates itself to the next release.
 
@@ -29,7 +29,7 @@ Decided 2026-12-25: the Nightly track (2026-12-06 to 2026-12-25) was dropped. Al
 
 - 15 seconds after launch, every hour, and 15 seconds after the computer wakes, the app checks the release marked Latest (`apps/desktop/src/updates/`).
 - A newer version downloads in the background and installs when the student quits. The sidebar shows **Restart to update** once it is ready, and **Settings → Updates** shows progress and a manual check. A failed download is retried by the next check.
-- A `.deb` install asks for the administrator password, so it waits for the click. Unsigned macOS builds show **Update available**, which opens the release page.
+- A `.deb` install asks for the administrator password, so it waits for the click. A macOS build that can't replace itself shows **Update available**, which opens the release page.
 - Downgrades are never offered, so a bad release is fixed by shipping a newer one.
 - Installs from the retired Nightly track (`X.Y.Z-nightly.*`) follow the same releases (since 2026-12-25).
 - Before installing, the app closes the SQLite worker and RPC server, then runs the installer silently and relaunches. Student data in `<appData>/@hayzen/desktop/hayzen-data` is untouched. Installed and dev builds deliberately share that folder (and so can't run at the same time).
@@ -40,7 +40,7 @@ Decided 2026-12-25: the Nightly track (2026-12-06 to 2026-12-25) was dropped. Al
 Without certificates the workflow still ships working unsigned installers:
 
 - **Windows** shows a SmartScreen warning on first install. Auto-updates work.
-- **macOS** needs System Settings → **Privacy & Security** → **Open Anyway** the first time, and an unsigned app **cannot update itself in place** (Squirrel.Mac refuses). Unsigned builds still check for updates, and **Get the update** opens the release page instead.
+- **macOS** needs System Settings → **Privacy & Security** → **Open Anyway** the first time, and Squirrel.Mac refuses to update an unsigned app. So unsigned builds swap their own `.app` (`apps/desktop/src/updates/mac-install.ts`). When they can't (run from the disk image, or no write access to the folder), **Get the update** opens the release page instead. Decided 2026-12-25: no paid Apple certificate for now.
 
 To sign, add these repository secrets (Settings → Secrets and variables → Actions). The workflow picks them up automatically:
 

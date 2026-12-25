@@ -25,7 +25,7 @@ const PLATFORM_META: Record<
   mac: {
     title: "macOS",
     subtitle: "Apple Silicon & Intel · Drag-to-Applications .dmg",
-    note: "Separate native builds for Apple Silicon (arm64) and Intel (x64) that tell you when a new version is out.",
+    note: "Separate native builds for Apple Silicon (arm64) and Intel (x64) that keep themselves up to date.",
     tip: "If macOS says it cannot verify the developer on first open, go to System Settings → Privacy & Security and choose Open Anyway.",
   },
   linux: {

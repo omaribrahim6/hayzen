@@ -25,6 +25,7 @@ import {
   shouldBroadcastProgress,
 } from "./state.js";
 import type { UpdaterEngine, UpdaterEvents } from "./engine.js";
+import { finishAfterExit, replaceableBundle, stageUpdate, swapBundle } from "./mac-install.js";
 
 const STARTUP_DELAY_MS = 15_000;
 const POLL_INTERVAL_MS = 60 * 60_000;
@@ -77,7 +78,10 @@ export function startUpdateController(options: UpdateControllerOptions): void {
   // electron-builder drops a `package-type` marker into resources for .deb installs.
   const isDeb =
     process.platform === "linux" && existsSync(join(process.resourcesPath, "package-type"));
-  const manualInstall = process.platform === "darwin" && buildInfo.macSigned === false;
+  const unsignedMac = process.platform === "darwin" && buildInfo.macSigned === false;
+  // Squirrel.Mac refuses unsigned apps, so those replace their own .app when they can.
+  const macBundle = unsignedMac ? replaceableBundle(process.execPath) : null;
+  const manualInstall = unsignedMac && !macBundle;
 
   const disabledReason = getDisabledReason({
     isPackaged: app.isPackaged,
@@ -102,6 +106,8 @@ export function startUpdateController(options: UpdateControllerOptions): void {
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let quitting = false;
   let onInstallError: ((err: unknown) => void) | null = null;
+  /** The unpacked update waiting to take `macBundle`'s place. */
+  let macStage: string | null = null;
   const markQuitting = () => {
     quitting = true;
   };
@@ -128,13 +134,31 @@ export function startUpdateController(options: UpdateControllerOptions): void {
         const notify = shouldBroadcastProgress(state, percent);
         setState(onDownloadProgress(state, percent), notify);
       },
-      onDownloaded: (v) => setState(onDownloadComplete(state, v || state.availableVersion || "")),
+      onDownloaded: (v) => {
+        // A Mac update still has to be unpacked; download() finishes it.
+        if (!macBundle) setState(onDownloadComplete(state, v || state.availableVersion || ""));
+      },
       // Check and download reject their promises. Install can fail by event alone.
       onError: (err) => onInstallError?.(err),
     };
-    engine = createUpdaterEngine(events, { installOnQuit: state.installsOnQuit });
+    engine = createUpdaterEngine(events, { installOnQuit: state.installsOnQuit && !macBundle });
     return engine;
   };
+
+  /** Puts the new .app in place. Synchronous, because it also runs while the app is quitting. */
+  const installMacUpdate = (relaunch: boolean) => {
+    if (!macBundle || !macStage) return;
+    swapBundle(macBundle, macStage);
+    finishAfterExit(macBundle, macStage, relaunch);
+    macStage = null;
+  };
+  /** This Mac won't let Hayzen replace itself, so point the student at the release page instead. */
+  const fallBackToManual = (message: string) =>
+    setState({
+      ...onDownloadFailure(state, message),
+      manualInstall: true,
+      installsOnQuit: false,
+    });
 
   const scheduleRetry = () => {
     if (retryTimer) clearTimeout(retryTimer);
@@ -179,7 +203,15 @@ export function startUpdateController(options: UpdateControllerOptions): void {
     try {
       const e = await loadEngine();
       // Intel builds under Rosetta jump to arm64 packages; a block diff against x64 files can't apply.
-      await e.download({ disableDifferential: app.runningUnderARM64Translation });
+      const file = await e.download({ disableDifferential: app.runningUnderARM64Translation });
+      if (macBundle) {
+        try {
+          macStage = await stageUpdate(file, macBundle);
+          setState(onDownloadComplete(state, state.availableVersion ?? ""));
+        } catch (err) {
+          fallBackToManual(`Couldn't prepare the update: ${redactMessage(err)}`);
+        }
+      }
     } catch (err) {
       setState(onDownloadFailure(state, `Download failed: ${redactMessage(err)}`));
     } finally {
@@ -204,13 +236,18 @@ export function startUpdateController(options: UpdateControllerOptions): void {
       if (quitting) return;
       onInstallError = null;
       busy = null;
-      setState(onInstallFailure(state, `Couldn't start the installer: ${redactMessage(err)}`));
+      const message = `Couldn't start the installer: ${redactMessage(err)}`;
+      if (macBundle) fallBackToManual(message);
+      else setState(onInstallFailure(state, message));
     }
     try {
       await options.beforeInstall();
       if (quitting) return result(false);
       onInstallError = fail;
-      engine.quitAndInstall();
+      if (macBundle) {
+        installMacUpdate(true);
+        app.quit();
+      } else engine.quitAndInstall();
     } catch (err) {
       fail(err);
     }
@@ -239,6 +276,14 @@ export function startUpdateController(options: UpdateControllerOptions): void {
   powerMonitor.on("resume", () => {
     if (resumeTimer) clearTimeout(resumeTimer);
     resumeTimer = setTimeout(() => void check("resume"), STARTUP_DELAY_MS);
+  });
+  app.on("quit", (_event, exitCode) => {
+    if (exitCode !== 0) return;
+    try {
+      installMacUpdate(false);
+    } catch {
+      // The installed app is untouched; the next launch offers the update again.
+    }
   });
   app.on("will-quit", () => {
     clearTimeout(startup);

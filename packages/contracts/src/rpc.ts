@@ -989,7 +989,7 @@ export interface DesktopUpdateState {
   readonly errorContext: "check" | "download" | "install" | null;
   readonly canRetry: boolean;
   /**
-   * True when this build can't replace itself (an unsigned macOS build): the app still checks,
+   * True when this build can't replace itself (an unsigned macOS app it has no write access to): the app still checks,
    * but "update" opens the release page instead of installing in place.
    */
   readonly manualInstall: boolean;

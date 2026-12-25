@@ -12,10 +12,10 @@ Download Hayzen from [hayzen.ca](https://hayzen.ca) or the [latest GitHub releas
 
 Hayzen checks for updates and downloads them in the background, then installs them the next time you quit. To get one right away, click **Restart to update** at the bottom of the sidebar. Your data stays where it is. **Settings → Updates** shows your version and lets you check by hand.
 
-Two installs need a click from you:
+Two cases need a click from you:
 
-- **macOS:** the **Update available** pill opens the release page. Download the new `.dmg` and drag Hayzen into Applications again.
 - **Linux `.deb`:** the update downloads by itself, but installing it asks for your password, so it waits until you click **Restart to update**.
+- **macOS, when Hayzen can't replace itself** (it isn't in Applications, or your account can't change apps there): an **Update available** pill opens the release page. Download the new `.dmg` and drag Hayzen into Applications again.
 
 ## 1. Connect Your University (1-Click Sign in & Sync)
 
