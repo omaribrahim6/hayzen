@@ -363,6 +363,15 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
       void notify(res.revision, "real");
       return { coursesSynced: res.coursesSynced, changesProposed: res.changesProposed };
     },
+    async importYorkTimetable(input) {
+      checkEpoch();
+      const result = await call<{ revision: number; imported: number }>(
+        "importYorkTimetable",
+        input,
+      );
+      void notify(result.revision, "real");
+      return { imported: result.imported };
+    },
     async applySisSync(payload) {
       checkEpoch();
       const res = await call<{

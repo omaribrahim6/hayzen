@@ -1,4 +1,5 @@
 export * from "./universities.js";
+export * from "./york-timetable.js";
 export * from "./time.js";
 export * from "./clean.js";
 export * from "./courses.js";

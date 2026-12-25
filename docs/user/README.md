@@ -58,7 +58,7 @@ To connect later, or to sign in again:
 
    Your MyOntarioTech timetable, exams and official grades do not sync yet. Projected letter grades and GPA use Ontario Tech's undergraduate 4.3 scale (A+ from 90%, D from 50%; no C-, D+ or D-).
 
-   Select **York University (Keele Campus)** and sign in to [eClass](https://eclass.yorku.ca/) with Passport York. This experimental connection reads active courses and due or closing dates visible in the Moodle timeline. Submitted work may disappear from the timeline. Grades, files, timetables and degree audits do not sync. Projections use York's undergraduate nine-point scale. Percentage cutoffs are guidelines.
+   Select **York University (Keele Campus)** and sign in to [eClass](https://eclass.yorku.ca/) with Passport York. This connection reads active courses and due or closing dates visible in the Moodle timeline. Submitted work may disappear from the timeline. [Import your timetable](#import-a-york-timetable) separately from Calendar. Grades, files and degree audits do not sync. Projections use York's undergraduate nine-point scale. Percentage cutoffs are guidelines.
 
    Select **Concordia University (Montreal)**, click **LOGIN** on [Moodle](https://moodle.concordia.ca/moodle/my/) and sign in with your Concordia account. Then click **Sign in again** beside **SIS Portal** to connect the Student Centre separately.
    - **Moodle** syncs active courses and due or closing dates on your timeline. Submitted work may disappear from the timeline. Moodle grades and files do not sync.
@@ -88,6 +88,12 @@ To connect later, or to sign in again:
    - **Quest** — weekly class timetable (rooms, instructors, class numbers) and holds
 
    Official grades, degree requirements and your Odyssey exam schedule do not sync yet. A midterm slot in Quest (TST) shows as a lecture, not as an exam. If a course has two LEARN sites, Hayzen may read only one of them. Grades show as percentages, without letters. Projected averages follow Waterloo's undergraduate rules: any grade below 32 counts as 32, and PD, COOP and WKRPT courses do not count.
+
+### Import a York timetable
+
+After connecting eClass, open **Calendar → Import York timetable → Read timetable from York**. Sign in if asked, then choose the session in Plot My Timetable. If the table does not appear, copy the nine columns from Course through Room above the visual grid and paste them into Hayzen. Choose **Review classes**.
+
+Check the dates and course matches before saving. Choose **Calendar only** for a class missing from eClass. Include every class for the dates you import. Saving replaces previously imported York meetings with overlapping dates and keeps separate terms. Meetings repeat weekly within the listed dates. Check York for cancellations, holidays and reading weeks. Import again after a schedule change.
 
 **How Hayzen keeps your course list honest and clean:**
 

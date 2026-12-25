@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, isAbsolute, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
+import { readYorkTimetable } from "./york-timetable.js";
 import { pathToFileURL } from "node:url";
 import {
   app,
@@ -529,6 +530,15 @@ if (!gotLock) {
         protocolVersion: PROTOCOL_VERSION,
         platform: process.platform,
       };
+    });
+
+    ipcMain.handle("hayzen:readYorkTimetable", async (evt) => {
+      assertTrustedSender(evt);
+      const parent = mainWindow;
+      if (!parent || evt.sender !== parent.webContents) throw new Error("Unknown browser host");
+      const semester = await (await ensureServer()).store.getSemester();
+      if (semester.universityId !== "yorku" || semester.origin !== "real") return null;
+      return readYorkTimetable(parent, await bridge.getReadySession("yorku"));
     });
 
     ipcMain.handle("hayzen:openExternal", async (evt, rawUrl: unknown) => {
