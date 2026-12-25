@@ -36,7 +36,7 @@ function percentGrade(grade: string, percentGrades: PercentGrades): number | und
   return m && Number(m[1]) <= 100 ? Number(m[1]) : undefined;
 }
 
-/** What a final grade counts for in the GPA: its own number at a percentage school, else the school's points for it. */
+/** Convert a final grade to the value that counts toward the school's average. */
 export function finalGradePoints(
   rawGrade: string,
   rules: {
@@ -45,10 +45,14 @@ export function finalGradePoints(
   },
 ): number | undefined {
   const grade = rawGrade.trim().toUpperCase();
-  const pts = Object.hasOwn(rules.gradePoints, grade)
-    ? rules.gradePoints[grade]
-    : percentGrade(grade, rules.percentGrades);
-  return typeof pts === "number" && Number.isFinite(pts) ? pts : undefined;
+  if (Object.hasOwn(rules.gradePoints, grade)) {
+    const pts = rules.gradePoints[grade];
+    return Number.isFinite(pts) ? pts : undefined;
+  }
+  const percent = percentGrade(grade, rules.percentGrades);
+  return percent === undefined
+    ? undefined
+    : Math.max(percent, rules.percentGrades?.averageFloor ?? 0);
 }
 
 /** Whether a final grade earns no credit: a listed failing grade (default: F), or a percentage below the pass mark. */
@@ -96,7 +100,7 @@ export function computeCgpaSummary(
       if (c.gpaHours > 0) {
         gpaHours += c.gpaHours;
         qp += c.qualityPoints;
-      } else if (!hasTranscriptGpaHours) {
+      } else if (!hasTranscriptGpaHours && !c.repeatCode) {
         // Fallback only when the transcript source omits GPA hours entirely;
         // when GPA hours are present, gpaHours === 0 denotes repeated/excluded courses.
         const pts = finalGradePoints(c.finalGrade, uni);

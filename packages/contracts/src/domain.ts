@@ -483,6 +483,7 @@ export const TranscriptCourseSchema = z.object({
   section: z.string().max(24).optional(),
   title: z.string().min(1).max(240),
   finalGrade: z.string().min(1).max(24),
+  repeatCode: z.string().max(24).optional(),
   attemptedCredits: z.number().min(0),
   earnedCredits: z.number().min(0),
   gpaHours: z.number().min(0),

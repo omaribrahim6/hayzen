@@ -127,9 +127,10 @@ export interface UniversityProfile {
   /**
    * The school gives final grades as numbers out of 100 and averages those numbers, with no letters. Set
    * `gpaMaximum: 100` and `letterGrades: []`, and keep `gradePoints` for the other grades that count in the average
-   * (WF as 32). A number below `passMark` counts but earns no credit.
+   * (WF as 32). A number below `passMark` counts but earns no credit. When set, `averageFloor`
+   * raises marks below that threshold for average calculations only.
    */
-  readonly percentGrades?: { readonly passMark: number };
+  readonly percentGrades?: { readonly passMark: number; readonly averageFloor?: number };
   /**
    * Semesters the school runs, for naming the next one (default: Winter, Summer and Fall). Listing both Winter and
    * Spring means Spring runs May to August.
