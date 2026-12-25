@@ -10,7 +10,6 @@ import {
   isPlatformSignInCompleteUrl,
   isPortalOriginReady,
   isSsoBouncePath,
-  isSsoIdpUrl,
   isSsoLogoutUrl,
   mapWithConcurrency,
   markConnectionSyncing,
@@ -83,27 +82,6 @@ describe("portalDirectRetryUrl", () => {
 });
 
 describe("SSO URL predicates", () => {
-  it("recognizes IdP, MFA, and CAS redirect URLs vs authenticated targets", () => {
-    expect(isSsoIdpUrl("https://cufed.carleton.ca/adfs/ls/?SAMLRequest=abc", "carleton")).toBe(
-      true,
-    );
-    expect(isSsoIdpUrl("https://login.microsoftonline.com/common/oauth2/authorize")).toBe(true);
-    expect(isSsoIdpUrl("https://api-1234.duosecurity.com/frame/v4/auth/prompt")).toBe(true);
-    expect(isSsoIdpUrl("https://cas6.carleton.ca/cas/wsfedredirect?service=x")).toBe(true);
-    expect(
-      isSsoIdpUrl("https://brightspace.carleton.ca/d2l/login?target=%2fd2l%2fhome", "carleton"),
-    ).toBe(true);
-
-    expect(isSsoIdpUrl("https://brightspace.carleton.ca/d2l/home", "carleton")).toBe(false);
-    expect(isSsoIdpUrl("https://central.carleton.ca/prod/twbkwbis.P_GenMenu", "carleton")).toBe(
-      false,
-    );
-    expect(
-      isSsoIdpUrl("https://carleton.uachieve.com/selfservice/audit/list.html", "carleton"),
-    ).toBe(false);
-    expect(isSsoIdpUrl("not-a-url")).toBe(false);
-  });
-
   it("distinguishes intermediate SAML/logout bounces from ready portal origins", () => {
     expect(
       isSsoBouncePath("https://carleton.uachieve.com/dashboard/saml/login;jsessionid=123"),

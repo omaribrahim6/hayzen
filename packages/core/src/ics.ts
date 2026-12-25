@@ -23,14 +23,10 @@ import {
 export interface IcsOptions {
   readonly now: Date;
   readonly tz?: string;
-  /** Classes without an end date repeat this many weeks (a term is ~13). */
-  readonly defaultWeeks?: number;
-  readonly include?: {
-    readonly classes?: boolean;
-    readonly exams?: boolean;
-    readonly deadlines?: boolean;
-  };
 }
+
+/** Classes without an end date repeat this many weeks (a term is ~13). */
+const DEFAULT_WEEKS = 14;
 
 const WEEKDAY_INDEX: Readonly<Record<Weekday, number>> = {
   Sun: 0,
@@ -263,12 +259,11 @@ function meetingEvents(
   courses: ReadonlyMap<string, Course>,
   tz: string,
   today: IsoDate,
-  weeks: number,
   meta: ReadonlyArray<string>,
   dates: IsoDate[],
 ): string[] {
   const start = firstOnOrAfter(m.startDate ?? today, m.day);
-  const lastDay = m.endDate ?? addCalendarDays(start, weeks * 7 - 1);
+  const lastDay = m.endDate ?? addCalendarDays(start, DEFAULT_WEEKS * 7 - 1);
   if (lastDay < start) return [];
   dates.push(start, lastDay);
   const until = utcStamp(localDateTimeToUtcMs(lastDay, 23, 59, 59, tz));
@@ -401,8 +396,6 @@ export function icsEventCount(ics: string): number {
 
 export function buildSemesterIcs(semester: SemesterView, opts: IcsOptions): string {
   const tz = opts.tz ?? DEFAULT_TIMEZONE;
-  const include = { classes: true, exams: true, deadlines: true, ...opts.include };
-  const weeks = opts.defaultWeeks ?? 14;
   const stamp = utcStamp(opts.now.getTime());
   // Clients that honour SEQUENCE (Apple Calendar, Outlook) treat a later export as the newer revision.
   const meta = [`DTSTAMP:${stamp}`, `SEQUENCE:${Math.floor(opts.now.getTime() / 60_000)}`];
@@ -416,21 +409,17 @@ export function buildSemesterIcs(semester: SemesterView, opts: IcsOptions): stri
 
   const events: string[] = [];
   const tzDates: IsoDate[] = [];
-  if (include.classes)
-    for (const m of semester.meetings)
-      events.push(...meetingEvents(m, courses, tz, today, weeks, meta, tzDates));
-  if (include.exams) {
-    const used = new Set<string>();
-    for (const e of [...(semester.exams ?? [])].sort((x, y) => x.id.localeCompare(y.id))) {
-      const uid = examUid(e, used);
-      if (e.date < today) continue;
-      tzDates.push(e.date);
-      events.push(...examEvents(e, uid, courses, tz, meta));
-    }
+  for (const m of semester.meetings)
+    events.push(...meetingEvents(m, courses, tz, today, meta, tzDates));
+  const used = new Set<string>();
+  for (const e of [...(semester.exams ?? [])].sort((x, y) => x.id.localeCompare(y.id))) {
+    const uid = examUid(e, used);
+    if (e.date < today) continue;
+    tzDates.push(e.date);
+    events.push(...examEvents(e, uid, courses, tz, meta));
   }
-  if (include.deadlines)
-    for (const a of semester.assessments)
-      if (isOpenDeadline(a)) events.push(...deadlineEvents(a, a.due, courses, meta));
+  for (const a of semester.assessments)
+    if (isOpenDeadline(a)) events.push(...deadlineEvents(a, a.due, courses, meta));
 
   const years = tzDates.map((d) => Number(d.slice(0, 4))).filter(Number.isFinite);
   const lines: string[] = [

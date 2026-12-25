@@ -24,10 +24,6 @@ export class KeyedLock {
       }
     }
   }
-
-  isLocked(key: string): boolean {
-    return this.tails.has(key);
-  }
 }
 
 /**

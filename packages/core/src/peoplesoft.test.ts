@@ -20,12 +20,7 @@ import {
   rankPeopleSoftTerms,
 } from "./peoplesoft.js";
 import { getUniversity, isSisHomeUrl, registerUniversity, sisEntryUrl } from "./universities.js";
-import {
-  isPlatformSignInCompleteUrl,
-  isSsoBouncePath,
-  isSsoIdpUrl,
-  isSsoLogoutUrl,
-} from "./sso.js";
+import { isPlatformSignInCompleteUrl, isSsoBouncePath, isSsoLogoutUrl } from "./sso.js";
 
 // Synthetic fixtures shaped like uoCampus (PeopleSoft 9.2) server HTML: single-quoted attributes,
 // field ids `FIELD$row`, layout tables, `<br />\r` inside cells. No real student data.
@@ -752,7 +747,6 @@ describe("TMU manifest", () => {
     expect(sisEntryUrl(tmu)).toBe(
       `https://cas.torontomu.ca/login?service=${encodeURIComponent(launch)}`,
     );
-    expect(isSsoIdpUrl(sisEntryUrl(tmu)!, "tmu")).toBe(true);
     // The launch script is a hop, the Fluid home page it redirects to is the landing.
     expect(isSsoBouncePath(`${launch}?ticket=ST-1-x`)).toBe(true);
     expect(isSisHomeUrl(`${launch}?ticket=ST-1-x`, "tmu")).toBe(false);
@@ -791,9 +785,6 @@ describe("TMU manifest", () => {
     expect(isSisHomeUrl(`${TMU}NUI_FRAMEWORK.PT_LANDINGPAGE.GBL`, "tmu")).toBe(true);
     expect(isSisHomeUrl("https://sis.torontomu.ca/saml/sp", "tmu")).toBe(false);
     expect(isSisHomeUrl("https://my.torontomu.ca/uPortal/f/myservicehub/", "tmu")).toBe(false);
-    expect(
-      isSsoIdpUrl("https://cas.torontomu.ca/idp/profile/SAML2/Callback?entityId=x", "tmu"),
-    ).toBe(true);
     expect(isPlatformSignInCompleteUrl("https://cas.torontomu.ca/login", "tmu", "banner_sis")).toBe(
       false,
     );

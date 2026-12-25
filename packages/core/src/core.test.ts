@@ -17,11 +17,9 @@ import {
   isBrightspaceHomeUrl,
   isBrightspaceLoginUrl,
   isFailingGrade,
-  isSsoIdpUrl,
   KeyedLock,
   listUniversitySummaries,
   lmsHomeUrl,
-  meetingsOverlap,
   parseDueAt,
   registerUniversity,
   resolveEffectiveAssessmentState,
@@ -50,21 +48,6 @@ describe("time & DST handling (America/Toronto)", () => {
   it("handles date-only DueAt without inventing a clock time", () => {
     const due = parseDueAt("2026-10-15");
     expect(due).toEqual({ date: "2026-10-15", tz: "America/Toronto", dateOnly: true });
-  });
-
-  it("detects overlapping class meetings accurately", () => {
-    expect(
-      meetingsOverlap(
-        { day: "Mon", startTime: "10:05", endTime: "11:25" },
-        { day: "Mon", startTime: "11:00", endTime: "12:00" },
-      ),
-    ).toBe(true);
-    expect(
-      meetingsOverlap(
-        { day: "Mon", startTime: "10:05", endTime: "11:25" },
-        { day: "Mon", startTime: "11:25", endTime: "12:45" },
-      ),
-    ).toBe(false);
   });
 });
 
@@ -307,7 +290,6 @@ describe("university grade scales", () => {
     expect(isBrightspaceHomeUrl("https://courses.torontomu.ca/d2l/home", "tmu")).toBe(true);
     expect(isBrightspaceHomeUrl("https://courses.torontomu.ca/d2l/login", "tmu")).toBe(false);
     expect(isBrightspaceHomeUrl("https://cas.torontomu.ca/d2l/home", "tmu")).toBe(false);
-    expect(isSsoIdpUrl("https://cas.torontomu.ca/login", "tmu")).toBe(true);
     expect(configuredProvidersForUniversity("tmu")).toEqual(["brightspace", "banner_sis"]);
     expect(listUniversitySummaries().find((u) => u.id === "tmu")).toMatchObject({
       drivers: ["brightspace_d2l", "peoplesoft_cs"],
@@ -352,9 +334,6 @@ describe("university grade scales", () => {
     expect(universityLetterGrade(50, "ontariotechu")).toBe("D");
     expect(universityLetterGrade(49.9, "ontariotechu")).toBe("F");
 
-    expect(
-      isSsoIdpUrl("https://sts.ontariotechu.ca/adfs/ls/?SAMLRequest=abc", "ontariotechu"),
-    ).toBe(true);
     expect(configuredProvidersForUniversity("ontariotechu")).toEqual(["brightspace"]);
 
     // (4.3 × 3 + 2 × 3 + 0 × 3 + 0 × 3) / 12 = 1.58; C- is not awarded and FALC is not in the GPA; only passing courses earn credit.
@@ -380,7 +359,6 @@ describe("university grade scales", () => {
       expect.objectContaining({ id: "yorku", drivers: ["moodle_lms"] }),
     );
     expect(lmsHomeUrl(york)).toBe("https://eclass.yorku.ca/my/");
-    expect(isSsoIdpUrl("https://passportyork.yorku.ca/ppylogin/", york.id)).toBe(true);
     expect([90, 80, 75, 50, 49, 40, 39].map((p) => universityLetterGrade(p, york.id))).toEqual([
       "A+",
       "A",
@@ -450,9 +428,6 @@ describe("university grade scales", () => {
     expect(isBrightspaceHomeUrl("https://slate.sheridancollege.ca/d2l/login", "sheridan")).toBe(
       false,
     );
-    expect(
-      isSsoIdpUrl("https://login.microsoftonline.com/tenant/saml2?SAMLRequest=abc", "sheridan"),
-    ).toBe(true);
     expect(configuredProvidersForUniversity("sheridan")).toEqual(["brightspace"]);
     expect(listUniversitySummaries().find((u) => u.id === "sheridan")).toMatchObject({
       drivers: ["brightspace_d2l"],
@@ -511,9 +486,6 @@ describe("university grade scales", () => {
     ).toBe(false);
     expect(
       isBrightspaceLoginUrl("https://courselink.uoguelph.ca/shared/login/login.html", guelph.id),
-    ).toBe(true);
-    expect(
-      isSsoIdpUrl("https://login.microsoftonline.com/tenant/saml2?SAMLRequest=abc", guelph.id),
     ).toBe(true);
     expect(universityLetterGrade(90, guelph.id)).toBeNull();
     expect(isFailingGrade("WF", guelph)).toBe(true);

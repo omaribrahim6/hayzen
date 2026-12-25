@@ -100,9 +100,7 @@ function isAssessmentMissedFast(
   assessment: Assessment,
   nowMs: number,
   tz: string,
-  lateWindowDays: number,
   getLocalDate: LocalDateLookup,
-  precomputedDays?: number,
 ): boolean {
   if (assessment.state === "missed") return true;
   if (
@@ -130,10 +128,11 @@ function isAssessmentMissedFast(
   }
   if (assessment.submittable === true) return false;
 
-  const days =
-    precomputedDays ??
-    diffCalendarDays(getLocalDate(assessment.due.tz || tz), dueCalendarDate(assessment.due));
-  return -days > lateWindowDays;
+  const days = diffCalendarDays(
+    getLocalDate(assessment.due.tz || tz),
+    dueCalendarDate(assessment.due),
+  );
+  return -days > DEFAULT_LATE_SUBMISSION_WINDOW_DAYS;
 }
 
 /**
@@ -142,7 +141,7 @@ function isAssessmentMissedFast(
  * - Past its due date AND:
  *   - Explicitly marked non-submittable (`submittable === false`), OR
  *   - Past its hard close time (`closesAt`), OR
- *   - Far past due (> `lateWindowDays`, default 14d) with no open `closesAt` window and `submittable !== true`.
+ *   - Far past due (> 14 days) with no open `closesAt` window and `submittable !== true`.
  *
  * Never true for work the LMS cannot see (`submissionTracked === false`) unless the LMS reports it missing.
  */
@@ -150,15 +149,8 @@ export function isAssessmentMissed(
   assessment: Assessment,
   now: Date,
   tz = DEFAULT_TIMEZONE,
-  lateWindowDays = DEFAULT_LATE_SUBMISSION_WINDOW_DAYS,
 ): boolean {
-  return isAssessmentMissedFast(
-    assessment,
-    now.getTime(),
-    tz,
-    lateWindowDays,
-    (t) => getLocalParts(now, t).date,
-  );
+  return isAssessmentMissedFast(assessment, now.getTime(), tz, (t) => getLocalParts(now, t).date);
 }
 
 /** Resolve the effective state of an assessment at `now` (promoting expired past-due items to `"missed"`). */
@@ -166,9 +158,8 @@ export function resolveEffectiveAssessmentState(
   assessment: Assessment,
   now: Date,
   tz = DEFAULT_TIMEZONE,
-  lateWindowDays = DEFAULT_LATE_SUBMISSION_WINDOW_DAYS,
 ): AssessmentState {
-  if (isAssessmentMissed(assessment, now, tz, lateWindowDays)) return "missed";
+  if (isAssessmentMissed(assessment, now, tz)) return "missed";
   return assessment.state;
 }
 
@@ -176,7 +167,6 @@ function classifyUrgencyFast(
   assessment: Assessment,
   nowMs: number,
   tz: string,
-  lateWindowDays: number,
   getLocalDate: LocalDateLookup,
 ): UrgencyClassification {
   if (isUnseenByLms(assessment) && assessment.score === null) {
@@ -193,7 +183,7 @@ function classifyUrgencyFast(
   }
 
   if (!assessment.due) {
-    const missed = isAssessmentMissedFast(assessment, nowMs, tz, lateWindowDays, getLocalDate);
+    const missed = isAssessmentMissedFast(assessment, nowMs, tz, getLocalDate);
     return {
       urgency: "no_date",
       status: missed ? "missed" : "no_date",
@@ -206,7 +196,7 @@ function classifyUrgencyFast(
   const dueDate = dueCalendarDate(assessment.due);
   const days = diffCalendarDays(localDate, dueDate);
 
-  if (isAssessmentMissedFast(assessment, nowMs, tz, lateWindowDays, getLocalDate, days)) {
+  if (isAssessmentMissedFast(assessment, nowMs, tz, getLocalDate)) {
     return { urgency: "no_date", status: "missed", missed: true, daysUntil: days };
   }
 
@@ -228,7 +218,6 @@ export function classifyUrgency(
   assessment: Assessment,
   now: Date,
   tz = DEFAULT_TIMEZONE,
-  lateWindowDays = DEFAULT_LATE_SUBMISSION_WINDOW_DAYS,
 ): UrgencyClassification {
   const localDateCache = new Map<string, string>();
   const getLocalDate: LocalDateLookup = (targetTz) => {
@@ -239,7 +228,7 @@ export function classifyUrgency(
     }
     return d;
   };
-  return classifyUrgencyFast(assessment, now.getTime(), tz, lateWindowDays, getLocalDate);
+  return classifyUrgencyFast(assessment, now.getTime(), tz, getLocalDate);
 }
 
 /**
@@ -303,7 +292,6 @@ export function selectToday(
       assessment,
       nowMs,
       tz,
-      DEFAULT_LATE_SUBMISSION_WINDOW_DAYS,
       getLocalDate,
     );
     unfinishedKeyed.push({

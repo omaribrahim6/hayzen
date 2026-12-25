@@ -130,12 +130,6 @@ describe("buildSemesterIcs", () => {
     expect(unfold(ics)).not.toContain("SUMMARY:Injected@hayzen");
     expect(unfold(ics)).not.toContain("SUMMARY:Pwned");
   });
-
-  it("can leave out a kind of event", () => {
-    const ics = buildSemesterIcs(base, { now: NOW, include: { classes: false } });
-    expect(ics).not.toContain("UID:m1@hayzen");
-    expect(ics).toContain("UID:a1@hayzen");
-  });
 });
 
 describe("24-hour clock", () => {

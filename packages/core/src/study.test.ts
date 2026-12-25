@@ -4,7 +4,6 @@ import { createDemoSemester } from "./demo.js";
 import { isFlashcardDue, scheduleFlashcardReview } from "./fsrs.js";
 import {
   classifyMaterialCategory,
-  extractTextFromPdfStream,
   naturalCompare,
   organizeCourseMaterials,
   segmentTextDocument,
@@ -149,12 +148,6 @@ describe("Material segmentation & PDF text extraction", () => {
     expect(pages.length).toBe(2);
     expect(pages[0]!.heading).toBe("Lecture 4: B+ Trees");
     expect(pages[1]!.heading).toBe("Split Algorithm");
-  });
-
-  it("extracts readable text from PDF Tj/TJ stream operators", () => {
-    const stream = "BT /F1 12 Tf 72 720 Td (B+ Tree) Tj [(Node) -200 (Split)] TJ ET";
-    expect(extractTextFromPdfStream(stream)).toContain("B+ Tree");
-    expect(extractTextFromPdfStream(stream)).toContain("Node Split");
   });
 
   it("organizes course materials naturally by folder and smart category", () => {

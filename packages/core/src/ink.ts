@@ -1,5 +1,3 @@
-import type { InkStroke, NormalizedRect } from "@hayzen/contracts";
-
 export type InkPoint = readonly [number, number];
 
 function clamp01(n: number): number {
@@ -79,76 +77,4 @@ export function simplifyInkPoints(
     }
   }
   return out;
-}
-
-/** Converts normalized [0..1] stroke points into a smooth quadratic-midpoint SVG path in viewBox (0..1000). */
-export function inkStrokeToSvgPath(stroke: Pick<InkStroke, "points">, scale = 1000): string {
-  const pts = stroke.points;
-  if (pts.length === 0) return "";
-  const sx = (x: number) => Math.round(x * scale * 10) / 10;
-  const sy = (y: number) => Math.round(y * scale * 10) / 10;
-  if (pts.length === 1) {
-    const [x, y] = pts[0]!;
-    return `M ${sx(x)} ${sy(y)} L ${sx(x)} ${sy(y)}`;
-  }
-  if (pts.length === 2) {
-    const [x0, y0] = pts[0]!;
-    const [x1, y1] = pts[1]!;
-    return `M ${sx(x0)} ${sy(y0)} L ${sx(x1)} ${sy(y1)}`;
-  }
-
-  const parts: string[] = [`M ${sx(pts[0]![0])} ${sy(pts[0]![1])}`];
-  for (let i = 1; i < pts.length - 1; i++) {
-    const [x1, y1] = pts[i]!;
-    const [x2, y2] = pts[i + 1]!;
-    const midX = (x1 + x2) / 2;
-    const midY = (y1 + y2) / 2;
-    parts.push(`Q ${sx(x1)} ${sy(y1)} ${sx(midX)} ${sy(midY)}`);
-  }
-  const last = pts[pts.length - 1]!;
-  parts.push(`L ${sx(last[0])} ${sy(last[1])}`);
-  return parts.join(" ");
-}
-
-/** Computes the normalized [0..1] bounding rectangle of one or more strokes (with optional padding). */
-export function inkStrokesBounds(
-  strokes: ReadonlyArray<Pick<InkStroke, "points">>,
-  padding = 0.008,
-): NormalizedRect | null {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  let count = 0;
-  for (const s of strokes) {
-    for (const [x, y] of s.points) {
-      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-      count += 1;
-      if (x < minX) minX = x;
-      if (y < minY) minY = y;
-      if (x > maxX) maxX = x;
-      if (y > maxY) maxY = y;
-    }
-  }
-  if (count === 0) return null;
-  const pad = Number.isFinite(padding) && padding >= 0 ? padding : 0;
-  const rawX = clamp01(minX - pad);
-  const rawY = clamp01(minY - pad);
-  const right = clamp01(maxX + pad);
-  const bottom = clamp01(maxY + pad);
-  const w = Math.min(1, Math.max(0.005, right - rawX));
-  const h = Math.min(1, Math.max(0.005, bottom - rawY));
-  const x = Math.min(rawX, 1 - w);
-  const y = Math.min(rawY, 1 - h);
-  return {
-    x: round4(x),
-    y: round4(y),
-    w: round4(w),
-    h: round4(h),
-  };
-}
-
-/** Returns true if two normalized rectangles overlap (used for Apple Pencil lasso selection & eraser hit-testing). */
-export function rectsOverlap(a: NormalizedRect, b: NormalizedRect): boolean {
-  return a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y;
 }

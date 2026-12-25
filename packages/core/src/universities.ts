@@ -66,7 +66,6 @@ export interface UAchieveAuditDriverConfig {
   /** Page to enter through when the site denies a session that starts at `listPath` (the default). */
   readonly entryPath?: string;
   readonly listPath: string;
-  readonly createPath: string;
 }
 
 /**
@@ -318,7 +317,6 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
         origin: "https://carleton.uachieve.com",
         dashboardUrl: "https://carleton.uachieve.com/dashboard",
         listPath: "/selfservice/audit/list.html",
-        createPath: "/selfservice/audit/create.html",
       },
     },
     uottawa: {
@@ -414,7 +412,6 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
         // Opening the list directly works once; the next page is then "Access Denied".
         entryPath: "/uachieve_uiuc/",
         listPath: "/uachieve_uiuc/audit/list.html",
-        createPath: "/uachieve_uiuc/audit/create.html",
       },
     },
     tmu: {
