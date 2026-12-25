@@ -399,14 +399,24 @@ describe("university grade scales", () => {
     });
   });
 
-  it("offers Concordia with only the Moodle dashboard under /moodle", () => {
+  it("offers Concordia Moodle and Student Centre with separate sign-ins", () => {
     const uni = getUniversity("concordia");
     expect(() => registerUniversity(uni)).not.toThrow();
-    expect(listUniversitySummaries()).toContainEqual(
-      expect.objectContaining({ id: uni.id, drivers: ["moodle_lms"] }),
-    );
+    expect(listUniversitySummaries().find((u) => u.id === uni.id)).toMatchObject({
+      drivers: ["moodle_lms", "peoplesoft_cs"],
+      capabilities: {
+        lms: true,
+        timetable: true,
+        exams: true,
+        officialGrades: true,
+        degreeAudit: false,
+        singleSso: false,
+      },
+    });
+    expect(configuredProvidersForUniversity(uni.id)).toEqual(["brightspace", "banner_sis"]);
     expect(uni.lms).toMatchObject({ driver: "moodle_lms", timeZone: "America/Toronto" });
-    expect(uni.ssoIdpHost).toBe("login.microsoftonline.com");
+    expect(isSsoIdpUrl("https://login.microsoftonline.com/tenant/saml2", uni.id)).toBe(true);
+    expect(isSsoIdpUrl("https://fas.concordia.ca/adfs/ls/", uni.id)).toBe(true);
     expect(lmsHomeUrl(uni)).toBe("https://moodle.concordia.ca/moodle/my/");
     expect(isSessionLmsHomeUrl(lmsHomeUrl(uni), uni)).toBe(true);
     expect(isSessionLmsHomeUrl("https://moodle.concordia.ca/my/", uni)).toBe(false);

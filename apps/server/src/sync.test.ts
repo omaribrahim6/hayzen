@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { getUniversity, registerUniversity } from "@hayzen/core";
 import { createDemoSemester } from "@hayzen/core/demo";
+import { moodleCoursesCall } from "@hayzen/core/moodle";
 import {
   HayzenRpcError,
   SemesterViewSchema,
@@ -2144,6 +2145,68 @@ describe("Guelph CourseLink (Brightspace) sync", () => {
       await store.close();
     }
   }, 30_000);
+});
+
+it("keeps Concordia's Moodle work while importing next term's schedule and official grades", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-23T15:00:00Z") });
+  const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+  const courses = [
+    { id: 1, shortname: "site-1", fullname: "SYN 123 - An example (Fall 2026)" },
+    { id: 2, shortname: "INFO", fullname: "Student resources" },
+  ];
+  const bridge: BrightspaceBridge = {
+    openSignInWindow: async () => {},
+    checkSession: async () => true,
+    clearSession: async () => {},
+    fetchJson: async (_, call) => ({
+      status: 200,
+      isJson: true,
+      redirectedToSso: false,
+      data: [{ error: false, data: call === moodleCoursesCall ? { courses } : { events: [] } }],
+    }),
+    fetchPortalPage: async (_, o) => {
+      let html = "";
+      if (o.path.includes("SSR_SSENRL_LIST")) {
+        html = `<table><tr><td class="PAGROUPDIVIDER">SYN 456 - Winter course</td></tr></table>
+          ${psSpan("DERIVED_REGFRM1_SSR_STDNTKEY_DESCR$0", "Winter 2027")}
+          ${psSpan("MTG_SCHED$0", "MoWe 10:00AM - 11:20AM")}
+          ${psSpan("MTG_DATES$0", "2027-01-11 - 2027-04-12")}`;
+      } else if (o.path.includes("SSR_SSENRL_EXAM_L")) {
+        html =
+          psSpan("CLASS_NAME$0", "SYN 123-A") +
+          psSpan("EXAM_DT$0", "2026-12-15") +
+          psSpan("DERIVED_REGFRM1_SSR_MTG_SCHED_LONG$0", "9:00AM - 12:00PM");
+      } else if (o.path.includes("SSS_MY_CRSEHIST")) {
+        html =
+          psSpan("CRSE_NAME$0", "SYN 100") +
+          psSpan("CRSE_TERM$0", "Fall 2025") +
+          psSpan("CRSE_UNITS$0", "3") +
+          psSpan("CRSE_GRADE$0", "D-");
+      }
+      return { status: 200, html, finalUrl: o.expectedOrigin + o.path, redirectedToSso: false };
+    },
+  };
+  try {
+    const universityId = "concordia";
+    await store.updateSettings({ universityId });
+    const brightspace = createBrightspaceService({ store, bridge });
+    for (let i = 0; i < 2; i++) {
+      await syncUniversityAll({ store, bridge, brightspace, universityId });
+      const semester = await store.getSemester();
+      expect(semester.termLabel).toBe("Fall 2026");
+      expect(semester.courses.map((c) => c.code).sort()).toEqual(["INFO", "SYN 123"]);
+      expect(semester.meetings).toHaveLength(0);
+      expect(semester.nextTerm?.meetings?.map((m) => m.day)).toEqual(["Mon", "Wed"]);
+      expect(semester.exams).toMatchObject([
+        { courseId: "course_moodle_concordia_1", date: "2026-12-15", startTime: "09:00" },
+      ]);
+      expect(semester.transcript).toMatchObject([{ finalGrade: "D-", earnedCredits: 3 }]);
+    }
+    expect(await store.listArchivedTerms()).toHaveLength(0);
+  } finally {
+    await store.close();
+    vi.useRealTimers();
+  }
 });
 
 describe("TMU MyServiceHub (PeopleSoft) sync", () => {

@@ -419,6 +419,18 @@ describe("PeopleSoft terms and postbacks", () => {
     );
   });
 
+  it("keeps Concordia's second term grid from reusing the first grid's row labels", () => {
+    const grid = termGrid("TERM_CAR", ["Fall 2026", "Winter 2027"]);
+    const other = termGrid("TERM_CAR1", ["Previous terms"]).replaceAll(
+      "SSR_DUMMY_RECV1",
+      "SSR_DUMMY_RECV2",
+    );
+    const terms = parsePeopleSoftTermOptions(grid + other);
+    const ranked = rankPeopleSoftTerms(terms, new Date("2026-12-15T12:00:00"));
+    expect(ranked.map((t) => t.label)).toEqual(["Fall 2026", "Winter 2027", "Previous terms"]);
+    expect(ranked[1]).toMatchObject({ radioName: "SSR_DUMMY_RECV1$sels$0", value: "1" });
+  });
+
   it("posts the page's own hidden state back with the chosen action", () => {
     const html = termGrid("TERM_CAR", ["2026 Fall Term"]);
     const parsed = parsePeopleSoftForm(html)!;
