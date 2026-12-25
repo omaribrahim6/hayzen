@@ -195,21 +195,17 @@ export function Stat(props: {
   readonly label: string;
   readonly value: ReactNode;
   readonly sub?: ReactNode;
-  readonly icon?: ReactNode;
-  readonly tone?: "default" | "accent" | "warn" | "bad" | "ok";
-  readonly className?: string;
+  readonly tone?: "default" | "accent" | "bad" | "ok";
 }) {
   return (
-    <div className={cx("min-w-0", props.className)}>
+    <div className="min-w-0">
       <div className="flex items-center gap-1.5 text-[0.6875rem] font-medium uppercase tracking-[0.06em] text-fg-subtle">
-        {props.icon}
         {props.label}
       </div>
       <div
         className={cx(
           "nums mt-1 truncate text-[0.95rem] font-semibold",
           props.tone === "accent" && "text-brand-ink",
-          props.tone === "warn" && "text-warn",
           props.tone === "bad" && "text-bad",
           props.tone === "ok" && "text-ok",
         )}
@@ -228,7 +224,7 @@ export function Progress({
   className,
 }: {
   readonly value: number;
-  readonly tone?: "accent" | "ok" | "warn" | "bad";
+  readonly tone?: "accent" | "ok" | "warn";
   readonly className?: string;
 }) {
   const pctValue = Math.max(0, Math.min(1, value)) * 100;
@@ -246,16 +242,11 @@ export function Progress({
           tone === "accent" && "bg-brand",
           tone === "ok" && "bg-ok",
           tone === "warn" && "bg-warn",
-          tone === "bad" && "bg-bad",
         )}
         style={{ width: `${pctValue}%` }}
       />
     </div>
   );
-}
-
-export function Kbd({ children }: { readonly children: ReactNode }) {
-  return <kbd className="kbd">{children}</kbd>;
 }
 
 export const MOD_KEY =

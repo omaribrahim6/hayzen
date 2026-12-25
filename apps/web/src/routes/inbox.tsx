@@ -93,7 +93,7 @@ function History({ changes }: { readonly changes: ReadonlyArray<Change> }) {
                 key={c.id}
                 className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2 text-[0.78rem]"
               >
-                <Badge variant={s.variant} size="sm" className="w-[4.8rem] justify-center">
+                <Badge variant={s.variant} className="w-[4.8rem] justify-center">
                   {s.word}
                 </Badge>
                 <CourseTag course={course} />

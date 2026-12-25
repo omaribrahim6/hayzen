@@ -995,27 +995,16 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
 
 // ── AI providers ─────────────────────────────────────────────────────────────
 function KeyBadge({ p }: { readonly p: ProviderConfig }) {
-  if (p.unavailable)
-    return (
-      <Badge variant="outline" size="sm">
-        Status unavailable
-      </Badge>
-    );
+  if (p.unavailable) return <Badge variant="outline">Status unavailable</Badge>;
   if (!p.requiresKey) {
-    return (
-      <Badge variant="secondary" size="sm">
-        No key needed
-      </Badge>
-    );
+    return <Badge variant="secondary">No key needed</Badge>;
   }
   return p.hasKey ? (
-    <Badge variant="success" size="sm">
+    <Badge variant="success">
       <KeyRound /> Key saved
     </Badge>
   ) : (
-    <Badge variant="outline" size="sm">
-      No key yet
-    </Badge>
+    <Badge variant="outline">No key yet</Badge>
   );
 }
 
@@ -1108,16 +1097,8 @@ function ChatGptCard({
         <div className="min-w-0 max-w-md space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-semibold text-foreground">ChatGPT plan</h3>
-            {signedIn && (
-              <Badge variant="success" size="sm">
-                Signed in
-              </Badge>
-            )}
-            {provider?.isDefault && (
-              <Badge variant="info" size="sm">
-                Default
-              </Badge>
-            )}
+            {signedIn && <Badge variant="success">Signed in</Badge>}
+            {provider?.isDefault && <Badge variant="info">Default</Badge>}
           </div>
           <p className="text-xs leading-normal text-muted-foreground">
             {signedIn
@@ -1315,11 +1296,7 @@ function ProviderCard({
         <ProviderLogo id={p.id} />
         <span className="text-sm font-medium text-foreground">{p.label}</span>
         <KeyBadge p={p} />
-        {p.isDefault && (
-          <Badge variant="info" size="sm">
-            Default
-          </Badge>
-        )}
+        {p.isDefault && <Badge variant="info">Default</Badge>}
         <span className="ml-auto hidden max-w-[44%] truncate text-xs text-muted-foreground sm:block">
           {PROVIDER_BLURB[p.id]}
         </span>
@@ -2154,9 +2131,7 @@ function DevicesGroup() {
                   <Tablet className="size-3.5 text-muted-foreground" />
                 )}
                 {d.deviceName}
-                <Badge variant="secondary" size="sm">
-                  {d.platform}
-                </Badge>
+                <Badge variant="secondary">{d.platform}</Badge>
               </span>
             }
             description={`Last active ${relativeTime(d.lastSeenAt, now)} · scoped access (Today, courses, flashcards, materials, notes & Ask)`}

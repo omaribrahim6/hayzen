@@ -146,11 +146,7 @@ function GalleryCard({
       <div className="flex flex-1 flex-col gap-1 border-t border-border/50 px-3 py-2">
         <div className="flex items-center gap-1.5">
           <span className="truncate text-xs font-medium text-foreground">{pack.name}</span>
-          {imported && (
-            <Badge variant="outline" size="sm">
-              From a file
-            </Badge>
-          )}
+          {imported && <Badge variant="outline">From a file</Badge>}
           {active && (
             <Check aria-label="In use" className="ml-auto size-3.5 flex-none text-primary" />
           )}

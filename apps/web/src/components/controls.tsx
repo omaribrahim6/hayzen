@@ -1,33 +1,11 @@
-import { Dialog } from "@base-ui/react/dialog";
 import { Popover } from "@base-ui/react/popover";
 import { Select as BaseSelect } from "@base-ui/react/select";
 import { Slider as BaseSlider } from "@base-ui/react/slider";
-import { Switch as BaseSwitch } from "@base-ui/react/switch";
 import type { IsoDate } from "@hayzen/contracts";
 import { addCalendarDays } from "@hayzen/core";
-import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { clockLabel, cx, formatDay, weekdayOf, WEEK_ORDER } from "~/lib/format";
-
-// ── Switch ───────────────────────────────────────────────────────────────────
-export function Switch(props: {
-  readonly checked: boolean;
-  readonly onCheckedChange: (checked: boolean) => void;
-  readonly label: string;
-  readonly disabled?: boolean;
-}) {
-  return (
-    <BaseSwitch.Root
-      checked={props.checked}
-      onCheckedChange={(c) => props.onCheckedChange(c)}
-      disabled={props.disabled ?? false}
-      aria-label={props.label}
-      className="relative inline-flex h-[18px] w-8 flex-none items-center rounded-full border border-line-strong bg-surface-3 p-px transition-colors duration-150 data-[checked]:border-brand data-[checked]:bg-brand data-[disabled]:opacity-50"
-    >
-      <BaseSwitch.Thumb className="block size-[14px] rounded-full bg-white shadow-[0_1px_2px_rgb(0_0_0/0.35)] transition-transform duration-150 data-[checked]:translate-x-[14px]" />
-    </BaseSwitch.Root>
-  );
-}
 
 // ── Select ───────────────────────────────────────────────────────────────────
 export interface SelectOption<V extends string> {
@@ -290,47 +268,6 @@ export function TimeSelect(props: {
       onChange={(v) => props.onChange(v === "none" ? null : v)}
       {...(props.disabled ? { disabled: true } : {})}
     />
-  );
-}
-
-// ── Sheet: a centred dialog ──────────────────────────────────────────────────
-export function Sheet(props: {
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly title: string;
-  readonly description?: ReactNode;
-  readonly children: ReactNode;
-  readonly width?: string;
-}) {
-  return (
-    <Dialog.Root open={props.open} onOpenChange={(o) => props.onOpenChange(o)}>
-      <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-40 bg-black/50 backdrop-blur-[2px] transition-opacity duration-200 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0" />
-        <Dialog.Popup
-          className={cx(
-            "card fixed left-1/2 top-[10vh] z-50 max-h-[80vh] w-[calc(100vw-2rem)] -translate-x-1/2 overflow-y-auto p-5 shadow-[var(--shadow-pop)] outline-none transition-[opacity,transform] duration-200 data-[ending-style]:translate-y-1 data-[ending-style]:opacity-0 data-[starting-style]:translate-y-1 data-[starting-style]:opacity-0",
-            props.width ?? "max-w-[460px]",
-          )}
-        >
-          <div className="mb-4 flex items-start justify-between gap-4">
-            <div>
-              <Dialog.Title className="text-[1rem] font-semibold tracking-tight">
-                {props.title}
-              </Dialog.Title>
-              {props.description && (
-                <Dialog.Description className="mt-1 text-[0.8125rem] text-fg-muted">
-                  {props.description}
-                </Dialog.Description>
-              )}
-            </div>
-            <Dialog.Close className="btn btn-ghost btn-icon -mr-1.5 -mt-1" aria-label="Close">
-              <X size={15} />
-            </Dialog.Close>
-          </div>
-          {props.children}
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
   );
 }
 

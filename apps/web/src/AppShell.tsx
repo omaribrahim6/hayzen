@@ -260,7 +260,7 @@ function SyncBanner() {
     >
       <RefreshCw className="size-3.5 flex-none animate-spin text-primary" />
       {syncProgress?.platform && (
-        <Badge variant="info" size="sm">
+        <Badge variant="info">
           {platformName(syncProgress.platform, getUniversity(settings?.universityId))}
         </Badge>
       )}

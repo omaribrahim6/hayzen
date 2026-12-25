@@ -640,29 +640,13 @@ function AssessmentTable(props: {
                         <span className="line-clamp-3 break-words">{a.title}</span>
                       </button>
                       {dropped && (
-                        <Badge
-                          variant="secondary"
-                          size="sm"
-                          title="Dropped under course drop-lowest rule"
-                        >
+                        <Badge variant="secondary" title="Dropped under course drop-lowest rule">
                           Dropped
                         </Badge>
                       )}
-                      {isMissed && !dropped && (
-                        <Badge variant="secondary" size="sm">
-                          Missed
-                        </Badge>
-                      )}
-                      {a.state === "missing" && !isMissed && (
-                        <Badge variant="error" size="sm">
-                          Missing
-                        </Badge>
-                      )}
-                      {a.state === "excused" && (
-                        <Badge variant="secondary" size="sm">
-                          Excused
-                        </Badge>
-                      )}
+                      {isMissed && !dropped && <Badge variant="secondary">Missed</Badge>}
+                      {a.state === "missing" && !isMissed && <Badge variant="error">Missing</Badge>}
+                      {a.state === "excused" && <Badge variant="secondary">Excused</Badge>}
                       {a.sourceIds[0] && (
                         <SourceChip
                           sourceId={a.sourceIds[0]}

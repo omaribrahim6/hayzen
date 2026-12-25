@@ -7,7 +7,6 @@ const skeletonVariants = cva("bg-muted-foreground/15 motion-safe:animate-skeleto
     shape: {
       block: "rounded-sm",
       card: "rounded-lg",
-      pill: "rounded-full",
     },
   },
   defaultVariants: { shape: "block" },

@@ -90,7 +90,7 @@ export function CapabilityChips({
         const on = summary.capabilities[key];
         return (
           <li key={key}>
-            <Badge variant={on ? "success" : "secondary"} size="sm">
+            <Badge variant={on ? "success" : "secondary"}>
               {on ? <Check className="size-3" /> : <Minus className="size-3" />}
               {key === "lms" && on ? `${providerName("brightspace", summary)} LMS` : label}
             </Badge>

@@ -205,11 +205,7 @@ export function ChangeCard({
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
           {change.entityTitle}
         </span>
-        {change.status !== "pending" && (
-          <Badge variant={status.variant} size="sm">
-            {status.word}
-          </Badge>
-        )}
+        {change.status !== "pending" && <Badge variant={status.variant}>{status.word}</Badge>}
         <span className="text-[0.7rem] tabular-nums text-muted-foreground">
           {relativeTime(change.createdAt, now)}
         </span>

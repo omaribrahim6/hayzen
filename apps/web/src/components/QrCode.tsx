@@ -3,9 +3,8 @@ import { encode } from "uqr";
 
 export interface QrCodeProps {
   readonly value: string;
-  readonly size?: number;
-  readonly label?: string;
-  readonly className?: string;
+  readonly size: number;
+  readonly label: string;
 }
 
 /**
@@ -35,7 +34,7 @@ export function buildQrSvgPath(value: string): { readonly modules: number; reado
  * Pure SVG QR code with a 3-module white quiet zone so iPad/iPhone Camera scans
  * reliably in any Hayzen theme (dark, light, or custom).
  */
-export function QrCode({ value, size = 176, label = "Pairing QR code", className }: QrCodeProps) {
+export function QrCode({ value, size, label }: QrCodeProps) {
   const { modules, path } = useMemo(() => buildQrSvgPath(value), [value]);
 
   return (
@@ -46,7 +45,6 @@ export function QrCode({ value, size = 176, label = "Pairing QR code", className
       height={size}
       viewBox={`0 0 ${modules} ${modules}`}
       shapeRendering="crispEdges"
-      className={className}
     >
       <rect width={modules} height={modules} style={{ fill: "var(--qr-paper, #ffffff)" }} />
       <path d={path} fill="#111113" />
