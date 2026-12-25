@@ -1,22 +1,6 @@
 // Pure update state transitions. Adapted from t3code apps/desktop/src/updates/updateMachine.ts (MIT).
 // No Electron imports here so the rules stay unit-testable.
-import type { DesktopUpdateChannel, DesktopUpdateState } from "@hayzen/contracts";
-
-/** Nightly builds are versioned `X.Y.Z-nightly.YYYYMMDD.RUN` by the release workflow. */
-const NIGHTLY_VERSION = /^\d+\.\d+\.\d+-nightly\.\d{8}\.\d+$/;
-
-export function buildChannelOf(version: string): DesktopUpdateChannel {
-  return NIGHTLY_VERSION.test(version) ? "nightly" : "stable";
-}
-
-/** The electron-updater channel file each track reads: `latest*.yml` or `nightly*.yml`. */
-export function feedChannelOf(channel: DesktopUpdateChannel): "latest" | "nightly" {
-  return channel === "nightly" ? "nightly" : "latest";
-}
-
-export function parseChannel(raw: unknown): DesktopUpdateChannel | null {
-  return raw === "stable" || raw === "nightly" ? raw : null;
-}
+import type { DesktopUpdateState } from "@hayzen/contracts";
 
 export function getDisabledReason(args: {
   readonly isPackaged: boolean;
@@ -38,15 +22,14 @@ export function getDisabledReason(args: {
 
 export function createInitialState(args: {
   readonly currentVersion: string;
-  readonly channel: DesktopUpdateChannel;
   readonly disabledReason: string | null;
   readonly manualInstall: boolean;
+  readonly installsOnQuit: boolean;
 }): DesktopUpdateState {
   const enabled = args.disabledReason === null;
   return {
     enabled,
     status: enabled ? "idle" : "disabled",
-    channel: args.channel,
     currentVersion: args.currentVersion,
     availableVersion: null,
     downloadedVersion: null,
@@ -56,6 +39,7 @@ export function createInitialState(args: {
     errorContext: null,
     canRetry: false,
     manualInstall: args.manualInstall,
+    installsOnQuit: args.installsOnQuit,
     releaseUrl: null,
   };
 }
@@ -159,24 +143,6 @@ export function onDownloadFailure(s: DesktopUpdateState, message: string): Deskt
 
 export function onInstallFailure(s: DesktopUpdateState, message: string): DesktopUpdateState {
   return { ...s, status: "downloaded", message, errorContext: "install", canRetry: true };
-}
-
-export function onChannelChange(
-  s: DesktopUpdateState,
-  channel: DesktopUpdateChannel,
-): DesktopUpdateState {
-  return {
-    ...s,
-    channel,
-    status: s.enabled ? "idle" : "disabled",
-    availableVersion: null,
-    downloadedVersion: null,
-    downloadPercent: null,
-    errorContext: null,
-    canRetry: false,
-    releaseUrl: null,
-    message: s.enabled ? null : s.message,
-  };
 }
 
 /** Keeps updater errors short and free of URLs, tokens and headers before they reach the UI. */

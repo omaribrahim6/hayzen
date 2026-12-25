@@ -40,7 +40,7 @@ On an iPad it becomes a notebook: the class you're in opens its lecture beside t
 
 ## Install
 
-Download the installer for Windows, macOS or Linux from the [latest release](https://github.com/omaribrahim6/hayzen/releases/latest). Hayzen updates itself from GitHub Releases; an **Update available** pill appears at the bottom of the sidebar when a new version is out.
+Download the installer for Windows, macOS or Linux from the [latest release](https://github.com/omaribrahim6/hayzen/releases/latest). Hayzen updates itself from GitHub Releases: new versions download in the background and install when you quit (on macOS, a link to the new release appears in the sidebar instead).
 
 Then:
 

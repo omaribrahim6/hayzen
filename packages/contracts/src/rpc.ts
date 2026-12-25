@@ -966,9 +966,6 @@ export interface HayzenDesktopBootstrap {
 
 // Desktop auto-update state, modelled on t3code packages/contracts/src/ipc.ts (MIT).
 
-/** `stable` follows the GitHub release marked Latest; `nightly` follows prerelease builds of main. */
-export type DesktopUpdateChannel = "stable" | "nightly";
-
 export type DesktopUpdateStatus =
   | "disabled"
   | "idle"
@@ -982,7 +979,6 @@ export type DesktopUpdateStatus =
 export interface DesktopUpdateState {
   readonly enabled: boolean;
   readonly status: DesktopUpdateStatus;
-  readonly channel: DesktopUpdateChannel;
   readonly currentVersion: string;
   readonly availableVersion: string | null;
   readonly downloadedVersion: string | null;
@@ -997,6 +993,8 @@ export interface DesktopUpdateState {
    * but "update" opens the release page instead of installing in place.
    */
   readonly manualInstall: boolean;
+  /** True when a downloaded update installs by itself the next time the student quits Hayzen. */
+  readonly installsOnQuit: boolean;
   /** GitHub release page for the offered version, for release notes and manual installs. */
   readonly releaseUrl: string | null;
 }
@@ -1026,7 +1024,6 @@ export interface HayzenDesktopBridge {
   readonly downloadUpdate?: () => Promise<DesktopUpdateActionResult>;
   /** Quits, installs the downloaded update, and relaunches. */
   readonly installUpdate?: () => Promise<DesktopUpdateActionResult>;
-  readonly setUpdateChannel?: (channel: DesktopUpdateChannel) => Promise<DesktopUpdateState>;
   /** Returns an unsubscribe function. */
   readonly onUpdateState?: (listener: (state: DesktopUpdateState) => void) => () => void;
   /**

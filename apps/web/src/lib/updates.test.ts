@@ -5,7 +5,6 @@ import { primaryUpdateAction, shouldShowUpdatePill, updateStatusLine } from "./u
 const state = (patch: Partial<DesktopUpdateState> = {}): DesktopUpdateState => ({
   enabled: true,
   status: "idle",
-  channel: "stable",
   currentVersion: "2.0.0",
   availableVersion: null,
   downloadedVersion: null,
@@ -15,6 +14,7 @@ const state = (patch: Partial<DesktopUpdateState> = {}): DesktopUpdateState => (
   errorContext: null,
   canRetry: false,
   manualInstall: false,
+  installsOnQuit: true,
   releaseUrl: null,
   ...patch,
 });
@@ -45,9 +45,14 @@ describe("shouldShowUpdatePill", () => {
     expect(shouldShowUpdatePill(state({ status: "up-to-date" }))).toBe(false);
     // A background check failing (e.g. offline) is not worth a sidebar alert.
     expect(shouldShowUpdatePill(state({ status: "error", errorContext: "check" }))).toBe(false);
-    expect(shouldShowUpdatePill(state({ status: "available" }))).toBe(true);
-    expect(shouldShowUpdatePill(state({ status: "downloading" }))).toBe(true);
+    // Downloads happen on their own, and a failed one is retried by the next check.
+    expect(shouldShowUpdatePill(state({ status: "available" }))).toBe(false);
+    expect(shouldShowUpdatePill(state({ status: "available", errorContext: "download" }))).toBe(
+      false,
+    );
+    expect(shouldShowUpdatePill(state({ status: "downloading" }))).toBe(false);
     expect(shouldShowUpdatePill(state({ status: "downloaded" }))).toBe(true);
+    expect(shouldShowUpdatePill(state({ status: "available", manualInstall: true }))).toBe(true);
   });
 });
 
@@ -62,6 +67,9 @@ describe("updateStatusLine", () => {
         null,
       ),
     ).toBe("Downloading 2.0.1… 42%");
+    const ready = { status: "downloaded", downloadedVersion: "2.0.1" } as const;
+    expect(updateStatusLine(state(ready), null)).toMatch(/installs when you quit/);
+    expect(updateStatusLine(state({ ...ready, installsOnQuit: false }), null)).not.toMatch(/quit/);
     expect(
       updateStatusLine(state({ enabled: false, status: "disabled", message: "Dev build." }), null),
     ).toBe("Dev build.");

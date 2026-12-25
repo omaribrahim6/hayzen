@@ -1,22 +1,15 @@
 // Desktop auto-update orchestration. Mirrors the behaviour of t3code
 // apps/desktop/src/updates/DesktopUpdates.ts (MIT) without the Effect runtime:
-// check 15s after launch, every hour, and 15s after the computer wakes; downloads and installs
-// only when the student asks; never offers a downgrade.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+// check 15s after launch, every hour, and 15s after the computer wakes; download in the background;
+// install when the student quits or asks to restart; never offer a downgrade.
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { app, autoUpdater, BrowserWindow, ipcMain, powerMonitor } from "electron";
-import type {
-  DesktopUpdateActionResult,
-  DesktopUpdateChannel,
-  DesktopUpdateState,
-} from "@hayzen/contracts";
+import type { DesktopUpdateActionResult, DesktopUpdateState } from "@hayzen/contracts";
 import {
-  buildChannelOf,
   createInitialState,
-  feedChannelOf,
   getDisabledReason,
-  onChannelChange,
   onCheckFailure,
   onCheckStart,
   onDownloadComplete,
@@ -26,23 +19,20 @@ import {
   onInstallFailure,
   onNoUpdate,
   onUpdateAvailable,
-  parseChannel,
   parseGithubFeed,
   redactMessage,
   releaseUrlFor,
   shouldBroadcastProgress,
 } from "./state.js";
-import type { UpdaterEngine } from "./engine.js";
+import type { UpdaterEngine, UpdaterEvents } from "./engine.js";
 
 const STARTUP_DELAY_MS = 15_000;
 const POLL_INTERVAL_MS = 60 * 60_000;
 const RETRY_DELAY_MS = 2 * 60_000;
 const STATE_CHANNEL = "hayzen:updateState";
-const SETTINGS_FILE = "update-settings.json";
 
 /** Build facts the packaging script writes into the staged package.json. */
 interface HayzenBuildInfo {
-  readonly channel?: unknown;
   /** False for an unsigned macOS build: Squirrel.Mac refuses to install those in place. */
   readonly macSigned?: unknown;
 }
@@ -59,7 +49,6 @@ function readBuildInfo(): HayzenBuildInfo {
 }
 
 export interface UpdateControllerOptions {
-  readonly dataDir: string;
   /** Flush and stop everything that writes to disk before the installer replaces the app. */
   readonly beforeInstall: () => Promise<void>;
   /** Undo `beforeInstall` when the installer could not be started. */
@@ -84,18 +73,11 @@ export function startUpdateController(options: UpdateControllerOptions): void {
     feedYml = "";
   }
   const feed = parseGithubFeed(feedYml);
-  const settingsPath = join(options.dataDir, SETTINGS_FILE);
 
-  const savedChannel = (() => {
-    try {
-      return parseChannel(
-        (JSON.parse(readFileSync(settingsPath, "utf8")) as { channel?: unknown }).channel,
-      );
-    } catch {
-      return null;
-    }
-  })();
-  const buildChannel = parseChannel(buildInfo.channel) ?? buildChannelOf(version);
+  // electron-builder drops a `package-type` marker into resources for .deb installs.
+  const isDeb =
+    process.platform === "linux" && existsSync(join(process.resourcesPath, "package-type"));
+  const manualInstall = process.platform === "darwin" && buildInfo.macSigned === false;
 
   const disabledReason = getDisabledReason({
     isPackaged: app.isPackaged,
@@ -104,15 +86,15 @@ export function startUpdateController(options: UpdateControllerOptions): void {
     disabledByEnv: process.env.HAYZEN_DISABLE_AUTO_UPDATE === "1",
     platform: process.platform,
     isAppImage: Boolean(process.env.APPIMAGE),
-    // electron-builder drops a `package-type` marker into resources for .deb installs.
-    isDeb: process.platform === "linux" && existsSync(join(process.resourcesPath, "package-type")),
+    isDeb,
   });
 
   let state: DesktopUpdateState = createInitialState({
     currentVersion: version,
-    channel: savedChannel ?? buildChannel,
     disabledReason,
-    manualInstall: process.platform === "darwin" && buildInfo.macSigned === false,
+    manualInstall,
+    // Installing a .deb asks for the administrator password, so it waits for the student's click.
+    installsOnQuit: !manualInstall && !isDeb,
   });
 
   let engine: UpdaterEngine | null = null;
@@ -139,7 +121,7 @@ export function startUpdateController(options: UpdateControllerOptions): void {
     if (engine) return engine;
     const { createUpdaterEngine } = await import("./engine.js");
     autoUpdater.on("before-quit-for-update", markQuitting);
-    engine = createUpdaterEngine({
+    const events: UpdaterEvents = {
       onAvailable: (v) => setState(onUpdateAvailable(state, v, releaseUrlFor(feed, v), now())),
       onNotAvailable: () => setState(onNoUpdate(state, now())),
       onProgress: (percent) => {
@@ -149,8 +131,8 @@ export function startUpdateController(options: UpdateControllerOptions): void {
       onDownloaded: (v) => setState(onDownloadComplete(state, v || state.availableVersion || "")),
       // Check and download reject their promises. Install can fail by event alone.
       onError: (err) => onInstallError?.(err),
-    });
-    engine.applyChannel(feedChannelOf(state.channel));
+    };
+    engine = createUpdaterEngine(events, { installOnQuit: state.installsOnQuit });
     return engine;
   };
 
@@ -181,6 +163,7 @@ export function startUpdateController(options: UpdateControllerOptions): void {
     } finally {
       busy = null;
     }
+    if (state.status === "available" && !state.manualInstall) void download();
     return result(true);
   }
 
@@ -235,36 +218,16 @@ export function startUpdateController(options: UpdateControllerOptions): void {
     return result(true);
   }
 
-  async function setChannel(channel: DesktopUpdateChannel): Promise<DesktopUpdateState> {
-    if (channel === state.channel) return state;
-    if (busy !== null)
-      throw new Error("Wait for the current update step to finish before switching tracks.");
-    try {
-      writeFileSync(settingsPath, JSON.stringify({ channel }));
-    } catch {
-      throw new Error("Couldn't save the update track.");
-    }
-    setState(onChannelChange(state, channel));
-    engine?.applyChannel(feedChannelOf(channel));
-    void check("channel");
-    return state;
-  }
-
-  const handle = (channel: string, invoke: (value: unknown) => unknown) => {
-    ipcMain.handle(channel, (event, value: unknown) => {
+  const handle = (channel: string, invoke: () => unknown) => {
+    ipcMain.handle(channel, (event) => {
       options.assertTrustedSender(event);
-      return invoke(value);
+      return invoke();
     });
   };
   handle("hayzen:getUpdateState", () => state);
   handle("hayzen:checkForUpdate", () => check("manual"));
   handle("hayzen:downloadUpdate", () => download());
   handle("hayzen:installUpdate", () => install());
-  handle("hayzen:setUpdateChannel", (raw: unknown) => {
-    const channel = parseChannel(raw);
-    if (!channel) throw new Error("Unknown update track.");
-    return setChannel(channel);
-  });
 
   app.on("before-quit", markQuitting);
 

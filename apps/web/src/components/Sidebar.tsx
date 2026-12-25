@@ -408,40 +408,34 @@ function ThreadList() {
   );
 }
 
-/** Shows only while an update is on offer, downloading, ready, or a step failed; one click does the next step. */
+/** Shows only when an update is ready to install, or a build that can't install it has one to fetch. */
 function UpdatePill() {
   const { state, run, error } = useDesktopUpdate();
   const { syncing } = useHayzen();
   if (!shouldShowUpdatePill(state)) return null;
 
   const action = primaryUpdateAction(state);
-  const downloading = state.status === "downloading";
-  const pct = Math.round(state.downloadPercent ?? 0);
   // Restarting mid-sync would cut the sync off; the pill waits for it to finish.
   const blockedBySync = action === "install" && syncing;
   const failed = state.errorContext !== null || error !== null;
   const version = state.downloadedVersion ?? state.availableVersion;
 
-  let label: string;
-  if (downloading) label = `Downloading update… ${pct}%`;
-  else if (state.status === "downloaded")
-    label = state.errorContext === "install" ? "Retry update" : "Restart to update";
-  else if (failed) label = "Download failed · Retry";
-  else label = "Update available";
+  let label = "Update available";
+  if (state.status === "downloaded") label = failed ? "Retry update" : "Restart to update";
 
   return (
     <button
       type="button"
-      disabled={downloading || blockedBySync || action === "none"}
+      disabled={blockedBySync}
       onClick={() => void run(action)}
-      // The version lives in the tooltip: prerelease versions are long enough to truncate the action label.
+      // The version lives in the tooltip so a long one can't truncate the action label.
       title={
         blockedBySync
           ? "Finish syncing first"
           : (error ?? state.message ?? (version ? `Hayzen ${version}` : undefined))
       }
       className={cx(
-        "relative flex w-full cursor-pointer items-center gap-2 overflow-hidden rounded-lg px-2.5 py-1.5 text-left text-xs font-medium ring-1 transition-colors disabled:cursor-default [&>svg]:size-3.5 [&>svg]:shrink-0",
+        "flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium ring-1 transition-colors disabled:cursor-default [&>svg]:size-3.5 [&>svg]:shrink-0",
         failed
           ? "bg-warning-surface text-warning-foreground ring-warning/25"
           : "bg-primary/10 text-primary ring-primary/20 hover:bg-primary/15 disabled:hover:bg-primary/10",
@@ -449,14 +443,6 @@ function UpdatePill() {
     >
       {state.status === "downloaded" ? <RotateCw /> : <ArrowDownToLine />}
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {downloading && (
-        <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 bg-primary/15">
-          <span
-            className="block h-full bg-primary transition-[width] duration-300"
-            style={{ width: `${pct}%` }}
-          />
-        </span>
-      )}
     </button>
   );
 }

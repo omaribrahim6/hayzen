@@ -12,17 +12,24 @@ export interface UpdaterEvents {
 }
 
 export interface UpdaterEngine {
-  /** Points the updater at one track. electron-updater's channel setter silently enables downgrades; this undoes that. */
-  readonly applyChannel: (feedChannel: "latest" | "nightly") => void;
   readonly check: () => Promise<void>;
   readonly download: (options: { readonly disableDifferential: boolean }) => Promise<void>;
   readonly quitAndInstall: () => void;
 }
 
-export function createUpdaterEngine(events: UpdaterEvents): UpdaterEngine {
-  // Same policy as t3code DesktopUpdates.configure: nothing downloads or installs without the student asking.
+export function createUpdaterEngine(
+  events: UpdaterEvents,
+  options: { readonly installOnQuit: boolean },
+): UpdaterEngine {
+  // The controller starts downloads itself, so it can track progress and skip builds that can't self-install.
   autoUpdater.autoDownload = false;
-  autoUpdater.autoInstallOnAppQuit = false;
+  autoUpdater.autoInstallOnAppQuit = options.installOnQuit;
+  // Set explicitly: a build with a prerelease version would otherwise follow prereleases.
+  autoUpdater.channel = "latest";
+  autoUpdater.allowPrerelease = false;
+  // The channel setter above silently enables downgrades. An older build may lack migrations this
+  // one already ran against the student's database.
+  autoUpdater.allowDowngrade = false;
   autoUpdater.logger = null;
 
   const versionOf = (info: unknown) =>
@@ -41,12 +48,6 @@ export function createUpdaterEngine(events: UpdaterEvents): UpdaterEngine {
   autoUpdater.on("error", (err) => events.onError(err));
 
   return {
-    applyChannel(feedChannel) {
-      autoUpdater.channel = feedChannel;
-      autoUpdater.allowPrerelease = feedChannel === "nightly";
-      // An older build may lack migrations this one already ran against the student's database.
-      autoUpdater.allowDowngrade = false;
-    },
     async check() {
       await autoUpdater.checkForUpdates();
     },

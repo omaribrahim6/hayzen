@@ -10,7 +10,12 @@ Download Hayzen from [hayzen.ca](https://hayzen.ca) or the [latest GitHub releas
 - **macOS:** open the `.dmg` for your Mac (**Apple silicon** or **Intel**) and drag Hayzen into Applications. If macOS says it can't verify the developer, go to System Settings → **Privacy & Security** and choose **Open Anyway** the first time.
 - **Linux:** install the `.deb` with `sudo apt install ./<file>.deb`, or make the `.AppImage` executable (`chmod +x`) and run it. Both update themselves.
 
-Hayzen checks for updates in the background. When one is out, an **Update available** pill appears at the bottom of the sidebar: click it to download, then **Restart to update**. Nothing downloads or installs without your click, and your data stays where it is. **Settings → Updates** shows your version, lets you check by hand, and switches between **Stable** releases and **Nightly** builds of the newest changes.
+Hayzen checks for updates and downloads them in the background, then installs them the next time you quit. To get one right away, click **Restart to update** at the bottom of the sidebar. Your data stays where it is. **Settings → Updates** shows your version and lets you check by hand.
+
+Two installs need a click from you:
+
+- **macOS:** the **Update available** pill opens the release page. Download the new `.dmg` and drag Hayzen into Applications again.
+- **Linux `.deb`:** the update downloads by itself, but installing it asks for your password, so it waits until you click **Restart to update**.
 
 ## 1. Connect Your University (1-Click Sign in & Sync)
 

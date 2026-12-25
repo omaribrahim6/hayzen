@@ -28,12 +28,13 @@ export const ACTION_LABEL: Record<UpdateAction, string> = {
   none: "",
 };
 
-/** Sidebar shows up only when there is something to do or watch: an offer, a download, or a failed step. */
+/**
+ * The sidebar speaks up only when the student has something to do. Downloads run in the background
+ * and a failed one retries on the next check, so Settings is enough for those.
+ */
 export function shouldShowUpdatePill(s: DesktopUpdateState | null): s is DesktopUpdateState {
   if (!s?.enabled) return false;
-  if (s.status === "available" || s.status === "downloading" || s.status === "downloaded")
-    return true;
-  return s.status === "error" && s.errorContext !== "check";
+  return s.status === "downloaded" || (s.status === "available" && s.manualInstall);
 }
 
 export function updateStatusLine(s: DesktopUpdateState, checkedAgo: string | null): string {
@@ -49,10 +50,12 @@ export function updateStatusLine(s: DesktopUpdateState, checkedAgo: string | nul
     case "downloading":
       return `Downloading ${s.availableVersion ?? "update"}… ${Math.round(s.downloadPercent ?? 0)}%`;
     case "downloaded":
-      return `Version ${s.downloadedVersion} is ready. Hayzen restarts to finish installing.`;
+      return s.installsOnQuit
+        ? `Version ${s.downloadedVersion} is ready. It installs when you quit Hayzen, or restart now.`
+        : `Version ${s.downloadedVersion} is ready. Hayzen restarts to finish installing.`;
     case "up-to-date":
       return checkedAgo ? `You're up to date. Checked ${checkedAgo}.` : "You're up to date.";
     default:
-      return "Hayzen checks for updates in the background.";
+      return "Hayzen checks for updates and downloads them in the background.";
   }
 }

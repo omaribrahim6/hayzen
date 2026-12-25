@@ -15,9 +15,11 @@ After a Stable release, bump `version` in `apps/desktop/package.json` (and the o
 
 ### What installed apps do
 
-- 15 seconds after launch, every hour, and 15 seconds after the computer wakes, the app checks its track (`apps/desktop/src/updates/`).
-- An update never downloads or installs by itself. The sidebar shows **Update available** → **Downloading…** → **Restart to update**, and **Settings → Updates** has the same actions plus the Stable/Nightly switch.
-- Stable checks the release marked Latest and reads `latest*.yml`. Nightly reads the newest `-nightly.` prerelease and `nightly*.yml`. Downgrades are never offered, so switching Nightly → Stable takes effect at the next Stable release newer than the installed nightly.
+- 15 seconds after launch, every hour, and 15 seconds after the computer wakes, the app checks the release marked Latest (`apps/desktop/src/updates/`).
+- A newer version downloads in the background and installs when the student quits. The sidebar shows **Restart to update** once it is ready, and **Settings → Updates** shows progress and a manual check. A failed download is retried by the next check.
+- A `.deb` install asks for the administrator password, so it waits for the click. Unsigned macOS builds show **Update available**, which opens the release page.
+- Downgrades are never offered, so a bad release is fixed by shipping a newer one.
+- Installs from the retired Nightly track (`X.Y.Z-nightly.*`) follow the same releases (since 2026-12-25).
 - Before installing, the app closes the SQLite worker and RPC server, then runs the installer silently and relaunches. Student data in `<appData>/@hayzen/desktop/hayzen-data` is untouched. Installed and dev builds deliberately share that folder (and so can't run at the same time).
 - Updates are off in dev (`pnpm dev`/`start`), in builds packaged with `--no-feed`, with `HAYZEN_DISABLE_AUTO_UPDATE=1`, and for Linux users running a loose binary instead of the AppImage or .deb.
 
