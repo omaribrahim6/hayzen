@@ -10,6 +10,7 @@ import type {
   MeetingId,
   SourceId,
   StudentHold,
+  StudentProfile,
   TranscriptCourse,
   Weekday,
 } from "@hayzen/contracts";
@@ -17,6 +18,7 @@ import { parseBannerClockTime } from "./banner.js";
 import { finalGradePoints, isFailingGrade } from "./cgpa.js";
 import { escapeRegExp } from "./clean.js";
 import { stripHtml, validateIsoDate } from "./html-text.js";
+import type { UniversityProfile } from "./universities.js";
 
 /**
  * Pure, dependency-free parsers for Oracle PeopleSoft Campus Solutions student self-service
@@ -352,7 +354,7 @@ export function parsePeopleSoftDate(raw: string): IsoDate | undefined {
 }
 
 function parseTimeRange(raw: string): { start: ClockTime; end: ClockTime } | null {
-  const parts = raw.split(/\s*[-–—]\s*/);
+  const parts = raw.split(/\s*[-–—]\s*|\s+to\s+/i);
   if (parts.length !== 2) return null;
   const norm = (t: string) => t.replace(/\s+/g, "").replace(/h/i, ":");
   const start = parseBannerClockTime(norm(parts[0]!));
@@ -446,6 +448,63 @@ function groupDividerCells(html: string): Array<{ index: number; text: string }>
   }
 }
 
+/** Western's Fluid enrollment summary groups component rows under each course heading. */
+function parseFluidClassSchedule(
+  page: PsPage,
+  resolveCourseId: (courseCode: string) => CourseId,
+): PeopleSoftScheduledCourse[] {
+  const courses: PeopleSoftScheduledCourse[] = [];
+  const dayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  for (const groupId of page.idsMatching(/^win0divSSR_SBJCT_LVL1_row\$\d+$/)) {
+    const group = psPage(page.inner(groupId));
+    const row = rowOf(groupId);
+    const heading = group.text(`DERIVED_SSR_FL_SSR_SCRTAB_DTLS$${row}`);
+    const courseCode = /^[A-Z]{2,10}\s+\d{3,4}[A-Z]?\b/.exec(heading)?.[0].replace(/\s+/g, " ");
+    const status = group.text(`DERIVED_SSR_FL_SSR_DRV_STAT$392$$${row}`);
+    if (!courseCode || !/^enrolled$/i.test(status)) continue;
+    const courseId = resolveCourseId(courseCode);
+    const meetings: ClassMeeting[] = [];
+    for (const id of group.idsMatching(/^DERIVED_SSR_FL_SSR_SBJ_CAT_NBR\$355\$\$\d+$/)) {
+      const component = /^Section\s+(\S+)\s+(\w+)\s+(\d+)$/i.exec(group.text(id));
+      const r = rowOf(id);
+      const days = group
+        .text(`DERIVED_SSR_FL_SSR_DAYS1$${r}`)
+        .replace(/^Days:\s*/i, "")
+        .split(/[,\s]+/);
+      const times = parseTimeRange(
+        group.text(`DERIVED_SSR_FL_SSR_DAYSTIMES1$${r}`).replace(/^Times:\s*/i, ""),
+      );
+      if (!component || !times || times.end <= times.start) continue;
+      const [, section, kind, crn] = component;
+      const location = group.text(`DERIVED_SSR_FL_SSR_DRV_ROOM1$${r}`);
+      const [rawFrom, rawTo] = group.text(`DERIVED_SSR_FL_SSR_ST_END_DT1$${r}`).split(/\s+-\s+/);
+      const startDate = parsePeopleSoftDate(rawFrom ?? "");
+      const endDate = parsePeopleSoftDate(rawTo ?? "");
+      for (const name of dayNames) {
+        if (!days.includes(name)) continue;
+        const day = name.slice(0, 3) as Weekday;
+        meetings.push({
+          id: `mtg_${crn}_${day}_${times.start.replace(":", "")}_${r}` as MeetingId,
+          courseId,
+          courseCode,
+          section: section!,
+          crn: crn!.slice(0, 24),
+          kind: meetingKind(kind!),
+          day,
+          startTime: times.start,
+          endTime: times.end,
+          ...(location && !isPlaceholder(location) ? { location: location.slice(0, 180) } : {}),
+          ...(startDate ? { startDate } : {}),
+          ...(endDate ? { endDate } : {}),
+        });
+      }
+    }
+    const title = heading.replace(/^[A-Z]+\s+\d{3,4}[A-Z]?\s*/, "") || courseCode;
+    courses.push({ courseCode, title: title.slice(0, 240), status, meetings });
+  }
+  return courses;
+}
+
 /**
  * Parses the list view of My Class Schedule after a term was chosen. Dropped and waitlisted
  * classes are left out. Rows with a blank class number continue the previous class
@@ -458,6 +517,8 @@ export function parsePeopleSoftClassSchedule(
   const page = psPage(html);
   const term = headerTerm(page);
   const headers = groupDividerCells(html);
+  if (headers.length === 0)
+    return { term, courses: parseFluidClassSchedule(page, resolveCourseId) };
 
   const courses: PeopleSoftScheduledCourse[] = [];
   const usedIds = new Set<string>();
@@ -624,7 +685,7 @@ export interface PeopleSoftGradingRules {
   /** The school's own credit-without-GPA designations (TMU: PSD, CRT). */
   readonly creditGrades?: ReadonlyArray<string>;
   /** Set when final grades are percentages (the university profile's `percentGrades`). */
-  readonly percentGrades?: { readonly passMark: number } | undefined;
+  readonly percentGrades?: UniversityProfile["percentGrades"];
 }
 
 const PASS_NO_GPA = /^(?:S|P|CR|SAT|PASS)$/i;
@@ -695,7 +756,150 @@ export function parsePeopleSoftCourseHistory(
   return out;
 }
 
+function selectedPeopleSoftSession(page: PsPage): string {
+  const options = page.inner("DERIVED_AA3_DERIVED_STERM");
+  const selected = /<option\b[^>]*\sselected(?=[\s=>])[^>]*>([^<]*)<\/option>/i.exec(options);
+  return stripHtml(selected?.[1] ?? "");
+}
+
+/** Reads the declared program tree without opening any transcript or navigation actions. */
+export function parsePeopleSoftAcademicProgram(
+  html: string,
+): Pick<StudentProfile, "program" | "level" | "college"> | null {
+  const page = psPage(html);
+  if (page.text("app_label") !== "Academic Program") return null;
+  const tree = psPage(page.inner("win0divDERIVED_SSSACAD_HTMLAREA1"));
+  const entries = tree
+    .idsMatching(/^#ICSetFieldSSS_MY_ACAD\.TREECNTRLFIELD1\.S\d+$/)
+    .map((id) => tree.text(id));
+  const values = (prefix: string, limit: number) => {
+    const matching = entries
+      .filter((entry) => entry.startsWith(prefix))
+      .map((entry) => entry.slice(prefix.length).trim());
+    return [...new Set(matching.filter(Boolean))].join(" · ").slice(0, limit);
+  };
+  const program = values("Degree/M - ", 240);
+  const level = values("Career - ", 80);
+  const college = values("Program - ", 180);
+  return program || level || college
+    ? {
+        ...(program ? { program } : {}),
+        ...(level ? { level } : {}),
+        ...(college ? { college } : {}),
+      }
+    : null;
+}
+
+/** Reads Western's published progression figures independently of Hayzen's transcript calculations. */
+export function parsePeopleSoftProgression(html: string): StudentProfile["progression"] | null {
+  const page = psPage(html);
+  const termLabel = selectedPeopleSoftSession(page);
+  if (!parsePeopleSoftTerm(termLabel)) return null;
+  const percent = (id: string) => {
+    const text = page.text(id);
+    return /^\d{1,3}(?:\.\d+)?%?$/.test(text) && Number.parseFloat(text) <= 100
+      ? Number.parseFloat(text)
+      : undefined;
+  };
+  const termAverage = percent("UWO_GRD_HIST_V2_CUR_GPA$0");
+  const cumulativeAverage = percent("UWO_GRD_HIST_V2_CUM_GPA$0");
+  const rawDate = page.text("UWO_GRD_HIST_V2_EFFDT$0");
+  const effectiveDate = parsePeopleSoftDate(rawDate);
+  const reviewCode = page.text("UWO_GRD_HIST_V2_GRADE_REVIEW$0").slice(0, 24);
+  if (termAverage === undefined && cumulativeAverage === undefined && !reviewCode) return null;
+  return {
+    termLabel: termLabel.slice(0, 80),
+    ...(effectiveDate ? { effectiveDate } : {}),
+    ...(termAverage === undefined ? {} : { termAverage }),
+    ...(cumulativeAverage === undefined ? {} : { cumulativeAverage }),
+    ...(reviewCode ? { reviewCode } : {}),
+  };
+}
+
+/** Reads Western's posted grades for the academic session marked selected in the term dropdown. */
+export function parsePeopleSoftPostedGrades(
+  html: string,
+  rules: PeopleSoftGradingRules,
+): TranscriptCourse[] | null {
+  const page = psPage(html);
+  const termLabel = selectedPeopleSoftSession(page);
+  const term = parsePeopleSoftTerm(termLabel);
+  if (!term) return null;
+  return page.idsMatching(/^WSA_ENROLMNT_CRSE_GRADE_OFF\$\d+$/).flatMap((id) => {
+    const row = rowOf(id);
+    const subject = page.text(`WSA_ENROLMNT_SUBJECT$${row}`).toUpperCase();
+    const catalog = page.text(`WSA_ENROLMNT_CATALOG_NBR$${row}`).toUpperCase();
+    const grade = page.text(id).toUpperCase();
+    const units = parseUnits(page.text(`WSA_ENROLMNT_UNT_TAKEN$${row}`));
+    if (!/^[A-Z]{2,10}$/.test(subject) || !/^\d{3,4}[A-Z]?$/.test(catalog) || !grade) return [];
+    if (!Number.isFinite(units) || units < 0) return [];
+    const attemptedCredits = grade === "WDN" ? 0 : units;
+    const courseCode = `${subject} ${catalog}`;
+    const pts = finalGradePoints(grade, rules);
+    const repeatCode = page.text(`WSA_ENROLMNT_REPEAT_CODE$${row}`).toUpperCase().slice(0, 24);
+    const counts = !repeatCode && pts !== undefined;
+    const percent = /^\d{1,3}(?:\.\d+)?$/.test(grade) && Number(grade) <= 100;
+    return [
+      {
+        termCode: term.code,
+        termLabel,
+        courseCode,
+        title: (page.text(`WSA_ENROLMNT_DESCR$${row}`) || courseCode).slice(0, 240),
+        section: page.text(`WSA_ENROLMNT_CLASS_SECTION$${row}`).slice(0, 24),
+        finalGrade: percent ? String(Number(grade)) : grade.slice(0, 24),
+        ...(repeatCode ? { repeatCode } : {}),
+        attemptedCredits,
+        earnedCredits: counts && !isFailingGrade(grade, rules) ? attemptedCredits : 0,
+        gpaHours: counts ? attemptedCredits : 0,
+        qualityPoints: counts ? attemptedCredits * pts : 0,
+      },
+    ];
+  });
+}
+
 // ── Student Center holds box ──────────────────────────────────────────────────
+
+/** Reads the standalone Fluid Holds page. An ambiguous or missing list preserves stored holds. */
+export function parsePeopleSoftHoldsPage(html: string): StudentHold[] | null {
+  const page = psPage(html);
+  if (!/^holds$/i.test(page.text("PANEL_TITLElbl"))) return null;
+  const grid = psPage(page.inner("win0divSCC_HOLD_VW_FL1$grid$0"));
+  const rows = grid.idsMatching(/^HOLD1\$\d+$/);
+  const rowCount = /^(\d+) rows?$/i.exec(page.text("win0divSCC_HOLD_VW_FL1rowcnt$0"));
+  if (rowCount && Number(rowCount[1]) !== rows.length) return null;
+  // Western shows a single placeholder row with no department when the dashboard says "No Active Holds".
+  if (
+    rows.length === 1 &&
+    rows[0] === "HOLD1$0" &&
+    rowCount !== null &&
+    /^select hold$/i.test(grid.text("HOLD1$0")) &&
+    grid.ids.has("SCC_HOLD_VW_FL_DESCR3$56$$0") &&
+    !grid.text("SCC_HOLD_VW_FL_DESCR3$56$$0")
+  )
+    return [];
+  const holds: StudentHold[] = [];
+  for (const id of rows) {
+    const holdType = grid.text(id);
+    if (!holdType || /^select hold$/i.test(holdType)) return null;
+    const row = rowOf(id);
+    const department = grid.text(`SCC_HOLD_VW_FL_DESCR3$56$$${row}`);
+    holds.push({
+      id: `ps_fluid_hold_${row}`,
+      holdType: holdType.slice(0, 180),
+      reason: "",
+      ...(department ? { originator: department.slice(0, 160) } : {}),
+      // The list does not indicate whether the hold blocks registration.
+      blocksRegistration: false,
+    });
+  }
+  if (holds.length > 0) return holds;
+  const content = page.inner("PT_MAIN");
+  return />\s*(?:No (?:Active )?Holds\.?|You (?:have no|do not have any) holds\.?)\s*</i.test(
+    content,
+  )
+    ? []
+    : null;
+}
 
 /**
  * Reads the Holds box of the Student Center. `[]` when it says there are no holds; `null` when

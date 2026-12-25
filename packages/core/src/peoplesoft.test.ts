@@ -12,6 +12,8 @@ import {
   parsePeopleSoftDate,
   parsePeopleSoftExamSchedule,
   parsePeopleSoftForm,
+  parsePeopleSoftHoldsPage,
+  parsePeopleSoftPostedGrades,
   parsePeopleSoftStudentCenterHolds,
   parsePeopleSoftTerm,
   parsePeopleSoftTermOptions,
@@ -48,6 +50,121 @@ const form = (
 <input type='hidden' name='__proto__' value='x' />
 <table role='presentation'><tr><td>${inner}</td></tr></table>
 </form></body></html>`;
+
+it("reads Fluid lectures and labs and skips unannounced meeting times", () => {
+  const component = (row: number, label: string, days: string, times: string) => `<tr>
+    <td><a id="DERIVED_SSR_FL_SSR_SBJ_CAT_NBR$355$$${row}">${label}</a></td>
+    <td>${span(`DERIVED_SSR_FL_SSR_ST_END_DT1$${row}`, "2027/01/04 - 2027/04/09")}</td>
+    <td>${span(`DERIVED_SSR_FL_SSR_DAYS1$${row}`, days)}${span(`DERIVED_SSR_FL_SSR_DAYSTIMES1$${row}`, times)}</td>
+    <td>${span(`DERIVED_SSR_FL_SSR_DRV_ROOM1$${row}`, "Example Hall Rm 12")}</td></tr>`;
+  const html = `<div id="win0divSSR_SBJCT_LVL1_row$1">
+    <h2><a id="DERIVED_SSR_FL_SSR_SCRTAB_DTLS$1">EXAMPLE 2000B   INTRO TO EXAMPLES</a></h2>
+    ${span("DERIVED_SSR_FL_SSR_DRV_STAT$392$$1", "Enrolled")}
+    <table><tbody>
+    ${component(1, "Section 003 LEC 10001", "Days: Monday, Wednesday", "Times: 10:30AM to 11:30AM")}
+    ${component(2, "Section 005 LAB 10002", "Days: Tuesday", "Times: 2:30PM to 4:30PM")}
+    ${component(3, "Section 007 TUT 10003", "Schedule: To be Announced", "")}
+    </tbody></table></div>`;
+  const { courses } = parsePeopleSoftClassSchedule(html, (code) => code as CourseId);
+  expect(courses).toMatchObject([
+    {
+      courseCode: "EXAMPLE 2000B",
+      title: "INTRO TO EXAMPLES",
+      status: "Enrolled",
+      meetings: [
+        {
+          kind: "Lecture",
+          day: "Mon",
+          startTime: "10:30",
+          endTime: "11:30",
+          section: "003",
+          crn: "10001",
+          location: "Example Hall Rm 12",
+          startDate: "2027-01-04",
+          endDate: "2027-04-09",
+        },
+        { kind: "Lecture", day: "Wed" },
+        { kind: "Lab", day: "Tue", startTime: "14:30", endTime: "16:30", crn: "10002" },
+      ],
+    },
+  ]);
+});
+
+it("reads Western posted grade rows and skips grades that have not been posted", () => {
+  const row = (index: number, grade: string, repeatCode = "&nbsp;") =>
+    `<tr>${Object.entries({
+      SUBJECT: "EXAMPLE",
+      CATALOG_NBR: "2000A",
+      CLASS_SECTION: "001",
+      DESCR: "EXAMPLE COURSE",
+      UNT_TAKEN: "0.50",
+      CRSE_GRADE_OFF: grade,
+      REPEAT_CODE: repeatCode,
+    })
+      .map(([field, value]) => `<td>${span(`WSA_ENROLMNT_${field}$${index}`, value)}</td>`)
+      .join("")}</tr>`;
+  const table = `<table>${row(0, "087")}${row(1, "&nbsp;")}</table>`;
+  const terms = `<select id="DERIVED_AA3_DERIVED_STERM">
+    <option value="example-old">2025 Fall/Winter</option>
+    <option selected="selected" value="example-current">2026 Fall/Winter</option>
+    </select>`;
+  const rules = {
+    gradePoints: { F: 40 },
+    failingGrades: ["F"],
+    zeroPointGrades: [],
+    percentGrades: { passMark: 50, averageFloor: 40 },
+  };
+  expect(parsePeopleSoftPostedGrades(table, rules)).toBeNull();
+  expect(parsePeopleSoftPostedGrades(terms + table, rules)).toEqual([
+    {
+      termCode: "20269",
+      termLabel: "2026 Fall/Winter",
+      courseCode: "EXAMPLE 2000A",
+      title: "EXAMPLE COURSE",
+      section: "001",
+      finalGrade: "87",
+      attemptedCredits: 0.5,
+      earnedCredits: 0.5,
+      gpaHours: 0.5,
+      qualityPoints: 43.5,
+    },
+  ]);
+  const special = parsePeopleSoftPostedGrades(
+    `${terms}<table>${row(0, "SPC")}${row(1, "INC")}${row(2, "WDN")}${row(3, "RNC")}${row(4, "091", "RNC")}</table>`,
+    rules,
+  )!;
+  expect(
+    special.map((c) => [c.finalGrade, c.repeatCode, c.attemptedCredits, c.earnedCredits]),
+  ).toEqual([
+    ["SPC", undefined, 0.5, 0],
+    ["INC", undefined, 0.5, 0],
+    ["WDN", undefined, 0, 0],
+    ["RNC", undefined, 0.5, 0],
+    ["91", "RNC", 0.5, 0],
+  ]);
+  expect(computeCgpaSummary(special, "western")).toMatchObject({
+    cumulativeGpa: null,
+    totalGpaHours: 0,
+    totalEarnedCredits: 0,
+  });
+});
+
+it("distinguishes Western's empty Holds grid from active and incomplete lists", () => {
+  const page = (hold: string, department: string, count = "1 row") => `<div id="PT_MAIN">
+    <h1><span id="PANEL_TITLElbl">Holds</span></h1>
+    <div id="win0divSCC_HOLD_VW_FL1rowcnt$0">${count}</div>
+    <div id="win0divSCC_HOLD_VW_FL1$grid$0">
+      <table><tr><td><a id="HOLD1$0">${hold}</a></td>
+      <td>${span("SCC_HOLD_VW_FL_DESCR3$56$$0", department)}</td></tr></table>
+    </div></div>`;
+  expect(parsePeopleSoftHoldsPage(page("Select Hold", "&nbsp;"))).toEqual([]);
+  expect(parsePeopleSoftHoldsPage(page("Select Hold", "&nbsp;", "2 rows"))).toBeNull();
+  expect(parsePeopleSoftHoldsPage(page("Select Hold", "Example Department"))).toBeNull();
+  expect(parsePeopleSoftHoldsPage(page("Example Hold", "Example Department"))).toMatchObject([
+    { holdType: "Example Hold", originator: "Example Department", blocksRegistration: false },
+  ]);
+  expect(parsePeopleSoftHoldsPage("<title>Holds</title>")).toBeNull();
+});
 
 const termGrid = (labelField: string, labels: string[]) =>
   form(
