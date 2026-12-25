@@ -20,6 +20,13 @@ type BlockTag =
   | "template"
   | "form"
   | "caption"
+  | "table"
+  | "thead"
+  | "tbody"
+  | "tr"
+  | "th"
+  | "td"
+  | "h1"
   | "title";
 
 export function* elementBlocks(html: string, tag: BlockTag) {
