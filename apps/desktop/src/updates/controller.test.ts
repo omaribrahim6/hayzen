@@ -50,7 +50,6 @@ const state = () => handlers.get("hayzen:getUpdateState")!({}) as DesktopUpdateS
 const failure = {
   status: "downloaded",
   errorContext: "install",
-  canRetry: true,
   message: expect.stringContaining("cancelled"),
 };
 let dir: string;

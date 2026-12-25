@@ -12,7 +12,6 @@ const state = (patch: Partial<DesktopUpdateState> = {}): DesktopUpdateState => (
   checkedAt: null,
   message: null,
   errorContext: null,
-  canRetry: false,
   manualInstall: false,
   installsOnQuit: true,
   releaseUrl: null,

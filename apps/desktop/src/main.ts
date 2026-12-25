@@ -18,7 +18,6 @@ import {
 import {
   NOTIFICATION_ROUTE_PATTERN,
   PROTOCOL_VERSION,
-  UniversityIdSchema,
   type DesktopNotice,
   type HayzenDesktopBootstrap,
 } from "@hayzen/contracts";
@@ -117,7 +116,6 @@ function titleBarOptions(dark: boolean): Electron.BrowserWindowConstructorOption
   return { titleBarStyle: "hidden", titleBarOverlay: titleBarOverlay(dark) };
 }
 
-const isDev = Boolean(process.env.HAYZEN_DEV_URL);
 const devUrl = process.env.HAYZEN_DEV_URL;
 
 let mainWindow: BrowserWindow | null = null;
@@ -208,11 +206,7 @@ function resolveWebDistDir(): string {
 
 function resolveIconPath(): string | undefined {
   const ext = process.platform === "win32" ? "icon.ico" : "icon.png";
-  const candidates = [
-    join(process.resourcesPath, ext),
-    resolve(currentDir, "../resources", ext),
-    resolve(currentDir, "../resources/icon.png"),
-  ];
+  const candidates = [join(process.resourcesPath, ext), resolve(currentDir, "../resources", ext)];
   return candidates.find((p) => existsSync(p));
 }
 
@@ -301,7 +295,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
   });
 
   const isTrustedRendererUrl = (candidate: string): boolean =>
-    isTrustedRendererOrigin(candidate, isDev ? devUrl : undefined);
+    isTrustedRendererOrigin(candidate, devUrl);
 
   // Allow opted-in microphone use strictly for our own renderer origin; deny everything else.
   // Notifications come from the main process (showNotice), so the renderer never needs that permission.
@@ -373,17 +367,6 @@ async function createMainWindow(): Promise<BrowserWindow> {
           app.exit(1);
           return;
         }
-        // Dev-only visual check: HAYZEN_CAPTURE_PNG=<file> [HAYZEN_CAPTURE_ROUTE=/settings]
-        const capturePath = process.env.HAYZEN_CAPTURE_PNG;
-        if (capturePath && !win.isDestroyed()) {
-          const route = process.env.HAYZEN_CAPTURE_ROUTE;
-          if (route) {
-            await win.webContents.executeJavaScript(`location.hash = ${JSON.stringify(route)};`);
-            await new Promise((r) => setTimeout(r, 900));
-          }
-          const image = await win.webContents.capturePage();
-          writeFileSync(capturePath, image.toPNG());
-        }
         const mem = process.memoryUsage();
         const metrics = app.getAppMetrics();
         const totalWorkingSetMb =
@@ -409,7 +392,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
     }
   });
 
-  if (isDev && devUrl) {
+  if (devUrl) {
     await win.loadURL(devUrl);
   } else {
     await win.loadURL("app://hayzen/");
@@ -436,8 +419,7 @@ if (!gotLock) {
     if (process.platform !== "darwin") Menu.setApplicationMenu(null);
 
     const dataDir = getDataDir();
-    const workerCandidate = join(currentDir, "sqlite-worker.cjs");
-    const workerScriptPath = existsSync(workerCandidate) ? workerCandidate : undefined;
+    const workerScriptPath = join(currentDir, "sqlite-worker.cjs");
     const secrets = createElectronSafeStorage(dataDir);
     const bridge = createElectronBrightspaceBridge(
       () => mainWindow,
@@ -454,17 +436,7 @@ if (!gotLock) {
       });
     });
     const allowedOrigins = ["app://hayzen"];
-    if (isDev) {
-      allowedOrigins.push("http://localhost:5173", "http://127.0.0.1:5173");
-      if (devUrl) {
-        try {
-          const devOrigin = new URL(devUrl).origin;
-          if (!allowedOrigins.includes(devOrigin)) allowedOrigins.push(devOrigin);
-        } catch {
-          // ignore invalid devUrl
-        }
-      }
-    }
+    if (devUrl) allowedOrigins.push(new URL(devUrl).origin);
 
     const startServer = () => {
       const lanEnabled =
@@ -518,7 +490,7 @@ if (!gotLock) {
 
     const assertTrustedSender = (evt: IpcMainInvokeEvent): void => {
       const senderUrl = evt.senderFrame?.url ?? evt.sender.getURL();
-      if (!isTrustedRendererOrigin(senderUrl, isDev ? devUrl : undefined)) {
+      if (!isTrustedRendererOrigin(senderUrl, devUrl)) {
         throw new Error("Unauthorized IPC sender.");
       }
     };
@@ -559,31 +531,9 @@ if (!gotLock) {
       };
     });
 
-    ipcMain.handle("hayzen:openBrightspace", async (evt, rawUniversityId?: unknown) => {
-      assertTrustedSender(evt);
-      const srv = await ensureServer();
-      let universityId: string;
-      if (rawUniversityId !== undefined && rawUniversityId !== null) {
-        const parsed = UniversityIdSchema.safeParse(rawUniversityId);
-        if (!parsed.success) {
-          throw new Error("Invalid university identifier.");
-        }
-        universityId = parsed.data;
-      } else {
-        const settings = await srv.store.getSettings();
-        universityId = settings.universityId;
-      }
-      await bridge.openSignInWindow(universityId);
-    });
-
     ipcMain.handle("hayzen:openExternal", async (evt, rawUrl: unknown) => {
       assertTrustedSender(evt);
       await openExternal(rawUrl);
-    });
-
-    ipcMain.handle("hayzen:showDataFolder", async (evt) => {
-      assertTrustedSender(evt);
-      await shell.openPath(dataDir);
     });
 
     ipcMain.handle("hayzen:setTitleBarTheme", (evt, dark: unknown) => {
@@ -592,15 +542,6 @@ if (!gotLock) {
       if (!win || win.isDestroyed() || typeof dark !== "boolean") return;
       win.setBackgroundColor(dark ? "#0c0c0e" : "#ffffff");
       if (process.platform !== "darwin") win.setTitleBarOverlay(titleBarOverlay(dark));
-    });
-
-    ipcMain.handle("hayzen:getMemoryUsage", (evt) => {
-      assertTrustedSender(evt);
-      const mem = process.memoryUsage();
-      return {
-        rssMb: Math.round((mem.rss / 1024 / 1024) * 10) / 10,
-        heapUsedMb: Math.round((mem.heapUsed / 1024 / 1024) * 10) / 10,
-      };
     });
 
     const [win] = await Promise.all([createMainWindow(), initialServer.catch(() => null)]);

@@ -37,7 +37,6 @@ export function createInitialState(args: {
     checkedAt: null,
     message: args.disabledReason,
     errorContext: null,
-    canRetry: false,
     manualInstall: args.manualInstall,
     installsOnQuit: args.installsOnQuit,
     releaseUrl: null,
@@ -45,7 +44,7 @@ export function createInitialState(args: {
 }
 
 export function onCheckStart(s: DesktopUpdateState): DesktopUpdateState {
-  return { ...s, status: "checking", message: null, errorContext: null, canRetry: false };
+  return { ...s, status: "checking", message: null, errorContext: null };
 }
 
 export function onUpdateAvailable(
@@ -54,8 +53,6 @@ export function onUpdateAvailable(
   releaseUrl: string | null,
   at: string,
 ): DesktopUpdateState {
-  // A finished download of this same version stays installable.
-  if (s.status === "downloaded" && s.downloadedVersion === version) return { ...s, checkedAt: at };
   return {
     ...s,
     status: "available",
@@ -65,7 +62,6 @@ export function onUpdateAvailable(
     checkedAt: at,
     message: null,
     errorContext: null,
-    canRetry: false,
     releaseUrl,
   };
 }
@@ -80,7 +76,6 @@ export function onNoUpdate(s: DesktopUpdateState, at: string): DesktopUpdateStat
     checkedAt: at,
     message: null,
     errorContext: null,
-    canRetry: false,
     releaseUrl: null,
   };
 }
@@ -90,7 +85,7 @@ export function onCheckFailure(
   message: string,
   at: string,
 ): DesktopUpdateState {
-  return { ...s, status: "error", message, checkedAt: at, errorContext: "check", canRetry: true };
+  return { ...s, status: "error", message, checkedAt: at, errorContext: "check" };
 }
 
 export function onDownloadStart(s: DesktopUpdateState): DesktopUpdateState {
@@ -100,7 +95,6 @@ export function onDownloadStart(s: DesktopUpdateState): DesktopUpdateState {
     downloadPercent: 0,
     message: null,
     errorContext: null,
-    canRetry: false,
   };
 }
 
@@ -126,7 +120,6 @@ export function onDownloadComplete(s: DesktopUpdateState, version: string): Desk
     downloadPercent: 100,
     message: null,
     errorContext: null,
-    canRetry: false,
   };
 }
 
@@ -137,12 +130,11 @@ export function onDownloadFailure(s: DesktopUpdateState, message: string): Deskt
     downloadPercent: null,
     message,
     errorContext: "download",
-    canRetry: true,
   };
 }
 
 export function onInstallFailure(s: DesktopUpdateState, message: string): DesktopUpdateState {
-  return { ...s, status: "downloaded", message, errorContext: "install", canRetry: true };
+  return { ...s, status: "downloaded", message, errorContext: "install" };
 }
 
 /** Keeps updater errors short and free of URLs, tokens and headers before they reach the UI. */

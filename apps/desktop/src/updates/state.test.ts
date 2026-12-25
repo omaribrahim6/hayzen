@@ -74,15 +74,6 @@ describe("transitions", () => {
     expect(s).toMatchObject({ status: "downloaded", downloadedVersion: "2.0.1" });
   });
 
-  it("keeps a finished download when a later check offers the same version", () => {
-    const downloaded = onDownloadComplete(onUpdateAvailable(base(), "2.0.1", null, AT), "2.0.1");
-    expect(onUpdateAvailable(downloaded, "2.0.1", null, AT).status).toBe("downloaded");
-    expect(onUpdateAvailable(downloaded, "2.0.2", null, AT)).toMatchObject({
-      status: "available",
-      downloadedVersion: null,
-    });
-  });
-
   it("returns to the offer after a failed download so the student can retry", () => {
     const s = onDownloadFailure(
       onDownloadStart(onUpdateAvailable(base(), "2.0.1", null, AT)),
@@ -91,7 +82,6 @@ describe("transitions", () => {
     expect(s).toMatchObject({
       status: "available",
       errorContext: "download",
-      canRetry: true,
       downloadPercent: null,
     });
   });
@@ -100,7 +90,6 @@ describe("transitions", () => {
     expect(onCheckFailure(base(), "offline", AT)).toMatchObject({
       status: "error",
       errorContext: "check",
-      canRetry: true,
     });
     const downloaded = onDownloadComplete(base(), "2.0.1");
     expect(onInstallFailure(downloaded, "boom")).toMatchObject({
