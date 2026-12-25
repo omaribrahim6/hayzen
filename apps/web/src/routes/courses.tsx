@@ -32,6 +32,7 @@ import {
   dueLabel,
 } from "~/lib/format";
 import { gradeBasis } from "~/lib/gradeBasis";
+import { emptyCoursesMessage } from "~/lib/connections";
 import { courseContextItem, setDragContext } from "~/lib/studyContext";
 import { errorMessage } from "~/rpc/client";
 import { useHayzen, useNow, useSemester, useStudy, useUi } from "~/state/store";
@@ -327,12 +328,12 @@ function LiveCourses() {
           action={
             mode === "live" ? (
               <Button size="sm" onClick={() => setConnectOpen(true)}>
-                Connect your university
+                University settings
               </Button>
             ) : undefined
           }
         >
-          Courses appear here after your first sync.
+          {emptyCoursesMessage(semester.connections)}
         </EmptyNote>
       ) : (
         <div className="@container">

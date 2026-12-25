@@ -32,6 +32,7 @@ import {
   platformName,
   PROVIDER_ORDER,
   connectionOf,
+  emptyCoursesMessage,
   stateDot,
 } from "~/lib/connections";
 import { COURSE_COLOR, cx, relativeTime } from "~/lib/format";
@@ -658,7 +659,7 @@ function PlanNav() {
       </Link>
       {courses.length === 0 ? (
         <p className="px-(--sidebar-row-content-inset) py-1 text-xs text-sidebar-muted-foreground">
-          Courses appear here after your first sync.
+          {emptyCoursesMessage(semester?.connections)}
         </p>
       ) : (
         <ul className="flex flex-col gap-0.5">

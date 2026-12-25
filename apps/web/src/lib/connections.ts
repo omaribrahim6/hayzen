@@ -32,6 +32,19 @@ export const PROVIDER_ORDER: readonly ConnectionProvider[] = [
   "western_exams",
 ];
 
+export function emptyCoursesMessage(connections: readonly Connection[] | undefined): string {
+  const state = connectionOf(connections, "brightspace")?.state;
+  return state === "connected"
+    ? "No current-term courses to show."
+    : state === "syncing"
+      ? "Course sync is running."
+      : state === "needs_reauth"
+        ? "Sign in again to sync your courses."
+        : state === "error"
+          ? "Course sync failed. Open University settings for details."
+          : "Courses appear here after your first sync.";
+}
+
 /** Platform name for this school: the LMS slot is Canvas or Moodle at some of them. */
 export function platformName(provider: ConnectionProvider, uni: UniversityProfile): string {
   return provider === "brightspace" ? lmsName(uni) : PROVIDER_LABEL[provider].name;

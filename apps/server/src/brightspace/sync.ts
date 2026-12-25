@@ -933,7 +933,10 @@ export function createBrightspaceService(deps: {
           emit({
             platform: "brightspace",
             phase: "done",
-            message: `Synced ${saved.coursesSynced} courses (${saved.changesProposed} new changes).`,
+            message:
+              saved.coursesSynced > 0
+                ? `Synced ${saved.coursesSynced} courses (${saved.changesProposed} new changes).`
+                : `No current-term courses found. Brightspace returned ${enrolledOrgIds.length} enrollments, ${allEnrollments.length} accessible.`,
             done: courses.length,
             total: courses.length,
           });
