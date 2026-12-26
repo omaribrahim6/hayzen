@@ -464,6 +464,50 @@ describe("mergeActivityDuplicates", () => {
     expect(findUnlistedDuplicate([listedQuiz], listedDrop)).toBe("asmt_bs_900_quiz_21");
     expect(findUnlistedDuplicate([listedDrop], secondDrop)).toBeNull();
   });
+
+  it("folds numbered quizzes with subtitles, enforces timing on shared grade items, and preserves EndDate fallback across shells and unlisted rows", () => {
+    expect(activityIdentity("Quiz 1: Loops")).toBe("quiz 1 loops");
+    const quizPair = mergeActivityDuplicates([
+      candidate("dropbox", "q1d", "Quiz 1", {
+        due: due("2026-10-01T23:59:00-04:00"),
+        state: "submitted",
+      }),
+      candidate("quiz", "q1q", "Quiz 1: Loops", {
+        due: due("2026-10-01T23:59:00-04:00"),
+        score: 90,
+        state: "graded",
+      }),
+    ]);
+    expect(quizPair.assessments).toHaveLength(1);
+    expect(quizPair.assessments[0]).toMatchObject({ title: "Quiz 1: Loops", score: 90 });
+
+    const monthsApart = mergeActivityDuplicates([
+      candidate("dropbox", "g1d", "Assignment 1", { due: due("2026-09-15T23:59:00-04:00") }, [
+        "999",
+      ]),
+      candidate("quiz", "g1q", "Assignment 1", { due: due("2026-11-15T23:59:00-05:00") }, ["999"]),
+    ]);
+    expect(monthsApart.assessments).toHaveLength(2);
+
+    const endDateQuiz = candidate("quiz", "endq", "Assignment 1: Number Systems", {
+      id: "asmt_bs_900_quiz_301" as AssessmentId,
+      due: due("2026-12-15T23:59:00-05:00"),
+      closesAt: due("2026-12-15T23:59:00-05:00"),
+      submittedAt: "2026-10-01T21:10:00Z",
+      score: 100,
+      state: "graded",
+      sourceIds: ["src_bs_900_quiz_301" as SourceId],
+    }).assessment;
+    const submittedDrop = candidate("dropbox", "endd", "Assignment 1", {
+      id: "asmt_bs_900_drop_301" as AssessmentId,
+      due: due("2026-10-01T23:59:00-04:00"),
+      submittedAt: "2026-10-01T21:15:00Z",
+      state: "submitted",
+      sourceIds: ["src_bs_900_asmt_301" as SourceId],
+    }).assessment;
+    expect(findCrossShellDuplicate([submittedDrop], endDateQuiz)).toBe(0);
+    expect(findUnlistedDuplicate([endDateQuiz], submittedDrop)).toBe("asmt_bs_900_quiz_301");
+  });
 });
 
 describe("categoryNamesItem", () => {

@@ -80,8 +80,9 @@ function withShellGrade(listed: Assessment, other: Assessment): Assessment {
   if (!takeGrade && !nameChanged) {
     return sourceIds.length === listed.sourceIds.length ? listed : { ...listed, sourceIds };
   }
+  const { rawTitle: _droppedRawTitle, ...listedBase } = listed;
   return {
-    ...listed,
+    ...listedBase,
     title: named.title,
     ...(named.rawTitle !== undefined ? { rawTitle: named.rawTitle } : {}),
     kind: named.kind,
@@ -540,6 +541,7 @@ export function createBrightspaceService(deps: {
           if (res.redirectedToSso || res.status === 401 || (res.status === 200 && !res.isJson)) {
             throw new SsoReauthRequiredError();
           }
+          if (readSignal.aborted) throw new HayzenRpcError("Unavailable", "Sync cancelled.");
           if (optional && (res.status === 403 || res.status === 404)) {
             return null;
           }

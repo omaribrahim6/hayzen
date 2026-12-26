@@ -342,8 +342,11 @@ function identityTokens(rawTitle: string): string[] {
     else named.push(expanded);
   }
   const meaningful = named.filter((t) => t && !HAND_IN_WORDS.has(t));
+  // "Quiz 1" and "Quiz 1: Loops" name a quiz as the work itself; "Assignment 1 Quiz" is the quiz half of Assignment 1.
+  if (meaningful.length >= 2 && FORMAT_WORDS.has(meaningful[0]!) && /^\d/.test(meaningful[1]!)) {
+    return ["quiz", ...meaningful.slice(1).filter((t) => !FORMAT_WORDS.has(t))];
+  }
   const withoutFormat = meaningful.filter((t) => !FORMAT_WORDS.has(t));
-  // "Quiz 1" is the work's name; "Assignment 1 Quiz" is the quiz half of Assignment 1.
   return withoutFormat.some((t) => /\p{L}/u.test(t)) ? withoutFormat : meaningful;
 }
 
@@ -696,13 +699,7 @@ export function mergeActivityDuplicates(items: ReadonlyArray<ActivityCandidate>)
     let group: Group | undefined;
     if (item.gradeItemIds.length === 1) {
       const gid = item.gradeItemIds[0]!;
-      group = groupsByGradeItem
-        .get(gid)
-        ?.find(
-          (g) =>
-            !g.members.some((m) => m.activity === item.activity) &&
-            gradeItemsCompatible(g.gradeItems, item.gradeItemIds),
-        );
+      group = groupsByGradeItem.get(gid)?.find((g) => fits(g, item, timed));
     }
     if (!group && identity) {
       group = groupsByIdentity.get(identity)?.find((g) => fits(g, item, timed));
@@ -828,7 +825,12 @@ function scoresCompatible(a: Assessment, b: Assessment): boolean {
 }
 
 function makeTimed(assessment: Assessment): TimedCandidate {
-  return { assessment, dueMs: dueSortKeyMs(assessment.due) };
+  const dueMs = dueSortKeyMs(assessment.due);
+  const dueFromEndDate =
+    inferBrightspaceActivity(assessment.id) === "quiz" &&
+    dueMs !== Number.MAX_SAFE_INTEGER &&
+    dueMs === dueSortKeyMs(assessment.closesAt);
+  return { assessment, dueMs, dueFromEndDate };
 }
 
 /**
@@ -839,14 +841,21 @@ export function findCrossShellDuplicate(
   existing: ReadonlyArray<Assessment>,
   incoming: Assessment,
 ): number {
+  const incomingTimed = makeTimed(incoming);
   const incomingTitle = incoming.title.trim().toLowerCase();
-  const exactTitle = existing.findIndex((a) => a.title.trim().toLowerCase() === incomingTitle);
-  if (exactTitle !== -1) return exactTitle;
+  const exactTitleMatches: number[] = [];
+  for (let i = 0; i < existing.length; i++) {
+    const a = existing[i]!;
+    if (a.title.trim().toLowerCase() !== incomingTitle) continue;
+    if (!scoresCompatible(a, incoming)) continue;
+    if (!pairTimesCompatible(makeTimed(a), incomingTimed)) continue;
+    exactTitleMatches.push(i);
+  }
+  if (exactTitleMatches.length === 1) return exactTitleMatches[0]!;
 
   const incomingRaw = incoming.rawTitle ?? incoming.title;
   const incomingTokens = identityTokens(incomingRaw);
   const incomingId = incomingTokens.length > 0 ? incomingTokens.join(" ") : null;
-  const incomingTimed = makeTimed(incoming);
 
   if (incomingId) {
     const exactIdMatches: number[] = [];

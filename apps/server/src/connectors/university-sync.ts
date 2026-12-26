@@ -332,6 +332,7 @@ export async function syncUniversityAll(deps: {
             const sources: Source[] = [];
             let pageError: string | undefined;
             const notePageError = (page: string, status: number) => {
+              if (deps.signal?.aborted) return;
               pageError ??= status
                 ? `${uni.portalName} returned HTTP ${status} for ${page}.`
                 : `Could not reach ${uni.portalName} for ${page} (the page dropped the connection or is offline).`;
