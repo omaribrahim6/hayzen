@@ -401,6 +401,8 @@ export class OfflinePreviewTransport implements RpcTransport {
         delete (this.semester as { degreeAudit?: unknown }).degreeAudit;
         this.bump();
         return this.semester;
+      case "university.importYorkTimetable":
+        return this.unavailable("Importing a York timetable");
       case "university.list":
         return listUniversitySummaries();
       case "university.syncAll":

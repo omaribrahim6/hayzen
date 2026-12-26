@@ -1502,6 +1502,8 @@ async function dispatchUnary(
       return src;
     }
 
+    case "university.importYorkTimetable":
+      return store.importYorkTimetable(input as never);
     case "university.list":
       return listUniversitySummaries();
     case "university.syncAll":

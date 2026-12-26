@@ -259,6 +259,9 @@ export interface SemesterStore {
     retiredAssessments?: ReadonlyArray<RetiredAssessment> | undefined;
     syncedAt: string;
   }) => Promise<{ coursesSynced: number; changesProposed: number }>;
+  readonly importYorkTimetable: (
+    input: RpcInput<"university.importYorkTimetable">,
+  ) => Promise<{ imported: number }>;
   readonly applySisSync: (payload: {
     universityId: UniversityId;
     provider?: "western_exams";

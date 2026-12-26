@@ -21,6 +21,7 @@ import {
   AssessmentStateSchema,
   ChangeIdSchema,
   ChangeSchema,
+  ClassMeetingSchema,
   ConnectionProviderSchema,
   ConnectionSchema,
   CourseColorSchema,
@@ -320,6 +321,28 @@ export const RPC_METHODS = {
     kind: "unary",
     input: EmptyInput,
     output: z.array(UniversityManifestSummarySchema),
+  }),
+  "university.importYorkTimetable": defineMethod({
+    name: "university.importYorkTimetable",
+    kind: "unary",
+    input: z.object({
+      revision: z.number().int().nonnegative(),
+      meetings: z
+        .array(
+          ClassMeetingSchema.omit({ id: true, instructor: true, crn: true })
+            .required({ startDate: true, endDate: true, courseCode: true, section: true })
+            .refine(
+              (m) =>
+                m.startDate <= m.endDate &&
+                m.startTime < m.endTime &&
+                /^[A-Z]{2,6} \d{4}$/.test(m.courseCode),
+              "Invalid York meeting",
+            ),
+        )
+        .min(1)
+        .max(150),
+    }),
+    output: z.object({ imported: z.number().int() }),
   }),
   "university.syncAll": defineMethod({
     name: "university.syncAll",
@@ -1011,6 +1034,7 @@ export interface HayzenDesktopBridge {
     listener: (state: import("./browser.js").BrowserState) => void,
   ) => () => void;
   readonly bootstrap: () => Promise<HayzenDesktopBootstrap>;
+  readonly readYorkTimetable?: () => Promise<string | null>;
   readonly openExternal: (url: string) => Promise<void>;
   /** Recolours the native window controls drawn over the renderer's title bar. */
   readonly setTitleBarTheme?: (dark: boolean) => Promise<void>;

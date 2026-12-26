@@ -13,6 +13,7 @@ const bridge: HayzenDesktopBridge = {
     };
   },
   bootstrap: () => ipcRenderer.invoke("hayzen:bootstrap"),
+  readYorkTimetable: () => ipcRenderer.invoke("hayzen:readYorkTimetable"),
   openExternal: (url) => ipcRenderer.invoke("hayzen:openExternal", url),
   setTitleBarTheme: (dark) => ipcRenderer.invoke("hayzen:setTitleBarTheme", dark),
   getUpdateState: () => ipcRenderer.invoke("hayzen:getUpdateState"),

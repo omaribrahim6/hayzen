@@ -104,6 +104,10 @@ Chat research runs in separate, ephemeral tabs scoped to one thread. Only approv
 
 Continuing a thread began sharing selected tool summaries, prior attachment labels and text excerpts, and visible study questions with the selected provider, including after a provider switch. Cropped images remained limited to the original turn. The history builder excluded browser requests and quiz answer keys. Prior references did not grant citation permissions on later turns.
 
+### York timetable
+
+The desktop window opens York's class schedule service only on request. It uses the York session without a preload, pins the current ASCII hostname in the title bar, refuses popups, non-HTTPS navigations, and SSO logout URLs, and flushes session cookies on close. The isolated reader checks the HTTPS origin and application path and returns only the nine columns of the course table (capped at 64 KiB). The student reviews the rows and course matches before saving. Only validated meeting fields reach the database. Importing does not enrol students or change records at York.
+
 ### Moodle
 
 The York University (Keele Campus) profile uses `https://eclass.yorku.ca` for Moodle requests. Passport York handles interactive sign-in separately.

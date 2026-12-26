@@ -1,5 +1,5 @@
 import { offlineNotebookSnapshot, replayOfflineInk } from "./offline-notebook.js";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
@@ -27,6 +27,7 @@ import type {
   ChatThread,
   ChatThreadDetail,
   ClassMeeting,
+  RpcInput,
   Connection,
   Course,
   CourseColor,
@@ -60,6 +61,8 @@ import {
   getUniversity,
   isUntitledCourseName,
   relinkGradePlan,
+  replacedYorkMeetings,
+  yorkCalendarCourseId,
   type GradePlanLink,
 } from "@hayzen/core";
 import { createDemoSemester } from "@hayzen/core/demo";
@@ -1706,6 +1709,51 @@ export class SqliteEngine {
 
   private localDate(instant: string): string {
     return getLocalParts(new Date(instant), this.getSettings().timezone).date;
+  }
+
+  importYorkTimetable(input: RpcInput<"university.importYorkTimetable">) {
+    return this.runTx(() => {
+      const semester = this.getSemester();
+      if (
+        semester.origin !== "real" ||
+        semester.universityId !== "yorku" ||
+        semester.revision !== input.revision
+      )
+        throw new HayzenRpcError(
+          "Invalid",
+          "Open your current York semester and review the timetable again.",
+        );
+      const courses = new Set<string>(
+        semester.courses.filter((c) => c.universityId === "yorku").map((c) => c.id),
+      );
+      if (
+        !input.meetings.length ||
+        input.meetings.some(
+          (m) => !courses.has(m.courseId) && m.courseId !== yorkCalendarCourseId(m.courseCode),
+        )
+      )
+        throw new HayzenRpcError("Invalid", "Select a York course for each meeting.");
+      const remove = this.activeDb.prepare("DELETE FROM meetings WHERE id = ?");
+      for (const old of replacedYorkMeetings(semester.meetings, input.meetings)) remove.run(old.id);
+      const insert = this.activeDb.prepare(
+        "INSERT INTO meetings (id,course_id,json) VALUES (?,?,?)",
+      );
+      // Calendar exports use the meeting ID as their UID. Row order and room changes
+      // must not assign an existing event to a different class.
+      const seen = new Set<string>();
+      input.meetings.forEach((m) => {
+        const key = [m.courseCode, m.section, m.kind, m.startDate, m.day, m.startTime];
+        const id = "mtg_yorku_" + createHash("sha256").update(JSON.stringify(key)).digest("hex");
+        if (seen.has(id))
+          throw new HayzenRpcError(
+            "Invalid",
+            "Check for duplicate York meetings with conflicting times or rooms.",
+          );
+        seen.add(id);
+        insert.run(id, m.courseId, JSON.stringify({ ...m, id }));
+      });
+      return { imported: input.meetings.length, revision: this.bumpRevision() };
+    });
   }
 
   applySisSync(payload: {

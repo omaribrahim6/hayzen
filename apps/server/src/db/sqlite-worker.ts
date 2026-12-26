@@ -34,6 +34,7 @@ const ALLOWED_ENGINE_OPS = new Set([
   "getConnection",
   "saveConnection",
   "applyBrightspaceSync",
+  "importYorkTimetable",
   "applySisSync",
   "applyAuditSync",
   "loadDemo",

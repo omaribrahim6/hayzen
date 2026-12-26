@@ -23,6 +23,7 @@ import {
   UrgencyTag,
 } from "~/components/bits";
 import { Button } from "~/components/ui/button";
+import { YorkTimetableImport } from "~/components/YorkTimetableImport";
 import {
   countdownLabel,
   cx,
@@ -561,6 +562,7 @@ export default function CalendarPage() {
           </>
         }
       />
+      {semester.universityId === "yorku" && semester.origin === "real" && <YorkTimetableImport />}
       <WorkloadLine />
       <Section
         title={
