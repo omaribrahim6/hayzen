@@ -280,6 +280,8 @@ export interface SemesterStore {
     nextTerm?: UpcomingSisTerm | undefined;
     /** When false, preserves the stored next term (its page failed). Defaults to true. */
     nextTermSynced?: boolean | undefined;
+    /** Shown on the connected row: what this sync could not update. */
+    notice?: string | undefined;
     syncedAt: string;
   }) => Promise<{
     meetingsSynced: number;

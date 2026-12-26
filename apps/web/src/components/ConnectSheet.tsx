@@ -35,6 +35,7 @@ import { Spinner } from "~/components/ui/spinner";
 import {
   CONNECTION_WORD,
   connectionOf,
+  partialSyncDetail,
   platformName,
   PROVIDER_LABEL,
   PROVIDER_ORDER,
@@ -185,6 +186,9 @@ function PlatformRow(props: {
           (effectiveState === "error" || effectiveState === "needs_reauth") && (
             <p className="mt-1 text-xs leading-relaxed text-destructive-foreground">{conn.error}</p>
           )}
+        {supported && conn?.notice && effectiveState === "connected" && (
+          <p className="mt-1 text-xs leading-relaxed text-warning-foreground">{conn.notice}</p>
+        )}
       </div>
       {canSignInDirectly && (
         <Button
@@ -351,18 +355,20 @@ export function ConnectSheet() {
           title: `${countLine}${inboxNote}.`,
           detail:
             okPlatforms.length > 0
-              ? `Connected: ${okPlatforms.map((x) => platformName(x.p, profile)).join(", ")}.`
+              ? [
+                  `Connected: ${okPlatforms.map((x) => platformName(x.p, profile)).join(", ")}.`,
+                  ...okPlatforms.flatMap(({ conn }) => conn?.notice ?? []),
+                ].join(" ")
               : "Everything is up to date.",
         });
       } else if (okPlatforms.length > 0) {
-        const names = problemPlatforms.map((x) => platformName(x.p, profile)).join(" and ");
-        const needsSignIn = problemPlatforms.some(({ conn }) => conn?.state === "needs_reauth");
         setOutcome({
           variant: "warning",
           title: `${countLine} (partial sync)`,
-          detail: needsSignIn
-            ? `${names} couldn't finish. Click Sign in on the row above to refresh.`
-            : `${names} couldn't finish. See the error above and try Sync all again later.`,
+          detail: partialSyncDetail(
+            problemPlatforms.flatMap(({ conn }) => conn ?? []),
+            profile,
+          ),
         });
       } else {
         setError(

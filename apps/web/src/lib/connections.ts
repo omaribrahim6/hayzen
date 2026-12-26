@@ -78,6 +78,26 @@ export function platformName(provider: ConnectionProvider, uni: UniversityProfil
   return provider === "brightspace" ? lmsName(uni) : PROVIDER_LABEL[provider].name;
 }
 
+/** What to do after a partial sync. Signing in again only helps a platform that lost its session. */
+export function partialSyncDetail(
+  problems: ReadonlyArray<Connection>,
+  uni: UniversityProfile,
+): string {
+  const names = (state: ConnectionState) =>
+    problems
+      .filter((c) => c.state === state)
+      .map((c) => platformName(c.provider, uni))
+      .join(" and ");
+  const expired = names("needs_reauth");
+  const failed = names("error");
+  return [
+    expired && `${expired} couldn't finish. Click Sign in on the row above to refresh.`,
+    failed && `${failed} couldn't finish. See the error above and try Sync all again later.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 export function connectionOf(
   connections: ReadonlyArray<Connection> | undefined,
   provider: ConnectionProvider,

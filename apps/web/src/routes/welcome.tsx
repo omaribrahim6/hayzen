@@ -253,7 +253,8 @@ function plural(n: number, one: string, many = `${one}s`): string {
 }
 
 function UniversityBand({ offline }: { readonly offline: boolean }) {
-  const { semester, settings, updateSettings, signInAndSync, syncing, transport } = useHayzen();
+  const { semester, settings, updateSettings, signInAndSync, syncAll, syncing, transport } =
+    useHayzen();
   const { syncProgress } = useSyncProgress();
   const now = useNow();
   const universities = useUniversities();
@@ -284,6 +285,15 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
       setError(errorMessage(e));
     } finally {
       setSigningIn(false);
+    }
+  };
+
+  const retrySync = async () => {
+    setError(null);
+    try {
+      await syncAll();
+    } catch (e) {
+      setError(errorMessage(e));
     }
   };
 
@@ -402,6 +412,20 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
       )}
 
       {!busy &&
+        connections.map(
+          (c) =>
+            c.state === "connected" &&
+            c.notice && (
+              <Row
+                key={c.provider}
+                icon={<AlertCircle className="size-4 text-warning-foreground" />}
+                title={platformName(c.provider, profile)}
+                detail={c.notice}
+              />
+            ),
+        )}
+
+      {!busy &&
         problems.map((c) => (
           <Row
             key={c.provider}
@@ -409,9 +433,15 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
             title={`${platformName(c.provider, profile)} didn't finish`}
             detail={c.error ?? "Sign in again to sync it."}
             action={
-              <Button size="xs" variant="outline" onClick={() => void connect()}>
-                Sign in again
-              </Button>
+              c.state === "needs_reauth" ? (
+                <Button size="xs" variant="outline" onClick={() => void connect()}>
+                  Sign in again
+                </Button>
+              ) : (
+                <Button size="xs" variant="outline" onClick={() => void retrySync()}>
+                  Try again
+                </Button>
+              )
             }
           />
         ))}
