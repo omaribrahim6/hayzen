@@ -1,3 +1,4 @@
+import { HayzenRpcError } from "@hayzen/contracts/protocol";
 import type {
   AnnotationId,
   CourseId,
@@ -11,9 +12,10 @@ import { COMPANION_CACHE_CLEARED, COMPANION_OFFLINE_PURGED } from "./offline-not
 import { isUnavailable, type RpcTransport } from "~/rpc/client";
 
 type UpsertInput = RpcInput<"annotations.upsert">;
-type QueueItem =
+type QueueItem = { readonly binding?: string | undefined } & (
   | { readonly op: "upsert"; readonly params: UpsertInput; readonly recovery?: true }
-  | { readonly op: "delete"; readonly id: string; readonly materialId: string };
+  | { readonly op: "delete"; readonly id: string; readonly materialId: string }
+);
 
 const QUEUE_KEY = "hayzen.ipad.pendingInk";
 const EMPTY: ReadonlyArray<MaterialAnnotation> = [];
@@ -56,12 +58,15 @@ export class AnnotationSync {
   /** The write the desktop is handling right now; it can't be taken back out of the queue. */
   private inFlight: QueueItem | null = null;
   private forgotten = false;
-  private offStatus: (() => void) | undefined;
+  private connection: RpcTransport["status"] | undefined;
+  private binding: string | undefined;
   private readonly forgetSession = () => {
     this.forgotten = true;
     this.clearSession();
   };
   private readonly clearSession = () => {
+    this.connection = undefined;
+    this.binding = undefined;
     this.queue = [];
     for (const [id, doc] of this.docs) {
       doc.items.clear();
@@ -73,14 +78,19 @@ export class AnnotationSync {
 
   constructor(private readonly transport: RpcTransport) {}
 
+  private get verified() {
+    return this.connection === this.transport.status && this.connection?.kind === "open";
+  }
+
+  verify(binding: string | undefined, connection = this.transport.status) {
+    this.connection = binding ? connection : undefined;
+    if (!binding) return;
+    this.binding = binding;
+    void this.flush();
+    for (const [id, doc] of this.docs) if (doc.listeners.size) void this.reload(id);
+  }
+
   start() {
-    if (this.offStatus) return;
-    this.offStatus = this.transport.onStatus((s) => {
-      if (s.kind === "open") {
-        void this.flush();
-        for (const id of this.docs.keys()) void this.reload(id);
-      }
-    });
     if (typeof window !== "undefined") {
       window.addEventListener(COMPANION_OFFLINE_PURGED, this.forgetSession);
       window.addEventListener(COMPANION_CACHE_CLEARED, this.clearSession);
@@ -88,8 +98,7 @@ export class AnnotationSync {
   }
 
   close() {
-    this.offStatus?.();
-    this.offStatus = undefined;
+    this.connection = undefined;
     if (typeof window !== "undefined") {
       window.removeEventListener(COMPANION_OFFLINE_PURGED, this.forgetSession);
       window.removeEventListener(COMPANION_CACHE_CLEARED, this.clearSession);
@@ -160,7 +169,7 @@ export class AnnotationSync {
         "annotations.subscribe",
         { materialId: materialId as MaterialId },
         (op) => {
-          if (this.forgotten) return;
+          if (this.forgotten || !this.verified) return;
           if (op.opType === "delete") d.items.delete(op.annotationId);
           else if (op.annotation) d.items.set(op.annotation.id, op.annotation);
           this.emit(materialId);
@@ -177,15 +186,18 @@ export class AnnotationSync {
   }
 
   private async reload(materialId: string): Promise<void> {
+    if (!this.verified) return;
+    const connection = this.connection;
     try {
       const list = await this.transport.call("annotations.list", {
         materialId: materialId as MaterialId,
       });
-      if (this.forgotten) return;
+      if (this.forgotten || connection !== this.connection || !this.verified) return;
       const d = this.doc(materialId);
       d.items = new Map(list.map((a) => [a.id, a]));
       // Writes still waiting for the desktop stay on the page.
       for (const q of this.queue) {
+        if (q.binding && q.binding !== this.binding) continue;
         if (q.op === "upsert" && !q.recovery && q.params.materialId === materialId && q.params.id)
           d.items.set(q.params.id, this.optimistic(q.params));
         if (q.op === "delete" && q.materialId === materialId) d.items.delete(q.id);
@@ -243,7 +255,7 @@ export class AnnotationSync {
   }
 
   private enqueue(item: QueueItem): void {
-    this.queue.push(item);
+    this.queue.push({ ...item, binding: this.binding });
     this.persist();
     void this.flush();
   }
@@ -262,14 +274,17 @@ export class AnnotationSync {
     if (this.flushing) return;
     this.flushing = true;
     try {
-      while (this.transport.status.kind === "open") {
+      while (this.binding && this.verified) {
         const item = this.queue.find((q) => q.op === "delete" || !q.recovery);
-        if (!item) break;
+        if (!item || (item.binding && item.binding !== this.binding)) break;
         this.inFlight = item;
         let retain = false;
         try {
           if (item.op === "upsert") {
-            const res = await this.transport.call("annotations.upsert", item.params);
+            const res = await this.transport.call("annotations.upsert", {
+              ...item.params,
+              binding: this.binding,
+            });
             const doc = this.docs.get(item.params.materialId);
             if (!this.forgotten && doc && res?.annotation) {
               if (res.annotation.pageHidden) doc.items.delete(res.annotation.id);
@@ -277,10 +292,17 @@ export class AnnotationSync {
               this.emit(item.params.materialId);
             }
           } else {
-            await this.transport.call("annotations.delete", { id: item.id as AnnotationId });
+            await this.transport.call("annotations.delete", {
+              id: item.id as AnnotationId,
+              binding: this.binding,
+            });
           }
         } catch (err) {
-          if (isUnavailable(err)) break;
+          if (
+            isUnavailable(err) ||
+            (err instanceof HayzenRpcError && err.details === "workspace-changed")
+          )
+            break;
           if (item.op === "upsert") {
             retain = true;
             const doc = this.doc(item.params.materialId);
@@ -290,6 +312,7 @@ export class AnnotationSync {
         } finally {
           this.inFlight = null;
         }
+        if (!this.queue.includes(item) || !this.connection) break;
         this.queue = this.queue.flatMap((q) =>
           q !== item ? [q] : retain && q.op === "upsert" ? [{ ...q, recovery: true as const }] : [],
         );

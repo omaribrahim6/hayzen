@@ -66,3 +66,21 @@ it("records a rejected review without blocking the next card or losing the notic
   expect(result.queue).toEqual([]);
   expect(await syncDeck(scope, transport)).toMatchObject({ conflicts: 1, queue: [] });
 });
+
+it("keeps reviews queued if the desktop changes workspace during replay", async () => {
+  const scope = await bindSession((await readSession()).epoch, "a".repeat(64));
+  const queue = [
+    { id: "card" as FlashcardId, rating: 3 as const, reviewedAt: new Date().toISOString() },
+  ];
+  await readDeck(scope, () => ({ cards: [], queue }));
+  const call = vi
+    .fn()
+    .mockRejectedValueOnce(
+      new HayzenRpcError("Conflict", "Workspace changed.", "workspace-changed"),
+    )
+    .mockResolvedValue([]);
+  await expect(
+    syncDeck(scope, { call, status: { kind: "open", serverVersion: "test" } }),
+  ).rejects.toThrow("Workspace changed");
+  expect((await readDeck(scope)).queue).toEqual(queue);
+});

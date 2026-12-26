@@ -864,6 +864,10 @@ export const RPC_METHODS = {
       strokes: z.array(InkStrokeSchema).max(500).optional(),
       audioOffsetMs: z.number().int().min(0).optional(),
       linkedAssessmentId: AssessmentIdSchema.optional(),
+      binding: z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .optional(),
       deviceId: z.string().max(80).optional(),
     }),
     output: z.object({ annotation: MaterialAnnotationSchema, op: AnnotationOpSchema }),
@@ -873,6 +877,10 @@ export const RPC_METHODS = {
     kind: "unary",
     input: z.object({
       id: AnnotationIdSchema,
+      binding: z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .optional(),
       deviceId: z.string().max(80).optional(),
     }),
     output: z.object({ deleted: z.boolean(), op: AnnotationOpSchema.optional() }),

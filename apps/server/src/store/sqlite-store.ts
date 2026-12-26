@@ -525,11 +525,12 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
       notifyAnnotation(r.op);
       return { annotation: r.annotation, op: r.op };
     },
-    async deleteAnnotation(id, deviceId) {
+    async deleteAnnotation(id, deviceId, binding) {
       const r = await call<{ deleted: boolean; op?: AnnotationOp; revision: number }>(
         "deleteAnnotation",
         id,
         deviceId,
+        binding,
       );
       if (r.op) notifyAnnotation(r.op);
       return { deleted: r.deleted, ...(r.op ? { op: r.op } : {}) };

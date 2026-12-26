@@ -1,5 +1,5 @@
 import { CompanionFlashcards, useDeck } from "./CompanionFlashcards";
-import { useCompanion, OfflineBanner } from "./useCompanion";
+import { type Companion, OfflineBanner } from "./useCompanion";
 import type { SemesterView } from "@hayzen/contracts";
 import {
   addCalendarDays,
@@ -26,7 +26,7 @@ import { HayzenMark } from "~/components/HayzenMark";
 import { COURSE_COLOR, cx, dueLabel, formatDay } from "~/lib/format";
 import { examLabel, findNextClass } from "~/lib/schedule";
 import { timesUnknown, todayLead } from "~/lib/todayLead";
-import { type LiveRpcClient, type TransportStatus } from "~/rpc/client";
+import { type LiveRpcClient } from "~/rpc/client";
 import { AskPanel } from "./AskPanel";
 import { ChangeRow } from "./TodayList";
 import { clockOf, useClock } from "./classMode";
@@ -56,27 +56,18 @@ export function usePhone(): boolean {
   return phone;
 }
 
-function useStatus(transport: LiveRpcClient): TransportStatus {
-  const [status, setStatus] = useState(transport.status);
-  useEffect(() => transport.onStatus(setStatus), [transport]);
-  return status;
-}
-
-/** The phone: what's next, how each course stands, and Ask. Writing on pages stays on the iPad. */
 export function PhoneApp({
   transport,
   onForgetDevice,
+  companion,
 }: {
+  readonly companion: Companion;
   readonly transport: LiveRpcClient;
   readonly onForgetDevice: () => Promise<void>;
 }) {
   const [tab, setTab] = useState<Tab>("today");
   const [askMounted, setAskMounted] = useState(false);
-  const status = useStatus(transport);
-  const { scope, canSync, semester, cachedAt, error, load } = useCompanion(
-    transport,
-    status.kind === "open",
-  );
+  const { status, scope, canSync, semester, cachedAt, error, load } = companion;
   const review = useDeck(transport, scope, canSync);
 
   const [confirmForget, setConfirmForget] = useState(false);

@@ -5,6 +5,7 @@ import {
   installPublicOfflineShell,
   purgeCompanionOfflineSession,
   relayWorkspaceClear,
+  recoveryCopy,
 } from "./offline-notebook-vault";
 import { Loader2, Share, SquarePlus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -23,6 +24,8 @@ import {
   skipInstall,
 } from "./session";
 import { PhoneApp, usePhone } from "./Phone";
+import { useCompanion } from "./useCompanion";
+import { saveLocalNotebookFile } from "~/components/NotebookPageControls";
 import { Workspace } from "./Workspace";
 import { Mascot } from "~/components/Mascot";
 
@@ -178,6 +181,8 @@ function Session({
     };
   }, [transport, token, onUnpaired]);
   const phone = usePhone();
+  const companion = useCompanion(transport);
+  const [exportError, setExportError] = useState(false);
   const forgetDevice = useCallback(async () => {
     transport.stop();
     clearToken();
@@ -188,10 +193,61 @@ function Session({
       onUnpaired("This device was forgotten. Clear site storage if offline data remains.");
     }
   }, [transport, onUnpaired]);
+  const { blocked, load, status } = companion;
+  if (blocked)
+    return (
+      <Centered>
+        <div className="max-w-md space-y-4">
+          <Title>Sync paused</Title>
+          <p>
+            This device has unsynced work in another workspace. Switch back on your computer, then
+            check again. You can also save a recovery file with your notebook drafts, reviews and
+            ink.
+          </p>
+          <button
+            type="button"
+            className="block font-semibold"
+            onClick={() => (status.kind === "open" ? void load() : transport.retryNow())}
+          >
+            Check again
+          </button>
+          <button
+            type="button"
+            className="block font-semibold"
+            onClick={() =>
+              void recoveryCopy(blocked.scope)
+                .then((blob) => saveLocalNotebookFile(blob, "hayzen-recovery.json"))
+                .catch(() => setExportError(true))
+            }
+          >
+            Save recovery copy
+          </button>
+          {exportError && (
+            <p role="alert">Could not save a copy. Keep this device paired and try again.</p>
+          )}
+          <button
+            type="button"
+            disabled={status.kind !== "open"}
+            className="block text-destructive-foreground disabled:opacity-50"
+            onClick={() => {
+              if (
+                window.confirm(
+                  "Permanently delete unsynced work on this device and switch workspaces?",
+                )
+              )
+                void load(blocked);
+            }}
+          >
+            Discard local work and switch
+          </button>
+        </div>
+      </Centered>
+    );
+  const props = { transport, companion, onForgetDevice: forgetDevice };
   return phone ? (
-    <PhoneApp transport={transport} onForgetDevice={forgetDevice} />
+    <PhoneApp key={companion.scope?.binding} {...props} />
   ) : (
-    <Workspace transport={transport} onForgetDevice={forgetDevice} />
+    <Workspace key={companion.scope?.binding} {...props} />
   );
 }
 

@@ -14,6 +14,12 @@ import {
 import { HayzenRpcError } from "@hayzen/contracts/protocol";
 import { getMaterialDb, upsertAnnotationDb } from "./materials-ops.js";
 
+export function workspaceBinding(generation: string, deviceId: string) {
+  return createHash("sha256")
+    .update(JSON.stringify([generation, deviceId]))
+    .digest("hex");
+}
+
 function target(db: DatabaseSync, id: MaterialId) {
   const material = getMaterialDb(db, id);
   if (material?.sourceKind !== "notebook" || !material.notebook)

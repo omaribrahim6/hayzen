@@ -453,7 +453,10 @@ describe("HTTP pairing → paired device access", () => {
       expect(dismiss.ok).toBe(false);
       if (!dismiss.ok) expect(dismiss.error.code).toBe("Unauthorized");
 
+      const workspace = await client.call("notebooks.offlineBinding", {});
+      if (!workspace.ok) throw new Error(workspace.error.message);
       const upsert = await client.call("annotations.upsert", {
+        binding: (workspace.result as { binding: string }).binding,
         materialId: "mat_demo_fsm",
         pageNumber: 1,
         kind: "highlight",

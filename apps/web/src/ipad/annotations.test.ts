@@ -48,6 +48,7 @@ function fakeTransport(rejectOldInk = false) {
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
+const binding = "a".repeat(64);
 const mat = "mat_1" as MaterialId;
 const stroke = {
   color: "#000",
@@ -81,6 +82,7 @@ describe("AnnotationSync", () => {
       strokes: [stroke],
     });
     fake.setOnline(true);
+    sync.verify(binding);
     await flush();
     await flush();
     expect(sync.pending).toBe(0);
@@ -109,6 +111,7 @@ describe("AnnotationSync", () => {
       sync.start();
       const { id } = sync.add({ materialId: mat, pageNumber: 1, kind: "ink", strokes: [stroke] });
       fake.setOnline(true);
+      sync.verify(binding);
       await flush();
       expect(sync.recoveryCount).toBe(1);
       expect(JSON.parse(sync.recoveryJson()).ink[0]).toMatchObject({ id });
@@ -143,6 +146,7 @@ describe("AnnotationSync", () => {
 
     const fresh = sync.add({ materialId: mat, pageNumber: 1, kind: "ink", strokes: [stroke] });
     fake.setOnline(true);
+    sync.verify(binding);
     await flush();
     await flush();
     const sent = fake.sent.filter((s) => s.method === "annotations.upsert");
@@ -166,6 +170,7 @@ describe("AnnotationSync", () => {
     expect(JSON.parse(localStorage.getItem("hayzen.ipad.pendingInk")!)).toHaveLength(2);
 
     fake.setOnline(true);
+    sync.verify(binding);
     await flush();
     await flush();
     const upserts = fake.sent
@@ -184,6 +189,7 @@ describe("AnnotationSync", () => {
     sync.remove(mat, a.id);
     expect(sync.pending).toBe(0);
     fake.setOnline(true);
+    sync.verify(binding);
     await flush();
     expect(fake.sent.filter((s) => s.method !== "annotations.list")).toEqual([]);
   });
@@ -193,6 +199,7 @@ describe("AnnotationSync", () => {
     fake.setOnline(true);
     const sync = new AnnotationSync(fake.transport);
     sync.start();
+    sync.verify(binding);
     sync.watch(mat, () => undefined);
     const a = sync.add({ materialId: mat, pageNumber: 1, kind: "ink", strokes: [stroke] });
     // The upsert is on the wire now; erase before it lands.
@@ -225,4 +232,65 @@ describe("eraserHits", () => {
     // On a tall page the same vertical fraction is a longer distance.
     expect(eraserHits(ann, [0.5, 0.508], 0.01, 1.4)).toBe(false);
   });
+});
+
+it("waits for verification on each socket and flushes on an already verified mount", async () => {
+  const fake = fakeTransport();
+  const sync = new AnnotationSync(fake.transport);
+  sync.start();
+  const a = sync.add({ materialId: mat, pageNumber: 1, kind: "ink", strokes: [stroke] });
+  fake.setOnline(true);
+  await flush();
+  expect(fake.sent).toEqual([]);
+  sync.verify(binding);
+  await flush();
+  expect(fake.sent[0]).toMatchObject({
+    method: "annotations.upsert",
+    params: { binding, id: a.id },
+  });
+  fake.setOnline(false);
+  sync.remove(mat, a.id);
+  fake.setOnline(true);
+  await flush();
+  expect(sync.pending).toBe(1);
+  sync.close();
+  const reopened = new AnnotationSync(fake.transport);
+  reopened.start();
+  reopened.verify(binding);
+  await flush();
+  expect(fake.sent.at(-1)).toMatchObject({
+    method: "annotations.delete",
+    params: { binding, id: a.id },
+  });
+  expect(reopened.pending).toBe(0);
+  reopened.close();
+});
+
+it("ignores unverified annotation reads and never retags queued ink for another workspace", async () => {
+  const fake = fakeTransport();
+  fake.setOnline(true);
+  const sync = new AnnotationSync(fake.transport);
+  sync.start();
+  sync.watch(mat, () => undefined);
+  await flush();
+  expect(fake.sent).toEqual([]);
+  sync.verify(binding);
+  await flush();
+  fake.setOnline(false);
+  const item = sync.add({ materialId: mat, pageNumber: 1, kind: "ink", strokes: [stroke] });
+  sync.close();
+  fake.setOnline(true);
+  const reopened = new AnnotationSync(fake.transport);
+  reopened.start();
+  reopened.verify("b".repeat(64));
+  await flush();
+  expect(fake.sent.filter((call) => call.method === "annotations.upsert")).toEqual([]);
+  expect(reopened.pending).toBe(1);
+  reopened.verify(binding);
+  await flush();
+  expect(fake.sent.at(-1)).toMatchObject({
+    method: "annotations.upsert",
+    params: { binding, id: item.id },
+  });
+  reopened.close();
 });

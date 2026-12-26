@@ -9,7 +9,7 @@ import {
 import { syncPin, downloadPin } from "./offline-pins";
 
 import { CompanionFlashcards, useDeck } from "./CompanionFlashcards";
-import { useCompanion, OfflineBanner } from "./useCompanion";
+import { type Companion, OfflineBanner } from "./useCompanion";
 import { OfflineNotebookDesk } from "./OfflineNotebookDesk";
 import type {
   ChatContextItem,
@@ -119,22 +119,22 @@ function writePref(key: string, value: string | null): void {
   }
 }
 
-function useStatus(transport: LiveRpcClient): TransportStatus {
-  const [status, setStatus] = useState(transport.status);
-  useEffect(() => transport.onStatus(setStatus), [transport]);
-  return status;
-}
-
 const SIDES: ReadonlyArray<Side> = ["left", "right"];
 
 export function Workspace({
   transport,
   onForgetDevice,
+  companion,
 }: {
+  readonly companion: Companion;
   readonly transport: LiveRpcClient;
   readonly onForgetDevice: () => Promise<void>;
 }) {
-  const status = useStatus(transport);
+  const { scope, canSync, semester, cachedAt } = companion;
+  const status: TransportStatus =
+    companion.status.kind === "open" && !canSync
+      ? { kind: "connecting", attempt: 0 }
+      : companion.status;
   const statusRef = useRef(status);
   statusRef.current = status;
   const sync = useMemo(() => new AnnotationSync(transport), [transport]);
@@ -150,7 +150,9 @@ export function Workspace({
   const inkRecovery = useInkRecoveryCount(sync);
 
   // ── Semester + files ──
-  const { scope, canSync, semester, cachedAt } = useCompanion(transport, status.kind === "open");
+  useEffect(() => {
+    sync.verify(canSync ? scope?.binding : undefined, companion.status);
+  }, [sync, scope, canSync, companion.status]);
   const review = useDeck(transport, scope, canSync);
   const courses: ReadonlyArray<Course> = semester?.courses ?? [];
   const [materials, setMaterials] = useState<ReadonlyArray<CourseMaterial>>([]);
@@ -173,12 +175,10 @@ export function Workspace({
   // The initial child effect can run before the parent connects. Fetch once the
   // socket is really open, including reconnects; the subscription only delivers later edits.
   useEffect(() => {
-    if (status.kind === "open") void reload();
-  }, [status.kind, reload]);
-  useEffect(
-    () => transport.subscribe("semester.subscribe", {}, () => void reload()),
-    [transport, reload],
-  );
+    if (!canSync) return;
+    void reload();
+    return transport.subscribe("semester.subscribe", {}, () => void reload());
+  }, [canSync, reload]);
   const refreshPins = useCallback(async () => {
     if (scope) setPins(await listPins(scope));
   }, [scope]);
@@ -758,6 +758,17 @@ export function Workspace({
     );
   }
 
+  const banner = status.kind !== "open" && (
+    <OfflineBanner
+      cachedAt={cachedAt}
+      message={
+        companion.status.kind === "open" ? (companion.error ?? "Checking workspace…") : undefined
+      }
+      retry={() =>
+        companion.status.kind === "open" ? void companion.load() : transport.retryNow()
+      }
+    />
+  );
   const writingOpen = Boolean(docs.left || docs.right);
   const changes = semester?.changes.filter((c) => c.status === "pending") ?? [];
 
@@ -873,9 +884,7 @@ export function Workspace({
           </p>
         )}
       </header>
-      {!libraryOpen && status.kind !== "open" && (
-        <OfflineBanner cachedAt={cachedAt} retry={() => transport.retryNow()} />
-      )}
+      {!libraryOpen && banner}
 
       {inkRecovery > 0 && (
         <p className="border-b border-border bg-error-surface px-4 py-2 text-xs" role="status">
@@ -955,9 +964,7 @@ export function Workspace({
             onClose={() => setLibraryOpen(false)}
             top={
               <>
-                {status.kind !== "open" && (
-                  <OfflineBanner cachedAt={cachedAt} retry={() => transport.retryNow()} />
-                )}
+                {banner}
                 {semester && (
                   <div className="flex items-center">
                     {" "}

@@ -7,7 +7,8 @@ import {
 } from "../sync/tailscale-tls.js";
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { workspaceBinding } from "../db/offline-notebook.js";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import {
   createServer as createHttpServer,
   type IncomingMessage,
@@ -1464,10 +1465,7 @@ async function dispatchUnary(
     if (ctx.principal.kind !== "device")
       throw new HayzenRpcError("Unauthorized", "Pin offline notebooks from a paired companion.");
     const workspace = await store.offlineWorkspaceGeneration();
-    const binding = createHash("sha256")
-      .update(JSON.stringify([workspace, ctx.principal.device.deviceId]))
-      .digest("hex");
-    return binding;
+    return workspaceBinding(workspace, ctx.principal.device.deviceId);
   };
 
   switch (method) {
@@ -1818,7 +1816,7 @@ async function dispatchUnary(
     case "notebooks.create": {
       const offline = input.offline as { binding: string; id: string } | undefined;
       if (offline && offline.binding !== (await offlineBinding()))
-        throw new HayzenRpcError("Conflict", "Workspace changed.");
+        throw new HayzenRpcError("Conflict", "Workspace changed.", "workspace-changed");
       return createNotebook(store, input as never);
     }
     case "notebooks.update":
@@ -1851,9 +1849,21 @@ async function dispatchUnary(
     case "annotations.list":
       return store.listAnnotations(input as never);
     case "annotations.upsert":
-      return store.upsertAnnotation(input as never);
-    case "annotations.delete":
-      return store.deleteAnnotation(input.id as never, input.deviceId as string | undefined);
+    case "annotations.delete": {
+      if (ctx.principal.kind === "device" && !input.binding)
+        throw new HayzenRpcError(
+          "Conflict",
+          "Verify this workspace before syncing ink.",
+          "workspace-changed",
+        );
+      return method === "annotations.upsert"
+        ? store.upsertAnnotation(input as never)
+        : store.deleteAnnotation(
+            input.id as never,
+            input.deviceId as string | undefined,
+            input.binding as string | undefined,
+          );
+    }
 
     case "flashcards.list":
       return store.listFlashcards(input as never);
@@ -1862,7 +1872,7 @@ async function dispatchUnary(
     case "flashcards.review": {
       const offline = input.offline as { binding: string; reviewedAt: string } | undefined;
       if (offline && offline.binding !== (await offlineBinding()))
-        throw new HayzenRpcError("Conflict", "Workspace changed.");
+        throw new HayzenRpcError("Conflict", "Workspace changed.", "workspace-changed");
       return store.reviewFlashcard(input.id as never, input.rating as never, offline?.reviewedAt);
     }
     case "flashcards.delete":

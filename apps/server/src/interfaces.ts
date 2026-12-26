@@ -423,6 +423,7 @@ export interface SemesterStore {
     layer?: AnnotationLayer | undefined;
   }) => Promise<ReadonlyArray<MaterialAnnotation>>;
   readonly upsertAnnotation: (input: {
+    binding?: string | undefined;
     id?: AnnotationId | undefined;
     materialId: MaterialId;
     courseId?: CourseId | undefined;
@@ -444,6 +445,7 @@ export interface SemesterStore {
   readonly deleteAnnotation: (
     id: AnnotationId,
     deviceId?: string,
+    binding?: string,
   ) => Promise<{ deleted: boolean; op?: AnnotationOp | undefined }>;
   readonly listAnnotationOps: (
     sinceSeq: number,

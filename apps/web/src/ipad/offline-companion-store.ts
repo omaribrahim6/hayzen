@@ -1,5 +1,11 @@
 import type { SemesterView } from "@hayzen/contracts";
-import { access, clearCompanionOfflineCache, scoped, type Scope } from "./offline-notebook-vault";
+import {
+  access,
+  checkPendingWork,
+  clearCompanionOfflineCache,
+  scoped,
+  type Scope,
+} from "./offline-notebook-vault";
 export { scoped, type Scope };
 export interface Snapshot {
   semester: SemesterView;
@@ -23,8 +29,16 @@ export function readSession() {
   );
 }
 
-/** Binds to the desktop's workspace, starting over with an empty cache when it switched. */
-export async function bindSession(epoch: number, binding: string): Promise<Scope> {
+export class PendingWorkspace extends Error {
+  constructor(
+    readonly scope: Scope,
+    readonly target: string,
+  ) {
+    super("This device has unsynced work in another workspace.");
+  }
+}
+
+export async function bindSession(epoch: number, binding: string, discard = false): Promise<Scope> {
   if (!/^[a-f0-9]{64}$/.test(binding)) throw new Error("Could not verify the workspace.");
   const { switched, ...scope } = await access<Scope & { switched: boolean }>(
     "readwrite",
@@ -38,12 +52,20 @@ export async function bindSession(epoch: number, binding: string): Promise<Scope
         if (saved.result === binding) return done({ epoch: now, binding, switched: false });
         if (now !== epoch) return fail(new Error("Session cleared."));
         const switched = saved.result !== undefined;
-        if (switched) {
-          store.clear();
-          store.put(epoch + 1, "epoch");
-        }
-        store.put(binding, "binding");
-        done({ epoch: switched ? epoch + 1 : epoch, binding, switched });
+        const commit = () => {
+          if (switched) {
+            store.clear();
+            store.put(epoch + 1, "epoch");
+          }
+          store.put(binding, "binding");
+          done({ epoch: switched ? epoch + 1 : epoch, binding, switched });
+        };
+        if (!switched || discard) return commit();
+        checkPendingWork(store, (pending) =>
+          pending
+            ? fail(new PendingWorkspace({ epoch, binding: saved.result }, binding))
+            : commit(),
+        );
       };
     },
   );

@@ -190,6 +190,8 @@ export class OfflinePreviewTransport implements RpcTransport {
   }
 
   private async handle(method: UnaryMethodName, p: Record<string, unknown>): Promise<unknown> {
+    if ((method === "annotations.upsert" || method === "annotations.delete") && p.binding)
+      return this.unavailable("Paired device storage");
     const study = await this.study.handle(method, p);
     if (study.handled) return study.value;
     switch (method) {

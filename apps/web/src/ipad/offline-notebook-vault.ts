@@ -382,31 +382,47 @@ export async function forgetOfflineNotebook(): Promise<void> {
   if (typeof window !== "undefined") await removePublicOfflineShell();
 }
 
-/** True when this device holds unsent handwriting, offline notebook drafts, or queued card reviews. */
+export function checkPendingWork(store: IDBObjectStore, done: (pending: boolean) => void) {
+  const pins = store.get("pins");
+  const deck = store.get("deck");
+  deck.onsuccess = () => {
+    try {
+      const raw = typeof window === "undefined" ? null : localStorage.getItem(WORKSPACE_KEYS[0]!);
+      const ink: unknown = JSON.parse(raw ?? "[]");
+      done(
+        !Array.isArray(ink) ||
+          ink.length > 0 ||
+          (pins.result ?? []).some((pin: PinInfo) => pin.pending) ||
+          !!deck.result?.queue?.length,
+      );
+    } catch {
+      done(true);
+    }
+  };
+}
+
 export async function hasUnsyncedOfflineWork(): Promise<boolean> {
   try {
-    const raw = localStorage.getItem("hayzen.ipad.pendingInk");
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return true;
-    }
+    return await access<boolean>("readonly", checkPendingWork);
   } catch {
     return true;
   }
-  if (typeof indexedDB === "undefined") return false;
-  try {
-    return await access<boolean>("readonly", (store, done) => {
-      const pinsReq = store.get("pins");
-      const deckReq = store.get("deck");
-      deckReq.onsuccess = () => {
-        const pins = (pinsReq.result ?? []) as PinInfo[];
-        const deck = deckReq.result as { queue?: unknown[] } | undefined;
-        done(pins.some((p) => p.pending) || Boolean(deck?.queue?.length));
+}
+
+export function recoveryCopy(scope: Scope) {
+  return scoped<Blob>(scope, "readonly", (store, done) => {
+    const pins = store.getAll(IDBKeyRange.bound("pin:", "pin:\uffff"));
+    const deck = store.get("deck");
+    deck.onsuccess = () => {
+      const data = {
+        binding: scope.binding,
+        notebooks: pins.result.filter((pin: Pin) => pin.create || pin.draft.length),
+        reviews: deck.result?.queue ?? [],
+        pendingInk: localStorage.getItem(WORKSPACE_KEYS[0]!),
       };
-    });
-  } catch {
-    return true;
-  }
+      done(new Blob([JSON.stringify(data)], { type: "application/json" }));
+    };
+  });
 }
 
 /** The desktop switched workspaces: drop what this device kept outside the store, but stay paired. */

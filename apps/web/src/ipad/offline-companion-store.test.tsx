@@ -1,3 +1,4 @@
+import { readDeck } from "./offline-reviews";
 import "fake-indexeddb/auto";
 import { createDemoSemester } from "@hayzen/core";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -5,6 +6,10 @@ import { expect, it, vi } from "vitest";
 import { bindSession, readSession, saveSemester } from "./offline-companion-store";
 import {
   COMPANION_CACHE_CLEARED,
+  createOfflineNotebook,
+  hasUnsyncedOfflineWork,
+  listPins,
+  recoveryCopy,
   COMPANION_OFFLINE_PURGED,
   purgeCompanionOfflineSession,
 } from "./offline-notebook-vault";
@@ -40,7 +45,10 @@ it("starts over on a new workspace without unpairing, but never after the device
   const purged = vi.fn();
   const kept = new Map([["hayzen.ipad.deviceToken", "paired"]]);
   vi.stubGlobal("window", new EventTarget());
-  vi.stubGlobal("localStorage", { removeItem: (key: string) => kept.delete(key) });
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => kept.get(key),
+    removeItem: (key: string) => kept.delete(key),
+  });
   const cleared = vi.fn();
   window.addEventListener(COMPANION_OFFLINE_PURGED, purged);
   window.addEventListener(COMPANION_CACHE_CLEARED, cleared);
@@ -73,3 +81,39 @@ it("explains how to get a first snapshot and offers retry", () => {
   expect(html).toContain("Connect once on the same Wi-Fi");
   expect(html).toContain("Retry");
 });
+
+it.each(["notebook", "reviews", "ink"])(
+  "keeps pending %s until the student discards it",
+  async (kind) => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal("window", new EventTarget());
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => storage.get(k),
+      removeItem: (k: string) => storage.delete(k),
+    });
+    try {
+      const old = await bindSession((await readSession()).epoch, "a".repeat(64));
+      if (kind === "notebook") await createOfflineNotebook(old, "Notes", "lined");
+      if (kind === "reviews")
+        await readDeck(old, (deck) => ({
+          ...deck,
+          queue: [{ id: "card" as never, rating: 3, reviewedAt: new Date().toISOString() }],
+        }));
+      if (kind === "ink") storage.set("hayzen.ipad.pendingInk", "[{}]");
+      const next = "b".repeat(64);
+      await expect(bindSession(old.epoch, next)).rejects.toThrow("unsynced");
+      expect(await readSession()).toMatchObject(old);
+      expect(await hasUnsyncedOfflineWork()).toBe(true);
+      const copy = JSON.parse(await (await recoveryCopy(old)).text());
+      expect(copy.binding).toBe(old.binding);
+      expect(copy.notebooks.length + copy.reviews.length + Number(!!copy.pendingInk)).toBe(1);
+      expect(await bindSession(old.epoch, old.binding)).toEqual(old);
+      await bindSession(old.epoch, next, true);
+      expect(await hasUnsyncedOfflineWork()).toBe(false);
+      await expect(listPins(old)).rejects.toThrow("cleared");
+    } finally {
+      await purgeCompanionOfflineSession();
+      vi.unstubAllGlobals();
+    }
+  },
+);

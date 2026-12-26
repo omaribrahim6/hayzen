@@ -56,7 +56,11 @@ export async function syncDeck(scope: Scope, transport: Pick<RpcTransport, "call
         offline: { binding: scope.binding, reviewedAt },
       });
     } catch (e) {
-      if (!(e instanceof HayzenRpcError) || (e.code !== "NotFound" && e.code !== "Conflict"))
+      if (
+        !(e instanceof HayzenRpcError) ||
+        e.details === "workspace-changed" ||
+        (e.code !== "NotFound" && e.code !== "Conflict")
+      )
         throw e;
       conflict = e.code === "Conflict";
     }

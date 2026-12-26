@@ -242,6 +242,19 @@ it("isolates demo generations from real data and rejects replay after switching 
     if (!before.ok) return;
     const { binding } = before.result as { binding: string };
     await store.clearDemo();
+    for (const [method, params] of [
+      ["annotations.upsert", { materialId: "mat_demo_fsm", pageNumber: 1, kind: "note" }],
+      ["annotations.delete", { id: "ann_demo" }],
+    ] as const) {
+      await expect(tablet.call(method, { ...params, binding })).resolves.toMatchObject({
+        ok: false,
+        error: { code: "Conflict" },
+      });
+      await expect(tablet.call(method, params)).resolves.toMatchObject({
+        ok: false,
+        error: { code: "Conflict" },
+      });
+    }
     const real = await store.offlineWorkspaceGeneration();
     expect(real).not.toBe(demo);
     expect(await tablet.call("notebooks.offlineBinding", {})).toMatchObject({

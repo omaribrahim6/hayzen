@@ -1,4 +1,4 @@
-import { offlineNotebookSnapshot, replayOfflineInk } from "./offline-notebook.js";
+import { offlineNotebookSnapshot, replayOfflineInk, workspaceBinding } from "./offline-notebook.js";
 import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -2416,10 +2416,23 @@ export class SqliteEngine {
   listAnnotations(filter?: Parameters<typeof matOps.listAnnotationsDb>[1]) {
     return matOps.listAnnotationsDb(this.activeDb, filter);
   }
-  upsertAnnotation(input: Parameters<typeof matOps.upsertAnnotationDb>[2]) {
+  private checkInkBinding(deviceId?: string, binding?: string) {
+    if (
+      binding &&
+      (!deviceId || binding !== workspaceBinding(this.offlineWorkspaceGeneration(), deviceId))
+    )
+      throw new HayzenRpcError("Conflict", "Workspace changed.", "workspace-changed");
+  }
+  upsertAnnotation(input: Parameters<typeof matOps.upsertAnnotationDb>[2] & { binding?: string }) {
+    this.checkInkBinding(input.deviceId, input.binding);
     return matOps.upsertAnnotationDb(this.activeDb, () => this.getRevision(), input);
   }
-  deleteAnnotation(id: Parameters<typeof matOps.deleteAnnotationDb>[2], deviceId?: string) {
+  deleteAnnotation(
+    id: Parameters<typeof matOps.deleteAnnotationDb>[2],
+    deviceId?: string,
+    binding?: string,
+  ) {
+    this.checkInkBinding(deviceId, binding);
     return matOps.deleteAnnotationDb(this.activeDb, () => this.getRevision(), id, deviceId);
   }
   listAnnotationOps(
