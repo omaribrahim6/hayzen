@@ -19,7 +19,7 @@ import {
   unpin,
   PDF_LIMIT,
 } from "./offline-notebook-vault";
-import { syncPin } from "./offline-pins";
+import { syncPin, syncOpenPin, undoPinStroke } from "./offline-pins";
 
 const binding = "a".repeat(64);
 const notebook: OfflineNotebookSnapshot = {
@@ -155,4 +155,51 @@ it("keeps recent ink and clears only the acknowledged entry at the snapshot byte
   expect(saved.draft).toEqual([last]);
   expect(saved.notebook.ink.length).toBe(ink.length);
   expect(JSON.stringify(saved.notebook).length).toBeLessThanOrEqual(OFFLINE_NOTEBOOK_BYTE_LIMIT);
+});
+
+it("shares one replay for a background sync and a notebook opened on reconnect", async () => {
+  const scope = await bindSession((await readSession()).epoch, binding);
+  const pin = await createOfflineNotebook(scope, "Two callers", "grid");
+  const id = pin.notebook.materialId;
+  const call = vi
+    .fn()
+    .mockResolvedValue({ binding, notebook: { ...pin.notebook, layout: notebook.layout } });
+  const transport = { call, status: { kind: "open" as const, serverVersion: "test" } };
+  const first = syncPin(scope, id, transport);
+  const second = syncPin(scope, id, transport);
+  const results = await Promise.allSettled([first, second]);
+  expect(first).toBe(second);
+  expect(results.map((r) => r.status)).toEqual(["fulfilled", "fulfilled"]);
+  expect(call.mock.calls.map((c) => c[0])).toEqual([
+    "notebooks.create",
+    "notebooks.offlineSnapshot",
+  ]);
+  expect(syncPin(scope, id, transport)).not.toBe(first);
+  await syncPin(scope, id, transport);
+});
+
+it("refreshes the open draft after partial sync and undoes only the newest persisted stroke", async () => {
+  const scope = await bindSession((await readSession()).epoch, binding);
+  const pin = await createOfflineNotebook(scope, "Progress", "lined");
+  const id = pin.notebook.materialId;
+  const pending = { ...stroke, pageKey: String(id) };
+  await editPin(scope, pin, (v) => ({ ...v, draft: [pending] }));
+  const call = vi
+    .fn()
+    .mockResolvedValueOnce({ id })
+    .mockResolvedValueOnce({ binding, notebook: { ...pin.notebook, layout: notebook.layout } })
+    .mockRejectedValueOnce(new Error("Interrupted"));
+  const update = vi.fn();
+  await expect(
+    syncOpenPin(scope, id, { call, status: { kind: "open", serverVersion: "test" } }, update),
+  ).rejects.toThrow("Interrupted");
+  const saved = await readPin(scope, id);
+  expect(update).toHaveBeenCalledWith(saved);
+  expect(saved.create).toBeUndefined();
+  expect(saved.notebook.layout).toBe(notebook.layout);
+  await editPin(scope, saved, (v) => ({
+    ...v,
+    draft: [pending, { ...pending, id: ("off_" + "2".repeat(32)) as AnnotationId }],
+  }));
+  expect((await undoPinStroke(scope, id)).draft).toEqual([pending]);
 });

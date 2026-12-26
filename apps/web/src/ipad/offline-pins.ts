@@ -7,6 +7,7 @@ import {
   savePin,
   PDF_LIMIT,
   type Scope,
+  type Pin,
 } from "./offline-notebook-vault";
 
 export async function downloadPin(scope: Scope, m: CourseMaterial, transport: RpcTransport) {
@@ -39,11 +40,39 @@ export async function downloadPin(scope: Scope, m: CourseMaterial, transport: Rp
   );
 }
 
-export async function syncPin(
+type PinTransport = Pick<RpcTransport, "call" | "status">;
+const syncing = new Map<string, Promise<Pin>>();
+
+export function syncPin(scope: Scope, id: MaterialId, transport: PinTransport) {
+  const key = scope.binding + ":" + id;
+  const active = syncing.get(key);
+  if (active) return active;
+  const work = replayPin(scope, id, transport).finally(() => syncing.delete(key));
+  syncing.set(key, work);
+  return work;
+}
+
+export async function syncOpenPin(
   scope: Scope,
   id: MaterialId,
-  transport: Pick<RpcTransport, "call" | "status">,
+  transport: PinTransport,
+  update: (pin: Pin) => void,
 ) {
+  try {
+    update(await syncPin(scope, id, transport));
+  } catch (error) {
+    update(await readPin(scope, id));
+    throw error;
+  }
+}
+
+export async function undoPinStroke(scope: Scope, id: MaterialId) {
+  await syncing.get(scope.binding + ":" + id)?.catch(() => undefined);
+  const current = await readPin(scope, id);
+  return editPin(scope, current, (pin) => ({ ...pin, draft: pin.draft.slice(0, -1) }));
+}
+
+async function replayPin(scope: Scope, id: MaterialId, transport: PinTransport) {
   let pin = await readPin(scope, id);
   const { binding } = scope;
   const connected = () => {

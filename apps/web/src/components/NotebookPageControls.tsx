@@ -34,7 +34,9 @@ export function NotebookPageControls({
   readonly transport: RpcTransport;
   readonly onLayout: (next: CourseMaterial, nextPage: number) => void;
 }) {
-  const [busy, setBusy] = useState(false);
+  const [saving, setBusy] = useState(false);
+  const offline = () => transport.mode === "live" && transport.status.kind !== "open";
+  const busy = saving || offline();
   const [error, setError] = useState("");
   const book = material.notebook;
   if (!book) return null;
@@ -43,6 +45,7 @@ export function NotebookPageControls({
   const full = book.pages.length + (book.removedPages?.length ?? 0) >= MAX_NOTEBOOK_PAGES;
   const canRemove = book.pages.length > 1;
   const edit = async (action: NotebookPageEdit) => {
+    if (offline()) return;
     setBusy(true);
     setError("");
     try {
@@ -67,6 +70,7 @@ export function NotebookPageControls({
     }
   };
   const exportPdf = async () => {
+    if (offline()) return;
     setBusy(true);
     setError("");
     try {

@@ -1,7 +1,12 @@
 import type { CourseId, CourseMaterial } from "@hayzen/contracts";
 import { clockToMinutes, type TodayMeeting } from "@hayzen/core";
 import { useEffect, useState } from "react";
+import type { TransportStatus } from "~/rpc/client";
 import { isWritable } from "./Library";
+
+export function canOpenClass(status: TransportStatus, opening: boolean) {
+  return status.kind === "open" && !opening;
+}
 
 /** How early before a class the bar shows up. */
 export const CLASS_LEAD_MINUTES = 15;

@@ -17,7 +17,7 @@ import {
   type Pin,
   type Scope,
 } from "./offline-notebook-vault";
-import { syncPin } from "./offline-pins";
+import { syncOpenPin, undoPinStroke } from "./offline-pins";
 
 function downloadDraft(v: Pin) {
   const data = JSON.stringify({ version: 1, title: v.notebook.title, draft: v.draft }, null, 2);
@@ -72,15 +72,16 @@ export function OfflineNotebookDesk({
   }, [id, scope, run]);
   const sync = useCallback(() => {
     run(async () => {
-      setPin(await syncPin(scope, id, transport));
+      await syncOpenPin(scope, id, transport, setPin);
       setError("");
     });
   }, [scope, id, transport, run]);
+  const pending = pin?.draft.at(-1)?.id ?? (pin?.create ? id : undefined);
   useEffect(() => {
-    if (!online || !(pin?.create || pin?.draft.length)) return;
+    if (!online || !pending) return;
     const timer = setTimeout(sync, 750);
     return () => clearTimeout(timer);
-  }, [online, pin, sync]);
+  }, [online, pending, sync]);
 
   const annotations: MaterialAnnotation[] = pin
     ? [
@@ -147,9 +148,7 @@ export function OfflineNotebookDesk({
                   size="compact"
                   onClick={() =>
                     run(async () => {
-                      setPin(
-                        await editPin(scope, pin, (v) => ({ ...v, draft: v.draft.slice(0, -1) })),
-                      );
+                      setPin(await undoPinStroke(scope, id));
                     })
                   }
                 >

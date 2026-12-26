@@ -37,6 +37,10 @@ export function nextThread(
   return outcome.threadId;
 }
 
+export function draftAfterAnswer(current: string, submitted: string, outcome: "done" | "error") {
+  return outcome === "done" && current === submitted ? "" : current;
+}
+
 const QUICK = ["Explain this", "Summarize this", "Quiz me on this"] as const;
 
 /**
@@ -65,6 +69,7 @@ export function AskPanel({
   const [threadId, setThreadId] = useState<ThreadId | null>(null);
   const stopRef = useRef<(() => void) | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const online = transport.status.kind === "open";
   const running = turns.some((t) => !t.done);
 
   useEffect(() => () => stopRef.current?.(), []);
@@ -77,7 +82,7 @@ export function AskPanel({
 
   const ask = (question: string) => {
     const prompt = question.trim();
-    if (!prompt || running) return;
+    if (!prompt || running || transport.status.kind !== "open") return;
     const id = Date.now();
     const item = selection ?? undefined;
     setTurns((list) => [
@@ -92,13 +97,14 @@ export function AskPanel({
         done: false,
       },
     ]);
-    setDraft("");
     onSelectionUsed();
     stopRef.current = transport.stream(
       "chat.send",
       { prompt, ...(threadId ? { threadId } : {}), ...(item ? { contextItems: [item] } : {}) },
       {
         onEvent: (e) => {
+          if (e.type === "done" || e.type === "error")
+            setDraft((current) => draftAfterAnswer(current, question, e.type));
           setThreadId((current) => nextThread(current, e));
           if (e.type === "text-delta")
             update(id, (t) => ({ answer: t.answer + e.delta, working: null }));
@@ -138,7 +144,8 @@ export function AskPanel({
   };
 
   const stop = () => {
-    if (threadId) void transport.call("chat.cancel", { threadId }).catch(() => undefined);
+    if (threadId && transport.status.kind === "open")
+      void transport.call("chat.cancel", { threadId }).catch(() => undefined);
     stopRef.current?.();
     setTurns((list) => list.map((t) => (t.done ? t : { ...t, done: true, working: null })));
   };
@@ -252,7 +259,7 @@ export function AskPanel({
                 <button
                   key={q}
                   type="button"
-                  disabled={running}
+                  disabled={running || !online}
                   onClick={() => ask(q)}
                   className="h-8 cursor-pointer rounded-full bg-primary/10 px-3 text-xs font-medium text-primary disabled:opacity-50"
                 >
@@ -261,6 +268,11 @@ export function AskPanel({
               ))}
             </div>
           </div>
+        )}
+        {!online && (
+          <p role="status" className="mb-2 text-xs text-muted-foreground">
+            Connect to your computer to ask. Your draft will stay here.
+          </p>
         )}
         <form
           onSubmit={(e) => {
@@ -295,7 +307,7 @@ export function AskPanel({
             <button
               type="submit"
               aria-label="Ask"
-              disabled={!draft.trim()}
+              disabled={!online || !draft.trim()}
               className="grid size-11 flex-none cursor-pointer place-items-center rounded-xl bg-primary text-primary-foreground disabled:opacity-40"
             >
               <ArrowUp className="size-5" />
