@@ -85,9 +85,11 @@ To connect later, or to sign in again:
 
    At the **University of Waterloo**, sign in with your WatIAM account and Duo. Hayzen syncs:
    - **LEARN** (D2L Brightspace) — active courses, assignments, quizzes, live gradebook, announcements, and course content files
-   - **Quest** — weekly class timetable (rooms, instructors, class numbers), course titles and holds
+   - **Quest** — weekly class timetable (rooms, instructors, class numbers), course titles, final grades from every term and holds
 
-   Official grades, degree requirements and your Odyssey exam schedule do not sync yet. A midterm slot in Quest (TST) shows as a lecture, not as an exam. If a course has two LEARN sites, Hayzen may read only one of them. Grades show as percentages, without letters. Projected averages follow Waterloo's undergraduate rules: any grade below 32 counts as 32, and PD, COOP and WKRPT courses do not count.
+   Degree requirements and your Odyssey exam schedule do not sync yet. A midterm slot in Quest (TST) shows as a lecture, not as an exam. If a course has two LEARN sites, Hayzen may read only one of them.
+
+   LEARN grades show as percentages, without letters. Final grades show as in Quest, so a Laurier course has a letter and a PD course a code such as CR. They can change until Waterloo makes them official, so sync again after that date. Averages are Hayzen's own calculation by Waterloo's undergraduate rules: any grade below 32 counts as 32, and PD, COOP and WKRPT courses do not count. Because Quest's grades page does not flag repeats, Hayzen counts both attempts of a repeated course in the credits, and your faculty can leave other courses out of your average, so check your unofficial transcript for the official numbers.
 
 **How Hayzen keeps your course list honest and clean:**
 

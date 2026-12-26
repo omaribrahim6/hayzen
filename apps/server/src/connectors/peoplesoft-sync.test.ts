@@ -1,9 +1,8 @@
 import { getUniversity } from "@hayzen/core";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PortalFetchResult, SemesterStore } from "../interfaces.js";
 import { syncPeopleSoftSis, type PeopleSoftSyncContext } from "./peoplesoft-sync.js";
 
-const uni = getUniversity("western");
 const byClass = "DERIVED_SSR_FL_SSR_VW_CLSCHD_OPT";
 const result = (html: string): PortalFetchResult => ({
   status: 200,
@@ -12,7 +11,11 @@ const result = (html: string): PortalFetchResult => ({
   redirectedToSso: false,
 });
 
-function westernContext(fetchPortalPage: PeopleSoftSyncContext["fetchPortalPage"]) {
+function syncContext(
+  fetchPortalPage: PeopleSoftSyncContext["fetchPortalPage"],
+  universityId = "western",
+) {
+  const uni = getUniversity(universityId);
   const applySisSync = vi.fn<SemesterStore["applySisSync"]>().mockResolvedValue({
     meetingsSynced: 1,
     examsSynced: 0,
@@ -30,7 +33,7 @@ function westernContext(fetchPortalPage: PeopleSoftSyncContext["fetchPortalPage"
     normCode: (code) => code.replace(/\s/g, ""),
   };
   const sis = uni.sis;
-  if (sis?.driver !== "peoplesoft_cs") throw new Error("Expected Western PeopleSoft manifest");
+  if (sis?.driver !== "peoplesoft_cs") throw new Error("Expected a PeopleSoft manifest");
   return { ctx, sis, applySisSync, saveConnection };
 }
 
@@ -46,7 +49,7 @@ const byClassPage = `<input type="radio" id="${byClass}" value="L" checked="chec
 describe("Western timetable sync", () => {
   it("switches to By Class and saves meetings, posted grades, and the empty holds list", async () => {
     const fetchPortalPage = vi.fn<PeopleSoftSyncContext["fetchPortalPage"]>();
-    const { ctx, sis, applySisSync } = westernContext(fetchPortalPage);
+    const { ctx, sis, applySisSync } = syncContext(fetchPortalPage);
     const path =
       "/psc/heprdweb/EMPLOYEE/SA/c/SSR_STUDENT_FL.SSR_COMPONENT_FL.GBL?Page=SSR_VW_CLASS_FL&NavColl=true";
     const formPath = `${path}&ICAJAX=1&ICAGTarget=start`;
@@ -156,7 +159,7 @@ describe("Western timetable sync", () => {
         return gradesPage(session, state, session === "c" ? "3000" : "1000");
       },
     );
-    const { ctx, sis, applySisSync } = westernContext(fetchPortalPage);
+    const { ctx, sis, applySisSync } = syncContext(fetchPortalPage);
     await syncPeopleSoftSis(ctx, sis, undefined);
     expect(posts.map((p) => [p.ICAction, p.DERIVED_AA3_DERIVED_STERM])).toEqual([
       ["DERIVED_AA2_DERIVED_LINK3", "a  1"],
@@ -184,7 +187,7 @@ describe("Western timetable sync", () => {
     const fetchPortalPage = vi
       .fn<PeopleSoftSyncContext["fetchPortalPage"]>()
       .mockResolvedValue(result("<title>Course Registration</title>"));
-    const { ctx, sis, applySisSync, saveConnection } = westernContext(fetchPortalPage);
+    const { ctx, sis, applySisSync, saveConnection } = syncContext(fetchPortalPage);
     await syncPeopleSoftSis(ctx, sis, undefined);
     expect(applySisSync).not.toHaveBeenCalled();
     expect(saveConnection).toHaveBeenCalledWith(expect.objectContaining({ state: "error" }));
@@ -211,9 +214,179 @@ describe("Western timetable sync", () => {
         return result(byClassPage);
       },
     );
-    const { ctx, sis, applySisSync, saveConnection } = westernContext(fetchPortalPage);
+    const { ctx, sis, applySisSync, saveConnection } = syncContext(fetchPortalPage);
     await syncPeopleSoftSis(ctx, sis, undefined);
     expect(applySisSync).not.toHaveBeenCalled();
     expect(saveConnection).toHaveBeenCalledWith(expect.objectContaining({ state: "needs_reauth" }));
   });
+});
+
+describe("Waterloo grades sync", () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-25T15:00:00Z") }));
+  afterEach(() => vi.useRealTimers());
+
+  const gradesPath = "/psc/SS/ACADEMIC/SA/c/UW_SS_MENU.UW_SSR_SSENRL_GRDE.GBL";
+  const termList = (terms: readonly string[], state: number) =>
+    result(`<form name="win0" action="${gradesPath}">
+      <input type="hidden" name="ICStateNum" value="${state}">${terms
+        .map(
+          (term, n) =>
+            `<input type="radio" name="SSR_DUMMY_RECV1$sels$0" value="${n}"><span id="TERM_CAR$${n}">${term}</span>`,
+        )
+        .join("")}
+      <input type="button" id="UW_DRVD_SSS_SCT_SSR_PB_GO" value="Continue"></form>`);
+  const termGrades = (term: string, posted = true) =>
+    result(`<span id="DERIVED_REGFRM1_SSR_STDNTKEY_DESCR$5$">${term} | Undergraduate | University of Waterloo</span>
+      <div id="win0divCLS_LINK$0"><span id="CLS_LINK$span$0">CS 135</span></div>
+      <span id="STDNT_ENRL_SSV1_UNT_TAKEN$0">0.50</span>
+      <span id="STDNT_ENRL_SSV1_CRSE_GRADE_OFF$0">${posted ? "85" : "&nbsp;"}</span>
+      <div id="win0divCLS_LINK$1"><span id="CLS_LINK$span$1">PD 11</span></div>
+      <span id="STDNT_ENRL_SSV1_UNT_TAKEN$1">0.50</span>
+      <span id="STDNT_ENRL_SSV1_CRSE_GRADE_OFF$1">${posted ? "CR" : "&nbsp;"}</span>`);
+  const timetable =
+    result(`<table><tr><td class="PAGROUPDIVIDER">CS 135 - Example Course</td></tr></table>
+    <span id="DERIVED_REGFRM1_SSR_STDNTKEY_DESCR$0">Fall 2026</span>
+    <span id="MTG_SCHED$0">TTh 10:00AM - 11:20AM</span>
+    <span id="MTG_DATES$0">09/09/2026 - 12/08/2026</span>`);
+  const noHolds = result(`<a id="DERIVED_SSS_SCL_LS_PORT_HOLDS_LINK">Holds</a>
+    <span id="DERIVED_SSS_SCL_DESCR1$94$">No Holds.</span>
+    <a id="DERIVED_SSS_SCL_LS_PORT_TODO_LINK">To Do List</a>`);
+  /** Quest with a working timetable. `answer` can replace the term list (no term) or one term's grades. */
+  const quest = (
+    answer: (term?: string) => PortalFetchResult | undefined,
+    terms: readonly string[] = [
+      "Winter 2027",
+      "Fall 2026",
+      "Spring 2026",
+      "Winter 2026",
+      "Fall 2025",
+    ],
+  ) => {
+    const asked: string[] = [];
+    let state = 0;
+    const fetchPortalPage = vi.fn<PeopleSoftSyncContext["fetchPortalPage"]>(
+      async (_id, { path, method, body }) => {
+        if (path.includes("SSR_SSENRL_LIST")) return timetable;
+        if (path.includes("SSS_STUDENT_CENTER")) return noHolds;
+        if (method !== "POST") return answer() ?? termList(terms, ++state);
+        const post = new URLSearchParams(body);
+        // Quest accepts one postback from each term list.
+        expect(post.get("ICStateNum")).toBe(String(state++));
+        expect(post.get("ICAction")).toBe("UW_DRVD_SSS_SCT_SSR_PB_GO");
+        const term = terms[Number(post.get("SSR_DUMMY_RECV1$sels$0"))]!;
+        asked.push(term);
+        return answer(term) ?? termGrades(term);
+      },
+    );
+    return { ...syncContext(fetchPortalPage, "waterloo"), asked };
+  };
+  const problem = (error: string) => expect.objectContaining({ state: "error", error });
+
+  it("saves every started term it can read, then names the others on the SIS row", async () => {
+    const { ctx, sis, applySisSync, saveConnection, asked } = quest((term) => {
+      // Never file one term's grades under another.
+      if (term === "Spring 2026") return termGrades("Fall 2026");
+      return term === "Fall 2025" ? { ...result(""), status: 500 } : undefined;
+    });
+    await syncPeopleSoftSis(ctx, sis, undefined);
+    expect(asked).toEqual(["Fall 2026", "Spring 2026", "Winter 2026", "Fall 2025"]);
+    const saved = applySisSync.mock.calls[0]![0];
+    expect(
+      saved.transcript.map((c) => [c.termLabel, c.courseCode, c.finalGrade, c.earnedCredits]),
+    ).toEqual([
+      ["Fall 2026", "CS 135", "85", 0.5],
+      ["Fall 2026", "PD 11", "CR", 0],
+      ["Winter 2026", "CS 135", "85", 0.5],
+      ["Winter 2026", "PD 11", "CR", 0],
+    ]);
+    expect(
+      saved.sources.filter((s) => s.kind === "banner_grades").map((s) => [s.id, s.url]),
+    ).toEqual([
+      ["src_ps_grades_20269", `https://quest.pecs.uwaterloo.ca${gradesPath}`],
+      ["src_ps_grades_20261", `https://quest.pecs.uwaterloo.ca${gradesPath}`],
+    ]);
+    // Saving marks the row connected, so the problem has to be written after it.
+    expect(saveConnection).toHaveBeenCalledAfter(applySisSync);
+    expect(saveConnection).toHaveBeenCalledWith(
+      problem(
+        "Could not read grades for Spring 2026 (the page showed another term), Fall 2025 (HTTP 500).",
+      ),
+    );
+  });
+
+  it.each([
+    ["HTTP 500", () => ({ ...result("Quest is down"), status: 500 })],
+    ["not authorized", () => result("You are not authorized for this page.")],
+    ["the grades page was unreadable", (term?: string) => (term ? result("New look") : undefined)],
+    [
+      "HTTP 503",
+      (term?: string) => {
+        // The running term opens, but nothing is posted yet.
+        if (term === "Fall 2026") return termGrades(term, false);
+        return term ? { ...result(""), status: 503 } : undefined;
+      },
+    ],
+  ])("saves the timetable and holds when no grades can be read: %s", async (why, answer) => {
+    const { ctx, sis, applySisSync, saveConnection } = quest(answer);
+    const synced = await syncPeopleSoftSis(ctx, sis, undefined);
+    expect(synced.meetingsSynced).toBe(1);
+    expect(applySisSync).toHaveBeenCalledWith(
+      expect.objectContaining({ transcript: [], holds: [], holdsSynced: true }),
+    );
+    expect(applySisSync.mock.calls[0]![0].meetings).toHaveLength(2);
+    expect(saveConnection).toHaveBeenCalledWith(problem(`Could not read your grades (${why}).`));
+  });
+
+  it("does not keep the timetable waiting once Quest stops answering", async () => {
+    const { ctx, sis, applySisSync, saveConnection, asked } = quest((term) =>
+      term === "Spring 2026" ? { ...result(""), status: 0 } : undefined,
+    );
+    await syncPeopleSoftSis(ctx, sis, undefined);
+    expect(asked).toEqual(["Fall 2026", "Spring 2026"]);
+    const { transcript } = applySisSync.mock.calls[0]![0];
+    expect(new Set(transcript.map((c) => c.termLabel))).toEqual(new Set(["Fall 2026"]));
+    expect(saveConnection).toHaveBeenCalledWith(
+      problem("Could not read grades for Spring 2026 (no answer), Winter 2026, Fall 2025."),
+    );
+  });
+
+  it("reads the newest 40 terms and names the rest", async () => {
+    const terms = Array.from(
+      { length: 42 },
+      (_, n) => `${["Fall", "Spring", "Winter"][n % 3]} ${2026 - Math.floor(n / 3)}`,
+    );
+    const { ctx, sis, saveConnection, asked } = quest(() => undefined, terms);
+    await syncPeopleSoftSis(ctx, sis, undefined);
+    expect(asked).toEqual(terms.slice(0, 40));
+    // Another sync would not read them either, so this is a note and not a problem.
+    expect(saveConnection).not.toHaveBeenCalled();
+    expect(ctx.emit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        phase: "done",
+        message: expect.stringContaining("Could not read grades for Spring 2013, Winter 2013."),
+      }),
+    );
+  });
+
+  it.each([
+    [1, 0],
+    [2, 0],
+    [3, 2],
+    [4, 2],
+  ])(
+    "saves what it read and asks to sign in again if the session ends at grades request %i",
+    async (last, read) => {
+      let request = 0;
+      const { ctx, sis, applySisSync, saveConnection } = quest(() =>
+        ++request === last ? { ...result(""), redirectedToSso: true } : undefined,
+      );
+      await syncPeopleSoftSis(ctx, sis, undefined);
+      const { meetings, transcript, holdsSynced } = applySisSync.mock.calls[0]![0];
+      expect([meetings.length, transcript.length, holdsSynced]).toEqual([2, read, false]);
+      expect(saveConnection).toHaveBeenCalledAfter(applySisSync);
+      expect(saveConnection).toHaveBeenCalledWith(
+        expect.objectContaining({ state: "needs_reauth" }),
+      );
+    },
+  );
 });

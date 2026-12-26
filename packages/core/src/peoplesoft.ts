@@ -15,7 +15,7 @@ import type {
   Weekday,
 } from "@hayzen/contracts";
 import { parseBannerClockTime } from "./banner.js";
-import { finalGradePoints, isFailingGrade } from "./cgpa.js";
+import { countsInAverage, finalGradePoints, isFailingGrade } from "./cgpa.js";
 import { escapeRegExp } from "./clean.js";
 import { stripHtml, validateIsoDate } from "./html-text.js";
 import { diffCalendarDays } from "./time.js";
@@ -329,6 +329,12 @@ export function rankPeopleSoftTerms<T extends { readonly term: PeopleSoftTerm | 
     return 100_000 + (nowIdx - end);
   };
   return [...options].sort((a, b) => score(a) - score(b));
+}
+
+/** Whether a term's months are still ahead, so it cannot have grades yet. */
+export function isUpcomingPeopleSoftTerm(term: PeopleSoftTerm, now = new Date()): boolean {
+  const start = term.year * 12 + TERM_MONTHS[term.season][0];
+  return start > now.getFullYear() * 12 + now.getMonth();
 }
 
 /** Term shown in a component's header, e.g. "2026 Fall Term | Undergraduate | University of Ottawa". */
@@ -728,6 +734,8 @@ export interface PeopleSoftGradingRules {
   readonly creditGrades?: ReadonlyArray<string>;
   /** Set when final grades are percentages (the university profile's `percentGrades`). */
   readonly percentGrades?: UniversityProfile["percentGrades"];
+  /** Subjects that View My Grades counts in neither the average nor the credits (the profile's `uncountedSubjects`). */
+  readonly uncountedSubjects?: ReadonlyArray<string> | undefined;
 }
 
 const PASS_NO_GPA = /^(?:S|P|CR|SAT|PASS)$/i;
@@ -936,6 +944,49 @@ export function parsePeopleSoftPostedGrades(
       },
     ];
   });
+}
+
+/**
+ * Reads the standard View My Grades page for the term it has open, or null when it names no term.
+ * Courses without a grade are skipped.
+ */
+export function parsePeopleSoftTermGrades(
+  html: string,
+  rules: PeopleSoftGradingRules,
+): { readonly term: PeopleSoftTerm; readonly grades: TranscriptCourse[] } | null {
+  const page = psPage(html);
+  const term = headerTerm(page);
+  if (!term) return null;
+  const zero = new Set(rules.zeroPointGrades.map((g) => g.toUpperCase()));
+  const credit = new Set((rules.creditGrades ?? []).map((g) => g.toUpperCase()));
+  const rowsPerCode = new Map<string, number>();
+  const grades = page.idsMatching(/^STDNT_ENRL_SSV1_CRSE_GRADE_OFF\$\d+$/).flatMap((id) => {
+    const row = rowOf(id);
+    // The code is a link (CLS_LINK$0) or plain text (CLS_LINK$span$0). The box around it keeps one id.
+    const courseCode = normalizeCourseCode(page.text(`win0divCLS_LINK$${row}`));
+    if (!courseCode) return [];
+    // Two topics taken in one term share a code. A section keeps the second from replacing the first.
+    const nth = (rowsPerCode.get(courseCode) ?? 0) + 1;
+    rowsPerCode.set(courseCode, nth);
+    const grade = page.text(id).toUpperCase();
+    if (!grade) return [];
+    const units = parseUnits(page.text(`STDNT_ENRL_SSV1_UNT_TAKEN$${row}`));
+    const credits =
+      Number.isFinite(units) && units > 0 && countsInAverage(courseCode, rules) ? units : 0;
+    return [
+      {
+        termCode: term.code,
+        termLabel: term.label,
+        courseCode,
+        ...(nth > 1 ? { section: String(nth) } : {}),
+        title: (page.text(`CLASS_TBL_VW_DESCR$${row}`) || courseCode).slice(0, 240),
+        finalGrade: grade.slice(0, 24),
+        attemptedCredits: credits,
+        ...scorePeopleSoftGrade(grade, credits, rules, zero, credit),
+      },
+    ];
+  });
+  return { term, grades };
 }
 
 // ── Student Center holds box ──────────────────────────────────────────────────

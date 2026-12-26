@@ -1,6 +1,7 @@
 import type {
   Course,
   DegreeAuditRequirement,
+  SemesterView,
   StudentHold,
   TranscriptCourse,
 } from "@hayzen/contracts";
@@ -103,12 +104,19 @@ function HoldsBanner({ holds }: { readonly holds: ReadonlyArray<StudentHold> }) 
 }
 
 // ── Profile ──────────────────────────────────────────────────────────────────
+/** Credits the school reports, else added up from the transcript. */
+export function earnedCredits(semester: SemesterView): number | undefined {
+  const reported = semester.profile?.totalEarnedCredits ?? semester.degreeAudit?.earnedCredits;
+  if (reported !== undefined || semester.transcript.length === 0) return reported;
+  return computeCgpaSummary(semester.transcript, semester.universityId).totalEarnedCredits;
+}
+
 function ProfileCard() {
   const semester = useSemester();
   const profile = semester.profile;
   const cgpa = cgpaOf(semester);
   const uni = getUniversity(semester.universityId);
-  const earned = profile?.totalEarnedCredits ?? semester.degreeAudit?.earnedCredits;
+  const earned = earnedCredits(semester);
   const required = semester.degreeAudit?.requiredCredits;
   // Without a student system to read, this card can hold only what the audit names; the rest is in the audit below.
   if (
@@ -243,12 +251,12 @@ function ProfileCard() {
 }
 
 // ── Transcript ───────────────────────────────────────────────────────────────
-function gradeTone(grade: string): string {
+export function gradeTone(grade: string): string {
   const g = grade.trim().toUpperCase();
-  if (g.startsWith("A")) return "text-ok";
-  if (g.startsWith("B")) return "text-fg";
-  if (g.startsWith("C")) return "text-warn";
-  if (g.startsWith("D") || g === "F" || g === "E") return "text-bad";
+  if (/^A[+-]?$/.test(g)) return "text-ok";
+  if (/^B[+-]?$/.test(g)) return "text-fg";
+  if (/^C[+-]?$/.test(g)) return "text-warn";
+  if (/^(?:D[+-]?|F[+-]?|E)$/.test(g)) return "text-bad";
   return "text-fg-muted";
 }
 
@@ -742,10 +750,13 @@ export function emptyAuditMessage(uni: UniversityProfile, connected: boolean): s
 
 /** What will fill the page before anything has synced, naming only what this school supports. */
 export function emptyDegreeMessage(uni: UniversityProfile): string {
-  if (universityCapabilities(uni).officialGrades)
-    return uni.audit
-      ? "Your program, transcript and degree audit appear here after your SIS and audit are connected."
+  if (universityCapabilities(uni).officialGrades) {
+    if (uni.audit)
+      return "Your program, transcript and degree audit appear here after your SIS and audit are connected.";
+    return uni.sis?.driver === "peoplesoft_cs" && !uni.sis.academicProgram
+      ? "Your transcript appears here once your SIS is connected and has posted grades."
       : "Your program and transcript appear here after your SIS is connected.";
+  }
   return uni.audit
     ? "Your degree audit appears here once it is connected and synced."
     : `Hayzen can't sync your program or transcript from ${uni.shortName} yet.`;

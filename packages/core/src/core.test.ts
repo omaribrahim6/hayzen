@@ -597,7 +597,7 @@ describe("university grade scales", () => {
     });
   });
 
-  it("offers Waterloo with LEARN and the Quest timetable, signing in on the university's ADFS host", () => {
+  it("offers Waterloo with LEARN and Quest, signing in on the university's ADFS host", () => {
     const waterloo = getUniversity("waterloo");
     expect(waterloo.id).toBe("waterloo");
     expect(() => registerUniversity(waterloo)).not.toThrow();
@@ -607,7 +607,7 @@ describe("university grade scales", () => {
         lms: true,
         timetable: true,
         exams: false,
-        officialGrades: false,
+        officialGrades: true,
         degreeAudit: false,
       },
     });
@@ -642,6 +642,15 @@ describe("university grade scales", () => {
     }
     // CR and NCR stay out of every average.
     expect(average(["CR", 0.5], ["NCR", 0.5]).projectedGpa).toBeNull();
+  });
+
+  it("counts the letters of Laurier courses at Waterloo's percentages", () => {
+    const waterloo = getUniversity("waterloo");
+    const letters = "A+ A A- B+ B B- C+ C C- D+ D D- F+ F F-".split(" ");
+    expect(letters.map((letter) => waterloo.gradePoints[letter])).toEqual([
+      95, 89, 83, 78, 75, 72, 68, 65, 62, 58, 55, 52, 46, 38, 32,
+    ]);
+    expect(letters.filter((letter) => isFailingGrade(letter, waterloo))).toEqual(["F+", "F", "F-"]);
   });
 
   it("leaves PD courses, work terms and their reports out of Waterloo's average, and only there", () => {

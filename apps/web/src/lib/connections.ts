@@ -4,7 +4,7 @@ import type {
   ConnectionState,
   UniversityId,
 } from "@hayzen/contracts";
-import { lmsName, type UniversityProfile } from "@hayzen/core";
+import { lmsName, universityCapabilities, type UniversityProfile } from "@hayzen/core";
 
 export const CONNECTION_WORD: Readonly<Record<ConnectionState, string>> = {
   disconnected: "Not connected",
@@ -23,6 +23,19 @@ export const PROVIDER_LABEL: Readonly<
   uachieve_audit: { name: "Degree Audit", what: "Program requirements and remaining courses" },
   western_exams: { name: "Western Exam Schedule", what: "Personal exam dates, times, and rooms" },
 };
+
+/** What the student system syncs at this school. Exams with their own sign-in have their own row. */
+export function sisContents(uni: UniversityProfile): string {
+  const { exams, officialGrades } = universityCapabilities(uni);
+  return [
+    "Timetable",
+    exams && !uni.examPortalUrl && "exams",
+    officialGrades && "official grades",
+    "holds",
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
 
 export const PROVIDER_ORDER: readonly ConnectionProvider[] = [
   "brightspace",

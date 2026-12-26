@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Connection, ConnectionProvider, ConnectionState } from "@hayzen/contracts";
 import { getUniversity } from "@hayzen/core";
-import { platformName, signInRequest, visibleProviders } from "./connections";
+import { platformName, signInRequest, sisContents, visibleProviders } from "./connections";
 
 const at = (provider: ConnectionProvider, state: ConnectionState): Connection => ({
   provider,
@@ -15,6 +15,16 @@ describe("platformName", () => {
     expect(platformName("brightspace", getUniversity("uiuc"))).toBe("Canvas");
     expect(platformName("brightspace", getUniversity("carleton"))).toBe("Brightspace");
     expect(platformName("uachieve_audit", getUniversity("uiuc"))).toBe("Degree Audit");
+  });
+});
+
+describe("sisContents", () => {
+  it("leaves out what the school does not support", () => {
+    const at = (id: string) => sisContents(getUniversity(id));
+    expect(at("carleton")).toBe("Timetable, exams, official grades, holds");
+    expect(at("waterloo")).toBe("Timetable, official grades, holds");
+    // Western's exam schedule has its own row and sign-in.
+    expect(at("western")).toBe("Timetable, official grades, holds");
   });
 });
 

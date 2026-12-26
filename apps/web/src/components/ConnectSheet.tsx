@@ -38,6 +38,7 @@ import {
   platformName,
   PROVIDER_LABEL,
   PROVIDER_ORDER,
+  sisContents,
   stateDot,
 } from "~/lib/connections";
 import { cx, relativeTime } from "~/lib/format";
@@ -427,11 +428,7 @@ export function ConnectSheet() {
                 key={p}
                 provider={p}
                 providerLabel={platformName(p, profile)}
-                what={
-                  p === "banner_sis" && summary?.capabilities.officialGrades === false
-                    ? "Timetable, holds"
-                    : PROVIDER_LABEL[p].what
-                }
+                what={p === "banner_sis" ? sisContents(profile) : PROVIDER_LABEL[p].what}
                 conn={connFor(p)}
                 supported={supported[p]}
                 isActivelySyncing={syncing && activeProgress?.platform === p}

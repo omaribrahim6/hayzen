@@ -6,6 +6,7 @@ import {
   findPeopleSoftAction,
   isPeopleSoftNotAuthorized,
   isPeopleSoftSessionExpired,
+  isUpcomingPeopleSoftTerm,
   parsePeopleSoftAcademicRequirements,
   parsePeopleSoftClassSchedule,
   parsePeopleSoftCourseHistory,
@@ -16,6 +17,7 @@ import {
   parsePeopleSoftPostedGrades,
   parsePeopleSoftStudentCenterHolds,
   parsePeopleSoftTerm,
+  parsePeopleSoftTermGrades,
   parsePeopleSoftTermOptions,
   rankPeopleSoftTerms,
 } from "./peoplesoft.js";
@@ -142,6 +144,96 @@ it("reads Western posted grade rows and skips grades that have not been posted",
     totalGpaHours: 0,
     totalEarnedCredits: 0,
   });
+});
+
+it("tells a term that is still ahead from one that has started", () => {
+  const upcoming = (label: string, today: string) =>
+    isUpcomingPeopleSoftTerm(parsePeopleSoftTerm(label)!, new Date(`${today}T12:00:00`));
+  expect(upcoming("Winter 2027", "2026-12-31")).toBe(true);
+  expect(upcoming("Winter 2027", "2027-01-01")).toBe(false);
+  expect(upcoming("Fall 2026", "2026-12-31")).toBe(false);
+  expect(upcoming("Spring 2026", "2026-12-31")).toBe(false);
+});
+
+it("reads a term from View My Grades and scores it by Waterloo's rules", () => {
+  const uni = getUniversity("waterloo");
+  const rules = {
+    ...uni,
+    failingGrades: uni.failingGrades ?? [],
+    zeroPointGrades: uni.zeroPointGrades ?? [],
+  };
+  const row = (code: string, grade: string, n: number, units = "0.50") => `<tr>
+    <td><DIV id='win0divCLS_LINK$${n}'>${
+      n === 0
+        ? `<span class='PSHYPERLINK'><a id='CLS_LINK$0' href='#'>${code}</a></span>`
+        : `<span class='PSHYPERLINKDISABLED' id='CLS_LINK$span$${n}'>${code}</span>`
+    }</DIV></td>
+    <td>${span(`CLASS_TBL_VW_DESCR$${n}`, n === 0 ? "Example Course" : "&nbsp;")}</td>
+    <td>${span(`STDNT_ENRL_SSV1_UNT_TAKEN$${n}`, units)}</td>
+    <td>${span(`STDNT_ENRL_SSV1_CRSE_GRADE_OFF$${n}`, grade)}</td></tr>`;
+  const rows = [
+    ["CS 135", "85"],
+    ["SYN 101", "28"],
+    ["SYN 102W", "B+"],
+    ["SYN 103W", "F"],
+    ["SYN 104", "AEG"],
+    ["SYN 105", "WD"],
+    ["SYN 106", "&nbsp;"],
+    ["PD 11", "CR"],
+    ["WKRPT 200", "80"],
+    ["SYN 101", "60"],
+  ].map(([code, grade], n) => row(code!, grade!, n));
+  const table = `<table>${rows.join("")}${row("SYN 107", "CR", 10, "&nbsp;")}</table>`;
+  const heading = span(
+    "DERIVED_REGFRM1_SSR_STDNTKEY_DESCR$5$",
+    "Spring 2026 | Undergraduate | University of Waterloo",
+  );
+  expect(parsePeopleSoftTermGrades(table, rules)).toBeNull();
+  const { term, grades } = parsePeopleSoftTermGrades(heading + table, rules)!;
+  expect(term.code).toBe("20265");
+  expect(grades[0]).toEqual({
+    termCode: "20265",
+    termLabel: "Spring/Summer 2026",
+    courseCode: "CS 135",
+    title: "Example Course",
+    finalGrade: "85",
+    attemptedCredits: 0.5,
+    earnedCredits: 0.5,
+    gpaHours: 0.5,
+    qualityPoints: 42.5,
+  });
+  expect(
+    grades.map((g) => [g.courseCode, g.finalGrade, g.earnedCredits, g.gpaHours, g.qualityPoints]),
+  ).toEqual([
+    ["CS 135", "85", 0.5, 0.5, 42.5],
+    ["SYN 101", "28", 0, 0.5, 16],
+    ["SYN 102W", "B+", 0.5, 0.5, 39],
+    ["SYN 103W", "F", 0, 0.5, 19],
+    ["SYN 104", "AEG", 0.5, 0, 0],
+    ["SYN 105", "WD", 0, 0, 0],
+    ["PD 11", "CR", 0, 0, 0],
+    ["WKRPT 200", "80", 0, 0, 0],
+    ["SYN 101", "60", 0.5, 0.5, 30],
+    ["SYN 107", "CR", 0, 0, 0],
+  ]);
+  // Two topics with one code: the store keeps rows apart by term, code and section.
+  expect(grades.filter((g) => g.courseCode === "SYN 101").map((g) => g.section)).toEqual([
+    undefined,
+    "2",
+  ]);
+  expect(computeCgpaSummary(grades, "waterloo")).toMatchObject({
+    cumulativeGpa: 58.6,
+    totalEarnedCredits: 2,
+  });
+  // A work-term report has a percentage, but no average even when it is the only grade.
+  const report = grades.filter((g) => g.courseCode === "WKRPT 200");
+  expect(computeCgpaSummary(report, "waterloo").cumulativeGpa).toBeNull();
+  // Non-finite units never leak Infinity into credits or quality points.
+  const inf = parsePeopleSoftTermGrades(
+    heading + `<table>${row("SYN 108", "85", 0, "Infinity")}</table>`,
+    rules,
+  )!;
+  expect(inf.grades[0]).toMatchObject({ attemptedCredits: 0, earnedCredits: 0, qualityPoints: 0 });
 });
 
 it("distinguishes Western's empty Holds grid from active and incomplete lists", () => {

@@ -58,8 +58,9 @@ Winter and Spring, set `semesters: ["Winter", "Spring", "Fall"]`: Hayzen then tr
 
 If the student portal needs its own sign-in after the LMS, set `separateSisSignIn: true` (see the `western` entry).
 An expired LMS session then does not stop the portal from syncing. On PeopleSoft, also set `sis.holdsPage`: Hayzen
-reads it to confirm sign-in finished. If there is no My Course History, set `sis.postedGrades` to the grades page
-instead. That parser currently reads Western's layout, so check yours before relying on it.
+reads it to confirm sign-in finished. If there is no My Course History, set `sis.termGrades` to the
+standard View My Grades page (a term list, then one page per term; see the `waterloo` entry). `sis.postedGrades` is
+for a page with a session dropdown. That parser currently reads Western's layout, so check yours before relying on it.
 
 If online courses have no class time in the timetable, set `timetableOmitsOnlineCourses: true` (see the `waterloo`
 entry). Hayzen otherwise hides LMS courses that the timetable does not list, and skips a term with only such courses.

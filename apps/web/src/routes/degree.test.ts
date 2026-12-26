@@ -1,6 +1,13 @@
 import { createDemoSemester, getUniversity } from "@hayzen/core";
 import { describe, expect, it } from "vitest";
-import { emptyAuditMessage, emptyDegreeMessage, plannedGrade, recordDate } from "./degree";
+import {
+  earnedCredits,
+  emptyAuditMessage,
+  emptyDegreeMessage,
+  gradeTone,
+  plannedGrade,
+  recordDate,
+} from "./degree";
 
 describe("plannedGrade", () => {
   const course = { ...createDemoSemester().courses[0]!, lmsGrade: undefined };
@@ -29,13 +36,26 @@ describe("plannedGrade", () => {
   });
 });
 
+describe("earnedCredits", () => {
+  it("adds up the transcript only where the school reports no total", () => {
+    const { profile, degreeAudit, ...grades } = createDemoSemester();
+    const transcript = grades.transcript.slice(0, 1);
+    expect(earnedCredits({ ...grades, transcript, profile })).toBe(profile?.totalEarnedCredits);
+    expect(earnedCredits({ ...grades, transcript, degreeAudit })).toBe(degreeAudit?.earnedCredits);
+    expect(earnedCredits({ ...grades, transcript })).toBe(transcript[0]?.earnedCredits);
+    expect(earnedCredits({ ...grades, transcript: [] })).toBeUndefined();
+  });
+});
+
 describe("empty degree page", () => {
   it("does not promise an audit where Hayzen cannot sync one", () => {
     const western = getUniversity("western");
     expect(emptyAuditMessage(western, false)).toContain("can't sync a degree audit from Western");
+    expect(emptyDegreeMessage(western)).toContain("Your program and transcript");
     expect(emptyDegreeMessage(western)).not.toContain("audit");
-    // Hayzen reads no grades from Waterloo's student system.
-    expect(emptyDegreeMessage(getUniversity("waterloo"))).toContain("can't sync your program");
+    // Hayzen reads grades from Quest, but not the program.
+    expect(emptyDegreeMessage(getUniversity("waterloo"))).toMatch(/^Your transcript appears here/);
+    expect(emptyDegreeMessage(getUniversity("guelph"))).toContain("can't sync your program");
     const carleton = getUniversity("carleton");
     expect(emptyAuditMessage(carleton, false)).toContain("appears here once");
     expect(emptyAuditMessage(carleton, true)).toContain("no completed audit was found");
@@ -47,5 +67,19 @@ describe("recordDate", () => {
   it("writes ISO dates like the rest of the app and leaves a school's own wording alone", () => {
     expect(recordDate("2026-12-23")).toBe("Dec 23, 2026");
     expect(recordDate("Sep 08, 2026")).toBe("Sep 08, 2026");
+  });
+});
+
+describe("gradeTone", () => {
+  it("colours letter grades including F+/F- and keeps non-letter codes neutral", () => {
+    expect(gradeTone("A+")).toBe("text-ok");
+    expect(gradeTone("B-")).toBe("text-fg");
+    expect(gradeTone("C+")).toBe("text-warn");
+    expect(gradeTone("F+")).toBe("text-bad");
+    expect(gradeTone("F-")).toBe("text-bad");
+    expect(gradeTone("E")).toBe("text-bad");
+    expect(gradeTone("AEG")).toBe("text-fg-muted");
+    expect(gradeTone("CR")).toBe("text-fg-muted");
+    expect(gradeTone("85")).toBe("text-fg-muted");
   });
 });

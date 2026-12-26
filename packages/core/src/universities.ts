@@ -89,6 +89,8 @@ export interface PeopleSoftCsDriverConfig {
   readonly courseHistory?: string;
   /** Posted grades, one page per academic session in its dropdown. */
   readonly postedGrades?: string;
+  /** The standard View My Grades page: a term list, then one page per term. Read when the two above are unset. */
+  readonly termGrades?: string;
   readonly academicProgram?: string;
   readonly progressionReport?: string;
   /** Standalone Holds component when the Student Center home page has no holds box. */
@@ -746,10 +748,32 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
       // LEARN signs in through Duo Single Sign-On, which asks for the password on Waterloo's ADFS.
       ssoIdpHost: "adfs.uwaterloo.ca",
       letterGrades: [],
-      // These, and any percentage below 32, count as 32 in an average:
+      // What a grade that is not a percentage counts as in an average. Courses taken at Wilfrid Laurier have letters.
+      // Any percentage below 32 also counts as 32:
       // https://uwaterloo.ca/academic-calendar/undergraduate-studies/catalog#/policy/rkrb6r5V6
-      gradePoints: { DNW: 32, FTC: 32, NMR: 32, WF: 32 },
-      failingGrades: ["DNW", "FTC", "NMR", "WF"],
+      gradePoints: {
+        "A+": 95,
+        A: 89,
+        "A-": 83,
+        "B+": 78,
+        B: 75,
+        "B-": 72,
+        "C+": 68,
+        C: 65,
+        "C-": 62,
+        "D+": 58,
+        D: 55,
+        "D-": 52,
+        "F+": 46,
+        F: 38,
+        "F-": 32,
+        DNW: 32,
+        FTC: 32,
+        NMR: 32,
+        WF: 32,
+      },
+      failingGrades: ["F+", "F", "F-", "DNW", "FTC", "NMR", "WF"],
+      creditGrades: ["AEG"],
       // Most undergraduate courses pass at 50.
       percentGrades: { passMark: 50, averageFloor: 32 },
       // Co-op work terms, PD courses and work-term reports count in neither the average nor the credits:
@@ -769,6 +793,7 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
         componentBase: "/psc/SS/ACADEMIC/SA/c/",
         studentCenter: "SA_LEARNER_SERVICES.SSS_STUDENT_CENTER.GBL",
         classSchedule: "SA_LEARNER_SERVICES.SSR_SSENRL_LIST.GBL",
+        termGrades: "UW_SS_MENU.UW_SSR_SSENRL_GRDE.GBL",
         // No `examSchedule`: exam times are in Odyssey. No `courseHistory`: students are not authorized to open it.
       },
       // No `audit` yet: its page name is still to be confirmed.
@@ -864,6 +889,8 @@ export function registerUniversity(profile: UniversityProfile): void {
         assertComponentName(profile.sis.courseHistory, "sis.courseHistory");
       if (profile.sis.postedGrades !== undefined)
         assertComponentName(profile.sis.postedGrades, "sis.postedGrades");
+      if (profile.sis.termGrades !== undefined)
+        assertComponentName(profile.sis.termGrades, "sis.termGrades");
       if (profile.sis.academicProgram !== undefined)
         assertComponentName(profile.sis.academicProgram, "sis.academicProgram");
       if (profile.sis.progressionReport !== undefined)
@@ -923,7 +950,10 @@ export function universityCapabilities(
     ),
     officialGrades: Boolean(
       uni.sis &&
-      (uni.sis.driver === "ellucian_banner_ssb" || uni.sis.courseHistory || uni.sis.postedGrades),
+      (uni.sis.driver === "ellucian_banner_ssb" ||
+        uni.sis.courseHistory ||
+        uni.sis.postedGrades ||
+        uni.sis.termGrades),
     ),
     degreeAudit: Boolean(uni.audit),
     singleSso: Boolean(uni.ssoIdpHost && uni.lms && uni.sis && !uni.separateSisSignIn),

@@ -136,7 +136,10 @@ export function computeCgpaSummary(
 }
 
 /** Whether a course can count in the school's average. Waterloo's PD courses, for example, never do. */
-export function countsInAverage(courseCode: string, uni: UniversityProfile): boolean {
+export function countsInAverage(
+  courseCode: string,
+  uni: { readonly uncountedSubjects?: ReadonlyArray<string> | undefined },
+): boolean {
   const subject = /^[A-Z]+/.exec(courseCode.trim().toUpperCase())?.[0];
   return !subject || !uni.uncountedSubjects?.includes(subject);
 }

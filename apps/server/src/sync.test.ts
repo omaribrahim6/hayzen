@@ -2148,7 +2148,7 @@ describe("Guelph CourseLink (Brightspace) sync", () => {
 });
 
 describe("Waterloo LEARN and Quest sync", () => {
-  it("reads both terms without the grades page and keeps an online course that has no class time", async () => {
+  it("reads both terms and past grades, and keeps an online course that has no class time", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-15T15:00:00.000Z") });
     const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
     await store.updateSettings({ universityId: "waterloo" });
@@ -2156,6 +2156,9 @@ describe("Waterloo LEARN and Quest sync", () => {
     let winter = { code: "CS 136", time: "MWF 1:30PM - 2:20PM" };
     const lms = makeWorkingBrightspaceJsonHandler();
     const quest = "https://quest.pecs.uwaterloo.ca/psc/SS/ACADEMIC/SA/c/SA_LEARNER_SERVICES.";
+    const grades = `${psSpan("DERIVED_REGFRM1_SSR_STDNTKEY_DESCR$5$", "Spring 2026 | Undergraduate | University of Waterloo")}
+      <div id="win0divCLS_LINK$0">${psSpan("CLS_LINK$span$0", "SYN 101")}</div>
+      ${psSpan("STDNT_ENRL_SSV1_UNT_TAKEN$0", "0.50")}${psSpan("STDNT_ENRL_SSV1_CRSE_GRADE_OFF$0", "85")}`;
     const bridge: BrightspaceBridge = {
       openSignInWindow: async () => undefined,
       checkSession: async () => true,
@@ -2176,6 +2179,9 @@ describe("Waterloo LEARN and Quest sync", () => {
       },
       fetchPortalPage: async (uni, o) => {
         expect(o.expectedOrigin).toBe("https://quest.pecs.uwaterloo.ca");
+        // With one term on record, the grades page opens on it.
+        if (o.path.endsWith("/UW_SS_MENU.UW_SSR_SSENRL_GRDE.GBL"))
+          return { status: 200, html: grades, finalUrl: quest, redirectedToSso: false };
         const page = await portal.fetchPortalPage(uni, { ...o, expectedOrigin: PS_ORIGIN });
         const html = page.html
           .replaceAll(`${PS_ORIGIN}${PS_BASE}`, quest)
@@ -2219,7 +2225,9 @@ describe("Waterloo LEARN and Quest sync", () => {
         "CS 135 Thu 10:00",
       ]);
       expect(sem.nextTerm).toMatchObject({ label: "Winter 2027", firstClassDate: "2027-01-04" });
-      expect(sem.transcript).toEqual([]);
+      expect(sem.transcript).toMatchObject([
+        { termLabel: "Spring 2026", courseCode: "SYN 101", finalGrade: "85", earnedCredits: 0.5 },
+      ]);
       const opened = portal.calls.map((c) => c.path).join(" ");
       expect(opened).toContain("SSR_SSENRL_LIST");
       expect(opened).not.toMatch(/SSS_MY_CRSEHIST|SSR_SSENRL_EXAM_L|SAA_SS_DPR_ADB/);
