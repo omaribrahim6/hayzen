@@ -163,7 +163,12 @@ async function openTermPage<T>(
   const open = async (): Promise<PortalFetchResult> => {
     const res = await portal(component);
     if (res.status !== 200)
-      throw new HayzenRpcError("Unavailable", `${component} returned HTTP ${res.status}.`);
+      throw new HayzenRpcError(
+        "Unavailable",
+        res.status
+          ? `${component} returned HTTP ${res.status}.`
+          : `Could not reach ${component} (connection reset or timed out).`,
+      );
     if (isPeopleSoftNotAuthorized(res.html))
       throw new HayzenRpcError("Unavailable", `${component} is not available to this account.`);
     return res;
@@ -185,7 +190,8 @@ async function openTermPage<T>(
     const res = await postTerm(portal, component, page.html, option);
     if (!res) return null;
     if (res.status !== 200 || isPeopleSoftNotAuthorized(res.html)) {
-      const why = res.status === 200 ? "not authorized" : `HTTP ${res.status}`;
+      const why =
+        res.status === 200 ? "not authorized" : res.status ? `HTTP ${res.status}` : "no answer";
       throw new HayzenRpcError("Unavailable", `${component} returned ${why} for ${option.label}.`);
     }
     const parsed = parse(res.html);
@@ -515,10 +521,13 @@ export async function syncPeopleSoftSis(
     }
     const history = historyComponent ? await portal(historyComponent) : undefined;
     if (history && (history.status !== 200 || isPeopleSoftNotAuthorized(history.html))) {
-      throw new HayzenRpcError(
-        "Unavailable",
-        `${gradePage} returned ${history.status === 200 ? "not authorized" : `HTTP ${history.status}`}.`,
-      );
+      const why =
+        history.status === 200
+          ? "not authorized"
+          : history.status
+            ? `HTTP ${history.status}`
+            : "no answer";
+      throw new HayzenRpcError("Unavailable", `${gradePage} returned ${why}.`);
     }
     const gradeRules = {
       gradePoints: uni.gradePoints,
@@ -749,7 +758,9 @@ export async function syncPeopleSoftAudit(
   try {
     const first = await portal(audit.academicRequirements);
     if (first.status !== 200 || isPeopleSoftNotAuthorized(first.html)) {
-      const msg = `Academic requirements returned ${first.status === 200 ? "no report" : `HTTP ${first.status}`}.`;
+      const why =
+        first.status === 200 ? "no report" : first.status ? `HTTP ${first.status}` : "no answer";
+      const msg = `Academic requirements returned ${why}.`;
       return await save({ kind: "error", attemptAt: syncedAt, error: msg }, msg, "error", 0);
     }
     // Satisfied groups arrive collapsed without a status; "Expand All" shows every one.
@@ -770,10 +781,13 @@ export async function syncPeopleSoftAudit(
       );
       // A collapsed report hides the status of satisfied groups, so never save it as the audit.
       if (expanded.status !== 200 || isPeopleSoftNotAuthorized(expanded.html)) {
-        throw new HayzenRpcError(
-          "Unavailable",
-          `Expanding academic requirements returned ${expanded.status === 200 ? "not authorized" : `HTTP ${expanded.status}`}.`,
-        );
+        const why =
+          expanded.status === 200
+            ? "not authorized"
+            : expanded.status
+              ? `HTTP ${expanded.status}`
+              : "no answer";
+        throw new HayzenRpcError("Unavailable", `Expanding academic requirements returned ${why}.`);
       }
       html = expanded.html;
     }

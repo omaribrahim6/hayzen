@@ -415,7 +415,12 @@ async function runDownloadBrightspaceMaterial(
     const failed: CourseMaterial = {
       ...latest,
       downloadState: "error",
-      error: `Brightspace returned HTTP ${res.status} while downloading.`,
+      error:
+        res.status === 200
+          ? "Brightspace returned an empty file."
+          : res.status
+            ? `Brightspace returned HTTP ${res.status} while downloading.`
+            : "Could not reach Brightspace while downloading (connection reset or timed out).",
       updatedAt: now,
     };
     return store.upsertMaterial(failed, undefined, { notify: shouldNotify() });

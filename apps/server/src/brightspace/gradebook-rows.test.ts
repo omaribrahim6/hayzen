@@ -267,4 +267,101 @@ describe("stored rows a sync replaces", () => {
       "Quiz 1",
     ]);
   });
+
+  it("repairs previously stored duplicate dropbox and subtitled quiz rows, including when the dropbox disappears", async () => {
+    const dueIso = "2026-09-25T03:59:00.000Z";
+    const oldDrop: Assessment = {
+      id: id("drop_101"),
+      courseId: course.id as CourseId,
+      title: "Assignment 1",
+      rawTitle: "Assignment 1_Place to Upload Your Complete Solution",
+      kind: "Assignment",
+      due: { instant: dueIso, tz: "America/Toronto", dateOnly: false },
+      weight: null,
+      score: null,
+      state: "submitted",
+      submissionTracked: true,
+      submittedAt: "2026-09-24T20:00:00.000Z",
+      notes: "Scanned pages 1-3",
+      sourceIds: ["src_bs_900_asmt_101" as never],
+      brightspaceKey: "900:assignment:101",
+    };
+    const oldQuiz: Assessment = {
+      id: id("quiz_201"),
+      courseId: course.id as CourseId,
+      title: "Assignment 1: Number Systems and Radix Complement",
+      rawTitle: "Assignment 1: Number Systems and Radix Complement",
+      kind: "Assignment",
+      due: { instant: dueIso, tz: "America/Toronto", dateOnly: false },
+      weight: 5,
+      score: 100,
+      displayedGrade: "100 %",
+      state: "graded",
+      sourceIds: ["src_bs_900_quiz_201" as never, "src_bs_900_grade_501" as never],
+      brightspaceKey: "900:quiz:201",
+    };
+    // Earlier version stored both rows apart.
+    await saveOld([oldDrop, oldQuiz], parse([], []));
+    expect(await stored()).toHaveLength(2);
+
+    // Case 1: next sync sees both -> collapses to one graded row with the descriptive title and preserves notes.
+    const bothParsed = parseCourseBrightspacePayload({
+      course,
+      universityId: "carleton",
+      timezone: "America/Toronto",
+      observedAt: "2026-10-14T18:00:00.000Z",
+      assignmentsRaw: [
+        { Id: 101, Name: "Assignment 1_Place to Upload Your Complete Solution", DueDate: dueIso },
+      ],
+      quizzesRaw: [
+        {
+          QuizId: 201,
+          Name: "Assignment 1: Number Systems and Radix Complement",
+          IsActive: true,
+          DueDate: dueIso,
+          GradeItemId: 501,
+        },
+      ],
+      gradesRaw: [row(501, "Assignment 1: Number Systems and Radix Complement", 10)],
+    });
+    await save(bothParsed);
+    expect(await stored()).toMatchObject([
+      {
+        id: id("drop_101"),
+        title: "Assignment 1: Number Systems and Radix Complement",
+        score: 100,
+        state: "graded",
+        notes: "Scanned pages 1-3",
+      },
+    ]);
+
+    // Case 2: old DB has an unlisted hidden dropbox while only the subtitled graded quiz is returned.
+    await saveOld([oldDrop], parse([], []));
+    const quizOnlyParsed = parseCourseBrightspacePayload({
+      course,
+      universityId: "carleton",
+      timezone: "America/Toronto",
+      observedAt: "2026-10-14T18:00:00.000Z",
+      quizzesRaw: [
+        {
+          QuizId: 201,
+          Name: "Assignment 1: Number Systems and Radix Complement",
+          IsActive: true,
+          DueDate: dueIso,
+          GradeItemId: 501,
+        },
+      ],
+      gradesRaw: [row(501, "Assignment 1: Number Systems and Radix Complement", 10)],
+    });
+    await save(quizOnlyParsed);
+    const assignmentRows = (await stored()).filter((a) => a.title.startsWith("Assignment 1"));
+    expect(assignmentRows).toMatchObject([
+      {
+        id: id("quiz_201"),
+        title: "Assignment 1: Number Systems and Radix Complement",
+        score: 100,
+        state: "graded",
+      },
+    ]);
+  });
 });
