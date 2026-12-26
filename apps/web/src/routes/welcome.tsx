@@ -406,6 +406,20 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
       )}
 
       {!busy &&
+        connections.map(
+          (c) =>
+            c.state === "connected" &&
+            c.notice && (
+              <Row
+                key={c.provider}
+                icon={<AlertCircle className="size-4 text-warning-foreground" />}
+                title={platformName(c.provider, profile)}
+                detail={c.notice}
+              />
+            ),
+        )}
+
+      {!busy &&
         problems.map((c) => (
           <Row
             key={c.provider}

@@ -465,6 +465,7 @@ export async function syncUniversityAll(deps: {
 
             // Exam Schedule
             let exams: ExamEvent[] = [];
+            let examNotice: string | undefined;
             if (sis.examListProc) {
               emit({
                 platform: "banner_sis",
@@ -499,7 +500,11 @@ export async function syncUniversityAll(deps: {
                     }
                   }
                 }
-                if (exams.length === 0 && examRes.status !== 200) {
+                if (exams.length === 0 && examRes.status === 0) {
+                  // Carleton takes this page offline while the rest of Banner works. The other pages
+                  // decide the row's state; this one only leaves a notice, and saved exams stay.
+                  examNotice = `Exam schedule not updated. The exam page on ${uni.portalName} did not respond.`;
+                } else if (exams.length === 0 && examRes.status !== 200) {
                   notePageError("your exam schedule", examRes.status);
                 }
                 if (exams.length > 0) {
@@ -688,6 +693,7 @@ export async function syncUniversityAll(deps: {
                 ...(Object.keys(profileMerged).length ? { profile: profileMerged } : {}),
                 sources,
                 termLabel,
+                notice: examNotice,
                 syncedAt,
               });
               meetingsSynced = sisSaved.meetingsSynced;
@@ -697,17 +703,18 @@ export async function syncUniversityAll(deps: {
                 // Keep what was read before the session expired, but never report the row as connected.
                 await markBannerExpired();
               } else if (pageError) {
+                const problem = examNotice ? `${pageError} ${examNotice}` : pageError;
                 await deps.store.saveConnection(
                   transitionConnection(prevSis, "banner_sis", universityId, {
                     kind: "error",
                     attemptAt: syncedAt,
-                    error: pageError,
+                    error: problem,
                   })!,
                 );
                 emit({
                   platform: "banner_sis",
                   phase: "error",
-                  message: pageError,
+                  message: problem,
                   done: 4,
                   total: 5,
                 });
@@ -715,9 +722,11 @@ export async function syncUniversityAll(deps: {
                 emit({
                   platform: "banner_sis",
                   phase: "done",
-                  message: sisSaved.heldTerm
-                    ? heldTermNote(sisSaved.heldTerm)
-                    : `Synced ${meetingsSynced} class meetings${termLabel ? ` (${termLabel})` : ""} and ${examsSynced} exams from ${uni.portalName}.`,
+                  message:
+                    (sisSaved.heldTerm
+                      ? heldTermNote(sisSaved.heldTerm)
+                      : `Synced ${meetingsSynced} class meetings${termLabel ? ` (${termLabel})` : ""}${examNotice ? "" : ` and ${examsSynced} exams`} from ${uni.portalName}.`) +
+                    (examNotice ? ` ${examNotice}` : ""),
                   done: 5,
                   total: 5,
                 });
