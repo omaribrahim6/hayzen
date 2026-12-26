@@ -48,12 +48,18 @@ function resolvedScoreOf(a: Assessment): number {
   return a.score ?? 0;
 }
 
-function isOpenAssessment(
+/** A currently dropped item can still replace a kept one with a higher score. */
+export function isOpenGradeItem(
+  course: Course,
   a: Assessment,
-  scenario: Readonly<Record<string, number | null | undefined>>,
+  scenario?: Readonly<Record<string, number | null | undefined>>,
 ): boolean {
+  if (isResolvedScore(a) || a.state === "excused" || scenario?.[a.id] != null) return false;
+  if (course.grading?.minimumExam?.assessmentId === a.id) return true;
+  const category = course.grading?.categories.find((c) => c.id === a.categoryId);
+  if (!category) return (a.weight ?? 0) > 0;
   return (
-    a.score === null && a.state !== "missed" && a.state !== "excused" && scenario[a.id] == null
+    category.weight > 0 && (category.itemWeighting !== "weighted" || (a.categoryWeight ?? 0) > 0)
   );
 }
 
@@ -102,7 +108,7 @@ function flatSimulate(
     const val = a.score ?? scenario[a.id] ?? (a.state === "missed" ? 0 : undefined);
     if (val != null) {
       earned += (w * val) / 100;
-    } else {
+    } else if (w > 0) {
       openWeight += w;
       if (!heaviestOpen || w > (heaviestOpen.weight ?? 0)) {
         heaviestOpen = a;
@@ -459,11 +465,7 @@ function evaluateGradingRules(
   }
 
   const droppedSet = new Set<string>(droppedAssessmentIds);
-  const open = activeAssessments.filter((a) => {
-    if (!isOpenAssessment(a, scenario)) return false;
-    if (categoryMode) return true;
-    return (a.weight ?? 0) > 0;
-  });
+  const open = activeAssessments.filter((a) => isOpenGradeItem(course, a, scenario));
   const minimumPossible = complete ? evaluate(0) : null;
   const maximumPossible = complete ? evaluate(100) : null;
   const examValue = exam

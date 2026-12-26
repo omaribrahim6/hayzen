@@ -379,6 +379,48 @@ describe("Canvas grades", () => {
     expect(linked[3]!.weight).toBe(0);
   });
 
+  it("projects a points course without scores for zero-point or omitted work", () => {
+    const { own } = setup(
+      courseWith({ apply_assignment_group_weights: false }),
+      [group(1, 0)],
+      [
+        work(1, 1, 10, 8),
+        work(2, 1, 0, null),
+        work(3, 1, 10, null, { omit_from_final_grade: true }),
+      ],
+    );
+    expect(own.simulation).toMatchObject({
+      projectedFinal: 80,
+      requiredOnOpen: null,
+      heaviestOpen: null,
+      openWeight: 0,
+    });
+  });
+
+  it("keeps a replaceable drop open but ignores the separate unweighted group", () => {
+    const course = courseWith({ apply_assignment_group_weights: true });
+    const { own, linked, result } = setup(
+      course,
+      [group(1, 100, { drop_lowest: 1 }), group(2, 0)],
+      [work(1, 1, 10, 7), work(2, 1, 10, null), work(3, 2, 10, null)],
+    );
+    const quiz = linked[1]!;
+    expect(own.droppedAssessmentIds).toContain(quiz.id);
+    expect(own.simulation.heaviestOpen).toEqual(quiz);
+    expect(own.simulation.requiredOnOpen).toBeCloseTo(85);
+    const scenario = evaluateCourseGrades(
+      { ...course.course, grading: result!.grading },
+      linked,
+      85,
+      { [quiz.id]: 90 },
+    );
+    expect(scenario.simulation).toMatchObject({
+      projectedFinal: 90,
+      requiredOnOpen: null,
+      heaviestOpen: null,
+    });
+  });
+
   it("totals points when groups are not weighted, with zero-point work as extra credit", () => {
     const course = courseWith({
       apply_assignment_group_weights: false,

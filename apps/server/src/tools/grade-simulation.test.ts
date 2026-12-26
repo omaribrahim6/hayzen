@@ -34,6 +34,7 @@ function simulate(
   input: object,
   options: {
     assessments?: object[];
+    grading?: object;
     saved?: boolean;
     changed?: boolean;
     pending?: boolean;
@@ -44,7 +45,15 @@ function simulate(
     : undefined;
   const store = {
     getSemester: async () => ({
-      courses: [{ id: courseId, code: "TEST", universityId: "carleton", syllabus }],
+      courses: [
+        {
+          id: courseId,
+          code: "TEST",
+          universityId: "carleton",
+          grading: options.grading,
+          syllabus,
+        },
+      ],
       assessments: options.assessments ?? [midterm, final],
       sources: [
         {
@@ -102,6 +111,60 @@ describe("simulate_grade", () => {
     expect(scenario.data).toMatchObject({
       openItems: ["Final"],
       simulation: { requiredOnOpen: 52.5 },
+    });
+  });
+
+  it("excludes zero shares from solve targets and uncertainty bounds", async () => {
+    const grading = {
+      categories: [
+        { id: "points", name: "Points", weight: 100, itemWeighting: "weighted", dropLowest: 0 },
+      ],
+    };
+    const assessments = [
+      {
+        ...midterm,
+        score: null,
+        state: "submitted",
+        categoryId: "points",
+        categoryWeight: 60,
+        weight: null,
+      },
+      { ...final, categoryId: "points", categoryWeight: 40, weight: null },
+      {
+        ...final,
+        id: "practice",
+        title: "Practice",
+        categoryId: "points",
+        categoryWeight: 0,
+        weight: 0,
+      },
+    ];
+    const options = { grading, assessments };
+    const range = await simulate({ solveFor: "exam" }, options);
+    expect(range.data).toMatchObject({
+      openItems: ["Test 1", "Final"],
+      bounds: { other: ["Test 1"], otherAtFull: { needed: expect.closeTo(37.5) } },
+    });
+    const single = await simulate({ solveFor: "exam", scenarioScores: { mid: 90 } }, options);
+    expect(single.data).not.toHaveProperty("bounds");
+    expect(single.data).toMatchObject({ simulation: { requiredOnOpen: expect.closeTo(52.5) } });
+    expect((await simulate({ solveFor: "practice" }, options)).data).toHaveProperty("error");
+  });
+
+  it("solves for a zero-weight exam with an independent minimum", async () => {
+    const result = await simulate(
+      { solveFor: "exam", targetPercent: 50 },
+      {
+        grading: { categories: [], minimumExam: { assessmentId: "exam", score: 65 } },
+        assessments: [
+          { ...midterm, weight: 100 },
+          { ...final, weight: 0 },
+        ],
+      },
+    );
+    expect(result.data).toMatchObject({
+      openItems: ["Final"],
+      simulation: { requiredOnOpen: expect.closeTo(65), projectedFinal: null },
     });
   });
 
