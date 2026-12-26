@@ -3,6 +3,7 @@ import {
   HayzenRpcError,
   type Announcement,
   type Assessment,
+  type CourseId,
   type GradeCategory,
   type Source,
   type SyncProgressEvent,
@@ -118,7 +119,11 @@ export async function syncCanvasLms(params: {
     throw new HayzenRpcError("Unavailable", "Canvas did not finish the request.");
   };
 
-  const collect = async <T>(first: string, parse: (data: unknown) => T[], optional = false) => {
+  const collectPages = async <T>(
+    first: string,
+    parse: (data: unknown) => T[],
+    optional: boolean,
+  ): Promise<T[] | null> => {
     const rows: T[] = [];
     let path: string | null = first;
     const seen = new Set<string>();
@@ -131,7 +136,7 @@ export async function syncCanvasLms(params: {
       }
       seen.add(path);
       const page = await request(path, optional);
-      if (!page) return [];
+      if (!page) return null;
       try {
         rows.push(...parse(page.data));
         path = canvasNextPath(page.link ?? null, path, config.origin);
@@ -145,6 +150,10 @@ export async function syncCanvasLms(params: {
     }
     return rows;
   };
+  const collect = async <T>(first: string, parse: (data: unknown) => T[]) =>
+    (await collectPages(first, parse, false)) ?? [];
+  const collectOptional = <T>(first: string, parse: (data: unknown) => T[]) =>
+    collectPages(first, parse, true);
 
   progress("fetching", "Reading your active Canvas courses…", 0, 1);
   const courseList = await collect(canvasCoursesPath, (data) => parseCanvasCourses(data, context));
@@ -166,6 +175,7 @@ export async function syncCanvasLms(params: {
       : new Map<string, GradeCategory[]>();
   const assessments = new Map<Assessment["id"], Assessment>();
   const announcements = new Map<Announcement["id"], Announcement>();
+  const announcementCourseIds: CourseId[] = [];
   const sources = new Map<Source["id"], Source>();
   const proposedChanges: ProposeChangeInput[] = [];
   let done = 0;
@@ -178,7 +188,8 @@ export async function syncCanvasLms(params: {
     const groups =
       canvasCourse.groupWeights === undefined
         ? []
-        : await collect(canvasGroupsPath(canvasCourse.canvasId), parseCanvasGroups, true);
+        : ((await collectOptional(canvasGroupsPath(canvasCourse.canvasId), parseCanvasGroups)) ??
+          []);
     const weights = canvasGrading(canvasCourse, groups, assignmentRows);
     const stored = previousCategories.get(canvasCourse.course.id) ?? [];
     // Weights that no longer match Canvas are removed. A refused request (no groups) is no evidence, so it keeps them.
@@ -222,24 +233,26 @@ export async function syncCanvasLms(params: {
       }
     }
 
-    const announcementRows = await collect(
+    const announcementRows = await collectOptional(
       canvasAnnouncementsPath(canvasCourse.canvasId),
       (data) => parseCanvasAnnouncements(data, canvasCourse, context, observedAt),
-      true,
     );
-    const courseAnns = new Map<
-      Announcement["id"],
-      { announcement: Announcement; source: Source }
-    >();
-    for (const item of announcementRows) {
-      if (!courseAnns.has(item.announcement.id)) courseAnns.set(item.announcement.id, item);
-    }
-    const recentAnns = [...courseAnns.values()]
-      .sort((a, b) => Date.parse(b.announcement.postedAt) - Date.parse(a.announcement.postedAt))
-      .slice(0, MAX_ANNOUNCEMENTS_PER_COURSE);
-    for (const { announcement, source } of recentAnns) {
-      announcements.set(announcement.id, announcement);
-      sources.set(source.id, source);
+    if (announcementRows !== null) {
+      announcementCourseIds.push(canvasCourse.course.id);
+      const courseAnns = new Map<
+        Announcement["id"],
+        { announcement: Announcement; source: Source }
+      >();
+      for (const item of announcementRows) {
+        if (!courseAnns.has(item.announcement.id)) courseAnns.set(item.announcement.id, item);
+      }
+      const recentAnns = [...courseAnns.values()]
+        .sort((a, b) => Date.parse(b.announcement.postedAt) - Date.parse(a.announcement.postedAt))
+        .slice(0, MAX_ANNOUNCEMENTS_PER_COURSE);
+      for (const { announcement, source } of recentAnns) {
+        announcements.set(announcement.id, announcement);
+        sources.set(source.id, source);
+      }
     }
   }
 
@@ -251,6 +264,7 @@ export async function syncCanvasLms(params: {
     courses: [...courses.values()].map((result) => result.course),
     assessments: [...assessments.values()],
     announcements: [...announcements.values()],
+    announcementCourseIds,
     sources: [...sources.values()],
     proposedChanges,
     syncedAt: observedAt,

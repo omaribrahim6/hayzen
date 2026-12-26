@@ -1373,6 +1373,7 @@ export class SqliteEngine {
     courses: ReadonlyArray<Course>;
     assessments: ReadonlyArray<Assessment>;
     announcements?: ReadonlyArray<Announcement> | undefined;
+    announcementCourseIds?: ReadonlyArray<CourseId> | undefined;
     sources: ReadonlyArray<Source>;
     materials?: ReadonlyArray<CourseMaterial> | undefined;
     proposedChanges: ReadonlyArray<ProposeChangeInput>;
@@ -1548,11 +1549,18 @@ export class SqliteEngine {
               .all() as Array<{ external_id: string }>
           ).map((r) => r.external_id),
         );
+        const annPrefix =
+          payload.lmsDriver === "canvas_lms"
+            ? "ann_canvas_%"
+            : payload.lmsDriver === "moodle_lms"
+              ? "ann_moodle_%"
+              : "ann_bs_%";
         const delSyncedCourseAnns = this.activeDb.prepare(
-          "DELETE FROM announcements WHERE course_id = ? AND id LIKE 'ann_bs_%'",
+          "DELETE FROM announcements WHERE course_id = ? AND id LIKE ?",
         );
-        for (const c of payload.courses) {
-          delSyncedCourseAnns.run(c.id);
+        const pruneCourseIds = payload.announcementCourseIds ?? payload.courses.map((c) => c.id);
+        for (const courseId of pruneCourseIds) {
+          delSyncedCourseAnns.run(courseId, annPrefix);
         }
         const insAnn = this.activeDb.prepare(`
           INSERT INTO announcements (id, course_id, external_id, posted_at, dismissed, json)

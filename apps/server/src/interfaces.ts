@@ -253,6 +253,7 @@ export interface SemesterStore {
     courses: ReadonlyArray<Course>;
     assessments: ReadonlyArray<Assessment>;
     announcements?: ReadonlyArray<Announcement> | undefined;
+    announcementCourseIds?: ReadonlyArray<CourseId> | undefined;
     sources: ReadonlyArray<Source>;
     materials?: ReadonlyArray<CourseMaterial> | undefined;
     proposedChanges: ReadonlyArray<ProposeChangeInput>;

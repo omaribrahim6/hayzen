@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { CourseId } from "@hayzen/contracts";
 import { getUniversity, MAX_ANNOUNCEMENTS_PER_COURSE, registerUniversity } from "@hayzen/core";
@@ -400,6 +402,54 @@ describe("Canvas via university.syncAll", () => {
       await expect(sync()).rejects.toThrow(/repeated pages/);
       expect(bridge.fetchJson).toHaveBeenCalledTimes(1);
       expect(await store.getConnection()).toMatchObject({ state: "error", courseCount: 0 });
+    } finally {
+      await store.close();
+    }
+  });
+
+  it("prunes deleted Canvas announcements on authoritative refresh while preserving dismissals and unavailable feeds", async () => {
+    const second = {
+      ...announcement,
+      id: "78",
+      title: "Keep me",
+      posted_at: "2026-10-02T12:00:00Z",
+    };
+    let annResponse: BrightspaceFetchResult = response([announcement, second]);
+    const { store, dir, sync } = await setup(async (_uni, path) => {
+      if (path === canvasCoursesPath) return response([canvasCourse]);
+      if (path === assignmentPath) return response([row]);
+      if (path === canvasAnnouncementsPath("9102")) return annResponse;
+      return response([]);
+    });
+    try {
+      await sync();
+      let anns = (await store.getSemester()).announcements;
+      expect(anns.map((a) => a.title).sort()).toEqual(["Keep me", "New handout"]);
+      const kept = anns.find((a) => a.title === "Keep me")!;
+      const db = new DatabaseSync(join(dir, "hayzen.db"));
+      try {
+        db.prepare("UPDATE announcements SET dismissed = 1 WHERE id = ?").run(kept.id);
+      } finally {
+        db.close();
+      }
+
+      // Authoritative refresh drops "New handout", keeps "Keep me" dismissed.
+      annResponse = response([second]);
+      await sync();
+      anns = (await store.getSemester()).announcements;
+      expect(anns.map((a) => ({ title: a.title, dismissed: a.dismissed }))).toEqual([
+        { title: "Keep me", dismissed: true },
+      ]);
+
+      // Unavailable 403 feed must NOT prune existing announcements.
+      annResponse = response(null, { status: 403, isJson: false });
+      await sync();
+      expect((await store.getSemester()).announcements.map((a) => a.title)).toEqual(["Keep me"]);
+
+      // Authoritative empty list prunes remaining announcements cleanly.
+      annResponse = response([]);
+      await sync();
+      expect((await store.getSemester()).announcements).toEqual([]);
     } finally {
       await store.close();
     }
