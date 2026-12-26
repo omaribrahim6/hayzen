@@ -1577,13 +1577,17 @@ async function dispatchUnary(
                   onProgress: brightspace.emitProgress,
                 }),
               )
-            : await reportSync(ctx.deps, id, "lms", signal, () => brightspace.syncNow(id, signal));
+            : await reportSync(ctx.deps, id, "lms", signal, () => {
+                const sync = () => brightspace.syncNow(id, signal);
+                return brightspace.runExclusiveOperation?.(sync) ?? sync();
+              });
         if (!signal.aborted) ctx.schedulePrefetch(universityId);
         return result;
       });
     case "brightspace.status":
       return brightspace.status();
     case "brightspace.disconnect":
+      store.abortSyncs();
       await ctx.cancelPrefetch();
       return brightspace.disconnect();
 

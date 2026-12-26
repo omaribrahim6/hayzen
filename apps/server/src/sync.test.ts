@@ -802,6 +802,116 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
     }
   });
 
+  it("serializes brightspace.syncNow RPC with university.syncAll and prevents disconnect races", async () => {
+    const dir = makeTempDir();
+    const store = createSqliteSemesterStore({ dataDir: dir });
+    const secrets = createDevFileSecretStore(dir);
+    let portalStarted!: () => void;
+    const portalStartedPromise = new Promise<void>((r) => {
+      portalStarted = r;
+    });
+    let releasePortal!: () => void;
+    const portalGate = new Promise<void>((r) => {
+      releasePortal = r;
+    });
+    let portalInFlight = false;
+    let endSyncDuringPortal = false;
+
+    let lmsStarted!: () => void;
+    const lmsStartedPromise = new Promise<void>((r) => {
+      lmsStarted = r;
+    });
+    let releaseLms!: () => void;
+    const lmsGate = new Promise<void>((r) => {
+      releaseLms = r;
+    });
+    let blockLms = false;
+
+    const baseJson = makeWorkingBrightspaceJsonHandler();
+    const bridge: BrightspaceBridge = {
+      openSignInWindow: async () => undefined,
+      checkSession: async () => true,
+      beginSync: async () => undefined,
+      endSync: async () => {
+        if (portalInFlight) endSyncDuringPortal = true;
+      },
+      clearSession: async () => undefined,
+      fetchJson: async (uni, path) => {
+        if (blockLms && path.includes("/enrollments/myenrollments/")) {
+          lmsStarted();
+          await lmsGate;
+        }
+        return baseJson(uni, path);
+      },
+      fetchPortalPage: async (_uni, opts) => {
+        if (opts.expectedOrigin === "https://central.carleton.ca" && !portalInFlight) {
+          portalInFlight = true;
+          portalStarted();
+          await portalGate;
+          portalInFlight = false;
+        }
+        return {
+          status: 200,
+          html: `<html><select name="term_in"><option value="202630">Fall 2026</option></select></html>`,
+          finalUrl: `${opts.expectedOrigin}${opts.path}`,
+          redirectedToSso: false,
+        };
+      },
+    };
+    const brightspace = createBrightspaceService({ store, bridge });
+    const rpc = await startRpcServer({
+      version: "2.0-test",
+      dataDir: dir,
+      store,
+      secrets,
+      brightspace,
+      bridge,
+      ai: stubAi,
+    });
+    const ws = new WebSocket(`${rpc.wsUrl}?token=${encodeURIComponent(rpc.token)}`);
+    await new Promise<void>((r) => ws.once("open", () => r()));
+    let seq = 0;
+    const call = (method: string, params: unknown = {}) =>
+      new Promise<RpcServerFrame>((resolve) => {
+        const id = `req_${++seq}`;
+        const onMsg = (raw: WebSocket.RawData) => {
+          const frame = JSON.parse(raw.toString()) as RpcServerFrame;
+          if (frame.type === "response" && frame.id === id) {
+            ws.off("message", onMsg);
+            resolve(frame);
+          }
+        };
+        ws.on("message", onMsg);
+        ws.send(JSON.stringify({ type: "request", id, method, params }));
+      });
+    try {
+      // 1. Start university.syncAll and pause inside Phase 2 (Banner SIS)
+      const syncAllP = call("university.syncAll", { universityId: "carleton" });
+      await portalStartedPromise;
+      const syncNowP = call("brightspace.syncNow", { universityId: "carleton" });
+      await sleep(30);
+      expect(endSyncDuringPortal).toBe(false);
+      releasePortal();
+      expect(await syncAllP).toMatchObject({ ok: true });
+      expect(await syncNowP).toMatchObject({ ok: true });
+      expect(endSyncDuringPortal).toBe(false);
+
+      // 2. Start brightspace.syncNow, then disconnect while it is in flight
+      blockLms = true;
+      const slowSyncP = call("brightspace.syncNow", { universityId: "carleton" });
+      await lmsStartedPromise;
+      const disconnectP = call("brightspace.disconnect", {});
+      await sleep(30);
+      releaseLms();
+      await Promise.all([slowSyncP, disconnectP]);
+      expect((await store.getConnection()).state).toBe("disconnected");
+    } finally {
+      ws.close();
+      await rpc.close();
+      await store.close();
+    }
+  });
+
   it("keeps Banner data read before the session expired but reports needs_reauth, not connected", async () => {
     const dir = makeTempDir();
     const store = createSqliteSemesterStore({ dataDir: dir });
