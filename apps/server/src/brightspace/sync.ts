@@ -16,6 +16,7 @@ import {
   createCompletionLookup,
   extractCompanionShellInfo,
   extractRegisteredCourseCodes,
+  findCrossShellDuplicate,
   selectCurrentTermCourseGroups,
   finalizeInterruptedConnection,
   getUniversity,
@@ -36,6 +37,7 @@ import {
   parseBrightspaceInstructors,
   parseBrightspaceMyItems,
   parseBrightspaceUpdates,
+  pickPreferredAssessmentName,
   sameOriginNextPath,
   transitionConnection,
   type CompletionLookup,
@@ -69,17 +71,30 @@ function dueDisplay(due: DueAt | undefined): string {
   return due.date ?? due.instant ?? "";
 }
 
-/** One lab listed in two shells is often graded in only one of them; the listed item takes that grade. */
+/** One item listed in two shells is often graded or descriptively named in only one of them. */
 function withShellGrade(listed: Assessment, other: Assessment): Assessment {
-  if (listed.score !== null || other.score === null) return listed;
+  const named = pickPreferredAssessmentName(listed, other);
+  const nameChanged = named !== listed;
+  const takeGrade = listed.score === null && other.score !== null;
+  const sourceIds = [...new Set([...listed.sourceIds, ...other.sourceIds])];
+  if (!takeGrade && !nameChanged) {
+    return sourceIds.length === listed.sourceIds.length ? listed : { ...listed, sourceIds };
+  }
   return {
     ...listed,
-    score: other.score,
-    state: other.state,
-    weight: listed.weight ?? other.weight,
-    ...(other.displayedGrade ? { displayedGrade: other.displayedGrade } : {}),
-    ...(other.feedback ? { feedback: other.feedback } : {}),
-    sourceIds: [...listed.sourceIds, ...other.sourceIds],
+    title: named.title,
+    ...(named.rawTitle !== undefined ? { rawTitle: named.rawTitle } : {}),
+    kind: named.kind,
+    ...(takeGrade
+      ? {
+          score: other.score,
+          state: other.state,
+          weight: listed.weight ?? other.weight,
+          ...(other.displayedGrade ? { displayedGrade: other.displayedGrade } : {}),
+          ...(other.feedback ? { feedback: other.feedback } : {}),
+        }
+      : {}),
+    sourceIds,
   };
 }
 
@@ -842,14 +857,6 @@ export function createBrightspaceService(deps: {
               courseAnnouncements.map((a) => `${a.title.trim().toLowerCase()}|${a.postedAt}`),
             );
             const courseAssessments: Assessment[] = [...parsed.assessments];
-            const byTitle = new Map<string, number>();
-            const indexTitles = (from: number) => {
-              for (let j = from; j < courseAssessments.length; j++) {
-                const key = courseAssessments[j]!.title.trim().toLowerCase();
-                if (!byTitle.has(key)) byTitle.set(key, j);
-              }
-            };
-            indexTitles(0);
             const primaryWeightSum = courseAssessments.reduce((sum, a) => sum + (a.weight ?? 0), 0);
 
             // Merge companion Lab/Tutorial Brightspace shells (e.g. SYSC2310L4E) cleanly under the parent course
@@ -872,14 +879,14 @@ export function createBrightspaceService(deps: {
               );
               // Only preserve companion weights if combining with parent does not inflate total weight past 105%
               const preserveWeights = primaryWeightSum + compWeightSum <= 105;
-              // Titles are matched against the other shells only: one shell can hold two items named alike.
-              const shellStart = courseAssessments.length;
+              // Match against earlier shells only: one shell can hold two items named alike.
+              const prevShellEnd = courseAssessments.length;
               const listedAs = new Map<Assessment["id"], Assessment["id"]>();
               const shellId = (id: Assessment["id"]) => `${id}_c${comp.orgId}` as Assessment["id"];
               for (const a of compParsed.assessments) {
                 const weight = preserveWeights ? a.weight : null;
-                const twin = byTitle.get(a.title.trim().toLowerCase());
-                if (twin !== undefined) {
+                const twin = findCrossShellDuplicate(courseAssessments.slice(0, prevShellEnd), a);
+                if (twin !== -1) {
                   courseAssessments[twin] = withShellGrade(courseAssessments[twin]!, {
                     ...a,
                     weight,
@@ -900,7 +907,6 @@ export function createBrightspaceService(deps: {
                   notes: a.notes ? `${a.notes} · ${noteSuffix}` : noteSuffix,
                 });
               }
-              indexTitles(shellStart);
               for (const r of compParsed.absorbed) {
                 const into = r.into && listedAs.get(r.into);
                 retiredAssessments.push({ ...r, id: shellId(r.id), into: into ?? null });

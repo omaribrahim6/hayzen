@@ -1333,6 +1333,33 @@ describe("Brightspace companion lab shells", () => {
     });
     expect(assessments.map((a) => a.score).sort()).toEqual([100, 50]);
   }, 30_000);
+
+  it("folds a bare dropbox and a subtitled graded quiz across lecture and lab shells", async () => {
+    const due = iso(-30);
+    const assessments = await syncShells({
+      [`/${LECTURE}/dropbox/folders/`]: [
+        { Id: 11, Name: "Assignment 1_Place to Upload Your Complete Solution", DueDate: due },
+      ],
+      [`/${LAB}/quizzes/`]: [
+        {
+          QuizId: 21,
+          Name: "Assignment 1: Number Systems and Radix Complement",
+          IsActive: true,
+          DueDate: due,
+          GradeItemId: 501,
+        },
+      ],
+      [`/${LAB}/grades/values/myGradeValues/`]: [
+        grade(501, "Assignment 1: Number Systems and Radix Complement", 10),
+      ],
+    });
+    expect(assessments).toHaveLength(1);
+    expect(assessments[0]).toMatchObject({
+      title: "Assignment 1: Number Systems and Radix Complement",
+      state: "graded",
+      score: 100,
+    });
+  }, 30_000);
 });
 
 describe("Banner sync with failed or partial pages", () => {

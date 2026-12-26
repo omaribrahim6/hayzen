@@ -704,6 +704,117 @@ describe("Brightspace D2L parser", () => {
     ]);
   });
 
+  it("folds bare paper-work dropboxes into subtitled assignment quizzes and keeps the full quiz titles", () => {
+    const course = enrollmentToCourse(
+      {
+        orgId: "2310",
+        code: "SYSC 2310",
+        name: "Introduction to Computer Systems",
+        term: "Fall 2026",
+        canAccess: true,
+      },
+      0,
+      "carleton",
+    );
+    const completions = createCompletionLookup([
+      {
+        orgId: "2310",
+        activity: "dropbox",
+        name: "Assignment 1_Place to Upload Your Complete Solution",
+        due: "2026-09-25T03:59:00.000Z",
+        completedAt: "2026-09-24T20:15:00.000Z",
+        exempt: false,
+      },
+      {
+        orgId: "2310",
+        activity: "dropbox",
+        name: "Assignment 2_Place to Upload Your Complete Solution",
+        due: "2026-10-02T03:59:00.000Z",
+        completedAt: "2026-10-01T21:00:00.000Z",
+        exempt: false,
+      },
+    ]);
+    const payload = parseCourseBrightspacePayload({
+      course,
+      universityId: "carleton",
+      timezone: "America/Toronto",
+      observedAt: "2026-10-14T18:00:00.000Z",
+      completions,
+      assignmentsRaw: [
+        {
+          Id: 101,
+          Name: "Assignment 1_Place to Upload Your Complete Solution",
+          DueDate: "2026-09-25T03:59:00Z",
+        },
+        {
+          Id: 102,
+          Name: "Assignment 2_Place to Upload Your Complete Solution",
+          DueDate: "2026-10-02T03:59:00Z",
+        },
+      ],
+      quizzesRaw: [
+        {
+          QuizId: 200,
+          Name: "Assignment 0: Course Tools",
+          IsActive: true,
+          DueDate: "2026-09-18T03:59:00Z",
+          GradeItemId: 500,
+        },
+        {
+          QuizId: 201,
+          Name: "Assignment 1: Number Systems and Radix Complement",
+          IsActive: true,
+          DueDate: "2026-09-25T03:59:00Z",
+          GradeItemId: 501,
+        },
+        {
+          QuizId: 202,
+          Name: "Assignment 2: Boolean Algebra",
+          IsActive: false,
+          EndDate: "2026-10-02T03:59:00Z",
+          GradeItemId: 502,
+        },
+      ],
+      gradesRaw: [
+        {
+          GradeObjectType: 1,
+          GradeObjectIdentifier: "500",
+          GradeObjectName: "Assignment 0: Course Tools",
+          PointsNumerator: 10,
+          PointsDenominator: 10,
+          DisplayedGrade: "100 %",
+        },
+        {
+          GradeObjectType: 1,
+          GradeObjectIdentifier: "501",
+          GradeObjectName: "Assignment 1: Number Systems and Radix Complement",
+          PointsNumerator: 20,
+          PointsDenominator: 20,
+          DisplayedGrade: "100 %",
+        },
+        {
+          GradeObjectType: 1,
+          GradeObjectIdentifier: "502",
+          GradeObjectName: "Assignment 2: Boolean Algebra",
+          PointsNumerator: 15,
+          PointsDenominator: 15,
+          DisplayedGrade: "100 %",
+        },
+      ],
+    });
+
+    expect(payload.assessments.map((a) => [a.title, a.state, a.score])).toEqual([
+      ["Assignment 1: Number Systems and Radix Complement", "graded", 100],
+      ["Assignment 2: Boolean Algebra", "graded", 100],
+      ["Assignment 0: Course Tools", "graded", 100],
+    ]);
+    expect(payload.absorbed).toEqual([
+      { id: "asmt_bs_2310_quiz_201", into: "asmt_bs_2310_drop_101" },
+      { id: "asmt_bs_2310_grade_502", into: "asmt_bs_2310_drop_102" },
+      { id: "asmt_bs_2310_quiz_202", into: "asmt_bs_2310_drop_102" },
+    ]);
+  });
+
   it("keeps both grades when two gradebook items clean to the same title", () => {
     const course = enrollmentToCourse(
       { orgId: "745", code: "CHEM 101", name: "Chemistry", term: "Fall 2026", canAccess: true },

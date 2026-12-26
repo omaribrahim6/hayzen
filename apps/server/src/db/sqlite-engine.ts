@@ -57,6 +57,7 @@ import type {
   UniversityId,
 } from "@hayzen/contracts";
 import {
+  findUnlistedDuplicate,
   getLocalParts,
   getUniversity,
   isUntitledCourseName,
@@ -159,12 +160,28 @@ function planRetirement(
     ),
   );
   const unclaimed: Assessment[] = [];
+  const unlistedMatches: Array<{ id: AssessmentId; into: AssessmentId; key: string }> = [];
+  const unlistedMatchCounts = new Map<string, number>();
   for (const a of stored) {
     if (!a.id.startsWith("asmt_bs_") || listed.has(a.id) || claimed.has(a.id)) continue;
     if (!synced.has(a.courseId)) continue;
     const into = a.sourceIds.map((s) => byGradeEntry.get(`${a.courseId}|${s}`)).find(Boolean);
-    if (into) links.push({ id: a.id, into });
-    else if (totals.has(a.id)) unclaimed.push(a);
+    if (into) {
+      links.push({ id: a.id, into });
+    } else if (totals.has(a.id)) {
+      unclaimed.push(a);
+    } else {
+      const dupInto = findUnlistedDuplicate(payload.assessments, a);
+      if (dupInto) {
+        const act = /^asmt_bs_[^_]+_(drop|quiz|grade)_/.exec(a.id)?.[1] ?? "";
+        const key = `${dupInto}|${act}`;
+        unlistedMatches.push({ id: a.id, into: dupInto, key });
+        unlistedMatchCounts.set(key, (unlistedMatchCounts.get(key) ?? 0) + 1);
+      }
+    }
+  }
+  for (const m of unlistedMatches) {
+    if (unlistedMatchCounts.get(m.key) === 1) links.push({ id: m.id, into: m.into });
   }
   return { links, unclaimed };
 }

@@ -521,6 +521,7 @@ export function parseCourseBrightspacePayload(input: {
   const byGradeItemId = new Map<string, Assessment>();
   const activityOf = new Map<Assessment, SyncedActivity>();
   const gradeItemsOf = new Map<Assessment, Set<string>>();
+  const dueFromEndDateOf = new Set<Assessment>();
   const linkGradeItem = (a: Assessment, gid: string) => {
     const set = gradeItemsOf.get(a) ?? new Set<string>();
     set.add(gid);
@@ -683,8 +684,9 @@ export function parseCourseBrightspacePayload(input: {
         ? (r.Availability as { EndDate?: unknown; StartDate?: unknown })
         : null;
     const availableFrom = parseDueAt(r.StartDate ?? availability?.StartDate, input.timezone);
-    const due = parseDueAt(r.DueDate ?? r.EndDate ?? availability?.EndDate, input.timezone);
+    const explicitDue = parseDueAt(r.DueDate, input.timezone);
     const closesAt = parseDueAt(r.EndDate ?? availability?.EndDate, input.timezone);
+    const due = explicitDue ?? closesAt;
     const submittable =
       closesAt !== undefined ? !isDueAtInPast(closesAt, observedNow, input.timezone) : undefined;
     const body = extractRichText(r.Description);
@@ -737,6 +739,7 @@ export function parseCourseBrightspacePayload(input: {
     };
     assessments.push(asmt);
     activityOf.set(asmt, "quiz");
+    if (!explicitDue && closesAt) dueFromEndDateOf.add(asmt);
     const gid = gradeItemIdOf(r.GradeItemId);
     if (gid) {
       byGradeItemId.set(gid, asmt);
@@ -862,6 +865,7 @@ export function parseCourseBrightspacePayload(input: {
       assessment: a,
       activity: activityOf.get(a) ?? "grade",
       gradeItemIds: [...(gradeItemsOf.get(a) ?? [])],
+      ...(dueFromEndDateOf.has(a) ? { dueFromEndDate: true } : {}),
     })),
   );
 
