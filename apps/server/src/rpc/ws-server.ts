@@ -267,6 +267,11 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
 
   let boundPort = 0;
   let lanServer: Server | HttpsServer | null = null;
+  let startupRetry: NodeJS.Timeout | undefined;
+  const cancelStartupRetry = () => {
+    clearTimeout(startupRetry);
+    startupRetry = undefined;
+  };
   let renewalTimer: NodeJS.Timeout | undefined;
   let tlsTarget: Omit<LanTarget, "url"> | null = null;
   let lanTransportError: string | null = null;
@@ -424,8 +429,8 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
         });
         try {
           lanBoundPort = await listenOn(srv, preferred, tls.bindAddress);
-        } catch {
-          throw new Error(TLS_PAIRING_LISTEN_ERROR);
+        } catch (cause) {
+          throw new Error(TLS_PAIRING_LISTEN_ERROR, { cause });
         }
         tlsTarget = { address: tls.hostname, label: "Secure Wi-Fi", kind: "other" };
         lanServer = srv;
@@ -452,7 +457,15 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           err instanceof Error && err.message === TLS_PAIRING_LISTEN_ERROR
             ? TLS_PAIRING_LISTEN_ERROR
             : COMPANION_TLS_SETUP_ERROR;
-        throw new HayzenRpcError("Unavailable", lanTransportError);
+        const code = (
+          err instanceof Error ? (err.cause as NodeJS.ErrnoException | undefined) : undefined
+        )?.code;
+        const transient = code === "EADDRNOTAVAIL" || code === "ENETDOWN" || code === "ENETUNREACH";
+        throw new HayzenRpcError(
+          "Unavailable",
+          lanTransportError,
+          transient ? "interface-unavailable" : undefined,
+        );
       }
       return;
     }
@@ -479,6 +492,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       }
       deviceSockets.clear();
     }
+    cancelStartupRetry();
     clearInterval(renewalTimer);
     renewalTimer = undefined;
     const srv = lanServer;
@@ -522,10 +536,29 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     lanTransition = next.catch(() => undefined);
     return next;
   };
-  const setLanEnabled = (enabled: boolean): Promise<void> =>
+  const startSecureLan = async (attempt = 0): Promise<void> => {
+    try {
+      await enableLan();
+    } catch (error) {
+      const delay = [2000, 5000, 10000, 20000, 40000][attempt];
+      if (!delay || !(error instanceof HayzenRpcError) || error.details !== "interface-unavailable")
+        return;
+      const timer = setTimeout(() => {
+        void transition(async () => {
+          if (startupRetry !== timer || !tlsRequired || lanActive()) return;
+          await startSecureLan(attempt + 1);
+        });
+      }, delay).unref();
+      startupRetry = timer;
+    }
+  };
+  const setLanEnabled = (enabled: boolean, requireHttps = false): Promise<void> =>
     transition(async () => {
       if (enabled) {
+        if (requireHttps && !tlsRequired)
+          throw new HayzenRpcError("Conflict", "Secure pairing settings changed.");
         await enableLan();
+        cancelStartupRetry();
       } else {
         await stopLanListener(true);
         if (lanMarker) rmSync(lanMarker, { force: true });
@@ -670,7 +703,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           if (typeof body.enabled !== "boolean") {
             throw new HayzenRpcError("Invalid", "enabled must be a boolean.");
           }
-          await setLanEnabled(body.enabled);
+          await setLanEnabled(body.enabled, body.requireHttps === true);
           return lanStatusPayload();
         }
         case "POST /pair/grant": {
@@ -998,9 +1031,20 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       socketPrincipals.set(ws, principal);
       if (principal.kind === "device") {
         const set = deviceSockets.get(principal.device.deviceId) ?? new Set<WebSocket>();
+        let alive = true;
+        ws.on("pong", () => {
+          alive = true;
+        });
+        const heartbeat = setInterval(() => {
+          if (!alive) return ws.terminate();
+          if (ws.readyState !== ws.OPEN) return;
+          alive = false;
+          ws.ping();
+        }, 60_000).unref();
         set.add(ws);
         deviceSockets.set(principal.device.deviceId, set);
         ws.once("close", () => {
+          clearInterval(heartbeat);
           set.delete(ws);
           if (set.size === 0 && deviceSockets.get(principal.device.deviceId) === set) {
             deviceSockets.delete(principal.device.deviceId);
@@ -1367,7 +1411,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
   if (deps.lanEnabled) {
     if (tlsRequired) {
       // Keep the desktop and Settings reachable if the configured TLS listener cannot start.
-      await enableLan().catch(() => undefined);
+      await startSecureLan();
     } else {
       await startLanListener();
     }
@@ -1396,6 +1440,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     getLanPort: () => activeLanPort() || null,
     isLanEnabled: lanActive,
     async close() {
+      cancelStartupRetry();
       backgroundSync?.close();
       unsubCache();
       blobMetaCache.clear();

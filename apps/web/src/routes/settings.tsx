@@ -1775,14 +1775,14 @@ function DevicesGroup() {
     void showQrCode();
   };
 
-  const toggleLan = async (enabled: boolean) => {
+  const toggleLan = async (enabled: boolean, requireHttps = false) => {
     if (!transport.httpJson) return;
     setLanBusy(true);
     setError(null);
     try {
       const next = await transport.httpJson<LanStatusView>("/pair/lan", {
         method: "POST",
-        body: { enabled },
+        body: { enabled, requireHttps },
       });
       if (!aliveRef.current) return;
       setLanStatus(next);
@@ -2108,14 +2108,24 @@ function DevicesGroup() {
             title="Secure pairing unavailable"
             description={lanStatus.lanTransportError}
             control={
-              <Button
-                size="xs"
-                variant="ghost"
-                disabled={lanBusy}
-                onClick={() => void (tailscale?.saved ? changeHttps(false) : toggleLan(false))}
-              >
-                Forget saved HTTPS preference
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={lanBusy}
+                  onClick={() => void toggleLan(true, true)}
+                >
+                  Retry HTTPS
+                </Button>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  disabled={lanBusy}
+                  onClick={() => void (tailscale?.saved ? changeHttps(false) : toggleLan(false))}
+                >
+                  Forget saved HTTPS preference
+                </Button>
+              </div>
             }
           />
         )}

@@ -881,3 +881,26 @@ it("revokes only the authenticated phone, closes its sockets and frees its slot"
     await server.close();
   }
 });
+
+it("retires a paired socket that stops answering WebSocket pings", async () => {
+  const server = await startTestServer();
+  const { pairing, wsUrl } = server.rpc;
+  const device = pairing.redeemPairingGrant(pairing.createPairingGrant().code, "Phone", "ios");
+  const intervals = vi.spyOn(globalThis, "setInterval");
+  try {
+    const client = await connectRpc(wsUrl, device.deviceToken);
+    const tick = intervals.mock.calls.find(([, ms]) => ms === 60000)?.[0];
+    expect(tick).toBeTypeOf("function");
+    if (typeof tick !== "function") throw new Error("Missing heartbeat");
+    const ping = new Promise<void>((resolve) => client.ws.once("ping", () => resolve()));
+    vi.spyOn(client.ws, "pong").mockImplementation(() => {});
+    tick();
+    await ping;
+    tick();
+    expect(await client.closed).toBe(1006);
+    expect(pairing.listDevices()).toHaveLength(1);
+  } finally {
+    intervals.mockRestore();
+    await server.close();
+  }
+});

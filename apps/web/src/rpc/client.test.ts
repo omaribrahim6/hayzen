@@ -127,3 +127,67 @@ it("uses a browser-valid close code and retries transient handshake failures", a
   expect(client.status.kind).toBe("reconnecting");
   client.stop();
 });
+
+it("probes idle sockets, skips hidden tabs and reconnects on a silent resume without waiting for close", async () => {
+  vi.useFakeTimers();
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  vi.stubGlobal("document", page);
+  vi.stubGlobal("window", new EventTarget());
+  const sockets: Socket[] = [];
+  class Socket {
+    static OPEN = 1;
+    readyState = 1;
+    close = vi.fn();
+    onopen = () => {};
+    onmessage = (_event: { data: string }) => {};
+    requests: string[] = [];
+    silent = false;
+    constructor() {
+      sockets.push(this);
+    }
+    send(raw: string) {
+      const { id, method } = JSON.parse(raw);
+      this.requests.push(method);
+      if (!this.silent && method === "server.hello")
+        this.onmessage({
+          data: JSON.stringify({
+            type: "response",
+            id,
+            ok: true,
+            result: { protocolVersion: PROTOCOL_VERSION, version: "test" },
+          }),
+        });
+    }
+  }
+  vi.stubGlobal("WebSocket", Socket);
+  const client = new LiveRpcClient(async () => ({ wsUrl: "ws://127.0.0.1/rpc", token: "" }));
+  client.start();
+  await Promise.resolve();
+  const first = sockets[0]!;
+  first.onopen();
+  await vi.advanceTimersByTimeAsync(0);
+  client.subscribe("semester.subscribe", {}, () => {});
+  await vi.advanceTimersByTimeAsync(30000);
+  expect(first.requests).toEqual(["server.hello", "semester.subscribe", "server.hello"]);
+  page.hidden = true;
+  page.dispatchEvent(new Event("visibilitychange"));
+  await vi.advanceTimersByTimeAsync(90000);
+  expect(first.requests).toHaveLength(3);
+  first.silent = true;
+  const lost = expect(client.call("semester.get")).rejects.toMatchObject({ code: "Unavailable" });
+  page.hidden = false;
+  page.dispatchEvent(new Event("visibilitychange"));
+  window.dispatchEvent(new Event("online"));
+  await vi.advanceTimersByTimeAsync(6500);
+  await lost;
+  expect(first.close).toHaveBeenCalledOnce();
+  expect(sockets).toHaveLength(2);
+  sockets[1]!.onopen();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sockets[1]!.requests).toEqual(["server.hello", "semester.subscribe"]);
+  client.stop();
+  window.dispatchEvent(new Event("online"));
+  await vi.advanceTimersByTimeAsync(90000);
+  expect(sockets).toHaveLength(2);
+  expect(vi.getTimerCount()).toBe(0);
+});

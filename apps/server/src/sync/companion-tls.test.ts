@@ -1,10 +1,10 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
-import { Agent, request } from "node:https";
+import { Agent, request, Server as HttpsServer } from "node:https";
 import type { LookupFunction } from "node:net";
 import { join } from "node:path";
 import WebSocket from "ws";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { createBrightspaceService } from "../brightspace/sync.js";
 import { startRpcServer, type StartedRpcServer } from "../rpc/ws-server.js";
 import { createDevFileSecretStore } from "../secrets/file-secret-store.js";
@@ -309,6 +309,65 @@ it("keeps a corrupt saved Tailscale configuration off across startup and blocks 
     const status = await desktop(server.rpc, "/pair/status");
     expect(await status.json()).toMatchObject({ lanEnabled: false, lanTransport: "https" });
     expect((await desktop(server.rpc, "/pair/grant", {})).ok).toBe(false);
+  } finally {
+    await server.close();
+  }
+});
+
+it("retries an unavailable secure interface at startup and cancels retries on shutdown", async () => {
+  const dir = makeTempDir();
+  const companionTls = {
+    hostname: HOSTNAME,
+    bindAddress: LOOPBACK,
+    certPath: "unused",
+    keyPath: "unused",
+  };
+  const tls = await import("./companion-tls.js");
+  const load = vi
+    .spyOn(tls, "loadCompanionTls")
+    .mockReturnValue({ hostname: HOSTNAME, bindAddress: LOOPBACK, options: {} });
+  const listen = vi.spyOn(HttpsServer.prototype, "listen").mockImplementation(function (
+    this: HttpsServer,
+  ) {
+    queueMicrotask(() =>
+      this.emit("error", Object.assign(new Error("interface down"), { code: "EADDRNOTAVAIL" })),
+    );
+    return this;
+  });
+  const timers = vi.spyOn(globalThis, "setTimeout");
+  const clear = vi.spyOn(globalThis, "clearTimeout");
+  const server = await start(dir, { companionTls, lanEnabled: true });
+  try {
+    expect(server.rpc.getLanPort()).toBeNull();
+    expect(await (await desktop(server.rpc, "/pair/status")).json()).toMatchObject({
+      lanEnabled: false,
+      lanTransport: "https",
+      lanUrls: [],
+    });
+    const retry = timers.mock.calls.find(([, ms]) => ms === 2000)?.[0];
+    expect(retry).toBeTypeOf("function");
+    if (typeof retry !== "function") throw new Error("Missing startup retry");
+    retry();
+    await vi.waitFor(() => expect(listen).toHaveBeenCalledTimes(2));
+    expect(server.rpc.getLanPort()).toBeNull();
+    expect(load).toHaveBeenCalledTimes(2);
+  } finally {
+    await server.close();
+    const index = timers.mock.calls.findIndex(([, ms]) => ms === 5000);
+    const cancelled = clear.mock.calls.some(
+      ([timer]) => timer === timers.mock.results[index]?.value,
+    );
+    vi.restoreAllMocks();
+    expect(cancelled).toBe(true);
+  }
+});
+
+it("refuses a stale HTTPS retry after the secure configuration was removed", async () => {
+  const server = await start(makeTempDir());
+  try {
+    const response = await desktop(server.rpc, "/pair/lan", { enabled: true, requireHttps: true });
+    expect(response.status).toBe(409);
+    expect(server.rpc.getLanPort()).toBeNull();
   } finally {
     await server.close();
   }

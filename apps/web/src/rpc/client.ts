@@ -102,6 +102,7 @@ const LONG_METHODS: ReadonlySet<string> = new Set([
   "materials.download",
 ]);
 const MAX_BACKOFF_MS = 15_000;
+const HEARTBEAT_MS = 30_000;
 
 function asRpcError(code: RpcErrorCode, message: string): HayzenRpcError {
   return new HayzenRpcError(code, message);
@@ -131,6 +132,9 @@ export class LiveRpcClient implements RpcTransport {
   private stopped = false;
   private ready = false;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private heartbeat: ReturnType<typeof setTimeout> | undefined;
+  private probing: WebSocket | undefined;
+  private lastFrame = 0;
   private readonly pending = new Map<string, Pending>();
   private readonly queue: Array<{
     readonly run: () => void;
@@ -156,11 +160,20 @@ export class LiveRpcClient implements RpcTransport {
       return;
     }
     this.stopped = false;
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", this.resume);
+      window.addEventListener("online", this.resume);
+    }
     void this.connect();
   }
 
   stop(): void {
     this.stopped = true;
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this.resume);
+      window.removeEventListener("online", this.resume);
+    }
+    clearTimeout(this.heartbeat);
     this.connectEpoch += 1;
     this.ready = false;
     if (this.reconnectTimer) {
@@ -184,6 +197,10 @@ export class LiveRpcClient implements RpcTransport {
       this.reconnectTimer = null;
     }
     this.stopped = false;
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", this.resume);
+      window.addEventListener("online", this.resume);
+    }
     void this.connect();
   }
 
@@ -243,7 +260,41 @@ export class LiveRpcClient implements RpcTransport {
     return `c${this.seq.toString(36)}`;
   }
 
+  private readonly resume = () => {
+    clearTimeout(this.heartbeat);
+    if (document.hidden || this.stopped) return;
+    if (this._status.kind === "reconnecting") this.retryNow();
+    else if (this.ready) void this.probe();
+  };
+
+  private scheduleHeartbeat() {
+    clearTimeout(this.heartbeat);
+    if (typeof document === "undefined" || document.hidden || !this.ready) return;
+    this.heartbeat = setTimeout(() => {
+      if (Date.now() - this.lastFrame >= HEARTBEAT_MS) void this.probe();
+      else this.scheduleHeartbeat();
+    }, HEARTBEAT_MS);
+  }
+
+  private async probe() {
+    const socket = this.socket;
+    if (!socket || !this.ready || this.probing === socket) return;
+    this.probing = socket;
+    try {
+      await this.rawCall("server.hello", {}, socket, 5000);
+      if (this.socket === socket) this.scheduleHeartbeat();
+    } catch {
+      if (this.socket !== socket || this.stopped) return;
+      this.ready = false;
+      this.failInFlight("Lost connection to the local Hayzen server.");
+      void this.connect();
+    } finally {
+      if (this.probing === socket) this.probing = undefined;
+    }
+  }
+
   private async connect(): Promise<void> {
+    clearTimeout(this.heartbeat);
     const epoch = ++this.connectEpoch;
     this.ready = false;
     if (this.socket) {
@@ -290,10 +341,14 @@ export class LiveRpcClient implements RpcTransport {
       } catch {
         return;
       }
-      if (isServerFrame(parsed)) this.handleFrame(parsed);
+      if (isServerFrame(parsed)) {
+        this.lastFrame = Date.now();
+        this.handleFrame(parsed);
+      }
     };
     socket.onclose = (ev) => {
       if (this.socket !== socket) return;
+      clearTimeout(this.heartbeat);
       this.socket = null;
       this.ready = false;
       this.failInFlight("Lost connection to the local Hayzen server.");
@@ -327,6 +382,7 @@ export class LiveRpcClient implements RpcTransport {
       }
       this.attempt = 0;
       this.ready = true;
+      this.scheduleHeartbeat();
       this.setStatus({ kind: "open", serverVersion: hello.version });
       for (const sub of this.subscriptions) this.openSubscription(sub);
       const queued = this.queue.splice(0);
@@ -408,6 +464,7 @@ export class LiveRpcClient implements RpcTransport {
     method: M,
     params: unknown,
     socket: WebSocket,
+    timeout?: number,
   ): Promise<RpcOutput<M>> {
     return new Promise<RpcOutput<M>>((resolve, reject) => {
       const id = this.nextId();
@@ -415,7 +472,8 @@ export class LiveRpcClient implements RpcTransport {
         () => {
           if (this.pending.delete(id)) reject(asRpcError("Unavailable", `${method} timed out.`));
         },
-        PROVIDER_TIMEOUTS[method] ??
+        timeout ??
+          PROVIDER_TIMEOUTS[method] ??
           (LONG_METHODS.has(method) ? LONG_CALL_TIMEOUT_MS : CALL_TIMEOUT_MS),
       );
       this.pending.set(id, {
