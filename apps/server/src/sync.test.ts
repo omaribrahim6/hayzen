@@ -1762,6 +1762,8 @@ describe("uOttawa uoCampus (PeopleSoft) sync", () => {
       ]);
       // The schedule course is the Brightspace course, linked by code.
       expect(sem.meetings[0]!.courseId).toBe(sem.courses.find((c) => c.code === "SYNTH 1001")?.id);
+      // uoCampus lists it as "A SYNTHETIC COURSE", but Brightspace gave a title, so that one stays.
+      expect(sem.courses.map((c) => c.name)).toEqual(["Synthetic Course"]);
       expect(sem.exams.map((e) => `${e.courseCode} ${e.examType} ${e.date} ${e.location}`)).toEqual(
         ["SYNTH 1001 Final 2026-12-14 1 Example St (GYM) A"],
       );
@@ -2179,6 +2181,10 @@ describe("Waterloo LEARN and Quest sync", () => {
           .replaceAll(`${PS_ORIGIN}${PS_BASE}`, quest)
           .replaceAll("2026 Fall Term", "Fall 2026")
           .replaceAll("SYNTH 1001", "CS 135")
+          .replace(
+            "<td class='PAGROUPDIVIDER' align='left'>CS 135",
+            "<td class='PAGROUPDIVIDER'>PD 11</td>$&",
+          )
           .replace(/SYNTH 2002([\s\S]*)MoWe [^<]+/, `${winter.code}$1${winter.time}`)
           .replace("MoWe 10:00AM", "TTh 10:00AM")
           // This student picked day-first dates.
@@ -2191,9 +2197,20 @@ describe("Waterloo LEARN and Quest sync", () => {
       const brightspace = createBrightspaceService({ store, bridge });
       const sync = () =>
         syncUniversityAll({ store, bridge, brightspace, universityId: "waterloo" });
+      const names = async () =>
+        (await store.getSemester()).courses.map((c) => `${c.code}: ${c.name}`).sort();
       expect((await sync()).connections.map((c) => c.state)).toEqual(["connected", "connected"]);
+      // LEARN gives no titles, and this Quest page lists PD 11 without one.
+      expect(await names()).toEqual([
+        "CS 135: A SYNTHETIC COURSE",
+        "PD 11: PD 11 (081) - Fall 2026",
+      ]);
+      const cs135 = (await store.getSemester()).courses.find((c) => c.code === "CS 135")!;
+      await store.updateCourse({ id: cs135.id, name: "CS 135" });
       // The second sync already has a saved timetable, which lists CS 135 but not PD 11.
       expect((await sync()).coursesSynced).toBe(2);
+      // A name the student typed stays, even the bare code.
+      expect(await names()).toEqual(["CS 135: CS 135", "PD 11: PD 11 (081) - Fall 2026"]);
       const sem = await store.getSemester();
       expect(sem.termLabel).toBe("Fall 2026");
       expect(sem.courses.map((c) => c.code).sort()).toEqual(["CS 135", "PD 11"]);
@@ -2211,7 +2228,7 @@ describe("Waterloo LEARN and Quest sync", () => {
       winter = { code: "PD 12", time: "TBA" };
       vi.setSystemTime(new Date("2027-02-15T15:00:00.000Z"));
       expect((await sync()).connections.map((c) => c.state)).toEqual(["connected", "connected"]);
-      expect((await store.getSemester()).courses.map((c) => c.code)).toEqual(["PD 12"]);
+      expect(await names()).toEqual(["PD 12: A SYNTHETIC COURSE"]);
     } finally {
       vi.useRealTimers();
       await store.close();

@@ -230,7 +230,7 @@ describe("term archive", () => {
   it("holds a SIS term that has not started, keeps the live term syncing, and switches a week before class", () => {
     const engine = new SqliteEngine(makeTempDir());
     try {
-      engine.applyBrightspaceSync(feed("Fall 2026"));
+      engine.applyBrightspaceSync(feed("Fall 2026", "TEST 1000 - Fall 2026"));
       const source = (kind: "banner_schedule" | "banner_grades") => ({
         id: `src_${kind}` as SourceId,
         kind,
@@ -250,6 +250,7 @@ describe("term archive", () => {
             endDate: "2027-04-23",
           },
         ],
+        courseTitles: [{ id, name: "A Winter topic" }],
         exams: [],
         transcript: [],
         holds: [],
@@ -268,6 +269,7 @@ describe("term archive", () => {
       expect(early.meetingsSynced).toBe(0);
       expect(engine.listArchivedTerms()).toEqual([]);
       expect(engine.getSemester().termLabel).toBe("Fall 2026");
+      expect(engine.getSemester().courses[0]!.name).toBe("TEST 1000 - Fall 2026");
       expect(engine.getSemester().meetings).toEqual([]);
       expect(engine.getSemester().sources.map((s) => s.id)).toEqual(["src_banner_grades"]);
       expect(() => engine.applyBrightspaceSync(feed("Fall 2026"))).not.toThrow();

@@ -266,6 +266,8 @@ export interface SemesterStore {
     universityId: UniversityId;
     provider?: "western_exams";
     meetings: ReadonlyArray<ClassMeeting>;
+    /** Titles from the timetable, used for courses that the LMS names by code only. */
+    courseTitles?: ReadonlyArray<Pick<Course, "id" | "name">> | undefined;
     exams: ReadonlyArray<ExamEvent>;
     transcript: ReadonlyArray<TranscriptCourse>;
     holds: ReadonlyArray<StudentHold>;

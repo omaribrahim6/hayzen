@@ -18,6 +18,7 @@ import {
   isBrightspaceLoginUrl,
   isFailingGrade,
   isSessionLmsHomeUrl,
+  isUntitledCourseName,
   KeyedLock,
   listUniversitySummaries,
   lmsHomeUrl,
@@ -142,6 +143,36 @@ describe("Brightspace title cleaning", () => {
     expect(cleanCourseTitle("COMP 2402 Fall 2026 Abstract Data Types", "COMP 2402")).toBe(
       "Abstract Data Types",
     );
+  });
+
+  it("tells a name that is only a code, section and term from one with a title", () => {
+    for (const name of [
+      "CS 135 - Fall 2026",
+      "CS135 - Fall 2026",
+      "CS 135 (001) - Fall 2026",
+      "CS 135 Online - Fall 2026",
+    ]) {
+      expect(isUntitledCourseName(name, "CS 135")).toBe(true);
+    }
+    // A lab site keeps its label, and a name the student typed stays, even the bare code.
+    for (const name of [
+      "Designing Functional Programs",
+      "CS 135",
+      "CS 135 Online",
+      "Fall 2026",
+      "CS 135 - Racket",
+      "CS 135 L1 - Fall 2026",
+      "CS 135 - Fall 2026 (Lab L1)",
+      "CS 1350 - Fall 2026",
+      "Online - Fall 2026",
+      "(001) - Fall 2026",
+      "- Fall 2026",
+      "Online CS 135 - Fall 2026",
+      "FP",
+    ]) {
+      expect(isUntitledCourseName(name, "CS 135")).toBe(false);
+    }
+    expect(isUntitledCourseName("- Fall 2026", "")).toBe(false);
   });
 
   it("cleans long hostile course names in linear time", () => {

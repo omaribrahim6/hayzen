@@ -75,6 +75,17 @@ export function cleanCourseTitle(raw: string, code = ""): string {
     .replace(MINOR_TITLE_WORDS, (w) => w.toLowerCase());
 }
 
+/** A course name that is only a code, section and term, as Waterloo's LEARN writes them: "CS 135 (001) - Fall 2026". */
+export function isUntitledCourseName(name: string, code: string): boolean {
+  const compact = (s: string) => s.replace(/\s+/g, "").toUpperCase();
+  const cName = compact(name);
+  const cCode = compact(code);
+  if (!cCode || !cName.startsWith(cCode)) return false;
+  const rest = cName.slice(cCode.length);
+  // The term is required: a bare "CS 135" can be a name the student typed.
+  return /^(?:\(\d{3}\)|ONLINE)?[-–](?:FALL|WINTER|SPRING|SUMMER)\d{4}$/.test(rest);
+}
+
 const BOILERPLATE =
   /\b(?:upload|place|submit|submission|drop ?box|hand[- ]?in|solution|deposit|dépôt|remise)\b/i;
 const NUMBERED =

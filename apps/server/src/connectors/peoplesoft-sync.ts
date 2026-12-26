@@ -2,6 +2,7 @@ import {
   HayzenRpcError,
   type ClassMeeting,
   type Connection,
+  type Course,
   type CourseId,
   type ExamEvent,
   type Source,
@@ -275,6 +276,7 @@ export async function syncPeopleSoftSis(
 
   const sources: Source[] = [];
   let meetings: ClassMeeting[] = [];
+  let courseTitles: Array<Pick<Course, "id" | "name">> = [];
   let termLabel: string | undefined;
   let termCode: string | undefined;
   let nextTerm: UpcomingSisTerm | undefined;
@@ -337,7 +339,15 @@ export async function syncPeopleSoftSis(
         observedAt: syncedAt,
         authority: "official",
       });
-      return { label, code, meetings: courses.flatMap((c) => c.meetings) };
+      return {
+        label,
+        code,
+        meetings: courses.flatMap((c) => c.meetings),
+        // For a heading without a title, the parser repeats the code.
+        courseTitles: courses
+          .filter((c) => c.title !== c.courseCode)
+          .map((c) => ({ id: resolveCourseId(c.courseCode), name: c.title.slice(0, 180) })),
+      };
     };
     const schedule = await openSchedule({ maxTerms: 2 });
     if (!schedule && timetableOnly && !sis.postedGrades && !sis.holdsPage) {
@@ -347,7 +357,7 @@ export async function syncPeopleSoftSis(
       );
     }
     if (schedule) {
-      ({ meetings, label: termLabel, code: termCode } = readSchedule(schedule));
+      ({ meetings, courseTitles, label: termLabel, code: termCode } = readSchedule(schedule));
       // uoCampus keeps listing the finished term, so the next one is read too once it has classes.
       const laterCode = schedule.later?.term?.code;
       const following = laterCode
@@ -576,6 +586,7 @@ export async function syncPeopleSoftSis(
     const saved = await store.applySisSync({
       universityId,
       meetings,
+      courseTitles,
       exams,
       transcript,
       holds: holds ?? [],

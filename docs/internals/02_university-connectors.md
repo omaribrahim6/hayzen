@@ -104,7 +104,7 @@ Verified live against uOttawa uoCampus (`www.uocampus.uottawa.ca/psc/csprpr9www/
   - **Online courses** have no class time, so the manifest sets `timetableOmitsOnlineCourses`; otherwise a saved timetable would hide them, and a co-op term with only PD would be skipped.
   - **Midterm slots** (`TST`) are one-day rows and are read as lectures.
   - **No official grades or exams.** My Course History answers "not authorized" and exam times are in Odyssey, so `courseHistory` and `examSchedule` are unset.
-- **Waterloo LEARN:** course names write terms as "Fall 2026", as Quest does, and org codes end in a term number: `PD1_081_online_1269` is PD 1 in Fall 2026. A course can have two sites in one term (`ECE380_secta_1265`, `ECE380_sectb_1265`), and only one is read unless the other is named Lab or Tutorial.
+- **Waterloo LEARN:** course names hold no title, only a code, sometimes a section or "Online", and a term ("CS 135 (001) - Fall 2026"), so the Quest sync fills titles in from the timetable. Terms are written as in Quest, and org codes end in a term number: `PD1_081_online_1269` is PD 1 in Fall 2026. A course can have two sites in one term (`ECE380_secta_1265`, `ECE380_sectb_1265`), and only one is read unless the other is named Lab or Tutorial.
 
 ### Sign-in window checks
 
