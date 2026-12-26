@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Connection, ConnectionProvider, ConnectionState } from "@hayzen/contracts";
 import { getUniversity } from "@hayzen/core";
-import { platformName, signInRequest, sisContents, visibleProviders } from "./connections";
+import {
+  partialSyncDetail,
+  platformName,
+  signInRequest,
+  sisContents,
+  visibleProviders,
+} from "./connections";
 
 const at = (provider: ConnectionProvider, state: ConnectionState): Connection => ({
   provider,
@@ -15,6 +21,30 @@ describe("platformName", () => {
     expect(platformName("brightspace", getUniversity("uiuc"))).toBe("Canvas");
     expect(platformName("brightspace", getUniversity("carleton"))).toBe("Brightspace");
     expect(platformName("uachieve_audit", getUniversity("uiuc"))).toBe("Degree Audit");
+  });
+});
+
+describe("partialSyncDetail", () => {
+  const carleton = getUniversity("carleton");
+
+  it("asks for a new sign-in only when a session ended", () => {
+    expect(partialSyncDetail([at("banner_sis", "needs_reauth")], carleton)).toBe(
+      "SIS Portal couldn't finish. Click Sign in on the row above to refresh.",
+    );
+    expect(partialSyncDetail([at("banner_sis", "error")], carleton)).toBe(
+      "SIS Portal couldn't finish. See the error above and try Sync all again later.",
+    );
+  });
+
+  it("gives each platform its own advice when both happen", () => {
+    expect(
+      partialSyncDetail(
+        [at("banner_sis", "error"), at("uachieve_audit", "needs_reauth")],
+        carleton,
+      ),
+    ).toBe(
+      "Degree Audit couldn't finish. Click Sign in on the row above to refresh. SIS Portal couldn't finish. See the error above and try Sync all again later.",
+    );
   });
 });
 

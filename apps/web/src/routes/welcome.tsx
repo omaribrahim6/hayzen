@@ -255,7 +255,7 @@ function plural(n: number, one: string, many = `${one}s`): string {
 }
 
 function UniversityBand({ offline }: { readonly offline: boolean }) {
-  const { semester, settings, updateSettings, signInAndSync, syncing } = useHayzen();
+  const { semester, settings, updateSettings, signInAndSync, syncAll, syncing } = useHayzen();
   const { syncProgress } = useSyncProgress();
   const now = useNow();
   const universities = useUniversities();
@@ -286,6 +286,15 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
       setError(errorMessage(e));
     } finally {
       setSigningIn(false);
+    }
+  };
+
+  const retrySync = async () => {
+    setError(null);
+    try {
+      await syncAll();
+    } catch (e) {
+      setError(errorMessage(e));
     }
   };
 
@@ -404,9 +413,15 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
             title={`${platformName(c.provider, profile)} didn't finish`}
             detail={c.error ?? "Sign in again to sync it."}
             action={
-              <Button size="xs" variant="outline" onClick={() => void connect()}>
-                Sign in again
-              </Button>
+              c.state === "needs_reauth" ? (
+                <Button size="xs" variant="outline" onClick={() => void connect()}>
+                  Sign in again
+                </Button>
+              ) : (
+                <Button size="xs" variant="outline" onClick={() => void retrySync()}>
+                  Try again
+                </Button>
+              )
             }
           />
         ))}
