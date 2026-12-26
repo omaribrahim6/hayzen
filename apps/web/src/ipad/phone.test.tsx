@@ -10,7 +10,7 @@ import { parseDueAt } from "@hayzen/core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { EntryBody, PHONE_QUERY } from "./Phone";
+import { EntryBody, PHONE_QUERY, PhoneApp } from "./Phone";
 import { ChangeRow } from "./TodayList";
 import { detectCompanionDevice } from "./session";
 
@@ -132,4 +132,16 @@ describe("EntryBody", () => {
     expect(render({ submissionTracked: true })).toContain(">Due<");
     expect(render({ submissionTracked: false, state: "missing" })).toContain(">Due<");
   });
+});
+
+it("offers Unpair before the first semester loads, even offline", () => {
+  const status = { kind: "closed" } as const;
+  const html = renderToStaticMarkup(
+    createElement(PhoneApp, {
+      transport: { status } as never,
+      companion: { status, canSync: false } as never,
+      onForgetDevice: async () => {},
+    }),
+  );
+  expect(html).toContain("Unpair");
 });

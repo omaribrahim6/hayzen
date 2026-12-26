@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bindSession, readSession } from "./offline-companion-store";
 import { createOfflineNotebook, forgetOfflineNotebook, listPins } from "./offline-notebook-vault";
 import { readDeck } from "./offline-reviews";
-import { boot } from "./IpadApp";
+import { prepareInstall, getToken } from "./session";
+import { boot, endSession } from "./IpadApp";
 
 function mockStorage(initial: Record<string, string> = {}) {
   const map = new Map(Object.entries(initial));
@@ -198,5 +199,87 @@ describe("IpadApp boot with a QR code on an already paired device", () => {
 
     expect(phase).toEqual({ kind: "confirm-replace", code: "222333" });
     expect(fetchMock).not.toHaveBeenCalledWith("/pair/redeem", expect.anything());
+  });
+});
+
+describe("Safari install and unpair", () => {
+  beforeEach(() => {
+    vi.stubGlobal("window", new EventTarget());
+    vi.stubGlobal(
+      "localStorage",
+      mockStorage({
+        "hayzen.ipad.deviceToken": "safari",
+        "hayzen.ipad.installTicket": JSON.stringify({
+          ticket: "saved",
+          expiresAt: new Date(Date.now() + 3600000).toISOString(),
+        }),
+      }).storage,
+    );
+    vi.stubGlobal("history", { replaceState: vi.fn() });
+    vi.stubGlobal("document", { getElementById: () => null });
+    vi.stubGlobal("HTMLLinkElement", class {});
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  it.each(["saved", "fresh"])(
+    "verifies the saved link before installing with the %s ticket",
+    async (ticket) => {
+      const post = vi
+        .fn()
+        .mockResolvedValue(
+          Response.json({ ticket, expiresAt: new Date(Date.now() + 3600000).toISOString() }),
+        );
+      vi.stubGlobal("fetch", post);
+      expect(await prepareInstall("safari", new AbortController().signal)).toBe(
+        ticket === "saved" ? "ready" : "refreshed",
+      );
+      expect(post).toHaveBeenCalledWith(
+        "/pair/install",
+        expect.objectContaining({ body: JSON.stringify({ ticket: "saved" }) }),
+      );
+      expect(history.replaceState).toHaveBeenCalledWith(null, "", "/ipad/#install=" + ticket);
+    },
+  );
+  it("keeps the pairing while unreachable and recognizes a retired Safari token", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockRejectedValueOnce(new TypeError("offline"))
+        .mockResolvedValueOnce(new Response(null, { status: 401 })),
+    );
+    const signal = new AbortController().signal;
+    expect(await prepareInstall("safari", signal)).toBe("unreachable");
+    expect(getToken()).toBe("safari");
+    expect(await prepareInstall("safari", signal)).toBe("unauthorized");
+    expect(getToken()).toBeNull();
+  });
+  it("stops immediately but reports a storage failure only after cleanup settles", async () => {
+    const stop = vi.fn();
+    let reject!: (reason: Error) => void;
+    vi.stubGlobal("caches", {
+      keys: () =>
+        new Promise((_, fail) => {
+          reject = fail;
+        }),
+    });
+    Object.assign(window, { caches });
+    const report = vi.fn();
+    const done = endSession({ stop }, "safari", false).then(report);
+    expect(stop).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(reject).toBeDefined());
+    expect(report).not.toHaveBeenCalled();
+    reject(new Error("blocked"));
+    await done;
+    expect(report).toHaveBeenCalledWith(expect.stringMatching(/clear.*site storage/i));
+  });
+  it("forgets locally when desktop revocation cannot be confirmed", async () => {
+    const request = vi.fn().mockRejectedValue(new TypeError("offline"));
+    vi.stubGlobal("fetch", request);
+    expect(await endSession({ stop: vi.fn() }, "safari", true)).toMatch(/remove.*computer/i);
+    expect(request).toHaveBeenCalledWith(
+      "/pair/session",
+      expect.objectContaining({ method: "DELETE", headers: { authorization: "Bearer safari" } }),
+    );
+    expect(getToken()).toBeNull();
   });
 });

@@ -1,6 +1,5 @@
 import { clearPdfDocumentCache } from "../pdf/pdfjs";
 import {
-  COMPANION_OFFLINE_PURGED,
   hasUnsyncedOfflineWork,
   installPublicOfflineShell,
   purgeCompanionOfflineSession,
@@ -22,6 +21,8 @@ import {
   redeem,
   shouldOfferInstall,
   skipInstall,
+  unpair,
+  type InstallResult,
 } from "./session";
 import { PhoneApp, usePhone } from "./Phone";
 import { useCompanion } from "./useCompanion";
@@ -105,12 +106,34 @@ export function IpadApp() {
       return (
         <InstallScreen
           token={phase.token}
+          onUnpaired={unpaired}
           onSkip={() => setPhase({ kind: "ready", token: phase.token })}
         />
       );
     case "ready":
       return <Session token={phase.token} onUnpaired={unpaired} />;
   }
+}
+
+const STORAGE_WARNING = "Clear Hayzen’s site storage to remove any remaining local data.";
+
+export async function endSession(
+  transport: Pick<LiveRpcClient, "stop">,
+  token: string,
+  forget: boolean,
+) {
+  transport.stop();
+  clearToken();
+  const revoked = forget ? unpair(token) : Promise.resolve(true);
+  const local = await purgeCompanionOfflineSession().then(
+    () => "Local data cleared.",
+    () => STORAGE_WARNING,
+  );
+  return (
+    ((await revoked)
+      ? "This device is no longer paired. "
+      : "Couldn’t confirm unpairing. Remove this device in Settings on your computer. ") + local
+  );
 }
 
 function Session({
@@ -120,6 +143,7 @@ function Session({
   readonly token: string;
   readonly onUnpaired: (message: string) => void;
 }) {
+  const [clearing, setClearing] = useState(false);
   const transport = useMemo(() => {
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     return new LiveRpcClient(async () => ({ wsUrl: `${proto}//${location.host}/rpc`, token }));
@@ -127,22 +151,11 @@ function Session({
   useEffect(() => {
     void installPublicOfflineShell();
     transport.start();
-    const purged = () => {
-      transport.stop();
-      onUnpaired("Local data cleared. Pair again to reconnect.");
-    };
-    window.addEventListener(COMPANION_OFFLINE_PURGED, purged);
     let probe: AbortController | undefined;
     const revoked = () => {
       if (getToken() !== token) return;
-      clearToken();
-      void purgeCompanionOfflineSession().then(
-        () => onUnpaired("This device isn't paired anymore. Local offline data was cleared."),
-        () =>
-          onUnpaired(
-            "This device was unpaired. To remove any remaining offline data, clear Hayzen’s site storage.",
-          ),
-      );
+      setClearing(true);
+      void endSession(transport, token, false).then(onUnpaired);
     };
     const off = transport.onStatus((s) => {
       probe?.abort();
@@ -172,7 +185,6 @@ function Session({
     window.addEventListener("storage", changed);
     window.addEventListener("storage", relayWorkspaceClear);
     return () => {
-      window.removeEventListener(COMPANION_OFFLINE_PURGED, purged);
       window.removeEventListener("storage", changed);
       window.removeEventListener("storage", relayWorkspaceClear);
       probe?.abort();
@@ -184,15 +196,10 @@ function Session({
   const companion = useCompanion(transport);
   const [exportError, setExportError] = useState(false);
   const forgetDevice = useCallback(async () => {
-    transport.stop();
-    clearToken();
-    try {
-      await purgeCompanionOfflineSession();
-      onUnpaired("This device was forgotten. Pair it again to reconnect.");
-    } catch {
-      onUnpaired("This device was forgotten. Clear site storage if offline data remains.");
-    }
-  }, [transport, onUnpaired]);
+    setClearing(true);
+    onUnpaired(await endSession(transport, token, true));
+  }, [transport, token, onUnpaired]);
+  if (clearing) return <Centered>Clearing local data…</Centered>;
   const { blocked, load, status } = companion;
   if (blocked)
     return (
@@ -437,15 +444,34 @@ function PairScreen({
   );
 }
 
-function InstallScreen({ token, onSkip }: { readonly token: string; readonly onSkip: () => void }) {
-  const [state, setState] = useState<"preparing" | "ready" | "failed">("preparing");
+function InstallScreen({
+  token,
+  onSkip,
+  onUnpaired,
+}: {
+  readonly token: string;
+  readonly onSkip: () => void;
+  readonly onUnpaired: (message: string) => void;
+}) {
+  const [state, setState] = useState<InstallResult | "preparing">("preparing");
+  const [attempt, retry] = useState(0);
   useEffect(() => {
     const ac = new AbortController();
-    void prepareInstall(token, ac.signal).then(
-      (ok) => !ac.signal.aborted && setState(ok ? "ready" : "failed"),
-    );
+    void prepareInstall(token, ac.signal).then(async (result) => {
+      if (ac.signal.aborted) return;
+      if (result === "unauthorized") {
+        setState(result);
+        const message = await purgeCompanionOfflineSession().then(
+          () => "Scan a new QR code to pair Safari again.",
+          () => STORAGE_WARNING,
+        );
+        if (!ac.signal.aborted)
+          onUnpaired("Safari’s pairing expired or moved to your Home Screen. " + message);
+      } else setState(result);
+    });
     return () => ac.abort();
-  }, [token]);
+  }, [token, attempt, onUnpaired]);
+  if (state === "unauthorized") return <Centered>Clearing local data…</Centered>;
   return (
     <Centered>
       <div className="w-full max-w-[470px]">
@@ -461,34 +487,56 @@ function InstallScreen({ token, onSkip }: { readonly token: string; readonly onS
         <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
           It opens full screen, without Safari's address bar, and stays paired.
         </p>
-        <ol className="mt-6 space-y-3.5 text-[0.9rem] text-foreground/85">
-          <li className="flex items-center gap-3">
-            <Step n={1} />
-            <span>
-              Tap <Share className="mx-0.5 inline size-4 align-[-3px]" aria-label="Share" /> in
-              Safari's toolbar
-            </span>
-          </li>
-          <li className="flex items-center gap-3">
-            <Step n={2} />
-            <span>
-              Choose <SquarePlus className="mx-0.5 inline size-4 align-[-3px]" aria-hidden />{" "}
-              <span className="font-bold text-foreground">Add to Home Screen</span>
-            </span>
-          </li>
-          <li className="flex items-center gap-3">
-            <Step n={3} /> Open Hayzen from your Home Screen
-          </li>
-        </ol>
+        {state === "refreshed" && (
+          <p role="status" className="mt-4 text-sm">
+            The previous link expired or is no longer available. Add Hayzen again using this fresh
+            link.
+          </p>
+        )}
+        {(state === "ready" || state === "refreshed") && (
+          <ol className="mt-6 space-y-3.5 text-[0.9rem] text-foreground/85">
+            <li className="flex items-center gap-3">
+              <Step n={1} />
+              <span>
+                Tap <Share className="mx-0.5 inline size-4 align-[-3px]" aria-label="Share" /> in
+                Safari's toolbar
+              </span>
+            </li>
+            <li className="flex items-center gap-3">
+              <Step n={2} />
+              <span>
+                Choose <SquarePlus className="mx-0.5 inline size-4 align-[-3px]" aria-hidden />{" "}
+                <span className="font-bold text-foreground">Add to Home Screen</span>
+              </span>
+            </li>
+            <li className="flex items-center gap-3">
+              <Step n={3} /> Open Hayzen from your Home Screen
+            </li>
+          </ol>
+        )}
         {state === "preparing" && (
           <p className="mt-6 flex items-center gap-2 text-xs text-muted-foreground">
             <Loader2 className="size-3.5 animate-spin" /> Getting the install link ready…
           </p>
         )}
-        {state === "failed" && (
-          <p className="mt-6 text-xs text-destructive-foreground">
-            Couldn't prepare the install link. Reload this page to try again.
-          </p>
+        {(state === "failed" || state === "unreachable") && (
+          <div role="alert" className="mt-6 text-sm">
+            <p>
+              {state === "unreachable"
+                ? "Couldn’t reach your computer. Open Hayzen there and check your connection."
+                : "Couldn’t prepare an install link."}
+            </p>
+            <button
+              type="button"
+              className="mt-2 font-semibold"
+              onClick={() => {
+                setState("preparing");
+                retry((n) => n + 1);
+              }}
+            >
+              Try again
+            </button>
+          </div>
         )}
         <button
           type="button"

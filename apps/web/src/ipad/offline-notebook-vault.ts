@@ -378,8 +378,12 @@ async function removePublicOfflineShell() {
       if (name.startsWith(scopedShell)) await caches.delete(name);
 }
 export async function forgetOfflineNotebook(): Promise<void> {
-  await Promise.all([clearOfflineNotebook(), clearPdfDocumentCache()]);
-  if (typeof window !== "undefined") await removePublicOfflineShell();
+  const results = await Promise.allSettled([
+    clearOfflineNotebook(),
+    clearPdfDocumentCache(),
+    ...(typeof window !== "undefined" ? [removePublicOfflineShell()] : []),
+  ]);
+  for (const result of results) if (result.status === "rejected") throw result.reason;
 }
 
 export function checkPendingWork(store: IDBObjectStore, done: (pending: boolean) => void) {
@@ -445,6 +449,7 @@ export function relayWorkspaceClear(e: Pick<StorageEvent, "key" | "newValue">): 
 }
 
 export async function purgeCompanionOfflineSession(): Promise<void> {
+  let failed = false;
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(COMPANION_OFFLINE_PURGED));
     try {
@@ -455,8 +460,9 @@ export async function purgeCompanionOfflineSession(): Promise<void> {
       }
       for (const key of keys) localStorage.removeItem(key);
     } catch {
-      /* IndexedDB purge is still attempted. */
+      failed = true;
     }
   }
   await forgetOfflineNotebook();
+  if (failed) throw new Error("Could not clear local storage.");
 }

@@ -706,7 +706,13 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
               "Unauthorized",
               "Only a paired device can ask for an install link.",
             );
-          const ticket = pairing.createInstallTicket(principal.device.deviceId);
+          const body = await readSmallJsonBody(req);
+          if (authenticateFor(surface, presentedTokenOf(req))?.kind !== "device")
+            throw new HayzenRpcError("Unauthorized", "Device not paired.");
+          const ticket = pairing.createInstallTicket(
+            principal.device.deviceId,
+            typeof body.ticket === "string" ? body.ticket : undefined,
+          );
           return { ticket: ticket.code, expiresAt: ticket.expiresAt };
         }
         case "POST /pair/redeem": {
@@ -728,13 +734,20 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
         case "GET /devices":
           requireDesktop();
           return { devices: pairing.listDevices() };
+        case "DELETE /pair/session":
         case "DELETE /devices/:id": {
-          requireDesktop();
           let deviceId: string;
-          try {
-            deviceId = decodeURIComponent(path.slice("/devices/".length));
-          } catch {
-            throw new HayzenRpcError("Invalid", "Malformed device id.");
+          if (route === "DELETE /pair/session") {
+            if (principal?.kind !== "device")
+              throw new HayzenRpcError("Unauthorized", "Device not paired.");
+            deviceId = principal.device.deviceId;
+          } else {
+            requireDesktop();
+            try {
+              deviceId = decodeURIComponent(path.slice("/devices/".length));
+            } catch {
+              throw new HayzenRpcError("Invalid", "Malformed device id.");
+            }
           }
           const revoked = pairing.revokeDevice(deviceId);
           if (!revoked) throw new HayzenRpcError("NotFound", `Device ${deviceId} not found.`);

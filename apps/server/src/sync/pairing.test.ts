@@ -840,3 +840,44 @@ describe("install tickets", () => {
     );
   });
 });
+
+it("checks a live install ticket for the same device and replaces a ticket lost on restart", async () => {
+  const dataDir = makeTempDir();
+  const pairing = createPairingService({ dataDir });
+  const { deviceId } = pairing.redeemPairingGrant(
+    pairing.createPairingGrant().code,
+    "Tablet",
+    "ipados",
+  );
+  const first = pairing.createInstallTicket(deviceId);
+  expect(pairing.createInstallTicket(deviceId, first.code)).toEqual(first);
+  const restarted = createPairingService({ dataDir });
+  const fresh = restarted.createInstallTicket(deviceId, first.code);
+  expect(fresh.code).not.toBe(first.code);
+  expect(restarted.redeemInstallTicket(fresh.code).deviceId).toBe(deviceId);
+});
+
+it("revokes only the authenticated phone, closes its sockets and frees its slot", async () => {
+  const server = await startTestServer();
+  const { rpc } = server;
+  const pair = () =>
+    rpc.pairing.redeemPairingGrant(rpc.pairing.createPairingGrant().code, "Phone", "ios");
+  try {
+    const phone = pair();
+    const other = pair();
+    const ws = await connectRpc(rpc.wsUrl, phone.deviceToken);
+    const unpair = (token: string) =>
+      fetch(rpc.httpUrl + "/pair/session?deviceId=" + other.deviceId, {
+        method: "DELETE",
+        headers: { authorization: "Bearer " + token },
+      });
+    expect((await unpair(rpc.token)).status).toBe(401);
+    expect((await unpair("invalid")).status).toBe(401);
+    expect((await unpair(phone.deviceToken)).status).toBe(200);
+    expect(await ws.closed).toBe(4401);
+    expect((await unpair(phone.deviceToken)).status).toBe(401);
+    expect(rpc.pairing.listDevices().map((d) => d.deviceId)).toEqual([other.deviceId]);
+  } finally {
+    await server.close();
+  }
+});

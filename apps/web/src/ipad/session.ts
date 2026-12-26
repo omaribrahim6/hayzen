@@ -80,20 +80,6 @@ function deviceInfo(): { deviceName: string; platform: string } {
   return detectCompanionDevice(navigator.userAgent, navigator.maxTouchPoints, narrow);
 }
 
-async function postJson<T>(path: string, body: unknown, token?: string): Promise<T> {
-  const res = await fetch(path, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify(body),
-  });
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error(data.error ?? `Request failed (${res.status}).`);
-  return data;
-}
-
 /** Checks whether an existing device token is still accepted by this server. */
 export async function probeSession(
   token: string,
@@ -120,7 +106,20 @@ export async function redeem(
     "code" in input
       ? { code: input.code.trim(), ...deviceInfo() }
       : { installTicket: input.installTicket };
-  const res = await postJson<{ deviceToken: string }>("/pair/redeem", body);
+  const response = await fetch("/pair/redeem", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    redirect: "error",
+  }).catch(() => {
+    throw new Error("Couldn’t reach your computer. Open Hayzen there and try again.");
+  });
+  const res = await response.json();
+  if (!response.ok) {
+    if ("installTicket" in input && response.status === 401)
+      throw new Error("This install link expired or was already used. Scan a new QR code.");
+    throw new Error(res.error ?? "Pairing failed. Try again.");
+  }
   clearToken();
   write("hayzen.ipad.pendingInk", null);
   await forgetOfflineNotebook();
@@ -128,55 +127,56 @@ export async function redeem(
   write(INSTALL_TICKET_KEY, null);
 }
 
-/** The ticket this tab already put in its URL, while it still has 5 minutes left for the saved app to redeem it. */
-function savedInstallTicket(): string | null {
+export async function unpair(token: string): Promise<boolean> {
   try {
-    const saved = JSON.parse(read(INSTALL_TICKET_KEY) ?? "null") as {
-      ticket?: unknown;
-      expiresAt?: unknown;
-    } | null;
-    if (
-      typeof saved?.ticket === "string" &&
-      typeof saved.expiresAt === "string" &&
-      Date.parse(saved.expiresAt) - Date.now() > 5 * 60_000
-    ) {
-      return saved.ticket;
-    }
+    const response = await fetch("/pair/session", {
+      method: "DELETE",
+      headers: { authorization: "Bearer " + token },
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
+    });
+    return response.ok || response.status === 401;
   } catch {
-    // Unreadable: mint a fresh one.
+    return false;
   }
-  return null;
 }
 
-/**
- * Points this page's URL and manifest at a fresh install ticket so "Add to Home Screen" saves an
- * app that can pair itself. Returns false when the desktop refused (e.g. this tab was unpaired).
- */
-export async function prepareInstall(token: string, signal: AbortSignal): Promise<boolean> {
+export type InstallResult = "ready" | "refreshed" | "unauthorized" | "unreachable" | "failed";
+
+export async function prepareInstall(token: string, signal: AbortSignal): Promise<InstallResult> {
+  let saved: string | undefined;
   try {
-    // Minting a new ticket voids the old one, so a Safari reload must reuse the ticket Add to Home Screen may have saved.
-    let ticket = savedInstallTicket();
-    if (!ticket) {
-      const minted = await postJson<{ ticket: string; expiresAt: string }>(
-        "/pair/install",
-        {},
-        token,
-      );
-      ticket = minted.ticket;
-      write(
-        INSTALL_TICKET_KEY,
-        JSON.stringify({ ticket: minted.ticket, expiresAt: minted.expiresAt }),
-      );
+    const value = JSON.parse(read(INSTALL_TICKET_KEY) ?? "null");
+    if (typeof value?.ticket === "string") saved = value.ticket;
+  } catch {
+    // Ignore a damaged install link.
+  }
+  try {
+    const response = await fetch("/pair/install", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer " + token },
+      body: JSON.stringify({ ticket: saved }),
+      redirect: "error",
+      signal,
+    });
+    if (signal.aborted || getToken() !== token) return "failed";
+    if (response.status === 401) {
+      clearToken();
+      forgetInstallLink();
+      return "unauthorized";
     }
-    if (signal.aborted) return false;
+    if (!response.ok) return "failed";
+    const { ticket, expiresAt } = await response.json();
+    if (signal.aborted || getToken() !== token || !ticket || !expiresAt) return "failed";
+    write(INSTALL_TICKET_KEY, JSON.stringify({ ticket, expiresAt }));
     const start = `/ipad/#install=${encodeURIComponent(ticket)}`;
     history.replaceState(null, "", start);
     const link = document.getElementById("hz-manifest");
     if (link instanceof HTMLLinkElement)
       link.href = `/ipad/manifest.webmanifest?start=${encodeURIComponent(start)}`;
-    return true;
+    return saved && saved !== ticket ? "refreshed" : "ready";
   } catch {
-    return false;
+    return "unreachable";
   }
 }
 

@@ -103,7 +103,7 @@ export interface PairingService {
    * redeemed is invisible to the installed app. A paired device mints a one-time install ticket that
    * rides in the Home Screen start URL; the installed app redeems it for a fresh token on first launch.
    */
-  readonly createInstallTicket: (deviceId: string) => PairingGrant;
+  readonly createInstallTicket: (deviceId: string, saved?: string) => PairingGrant;
   /** Rotates the device's token (the Safari copy stops working) and returns the new one. Single-use. */
   readonly redeemInstallTicket: (ticket: string) => RedeemedDevice;
   readonly verifyDeviceToken: (token: string) => PairedDevice | null;
@@ -304,9 +304,14 @@ export function createPairingService(options: PairingServiceOptions = {}): Pairi
       return { deviceId, deviceToken, deviceName: stored.deviceName, platform: stored.platform };
     },
 
-    createInstallTicket(deviceId) {
+    createInstallTicket(deviceId, saved) {
       if (!devices.has(deviceId)) throw new HayzenRpcError("Unauthorized", "Unknown device.");
       const at = now();
+      if (saved) {
+        const live = installTickets.get(sha256(saved).toString("hex"));
+        if (live?.deviceId === deviceId && live.expiresAt - at > 5 * 60_000)
+          return { code: saved, expiresAt: new Date(live.expiresAt).toISOString() };
+      }
       for (const [key, t] of installTickets) {
         if (t.expiresAt <= at || t.deviceId === deviceId) installTickets.delete(key);
       }
@@ -414,6 +419,8 @@ export function createPairingService(options: PairingServiceOptions = {}): Pairi
           `Could not revoke device: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
+      for (const [key, t] of installTickets)
+        if (t.deviceId === deviceId) installTickets.delete(key);
       return true;
     },
 
