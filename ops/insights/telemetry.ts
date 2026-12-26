@@ -3,8 +3,83 @@ import { z } from "zod";
 // This file is also the public collector's wire contract. Every field is allowlisted.
 const count = z.int().min(0).max(100_000);
 const total = z.int().min(0).max(2_000_000_000);
-const id = z.uuidv4();
-const school = z.enum(["carleton", "uottawa"]);
+export const AnalyticsId = z.uuidv4();
+const id = AnalyticsId;
+const school = z
+  .string()
+  .max(64)
+  .regex(/^[a-z0-9-]+$/);
+const version = z
+  .string()
+  .regex(/^\d{1,3}\.\d{1,3}\.\d{1,4}(?:-(?:alpha|beta|rc)\.\d{1,4}|-nightly\.\d{8}\.\d{1,8})?$/);
+const outcomes = { ok: count, failed: count, reauth: count };
+export const AnalyticsArea = z.enum([
+  "ai",
+  "analytics",
+  "annotations",
+  "assessment",
+  "brightspace",
+  "calendar",
+  "change",
+  "chat",
+  "course",
+  "data",
+  "demo",
+  "desk",
+  "flashcards",
+  "folders",
+  "lectureAudio",
+  "materials",
+  "mcp",
+  "notebooks",
+  "notifications",
+  "semester",
+  "server",
+  "settings",
+  "source",
+  "study",
+  "sync",
+  "task",
+  "terms",
+  "university",
+  "other",
+]);
+export const AnalyticsTool = z.enum([
+  "list_terms",
+  "get_today",
+  "search_semester",
+  "get_course",
+  "get_assessment",
+  "get_source",
+  "consolidate_course",
+  "simulate_grade",
+  "propose_change",
+  "get_class_schedule",
+  "get_exam_schedule",
+  "get_transcript_and_cgpa",
+  "simulate_cgpa",
+  "prereq_chain_check",
+  "elective_gap_analyze",
+  "university_guide",
+  "propose_exam_deferral",
+  "material_list",
+  "material_outline",
+  "material_search",
+  "material_read_pages",
+  "annotations_list",
+  "flashcard_due_list",
+  "optimize_study_roi",
+  "workload_heatmap",
+  "exam_conflict_check",
+  "compile_study_sheet",
+  "draft_professor_email",
+  "get_degree_audit",
+  "find_study_slots",
+  "tool_search",
+  "tool_call",
+  "browser",
+  "other",
+]);
 export const AnalyticsModel = z.enum([
   "default",
   "custom",
@@ -21,6 +96,7 @@ export const AnalyticsModel = z.enum([
   "claude-sonnet-4-6",
   "claude-opus-4-7",
   "gemini-2.5-flash",
+  "gemini-3.5-flash-lite",
   "gemini-3-pro-preview",
   "gemini-3-flash-preview",
   "gemini-4-neon",
@@ -31,11 +107,7 @@ export const AnalyticsReport = z.discriminatedUnion("kind", [
     kind: z.literal("active"),
     id,
     platform: z.enum(["win32", "darwin", "linux", "other"]),
-    version: z
-      .string()
-      .regex(
-        /^\d{1,3}\.\d{1,3}\.\d{1,4}(?:-(?:alpha|beta|rc)\.\d{1,4}|-nightly\.\d{8}\.\d{1,8})?$/,
-      ),
+    version,
     companion: z.boolean(),
   }),
   z.strictObject({ kind: z.literal("campus"), id, school }),
@@ -43,10 +115,39 @@ export const AnalyticsReport = z.discriminatedUnion("kind", [
     kind: z.literal("sync"),
     id,
     school,
-    ok: count,
-    failed: count,
-    reauth: count,
+    ...outcomes,
     ms: total,
+    version: version.optional(),
+    scope: z.enum(["full", "lms", "background"]).optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("connector"),
+    id,
+    school,
+    version,
+    connector: z.enum(["brightspace", "banner_sis", "uachieve_audit", "western_exams"]),
+    ...outcomes,
+    network: count,
+    denied: count,
+    http4xx: count,
+    http5xx: count,
+    unreadable: count,
+    other: count,
+  }),
+  z.strictObject({
+    kind: z.literal("rpc"),
+    id,
+    version,
+    area: AnalyticsArea,
+    code: z.enum(["Invalid", "NotFound", "Unavailable", "Unauthorized", "Conflict", "Internal"]),
+    errors: count.positive(),
+  }),
+  z.strictObject({
+    kind: z.literal("tool"),
+    id,
+    tool: AnalyticsTool,
+    reason: z.enum(["input", "result", "execution"]),
+    errors: count.positive(),
   }),
   z.strictObject({
     kind: z.literal("runtime"),
@@ -76,6 +177,9 @@ export const AnalyticsReport = z.discriminatedUnion("kind", [
     failures: count,
     stopped: count,
     limits: count,
+    auth: count.optional(),
+    upstream: count.optional(),
+    empty: count.optional(),
     tools: count,
     toolErrors: count,
     ms: total,
@@ -104,3 +208,7 @@ export const AnalyticsPreview = z.object({
   enabled: z.boolean(),
   pending: z.array(AnalyticsReport),
 });
+
+export function reportsForSchools(ids: Pick<ReadonlySet<string>, "has">) {
+  return AnalyticsReport.refine((report) => !("school" in report) || ids.has(report.school));
+}

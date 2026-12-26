@@ -2,24 +2,53 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  AnalyticsArea,
+  AnalyticsId,
   AnalyticsModel,
-  AnalyticsReport,
+  AnalyticsTool,
+  reportsForSchools,
+  type AnalyticsReport,
+  type RpcErrorCode,
   type AnalyticsKind,
   type ChatMessage,
   type Connection,
 } from "@hayzen/contracts";
+import { listUniversitySummaries } from "@hayzen/core";
 
 type AI = AnalyticsKind<"ai">;
 type Campus = AnalyticsKind<"campus">["school"];
 type Link = Pick<Connection, "state" | "universityId" | "lastSuccessAt">;
-const school = (value: unknown): value is Campus => value === "carleton" || value === "uottawa";
+const schools = new Set(listUniversitySummaries().map((u) => u.id));
+const reportSchema = reportsForSchools(schools);
 const clock = () => new Date().toISOString().slice(0, 10);
-const ids = () => ({
-  month: clock().slice(0, 7),
-  active: randomUUID(),
-  carleton: randomUUID(),
-  uottawa: randomUUID(),
-});
+function ids(month: string, saved?: Record<string, unknown>) {
+  const used = new Set<string>();
+  const next = (value: unknown) => {
+    const parsed = AnalyticsId.safeParse(value).data;
+    const id = parsed && !used.has(parsed) ? parsed : randomUUID();
+    used.add(id);
+    return id;
+  };
+  const current = saved?.month === month ? saved : undefined;
+  const previous = current?.schools as Record<string, unknown> | undefined;
+  return {
+    month,
+    active: next(current?.active),
+    schools: Object.fromEntries(
+      [...schools].map((id) => [id, next(previous?.[id] ?? current?.[id])]),
+    ),
+  };
+}
+function connectorFailure(error = "") {
+  if (/HTTP (?:401|403)\b|not available to this account/i.test(error)) return "denied";
+  if (/HTTP 4\d\d\b/i.test(error)) return "http4xx";
+  if (/HTTP 5\d\d\b/i.test(error)) return "http5xx";
+  if (/timed out|could not reach|dropped the connection|connection reset|offline/i.test(error))
+    return "network";
+  if (/could not read|no requirements to read/i.test(error)) return "unreadable";
+  return "other";
+}
+
 const endpoint = "https://analytics.hayzen.ca/v1/report";
 
 export class Analytics {
@@ -39,7 +68,7 @@ export class Analytics {
   readonly available: boolean;
   constructor(
     dir: string,
-    private version: string | undefined,
+    private readonly version: string | undefined,
     private readonly post: typeof fetch = fetch,
   ) {
     this.file = join(dir, "reporting.json");
@@ -94,22 +123,18 @@ export class Analytics {
     this.companion = false;
     const month = day.slice(0, 7);
     if (this.identity?.month !== month) {
-      this.identity = ids();
+      let saved;
       try {
-        const saved = JSON.parse(readFileSync(this.file, "utf8"));
-        if (
-          saved.month === month &&
-          ["active", "carleton", "uottawa"].every((k) => typeof saved[k] === "string")
-        )
-          this.identity = saved;
+        saved = JSON.parse(readFileSync(this.file, "utf8"));
       } catch {}
+      this.identity = ids(month, saved);
       try {
         writeFileSync(this.file, JSON.stringify(this.identity), { mode: 0o600 });
       } catch {}
       this.retry = this.retry.filter((r) => r.kind !== "active" && r.kind !== "campus");
       this.reportedSchools.clear();
-      this.batches.delete("carleton");
-      this.batches.delete("uottawa");
+      for (const [key, report] of this.batches)
+        if (report.kind === "campus") this.batches.delete(key);
     }
     this.activeReport();
   }
@@ -138,24 +163,52 @@ export class Analytics {
       errors: this.errors,
     });
   }
-  error() {
+  error(method?: string, code: RpcErrorCode = "Internal") {
     if (!this.enabled) return;
+    if (method && this.version) {
+      const area = AnalyticsArea.safeParse(method.split(".")[0]).data ?? "other";
+      const key = `rpc:${area}:${code}`;
+      const old = this.batches.get(key);
+      if (old?.kind === "rpc") old.errors++;
+      else
+        this.batches.set(key, {
+          kind: "rpc",
+          id: randomUUID(),
+          area,
+          code,
+          version: this.version,
+          errors: 1,
+        });
+    }
     this.errors++;
     const current = this.batches.get("runtime");
     if (current?.kind === "runtime") current.errors = this.errors;
     else this.batches.set("runtime", { kind: "runtime", id: randomUUID(), errors: this.errors });
   }
   campuses(origin: string, links: readonly Link[]) {
-    if (!this.identity || origin !== "real") return;
+    if (!this.enabled || origin !== "real") return;
+    this.activity();
+    if (!this.identity) return;
     for (const { universityId: id, lastSuccessAt } of links) {
-      if (!lastSuccessAt || !school(id) || this.reportedSchools.has(id)) continue;
+      if (!lastSuccessAt || !schools.has(id) || this.reportedSchools.has(id)) continue;
       this.reportedSchools.add(id);
-      this.batches.set(id, { kind: "campus", id: this.identity[id], school: id });
+      this.batches.set("campus:" + id, {
+        kind: "campus",
+        id: this.identity.schools[id]!,
+        school: id,
+      });
     }
   }
-  sync(id: unknown, links: readonly Link[], ms: number) {
-    if (!this.enabled || !school(id)) return;
-    const key = "sync:" + id;
+  sync(
+    school: string,
+    links: readonly Connection[],
+    ms: number,
+    scope: NonNullable<AnalyticsKind<"sync">["scope"]>,
+    thrown?: RpcErrorCode,
+  ) {
+    if (!this.enabled || !this.version || !schools.has(school)) return;
+    const current = links.filter((c) => c.universityId === school);
+    const key = `sync:${school}:${scope}`;
     const old = this.batches.get(key);
     const r =
       old?.kind === "sync"
@@ -163,22 +216,59 @@ export class Analytics {
         : {
             kind: "sync" as const,
             id: randomUUID(),
-            school: id,
+            school,
+            version: this.version,
+            scope,
             ok: 0,
-            reauth: 0,
             failed: 0,
+            reauth: 0,
             ms: 0,
           };
-    if (links.some((c) => c.state === "needs_reauth")) r.reauth++;
+    if (thrown === "Unauthorized" || current.some((c) => c.state === "needs_reauth")) r.reauth++;
     else if (
-      !links.length ||
-      links.some((c) => c.state === "error") ||
-      !links.some((c) => c.state === "connected")
+      thrown ||
+      current.some((c) => c.state === "error") ||
+      !current.some((c) => c.state === "connected")
     )
       r.failed++;
     else r.ok++;
     r.ms += Math.round(ms);
     this.batches.set(key, r);
+    for (const { provider: connector, state, error } of current) {
+      if (state !== "connected" && state !== "error" && state !== "needs_reauth") continue;
+      const k = `connector:${school}:${connector}`;
+      const previous = this.batches.get(k);
+      const row =
+        previous?.kind === "connector"
+          ? previous
+          : {
+              kind: "connector" as const,
+              id: randomUUID(),
+              school,
+              version: this.version,
+              connector,
+              ok: 0,
+              failed: 0,
+              reauth: 0,
+              network: 0,
+              denied: 0,
+              http4xx: 0,
+              http5xx: 0,
+              unreadable: 0,
+              other: 0,
+            };
+      if (state === "error") row[connectorFailure(error)]++;
+      row[state === "connected" ? "ok" : state === "needs_reauth" ? "reauth" : "failed"]++;
+      this.batches.set(k, row);
+    }
+  }
+  toolError(name: string, reason: AnalyticsKind<"tool">["reason"]) {
+    if (!this.enabled) return;
+    const tool = AnalyticsTool.safeParse(name).data ?? "other";
+    const key = `tool:${tool}:${reason}`;
+    const old = this.batches.get(key);
+    if (old?.kind === "tool") old.errors++;
+    else this.batches.set(key, { kind: "tool", id: randomUUID(), tool, reason, errors: 1 });
   }
   turn(
     provider: AI["provider"],
@@ -188,10 +278,14 @@ export class Analytics {
     tools: number,
     ms: number,
     firstMs: number | undefined,
-    status: "ok" | "failed" | "stopped" | "limit",
+    status: "ok" | "failed" | "stopped" | "limit" | "auth" | "upstream" | "empty",
   ) {
     if (!this.enabled) return;
-    const model = AnalyticsModel.safeParse(modelName || "default").data ?? "custom";
+    const alias = modelName.replace(/-\d{4}-\d{2}-\d{2}$/, "");
+    const model =
+      AnalyticsModel.safeParse(modelName || "default").data ??
+      AnalyticsModel.safeParse(alias).data ??
+      "custom";
     const effort = usage.effort ?? "default";
     const key = [provider, model, effort].join("/");
     const old = this.batches.get(key);
@@ -232,7 +326,9 @@ export class Analytics {
     threads.add(thread);
     this.threads.set(key, threads);
     r.turns++;
-    if (status === "failed" || status === "limit") r.failures++;
+    if (status !== "ok" && status !== "stopped") r.failures++;
+    if (status === "auth" || status === "upstream" || status === "empty")
+      r[status] = (r[status] ?? 0) + 1;
     if (status === "limit") r.limits++;
     if (status === "stopped") r.stopped++;
     r.tools += tools;
@@ -262,7 +358,7 @@ export class Analytics {
       available: this.available,
       enabled: this.enabled,
       pending: [...this.retry, ...this.batches.values()].flatMap((r) => {
-        const result = AnalyticsReport.safeParse(r);
+        const result = reportSchema.safeParse(r);
         return result.success ? [result.data] : [];
       }),
     };

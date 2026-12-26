@@ -47,10 +47,11 @@ export function Privacy({ notice = false }: { readonly notice?: boolean }) {
           <label htmlFor="share-usage" className="mb-1 block text-sm font-medium text-foreground">
             Share usage statistics
           </label>
-          Help prioritize university support and improve performance. Sends your synced university,
-          app version and OS family, AI provider, known model, reasoning setting, token and image
-          counts, timings and error counts. Monthly random IDs count installations. No messages,
-          files or grades.{" "}
+          Help prioritize university fixes and improve performance. Shares the university you try to
+          sync, connector outcomes, app version and OS family, AI provider, known model, reasoning
+          setting, token and image counts, timings, and error categories by feature and tool.
+          Monthly random IDs count installs and successfully synced universities. No messages, error
+          text, files or grades.{" "}
           <a
             className="underline"
             href="https://analytics.hayzen.ca/privacy"

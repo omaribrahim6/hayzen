@@ -24,7 +24,7 @@
   </style>
   <a href="https://hayzen.ca">Hayzen</a>
   <h1>Usage sharing</h1>
-  <p>December 12, 2026</p>
+  <p>December 26, 2026</p>
   <p>
     Sharing is preselected in the desktop notice. Nothing is sent until you continue. You can turn
     it off at any time and inspect queued reports in Settings → Privacy. Turning it off clears
@@ -37,19 +37,21 @@
       calendar month. These measure activity and repeat visits.
     </li>
     <li>
-      A supported university code after a successful real sync, with a separate random monthly ID
-      per university. Sync reports count outcomes and elapsed time. We use these numbers to
-      prioritize fixes and find university maintainers.
+      After a successful real sync, a supported university code with a separate random monthly ID
+      per university. Independent counters include unsuccessful attempts, even before the first
+      success. They report university code, app version, sync type, elapsed time, connector outcomes
+      and failure categories such as a network error or an expired sign-in.
     </li>
     <li>
       Provider, recognized model (other names become “custom”), reasoning effort, counts of turns,
-      app sessions and conversations per session, tool calls, stops, errors, limits, images,
-      reported tokens including cache, reasoning and image tokens, and response times. These help us
-      measure cost and reliability.
+      app sessions and conversations per session, tool calls, stops, failure categories, limits,
+      image counts, reported tokens including cache, reasoning and image tokens, and response times.
+      These help us measure cost and reliability. Tool failures include a recognized tool name and a
+      category, never arguments or results.
     </li>
     <li>
-      Startup time, memory use and error counts. Counter batches have one-time IDs for retry
-      protection.
+      Startup time, memory use and request error counts by app version, feature and error code.
+      Counter batches have one-time IDs for retry protection.
     </li>
   </ul>
   <p>

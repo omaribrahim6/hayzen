@@ -700,7 +700,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
     let model = "";
     const started = performance.now();
     let firstMs: number | undefined;
-    let status: "ok" | "failed" | "limit" = "ok";
+    let status: "ok" | "failed" | "limit" | "auth" | "upstream" | "empty" = "ok";
     const pages = new Set<string>();
     const annotations = new Set<string>();
     const usage: NonNullable<ChatMessage["usage"]> = {
@@ -852,8 +852,10 @@ export function createAiService(deps: AiServiceDeps): AiService {
             ocrText?: string;
           }[])
             if (a.quote || a.comment || a.ocrText) annotations.add(a.id);
-        if (result.data && typeof result.data === "object" && "error" in result.data)
+        if (result.data && typeof result.data === "object" && "error" in result.data) {
           usage.toolErrors++;
+          deps.analytics?.toolError(def.name, parsed.success ? "result" : "input");
+        }
         if (def.name === "browser" && (result.data as { image?: string })?.image) usage.images++;
         for (const id of result.sourceIds) allowedSourceIds.add(id);
         toolResults.set(toolCallId, result);
@@ -900,7 +902,10 @@ export function createAiService(deps: AiServiceDeps): AiService {
             };
           } else {
             const { id, name, args, result } = event;
-            if (!toolResults.has(id)) usage.toolErrors++;
+            if (!toolResults.has(id)) {
+              usage.toolErrors++;
+              deps.analytics?.toolError(name, "execution");
+            }
             toolCalls.push({ id, name, input: args, outputSummary: result.summary });
             yield {
               type: "tool-result",
@@ -1146,6 +1151,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
             }
             case "tool-error": {
               usage.toolErrors++;
+              deps.analytics?.toolError(part.toolName, "execution");
               // v5 reports a thrown tool as a tool-error part instead of aborting the stream.
               const summary = "Tool failed";
               toolCalls.push({
@@ -1176,7 +1182,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
         return;
       }
       if (!text.trim() && toolCalls.length === 0) {
-        status = "failed";
+        status = "empty";
         yield {
           type: "error",
           threadId,
@@ -1187,7 +1193,16 @@ export function createAiService(deps: AiServiceDeps): AiService {
       }
       yield* finish(false);
     } catch (err) {
-      status = (err as { statusCode?: unknown } | null)?.statusCode === 429 ? "limit" : "failed";
+      const http = (err as { statusCode?: unknown } | null)?.statusCode;
+      if (http === 429) status = "limit";
+      else if (
+        http === 401 ||
+        http === 403 ||
+        (err instanceof HayzenRpcError && err.code === "Unauthorized")
+      )
+        status = "auth";
+      else if (typeof http === "number" && http >= 500 && http < 600) status = "upstream";
+      else status = "failed";
       if (controller.signal.aborted) {
         yield* stopped();
       } else if (err instanceof HayzenRpcError) {
