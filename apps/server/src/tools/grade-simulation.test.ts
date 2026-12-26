@@ -35,6 +35,7 @@ function simulate(
   options: {
     assessments?: object[];
     grading?: object;
+    canvas?: boolean;
     saved?: boolean;
     changed?: boolean;
     pending?: boolean;
@@ -49,7 +50,7 @@ function simulate(
         {
           id: courseId,
           code: "TEST",
-          universityId: "carleton",
+          universityId: options.canvas ? "utoronto" : "carleton",
           grading: options.grading,
           syllabus,
         },
@@ -59,11 +60,11 @@ function simulate(
         {
           id: "mark",
           courseId,
-          kind: "brightspace_grade",
+          kind: options.canvas ? "canvas_assignment" : "brightspace_grade",
           title: "Test 1",
           observedAt: "2025-05-01T00:00:00Z",
         },
-        { id: "old", courseId, kind: "syllabus" },
+        { id: "old", courseId, kind: options.canvas ? "canvas_assignment" : "syllabus" },
       ],
       changes: options.pending ? [{ courseId, status: "pending", field: "syllabus" }] : [],
     }),
@@ -90,6 +91,16 @@ describe("simulate_grade", () => {
     expect(midterm.score).toBe(60);
     const next = await simulate({}, { saved: true });
     expect(next.data).toMatchObject({ estimate: false, simulation: { requiredOnOpen: 97.5 } });
+  });
+
+  it("cites only linked Canvas assignments for standing and what-if scores", async () => {
+    for (const input of [{}, { scenarioScores: { exam: 85 } }]) {
+      const result = await simulate(input, { canvas: true });
+      expect(result.sourceIds).toEqual(["mark"]);
+      expect(result.data).toMatchObject({
+        sources: [{ id: "mark", kind: "canvas_assignment", title: "Test 1" }],
+      });
+    }
   });
 
   it("returns item bounds with no outline and resolves scenario titles to gradebook IDs", async () => {

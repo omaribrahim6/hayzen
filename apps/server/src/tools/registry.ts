@@ -859,7 +859,10 @@ const BASE_TOOLS = [
           (s) =>
             s.courseId === course.id &&
             linked.has(s.id) &&
-            (s.kind === "brightspace_grade" || s.kind === "syllabus" || s.kind === "manual"),
+            (s.kind === "brightspace_grade" ||
+              s.kind === "canvas_assignment" ||
+              s.kind === "syllabus" ||
+              s.kind === "manual"),
         )
         .slice(0, MAX_COURSE_SOURCES)
         .map(({ id, kind, title, observedAt }) => ({ id, kind, title, observedAt }));
