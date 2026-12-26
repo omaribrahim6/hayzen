@@ -355,10 +355,14 @@ export function ConnectSheet() {
               : "Everything is up to date.",
         });
       } else if (okPlatforms.length > 0) {
+        const names = problemPlatforms.map((x) => platformName(x.p, profile)).join(" and ");
+        const needsSignIn = problemPlatforms.some(({ conn }) => conn?.state === "needs_reauth");
         setOutcome({
           variant: "warning",
           title: `${countLine} (partial sync)`,
-          detail: `${problemPlatforms.map((x) => platformName(x.p, profile)).join(" and ")} couldn't finish — click Sign in on the row above to refresh.`,
+          detail: needsSignIn
+            ? `${names} couldn't finish. Click Sign in on the row above to refresh.`
+            : `${names} couldn't finish. See the error above and try Sync all again later.`,
         });
       } else {
         setError(

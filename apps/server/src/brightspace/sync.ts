@@ -366,7 +366,9 @@ export function createBrightspaceService(deps: {
                       transitionConnection(prevSis, "banner_sis", universityId, {
                         kind: "error",
                         attemptAt: now,
-                        error: `${uni.portalName} returned HTTP ${res.status}.`,
+                        error: res.status
+                          ? `${uni.portalName} returned HTTP ${res.status}.`
+                          : `Could not reach ${uni.portalName} (connection reset or timed out).`,
                       })!,
                     );
                   }
@@ -425,7 +427,9 @@ export function createBrightspaceService(deps: {
                         attemptAt: now,
                         error: denied
                           ? UACHIEVE_DENIED_MESSAGE
-                          : `Degree audit returned HTTP ${res.status}.`,
+                          : res.status
+                            ? `Degree audit returned HTTP ${res.status}.`
+                            : "Could not reach degree audit (connection reset or timed out).",
                       })!,
                     );
                   }
@@ -542,7 +546,9 @@ export function createBrightspaceService(deps: {
           if (res.status !== 200) {
             throw new HayzenRpcError(
               "Unavailable",
-              `Brightspace returned HTTP ${res.status} on ${path}. Previous data is preserved.`,
+              res.status
+                ? `Brightspace returned HTTP ${res.status} on ${path}. Previous data is preserved.`
+                : `Could not reach Brightspace on ${path} (connection reset or timed out). Previous data is preserved.`,
             );
           }
           return res.data;

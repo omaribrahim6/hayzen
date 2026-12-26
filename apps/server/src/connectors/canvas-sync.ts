@@ -108,7 +108,9 @@ export async function syncCanvasLms(params: {
       if (res.status !== 200 || !res.isJson) {
         throw new HayzenRpcError(
           "Unavailable",
-          `Canvas did not return the expected data (HTTP ${res.status}). Previous data was kept.`,
+          res.status
+            ? `Canvas did not return the expected data (HTTP ${res.status}). Previous data was kept.`
+            : "Could not reach Canvas (connection reset or timed out). Previous data was kept.",
         );
       }
       return res;

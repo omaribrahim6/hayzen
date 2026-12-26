@@ -317,7 +317,9 @@ export async function syncUniversityAll(deps: {
               total: 5,
             });
           } else if (termPage.status !== 200) {
-            const msg = `${uni.portalName} returned HTTP ${termPage.status}.`;
+            const msg = termPage.status
+              ? `${uni.portalName} returned HTTP ${termPage.status}.`
+              : `Could not reach ${uni.portalName} (connection reset or timed out).`;
             await deps.store.saveConnection(
               transitionConnection(prevSis, "banner_sis", universityId, {
                 kind: "error",
@@ -330,7 +332,9 @@ export async function syncUniversityAll(deps: {
             const sources: Source[] = [];
             let pageError: string | undefined;
             const notePageError = (page: string, status: number) => {
-              pageError ??= `${uni.portalName} returned HTTP ${status} for ${page}.`;
+              pageError ??= status
+                ? `${uni.portalName} returned HTTP ${status} for ${page}.`
+                : `Could not reach ${uni.portalName} for ${page} (the page dropped the connection or is offline).`;
             };
             const termOptions = parseBannerTermOptions(termPage.html);
             const rankedTerms = rankBannerTermOptions(termOptions, new Date());
@@ -796,7 +800,9 @@ export async function syncUniversityAll(deps: {
             const msg =
               listRes.status === 200
                 ? UACHIEVE_DENIED_MESSAGE
-                : `Degree audit returned HTTP ${listRes.status}.`;
+                : listRes.status
+                  ? `Degree audit returned HTTP ${listRes.status}.`
+                  : "Could not reach degree audit (connection reset or timed out).";
             await deps.store.saveConnection(
               transitionConnection(prevAudit, "uachieve_audit", universityId, {
                 kind: "error",
@@ -861,7 +867,9 @@ export async function syncUniversityAll(deps: {
                 const msg =
                   readRes.status === 200
                     ? UACHIEVE_DENIED_MESSAGE
-                    : `Could not read degree audit (HTTP ${readRes.status}).`;
+                    : readRes.status
+                      ? `Could not read degree audit (HTTP ${readRes.status}).`
+                      : "Could not reach degree audit (connection reset or timed out).";
                 await deps.store.saveConnection(
                   transitionConnection(prevAudit, "uachieve_audit", universityId, {
                     kind: "error",

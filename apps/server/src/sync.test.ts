@@ -1404,10 +1404,10 @@ describe("Banner sync with failed or partial pages", () => {
   };
 
   async function syncBanner(
-    failures: ReadonlyArray<(opts: PortalFetchOptions) => boolean> = [() => false],
+    failures: ReadonlyArray<(opts: PortalFetchOptions) => boolean | number> = [() => false],
   ) {
     const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
-    let fails: (opts: PortalFetchOptions) => boolean = () => false;
+    let fails: (opts: PortalFetchOptions) => boolean | number = () => false;
     const html = (opts: PortalFetchOptions): string => {
       if (opts.path.includes("P_CrseSchdDetl")) return termSelect([current]);
       if (opts.path.includes("P_StoreTerm")) return timetable;
@@ -1421,12 +1421,19 @@ describe("Banner sync with failed or partial pages", () => {
       checkSession: async () => true,
       clearSession: async () => undefined,
       fetchJson: makeWorkingBrightspaceJsonHandler(),
-      fetchPortalPage: async (_uni, opts) => ({
-        status: fails(opts) ? 500 : 200,
-        finalUrl: `${opts.expectedOrigin}${opts.path}`,
-        redirectedToSso: false,
-        html: fails(opts) ? "<html><body>Internal Server Error</body></html>" : html(opts),
-      }),
+      fetchPortalPage: async (_uni, opts) => {
+        const outcome = fails(opts);
+        const status = outcome === true ? 500 : outcome === false ? 200 : outcome;
+        if (status === 0) {
+          return { status: 0, finalUrl: "", redirectedToSso: false, html: "" };
+        }
+        return {
+          status,
+          finalUrl: `${opts.expectedOrigin}${opts.path}`,
+          redirectedToSso: false,
+          html: status !== 200 ? "<html><body>Internal Server Error</body></html>" : html(opts),
+        };
+      },
     };
     try {
       const brightspace = createBrightspaceService({ store, bridge });
@@ -1480,6 +1487,19 @@ describe("Banner sync with failed or partial pages", () => {
   it("reports a failed exam schedule page as an error", async () => {
     const { banner } = await syncBanner([(opts) => opts.path.includes("p_exam_list")]);
     expect(banner).toMatchObject({ state: "error", error: expect.stringMatching(/HTTP 500/) });
+  }, 30_000);
+
+  it("explains a dropped exam schedule connection instead of reporting HTTP 0 while saving the rest of SIS", async () => {
+    const { semester, banner } = await syncBanner([
+      (opts) => (opts.path.includes("p_exam_list") ? 0 : false),
+    ]);
+    expect(banner).toMatchObject({
+      state: "error",
+      error: expect.stringMatching(/Could not reach Carleton Central for your exam schedule/),
+    });
+    expect(banner?.error).not.toMatch(/HTTP 0/);
+    expect(semester.meetings.length).toBeGreaterThan(0);
+    expect(semester.transcript).toHaveLength(8);
   }, 30_000);
 });
 
