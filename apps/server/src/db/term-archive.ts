@@ -62,8 +62,8 @@ function termSpan(
   };
 }
 
-/** The one semester Canvas lists, or the one full year when it lists nothing shorter. */
-function listedCanvasTerm(listed: readonly Course[]) {
+/** The one semester an overlapping LMS lists, or the one full year when it lists nothing shorter. */
+function listedLmsTerm(listed: readonly Course[]) {
   const spans = listed.flatMap((c) => termSpan(c.term) ?? []);
   const single = spans.filter((s) => s.start === s.end);
   const pool = single.length > 0 ? single : spans;
@@ -203,7 +203,6 @@ function removeCourse(db: DatabaseSync, course: CourseId, archiveId: string | nu
     db.prepare(`DELETE FROM ${table} WHERE ${where}`).run(params);
 }
 
-
 function createArchive(
   db: DatabaseSync,
   label: string,
@@ -253,26 +252,29 @@ export function pruneDroppedCourse(
 }
 
 /**
- * Canvas lists every active course, so two semesters overlap until the old one's courses end there. Once it lists only
- * a later semester, the earlier courses move to the archive. The later ones stay as they are: the student may have been
- * using them since the overlap. Returns the one term Canvas lists, or null when that is not clear.
+ * Canvas and Moodle list every active course, so two semesters overlap until the old one's courses end there. Once the
+ * feed lists only a later semester, the earlier courses move to the archive. The later ones stay as they are: the
+ * student may have been using them since the overlap. Returns the one term listed, or null when that is not clear.
  */
-export function archiveFinishedCanvasTerms(
+export function archiveFinishedLmsTerms(
   db: DatabaseSync,
   listed: readonly Course[],
   universityId: UniversityId,
+  driver: "canvas_lms" | "moodle_lms",
   syncedAt: string,
   revision: number,
 ): string | null {
-  const current = listedCanvasTerm(listed);
+  const current = listedLmsTerm(listed);
   if (!current) return null;
+  const prefix =
+    driver === "moodle_lms" ? `course_moodle_${universityId}_` : `course_canvas_${universityId}_`;
   const listedIds = new Set(listed.map((c) => c.id));
   const archives = new Map<string, string>();
   for (const row of db.prepare("SELECT json FROM courses").all()) {
     const course = JSON.parse(row.json as string) as Course;
     const term = termSpan(course.term);
     if (
-      !course.id.startsWith(`course_canvas_${universityId}_`) ||
+      !course.id.startsWith(prefix) ||
       listedIds.has(course.id) ||
       !term ||
       term.end >= current.start

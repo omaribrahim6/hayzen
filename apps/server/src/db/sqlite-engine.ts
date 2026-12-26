@@ -90,7 +90,7 @@ import {
   isExamBeforeTerm,
   readNextTerm,
   toNextTerm,
-  archiveFinishedCanvasTerms,
+  archiveFinishedLmsTerms,
   pruneDroppedCourse,
   archiveList,
   archivedMaterialByHash,
@@ -1402,10 +1402,11 @@ export class SqliteEngine {
             this.getRevision(),
             this.localDate(payload.syncedAt),
           )
-        : archiveFinishedCanvasTerms(
+        : archiveFinishedLmsTerms(
             this.activeDb,
             payload.courses,
             payload.universityId,
+            payload.lmsDriver!,
             payload.syncedAt,
             this.getRevision(),
           );

@@ -1112,3 +1112,104 @@ describe("Canvas semesters", () => {
     }
   });
 });
+
+describe("Moodle semesters", () => {
+  const moodle = (
+    universityId: "concordia" | "yorku",
+    ...rows: ReadonlyArray<readonly [number: number, term: string]>
+  ) => ({
+    ...feed("Fall 2026"),
+    universityId,
+    lmsDriver: "moodle_lms" as const,
+    courses: rows.map(([n, term]) => ({
+      ...synthetic.courses[0]!,
+      id: `course_moodle_${universityId}_${n}` as CourseId,
+      universityId,
+      code: `COMP ${n}`,
+      name: `Course ${n}`,
+      term,
+    })),
+    assessments: rows.map(([n]) => ({
+      id: `asmt_moodle_${universityId}_${n}` as AssessmentId,
+      courseId: `course_moodle_${universityId}_${n}` as CourseId,
+      title: `Assignment ${n}`,
+      kind: "Assignment" as const,
+      weight: null,
+      score: null,
+      state: "upcoming" as const,
+      due: { date: "2027-01-04", tz: "UTC", dateOnly: true },
+      sourceIds: [],
+    })),
+  });
+
+  it("archives finished Moodle courses on rollover and keeps Concordia SIS rollover consistent", () => {
+    const engine = new SqliteEngine(makeTempDir());
+    try {
+      engine.applyBrightspaceSync(moodle("concordia", [101, "Fall 2026"], [102, "Fall 2026"]));
+      engine.updateAssessment({
+        id: "asmt_moodle_concordia_101" as AssessmentId,
+        notes: "fall moodle note",
+      });
+      engine.createTask({
+        title: "Fall moodle task",
+        assessmentId: "asmt_moodle_concordia_101" as AssessmentId,
+      });
+
+      // Overlap: Moodle lists both Fall and Winter, so nothing archives yet.
+      engine.applyBrightspaceSync(moodle("concordia", [102, "Fall 2026"], [201, "Winter 2027"]));
+      expect(engine.listArchivedTerms()).toEqual([]);
+
+      // Rollover: Moodle lists only Winter 2027, followed by Concordia SIS sync for Winter 2027.
+      engine.applyBrightspaceSync(moodle("concordia", [201, "Winter 2027"]));
+      engine.applySisSync({
+        universityId: "concordia",
+        meetings: [
+          {
+            ...synthetic.meetings[0]!,
+            courseId: "course_moodle_concordia_201" as CourseId,
+            startDate: "2027-01-11",
+          },
+        ],
+        exams: [],
+        transcript: [],
+        holds: [],
+        sources: [],
+        termLabel: "Winter 2027",
+        syncedAt: "2027-01-05T10:00:00.000Z",
+      });
+
+      const terms = engine.listArchivedTerms();
+      expect(terms).toMatchObject([{ label: "Fall 2026", universityId: "concordia" }]);
+      const archive = engine.getArchivedSemester(terms[0]!.id);
+      expect(archive.courses.map((c) => c.code).sort()).toEqual(["COMP 101", "COMP 102"]);
+      expect(archive.assessments.find((a) => a.title === "Assignment 101")?.notes).toBe(
+        "fall moodle note",
+      );
+      expect(archive.tasks.map((t) => t.title)).toEqual(["Fall moodle task"]);
+
+      const live = engine.getSemester();
+      expect(live.termLabel).toBe("Winter 2027");
+      expect(live.courses.map((c) => c.code)).toEqual(["COMP 201"]);
+      expect(live.assessments.map((a) => a.title)).toEqual(["Assignment 201"]);
+    } finally {
+      engine.close();
+    }
+  });
+
+  it("leaves undated Moodle feeds untouched", () => {
+    const engine = new SqliteEngine(makeTempDir());
+    try {
+      engine.applyBrightspaceSync(moodle("yorku", [101, "Current Semester"]));
+      engine.applyBrightspaceSync(moodle("yorku", [201, "Current Semester"]));
+      expect(engine.listArchivedTerms()).toEqual([]);
+      expect(
+        engine
+          .getSemester()
+          .courses.map((c) => c.code)
+          .sort(),
+      ).toEqual(["COMP 101", "COMP 201"]);
+    } finally {
+      engine.close();
+    }
+  });
+});
