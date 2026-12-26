@@ -16,6 +16,11 @@ export async function initialize() {
   await sql`create table if not exists campus (
     month date default date_trunc('month',current_date), school text, id uuid,
     primary key (month,school,id))`;
+  await sql`create table if not exists engagement (
+    month date default date_trunc('month',current_date), school text, id uuid, event text,
+    primary key(month, school, id, event))`;
+  await sql`create table if not exists cohorts (
+    id uuid primary key, started date not null, days smallint[] not null, stages text[] not null)`;
   await sql`create table if not exists receipts (id uuid primary key, day date default current_date)`;
   await sql`create table if not exists totals (
     day date default current_date, kind text, dimensions jsonb, metric text, n bigint not null,
@@ -29,6 +34,8 @@ export async function retain() {
       where month < date_trunc('month',current_date) group by month,school
       on conflict(month,school) do update set installs=excluded.installs`;
     await tx`delete from campus where month < date_trunc('month',current_date)`;
+    await tx`delete from engagement where month < date_trunc('month',current_date)`;
+    await tx`delete from cohorts where started < current_date - 60`;
     await tx`delete from receipts where day < current_date - 2`;
     await tx`delete from active where day < current_date - 34`;
     await tx`delete from totals where day < current_date - 364`;
@@ -44,6 +51,21 @@ export async function save(r, db = sql) {
   }
   if (r.kind === "campus") {
     await db`insert into campus(school,id) values(${r.school},${r.id}) on conflict do nothing`;
+    return;
+  }
+  if (r.kind === "reach" || r.kind === "impact") {
+    await db`insert into engagement(school,id,event)
+      select ${r.school ?? ""},${r.id},event from unnest(${db.array(r.events)}::text[]) event
+      order by event on conflict do nothing`;
+    return;
+  }
+  if (r.kind === "cohort") {
+    await db`insert into cohorts(id,started,days,stages)
+      values(${r.id},current_date-${r.age}::int,array[${r.age}::smallint],${db.array(r.stages)}::text[])
+      on conflict(id) do update set
+        days=array(select distinct unnest(cohorts.days || excluded.days)),
+        stages=array(select distinct unnest(cohorts.stages || excluded.stages))
+      where abs(cohorts.started-excluded.started)<=1`;
     return;
   }
   const { kind, id, ...values } = r;

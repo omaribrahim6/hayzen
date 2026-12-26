@@ -22,5 +22,39 @@ export async function stats(db) {
     group by kind,dimensions order by kind,dimensions`;
   const trend =
     await db`select to_char(day,'YYYY-MM-DD') as day,count(*) as active from active group by day order by day desc`;
-  return { activity: { ...activity, ...repeat }, schools, releases, metrics, trend };
+  const [installed] = await db`select to_regclass('engagement') is not null as ready`;
+  const engagement = installed.ready
+    ? await db`
+    with flags as (select school,id,array_agg(event) as events from engagement
+      where month=date_trunc('month',current_date) group by school,id)
+    select school,event,count(*)::int as installs,
+      count(*) filter(where not ('synced'=any(events)))::int as unsynced
+    from flags cross join lateral unnest(events) event group by school,event order by installs desc`
+    : [];
+  const [cohort] = installed.ready
+    ? await db`
+    select count(*) filter(where started>=current_date-29)::int as started,
+      count(*) filter(where started>=current_date-29 and 'selected'=any(stages))::int as selected,
+      count(*) filter(where started>=current_date-29 and 'signed'=any(stages))::int as signed,
+      count(*) filter(where started>=current_date-29 and 'synced'=any(stages))::int as synced,
+      count(*) filter(where started>=current_date-29 and 'answered'=any(stages))::int as answered
+    from cohorts where 0=any(days)`
+    : [];
+  const retention = installed.ready
+    ? await db`
+    select age,count(id)::int as eligible,count(id) filter(where age=any(days))::int as returned
+    from (values (1),(7),(30)) as d(age) left join cohorts
+      on 0=any(days) and started+age between current_date-30 and current_date-1
+    group by age order by age`
+    : [];
+  return {
+    activity: { ...activity, ...repeat },
+    schools,
+    releases,
+    metrics,
+    trend,
+    engagement,
+    cohort,
+    retention,
+  };
 }

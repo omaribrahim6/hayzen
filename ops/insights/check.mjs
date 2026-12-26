@@ -8,7 +8,15 @@ import { render } from "./page.mjs";
 try {
   await initialize();
   await sql.begin(async (tx) => {
-    for (const name of ["active", "campus", "receipts", "totals", "directory"]) {
+    for (const name of [
+      "active",
+      "campus",
+      "engagement",
+      "cohorts",
+      "receipts",
+      "totals",
+      "directory",
+    ]) {
       await tx`create temp table ${tx(name)} (like metrics.${tx(name)} including all) on commit drop`;
     }
     const id = randomUUID();
@@ -102,7 +110,86 @@ try {
     assert.ok(!AnalyticsReport.safeParse({ ...connector, school: "unregistered" }).success);
     assert.ok(!AnalyticsReport.safeParse({ ...connector, error: "private" }).success);
     assert.ok(!AnalyticsReport.safeParse({ ...connector, connector: "private" }).success);
+    const cohort = { kind: "cohort", id: randomUUID(), age: 0, stages: ["selected"] };
+    const impact = {
+      kind: "impact",
+      id: randomUUID(),
+      school: "waterloo",
+      events: ["attempt", "failure", "signed", "portalError"],
+    };
+    const perf = {
+      kind: "perf",
+      id: randomUUID(),
+      version: "2.2.0",
+      platform: "linux",
+      operation: "startup",
+      bucket: "1000",
+      ms: 10000,
+      samples: 10,
+      failed: 0,
+    };
+    for (const row of [
+      cohort,
+      cohort,
+      impact,
+      impact,
+      perf,
+      perf,
+      { ...perf, id: randomUUID(), version: "2.3.0", ms: 15000, bucket: "1500" },
+      { kind: "reach", id: randomUUID(), events: ["calendar", "notebooks", "appError"] },
+      {
+        kind: "coverage",
+        school: "waterloo",
+        id: randomUUID(),
+        version: "2.2.0",
+        courses: 3,
+        emptyCourses: 0,
+        grades: 3,
+        emptyGrades: 3,
+        timetable: 3,
+        emptyTimetable: 1,
+      },
+      {
+        kind: "incident",
+        id: randomUUID(),
+        version: "2.3.0",
+        platform: "linux",
+        unclean: 1,
+        crashed: 1,
+        oom: 1,
+      },
+    ])
+      await save(AnalyticsReport.parse(row), tx);
+    await tx`update cohorts set started=current_date-7`;
+    await save(AnalyticsReport.parse({ ...cohort, age: 7, stages: ["signed", "synced"] }), tx);
+    await tx`update cohorts set started=current_date-8`;
+    for (const row of [
+      { ...impact, events: ["private"] },
+      { ...impact, school: "private" },
+      { ...perf, failed: 11 },
+      { ...perf, ms: 10001 },
+      { ...perf, bucket: "over" },
+      { ...perf, bucket: "123abc" },
+      { ...cohort, age: 31 },
+      { ...cohort, stages: ["private"] },
+      { ...cohort, token: "private" },
+      { ...cohort, stages: ["signed", "signed"] },
+    ])
+      assert.equal(AnalyticsReport.safeParse(row).success, false);
     const full = await stats(tx);
+    assert.equal(full.cohort.started, 1);
+    assert.equal(full.cohort.selected, 1);
+    assert.equal(full.cohort.synced, 1);
+    assert.deepEqual(
+      [...full.retention].map((r) => [r.age, r.returned, r.eligible]),
+      [
+        [1, 0, 1],
+        [7, 1, 1],
+        [30, 0, 0],
+      ],
+    );
+    assert.equal(full.engagement.find((r) => r.event === "portalError").installs, 1);
+    assert.equal(full.engagement.find((r) => r.event === "signed").unsynced, 1);
     assert.equal(full.schools.find((r) => r.school === campus.school).installs, "1");
     assert.equal(full.metrics.find((r) => r.kind === "connector").week.failed, 1);
     assert.equal(full.metrics.find((r) => r.kind === "tool").week.errors, 0);
@@ -111,6 +198,10 @@ try {
       { ...full, releases: [{ platform: "win32", version: "<script>", installs: "1" }] },
       new Date(),
       [...schools.values()],
+      [
+        ["<script>bad</script>", 2],
+        ["Carleton University", 22],
+      ],
     );
     assert.match(html, /Active installs this month<\/dt><dd>1</);
     assert.match(html, /<td>Carleton<\/td>/);
@@ -119,6 +210,12 @@ try {
     assert.match(html, /<td>Waterloo<\/td>/);
     assert.match(html, /2 \(40%\)/);
     assert.ok(html.indexOf("App · materials") < html.indexOf("Tool · get_course"));
+    assert.match(html, /mean time up 50%/);
+    assert.match(html, /≤ 1.5 s/);
+    assert.match(html, /2 renderer crashes/);
+    assert.match(html, /no grades in all 3/);
+    assert.match(html, /&lt;script&gt;bad/);
+    assert.doesNotMatch(html, /Carleton University/);
     assert.match(html, /Invalid input/);
     assert.match(html, /Network or timeout/);
     assert.doesNotMatch(html, /<script|undefined|NaN/);

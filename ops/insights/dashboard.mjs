@@ -2,7 +2,16 @@ import { stats } from "./stats.mjs";
 import { sql } from "./store.mjs";
 import { schools, refreshSchools } from "./registry.mjs";
 await refreshSchools();
-const { activity, schools: campuses, releases, metrics, trend } = await stats(sql);
+const {
+  activity,
+  schools: campuses,
+  releases,
+  metrics,
+  trend,
+  engagement,
+  cohort,
+  retention,
+} = await stats(sql);
 await sql.end();
 const ratio = (a, b) => (b ? Math.round((100 * a) / b) / 100 : null);
 console.log("Reporting installations · UTC · week capped at month start");
@@ -16,10 +25,26 @@ console.table(
     ...campuses.find((s) => s.school === id),
   })),
 );
+console.log("Features and affected installs this month");
+console.table(engagement);
+console.log("Setup milestones for new participants over 30 days");
+console.table(cohort ? [cohort] : []);
+console.log("Returns on eligible dates in the last 30 completed days");
+console.table(retention);
 console.log("Platforms and versions today");
 console.table(releases);
 console.log("Last 30 days · missing averages mean no samples");
-for (const kind of ["ai", "sync", "connector", "tool", "rpc", "runtime"]) {
+for (const kind of [
+  "ai",
+  "sync",
+  "connector",
+  "tool",
+  "rpc",
+  "runtime",
+  "perf",
+  "incident",
+  "coverage",
+]) {
   const rows = metrics
     .filter((r) => r.kind === kind)
     .map(({ dimensions, values: v }) => ({

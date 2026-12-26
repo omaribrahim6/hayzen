@@ -136,7 +136,238 @@ function issues(metrics, name) {
   );
 }
 
-export function render({ activity, schools: campuses, releases, metrics, trend }, now, directory) {
+const rate = (n, total) =>
+  Number(total) ? `${number(n)} / ${number(total)} (${Math.round((n * 100) / total)}%)` : "–";
+const operations = { startup: "Startup", sync: "Sync", turn: "AI turn", firstText: "First text" };
+const features = {
+  today: "Today",
+  calendar: "Calendar",
+  simulator: "Grade simulator",
+  flashcards: "Flashcards",
+  notebooks: "Notebooks",
+  ai: "AI",
+  companion: "Companion",
+};
+
+function performanceRows(metrics, flag) {
+  const groups = new Map();
+  for (const { kind, dimensions: d, values: v } of metrics) {
+    if (kind !== "perf" && kind !== "incident") continue;
+    const operation = d.operation ?? "startup";
+    const key = [d.platform, operation, d.version].join("/");
+    const row = groups.get(key) ?? {
+      operation,
+      version: d.version,
+      platform: d.platform,
+      samples: 0,
+      ms: 0,
+      failed: 0,
+      buckets: [],
+      unclean: 0,
+      crashed: 0,
+      oom: 0,
+    };
+    if (kind === "perf") {
+      row.samples += v.samples;
+      row.ms += v.ms;
+      row.failed += v.failed;
+      row.buckets.push([d.bucket === "over" ? Infinity : Number(d.bucket), v.samples]);
+    } else {
+      row.crashed += v.crashed;
+      row.oom += v.oom;
+      row.unclean += v.unclean;
+    }
+    groups.set(key, row);
+  }
+  const rows = [...groups.values()].sort(
+    (a, b) =>
+      a.platform.localeCompare(b.platform) ||
+      a.operation.localeCompare(b.operation) ||
+      a.version.localeCompare(b.version, "en", { numeric: true }),
+  );
+  const latest = new Map();
+  const perf = [],
+    incidents = [];
+  for (const row of rows) {
+    const { version, operation, platform, samples, ms, failed, buckets, unclean, crashed, oom } =
+      row;
+    const label = `${platforms[platform]} · ${version}`;
+    const group = [platform, operation, version.split("-")[1]?.split(".")[0] ?? "stable"].join("/");
+    const previous = latest.get(group);
+    const changes = [];
+    if (samples >= 10) {
+      if (previous) {
+        const base = previous.ms / previous.samples;
+        const change = base ? Math.round((ms / samples / base - 1) * 100) : 0;
+        const points = Math.round((failed / samples - previous.failed / previous.samples) * 100);
+        if (change >= 25) changes.push(`mean time up ${change}%`);
+        if (points >= 10) changes.push(`failure rate up ${points} points`);
+        if (changes.length)
+          flag(
+            samples,
+            `${operations[operation]} on ${label} vs ${previous.version}, ${changes.join(", ")}.`,
+          );
+      }
+      latest.set(group, row);
+    }
+    if (operation === "startup") {
+      incidents.push([text(label), count(samples), bad(crashed), bad(oom), bad(unclean)]);
+      if (crashed + oom)
+        flag(
+          crashed + oom,
+          `${label} reported ${crashed + oom} renderer crashes, including ${oom} out of memory.`,
+        );
+    }
+    if (!samples) continue;
+    buckets.sort((a, b) => a[0] - b[0]);
+    function percentile(p) {
+      let rest = Math.ceil(samples * p);
+      for (const [limit, n] of buckets) {
+        rest -= n;
+        if (rest <= 0) return Number.isFinite(limit) ? "≤ " + time(limit) : "&gt; 120 s";
+      }
+      return "–";
+    }
+    perf.push([
+      text(label),
+      operations[operation],
+      count(samples),
+      average(ms, samples, time),
+      percentile(0.5),
+      percentile(0.95),
+      percentile(0.99),
+      operation === "sync" || operation === "turn" ? bad(failed, samples) : "–",
+      previous && samples >= 10
+        ? text((changes.join(", ") || "Below thresholds") + " vs " + previous.version)
+        : "–",
+    ]);
+  }
+  return `<h2>Release health <small>last 30 days</small></h2>
+  <p>Compare builds on the same OS and release channel with at least 10 observations each. Flags start at a 25% slower mean or a 10 percentage point rise in failures. Percentiles show bucket ceilings. Small samples and different workloads can skew comparisons.</p>
+  ${table(["OS and version", "Operation", "Samples", "Mean", "p50", "p95", "p99", "Failed", "Change"], perf.reverse(), "No timing distributions reported.")}
+  <h2>Crashes and exits <small>last 30 days</small></h2>
+  <p>Unclean exits are detected on the next launch and can include a forced quit or loss of power. They are not confirmed crashes.</p>
+  ${table(["OS and version", "Launches", "Other renderer crashes", "Out of memory", "Unclean exits"], incidents.reverse(), "No launch diagnostics reported.")}`;
+}
+
+function adoption(engagement, cohort, retention, activity) {
+  const reach = new Map(engagement.filter((r) => !r.school).map((r) => [r.event, r.installs]));
+  return `<h2>Setup milestones <small>first opted in within 30 days</small></h2>
+  <p>Each column counts installs that reached that step since opting in. A student can use AI before connecting a school. Existing users can skip setup steps.</p>
+  ${table(["Opted in", "Selected a school", "Signed in", "Successful sync", "AI answer"], cohort?.started ? [[count(cohort.started), ...["selected", "signed", "synced", "answered"].map((k) => rate(cohort[k], cohort.started))]] : [], "No new participating installs.")}
+  <h2>Return visits</h2><p>Activity on the exact UTC day after opt-in. Only return dates in the last 30 completed days are eligible.</p>
+  ${table(
+    ["After opt-in", "Eligible installs", "Returned"],
+    retention.map((r) => ["Day " + number(r.age), count(r.eligible), rate(r.returned, r.eligible)]),
+    "No eligible cohorts.",
+  )}
+  <h2>Feature use <small>this month</small></h2>
+  <p>Page visits, simulator changes, AI turns, companion activity, flashcard creation or review, and notebook creation or edits. Older releases only reported companion activity.</p>
+  ${table(
+    ["Feature", "Reporting installs", "Share of active installs"],
+    Object.entries(features).map(([key, label]) => {
+      const n = key === "companion" ? activity.companion : (reach.get(key) ?? 0);
+      return [label, count(n), rate(n, activity.month)];
+    }),
+    "No feature reports.",
+  )}
+  <h2>Installs affected <small>this month</small></h2>
+  <p>Only builds with expanded reporting count affected installs. A zero can mean no reports yet.</p>
+  ${table(["App requests", "AI turns", "Tools", "Renderer crashes"], [[count(reach.get("appError") ?? 0), count(reach.get("aiError") ?? 0), count(reach.get("toolError") ?? 0), count(reach.get("rendererCrash") ?? 0)]])}`;
+}
+
+function diagnostics(engagement, metrics, name, flag) {
+  const campuses = new Map();
+  for (const r of engagement) {
+    if (!r.school) continue;
+    if (!campuses.has(r.school)) campuses.set(r.school, new Map());
+    campuses.get(r.school).set(r.event, r);
+  }
+  const impact = [];
+  for (const [id, events] of campuses) {
+    const n = (key) => events.get(key)?.installs ?? 0;
+    const stalled = events.get("signed")?.unsynced ?? 0;
+    if (stalled)
+      flag(
+        stalled,
+        `${name(id)} had ${stalled} sign-ins without a successful sync reported this month, counted by install.`,
+      );
+    for (const [key, label] of [
+      ["lmsError", "coursework"],
+      ["portalError", "student portal"],
+      ["auditError", "degree audit"],
+      ["examError", "exam schedule"],
+    ]) {
+      if (n(key))
+        flag(
+          n(key),
+          `${name(id)} ${label} errors affected ${n(key)} of ${n("attempt")} installs that attempted sync this month.`,
+        );
+    }
+    impact.push([
+      text(name(id)),
+      count(n("attempt")),
+      count(n("signed")),
+      bad(stalled),
+      bad(n("failure")),
+      count(n("reauth")),
+      ...["lmsError", "portalError", "auditError", "examError"].map((key) => bad(n(key))),
+    ]);
+  }
+  const coverage = [];
+  for (const { kind, dimensions: d, values: v, week } of metrics) {
+    if (kind === "coverage") {
+      const label = name(d.school) + " · " + d.version;
+      const cells = [text(label)];
+      for (const [key, field] of [
+        ["courses", "emptyCourses"],
+        ["timetable", "emptyTimetable"],
+        ["grades", "emptyGrades"],
+      ]) {
+        cells.push(rate(v[field], v[key]));
+        if (v[key] >= 3 && v[field] === v[key])
+          flag(v[key], `${label} returned no ${key} in all ${v[key]} checked syncs over 30 days.`);
+      }
+      coverage.push(cells);
+    }
+    if (kind === "ai" && week?.turns >= 2 && week.failures === week.turns)
+      flag(
+        week.failures,
+        `${providers[d.provider]} · ${d.model} failed on all ${week.turns} turns at ${d.effort} effort in the last week.`,
+      );
+    if (
+      kind === "sync" &&
+      week?.failed >= 2 &&
+      week.failed >= (week.ok + week.failed + week.reauth) / 4
+    )
+      flag(
+        week.failed,
+        `${name(d.school)} · ${scopes[d.scope] ?? "Sync"} · ${d.version ?? "Unknown version"} failed on ${week.failed} of ${week.ok + week.failed + week.reauth} attempts in the last week.`,
+      );
+  }
+  return `<h2>Sync impact <small>distinct reporting installs this month</small></h2>
+  <p>Repeated errors count once per install in each column. Sign-ins without a reported successful sync may include incomplete setup or a dropped report.</p>
+  ${table(["University", "Attempted", "Signed in", "Signed in, no sync", "Failed", "Reauth", "Coursework", "Portal", "Audit", "Exams"], impact, "No installation-level sync reports.")}
+  <h2>Empty results <small>last 30 days</small></h2>
+  <p>Empty results out of successful checks for supported connectors. An empty term or unreleased grades can be normal.</p>
+  ${table(["University and version", "No courses", "No timetable", "No official grade records"], coverage, "No completeness checks reported.")}`;
+}
+
+export function render(
+  {
+    activity,
+    schools: campuses,
+    releases,
+    metrics,
+    trend,
+    engagement = [],
+    cohort,
+    retention = [],
+  },
+  now,
+  directory,
+  demand = null,
+) {
   const of = (kind) => metrics.filter((m) => m.kind === kind);
   const ai = of("ai").toSorted((a, b) => b.values.turns - a.values.turns);
   const runtime = of("runtime")[0]?.values;
@@ -165,6 +396,22 @@ export function render({ activity, schools: campuses, releases, metrics, trend }
       name(a.dimensions.school).localeCompare(name(b.dimensions.school)) ||
       b.values.failed - a.values.failed,
   );
+  const notices = [];
+  const flag = (count, message) => notices.push({ count, message });
+  const diagnosticsHtml = diagnostics(engagement, metrics, name, flag);
+  const performanceHtml = performanceRows(metrics, flag);
+  for (const c of campuses) {
+    if (Number(c.previous) > 0 && Number(c.installs) > Number(c.previous))
+      flag(
+        c.installs - c.previous,
+        `${name(c.school)} has ${c.installs - c.previous} more reporting installs than last month’s total.`,
+      );
+  }
+  notices.sort((a, b) => b.count - a.count);
+  const supported = new Set(
+    directory.flatMap((u) => [u.id, u.name, u.shortName].map((v) => v.toLowerCase())),
+  );
+  const requests = (demand ?? []).filter(([label]) => !supported.has(label.toLowerCase()));
   const figures = [
     ["Today", activity.today],
     ["Last 7 days", activity.week],
@@ -234,6 +481,24 @@ ${figures.map(([label, n]) => `<div><dt>${label}</dt><dd>${number(n)}</dd></div>
 
 <p class="note">Only installations sharing usage are counted. The weekly install count resets at the start of each UTC month.</p>
 
+<h2>Needs attention</h2>
+<p class="note">Ordered by the number of installs, events or timing samples behind each finding. Counts can overlap.</p>
+${
+  notices.length
+    ? `<ul>${notices
+        .slice(0, 8)
+        .map((n) => "<li>" + text(n.message) + "</li>")
+        .join("")}</ul>`
+    : '<p class="quiet">No patterns crossed the alert thresholds in the reports received.</p>'
+}
+${
+  notices.length > 8
+    ? `<details><summary>${notices.length - 8} more findings</summary><ul>${notices
+        .slice(8)
+        .map((n) => "<li>" + text(n.message) + "</li>")
+        .join("")}</ul></details>`
+    : ""
+}
 <h2>Reported problems <small>most frequent in the last 7 days</small></h2>
 <p>One sync can appear under the university, a connector and an app error. Tool errors also appear under the model. Counts overlap.</p>
 <div class="issues">${issues(metrics, name)}</div>
@@ -286,6 +551,15 @@ ${table(
   "No syncs reported.",
 )}
 </details>
+${diagnosticsHtml}
+<h2>University requests <small>last 30 days</small></h2>
+<p>Optional website submissions grouped by the school name entered. Exact matches for supported schools are excluded. Aliases and repeated requests can affect totals.</p>
+${table(
+  ["Requested school", "Requests"],
+  requests.map(([label, n]) => [text(label), count(n)]),
+  demand ? "No eligible requests." : "The feedback relay did not supply request totals.",
+)}
+${adoption(engagement, cohort, retention, activity)}
 <h2>Active installs per day</h2>
 ${chart(trend, now)}
 
@@ -345,6 +619,7 @@ ${table(
 )}
 </details>
 
+${performanceHtml}
 <h2>Versions in use today</h2>
 ${table(
   ["Version", "Platform", "Installs"],
