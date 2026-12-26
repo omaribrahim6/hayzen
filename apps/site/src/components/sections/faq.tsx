@@ -29,7 +29,7 @@ const QA: readonly { q: string; a: ReactNode }[] = [
   },
   {
     q: "Where does my academic data live?",
-    a: "Everything stays on your computer in a local SQLite database (hayzen.db). Demo mode uses a separate demo.db so it never touches real grades. Your courses, grades, and files leave your laptop only when you send a question to a cloud AI provider. Before Hayzen shares any usage counts (your university, app version, AI model, and timings, never messages, files, or grades) it shows you a notice where you can turn that off.",
+    a: "Everything stays on your computer in a local SQLite database (hayzen.db). Demo mode uses a separate demo.db so it never touches real grades. Your courses, grades, and files leave your laptop only when you send a question to a cloud AI provider. The updated app asks you to opt in before sharing usage statistics, including university sync outcomes, feature use, return visits, AI usage and crash counts. Reports exclude messages, files, grades and crash dumps. You can review queued reports or turn sharing off in Settings → Privacy.",
   },
   {
     q: "Can the AI change my grades or submit assignments?",

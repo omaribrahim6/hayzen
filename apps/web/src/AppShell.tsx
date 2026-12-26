@@ -362,7 +362,7 @@ function useGlobalShortcuts(setShortcutsOpen: Dispatch<SetStateAction<boolean>>,
 }
 
 export function AppShell() {
-  const { semester } = useHayzen();
+  const { semester, settings, transport } = useHayzen();
   const { sideView } = useStudy();
   const { paletteOpen, connectOpen, addDialog, setAddDialog } = useUi();
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -395,6 +395,14 @@ export function AppShell() {
     if (welcomeOwnsHome) void navigate({ to: "/welcome", replace: true });
   }, [welcomeOwnsHome, navigate]);
 
+  const activePage =
+    semester && firstRun !== "pending" && !welcomeOwnsHome && !touring && settings?.shareUsage;
+  useEffect(() => {
+    if (activePage && (location === "/" || location === "/calendar"))
+      void transport
+        .call("analytics.feature", { feature: location === "/" ? "today" : "calendar" })
+        .catch(() => undefined);
+  }, [activePage, location, transport]);
   if (!semester || firstRun === "pending" || welcomeOwnsHome) return <Boot />;
   if (location === "/welcome") return <WelcomeShell />;
   const isAssistant = location === "/ask";

@@ -27,6 +27,7 @@ import {
   RpcClientFrameSchema,
   type AnnotationOp,
   type DeskView,
+  type Connection,
   type ConnectionProvider,
   type RpcMethodName,
   type RpcErrorCode,
@@ -919,8 +920,11 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
         if (controller.signal.aborted) return;
         if (refresh) {
           await store.runSync(async (signal) => {
+            const combined = AbortSignal.any([signal, controller.signal]);
             const sync = () =>
-              brightspace.syncNow(universityId, AbortSignal.any([signal, controller.signal]));
+              reportSync(deps, universityId, "background", combined, () =>
+                brightspace.syncNow(universityId, combined),
+              );
             await (brightspace.runExclusiveOperation?.(sync) ?? sync());
           });
           if (controller.signal.aborted) return;
@@ -1285,7 +1289,6 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
 
       // ── Unary Methods (thin dispatch over service methods) ────────────────
       try {
-        const started = performance.now();
         const result = await dispatchUnary(methodName, input, {
           deps,
           principal,
@@ -1298,25 +1301,17 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           schedulePrefetch,
           wireSemesterCache,
         });
+        if (methodName === "flashcards.create" || methodName === "flashcards.review")
+          deps.analytics?.feature("flashcards");
         if (
-          deps.analytics?.enabled &&
-          (methodName === "university.syncAll" || methodName === "brightspace.syncNow")
-        ) {
-          const outcome = result as {
-            connection?: import("@hayzen/contracts").Connection;
-            connections?: import("@hayzen/contracts").Connection[];
-          };
-          const links = outcome.connection ? [outcome.connection] : (outcome.connections ?? []);
-          const id = input.universityId ?? links[0]?.universityId;
-          deps.analytics.sync(
-            id,
-            links.filter((link) => link.universityId === id),
-            performance.now() - started,
-          );
-        }
+          methodName === "notebooks.create" ||
+          methodName === "notebooks.pages.edit" ||
+          methodName === "notebooks.replayOfflineInk"
+        )
+          deps.analytics?.feature("notebooks");
         sendFrame(ws, { type: "response", id: frame.id, ok: true, result });
       } catch (err) {
-        deps.analytics?.error();
+        deps.analytics?.error(methodName, err instanceof HayzenRpcError ? err.code : "Internal");
         if (err instanceof HayzenRpcError) {
           sendFrame(ws, { type: "response", id: frame.id, ok: false, error: err.toJSON() });
         } else {
@@ -1402,6 +1397,52 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
   };
 }
 
+async function reportSync<
+  T extends ({ connection: Connection } | { connections: Connection[] }) & {
+    coursesSynced: number;
+  },
+>(
+  { analytics, store }: RpcServerDeps,
+  school: UniversityId,
+  scope: "full" | "lms" | "background",
+  signal: AbortSignal,
+  run: () => Promise<T>,
+): Promise<T> {
+  if (!analytics?.enabled) return run();
+  const started = Date.now();
+  let result: T | undefined;
+  let failure: RpcErrorCode | undefined;
+  try {
+    result = await run();
+    return result;
+  } catch (err) {
+    failure = err instanceof HayzenRpcError ? err.code : "Internal";
+    throw err;
+  } finally {
+    if (!signal.aborted && analytics.enabled) {
+      const ms = Math.max(0, Date.now() - started);
+      const links = result
+        ? "connection" in result
+          ? [result.connection]
+          : result.connections
+        : ((await store.getSemester().catch(() => null))?.connections ?? []);
+      const current = links.filter(
+        (c) =>
+          c.universityId === school &&
+          (scope === "full" || c.provider === "brightspace") &&
+          c.lastAttemptAt &&
+          Date.parse(c.lastAttemptAt) >= started,
+      );
+      analytics.sync(school, current, ms, scope, failure, result);
+      if (
+        current.some((c) => c.state === "connected" && c.lastSuccessAt) &&
+        (await store.getOrigin().catch(() => null)) === "real"
+      )
+        analytics.campuses("real", current);
+    }
+  }
+}
+
 async function dispatchUnary(
   method: RpcMethodName,
   input: Record<string, unknown>,
@@ -1454,7 +1495,8 @@ async function dispatchUnary(
     }
     case "semester.get": {
       const semester = await store.getSemester();
-      ctx.deps.analytics?.campuses(semester.origin, semester.connections);
+      if (semester.lastSyncedAt)
+        ctx.deps.analytics?.campuses(semester.origin, semester.connections);
       const key = `${semester.origin}:${semester.revision}:${semester.universityId}`;
       if (ctx.wireSemesterCache.key === key && ctx.wireSemesterCache.value) {
         return ctx.wireSemesterCache.value;
@@ -1513,22 +1555,29 @@ async function dispatchUnary(
         await ctx.cancelPrefetch();
         if (signal.aborted) throw new HayzenRpcError("Unavailable", "Sync cancelled.");
         const universityId = input.universityId as UniversityId | undefined;
-        if (method === "brightspace.connect")
-          return brightspace.connect(
-            universityId,
+        const id = universityId ?? (await store.getSettings()).universityId;
+        if (method === "brightspace.connect") {
+          ctx.deps.analytics?.onboarding(id, "selected");
+          const connection = await brightspace.connect(
+            id,
             input.platform as ConnectionProvider | undefined,
           );
+          if (connection.state === "connected") ctx.deps.analytics?.onboarding(id, "signed");
+          return connection;
+        }
         const result =
           method === "university.syncAll"
-            ? await syncUniversityAll({
-                store,
-                bridge,
-                brightspace,
-                universityId,
-                signal,
-                onProgress: brightspace.emitProgress,
-              })
-            : await brightspace.syncNow(universityId, signal);
+            ? await reportSync(ctx.deps, id, "full", signal, () =>
+                syncUniversityAll({
+                  store,
+                  bridge,
+                  brightspace,
+                  universityId: id,
+                  signal,
+                  onProgress: brightspace.emitProgress,
+                }),
+              )
+            : await reportSync(ctx.deps, id, "lms", signal, () => brightspace.syncNow(id, signal));
         if (!signal.aborted) ctx.schedulePrefetch(universityId);
         return result;
       });
@@ -1580,19 +1629,29 @@ async function dispatchUnary(
 
     case "settings.get":
       return store.getSettings();
+    case "analytics.feature": {
+      const feature = input.feature;
+      if (feature === "selected") ctx.deps.analytics?.selected();
+      if (feature === "today" || feature === "calendar" || feature === "simulator")
+        ctx.deps.analytics?.feature(feature);
+      return null;
+    }
     case "analytics.preview":
       return ctx.deps.analytics?.preview() ?? { available: false, enabled: false, pending: [] };
     case "settings.update": {
       const updated = await store.updateSettings(input as never);
       ctx.wireSemesterCache.key = "";
       ctx.wireSemesterCache.value = null;
+      if (input.universityId !== undefined) ctx.deps.analytics?.selected();
       if (input.shareUsage !== undefined) {
         ctx.deps.analytics?.configure(updated.shareUsage);
         if (ctx.deps.analytics?.enabled) {
           const analytics = ctx.deps.analytics;
           void store
             .getSemester()
-            .then((s) => analytics.campuses(s.origin, s.connections))
+            .then((s) => {
+              if (s.lastSyncedAt) analytics.campuses(s.origin, s.connections);
+            })
             .catch(() => undefined);
         }
       }

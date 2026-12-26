@@ -24,38 +24,59 @@
   </style>
   <a href="https://hayzen.ca">Hayzen</a>
   <h1>Usage sharing</h1>
-  <p>December 12, 2026</p>
+  <p>December 26, 2026</p>
   <p>
-    Sharing is preselected in the desktop notice. Nothing is sent until you continue. You can turn
-    it off at any time and inspect queued reports in Settings → Privacy. Turning it off clears
-    pending reports and local reporting IDs. It cannot recall reports already received.
+    In the updated desktop app, sharing is off until you choose “Share usage”. Earlier releases
+    preselected sharing and asked you to continue. The updated app asks again before expanding what
+    it sends. If you previously declined, sharing stays off. You can turn it off at any time and
+    inspect queued reports in Settings → Privacy. Turning it off clears pending reports and local
+    reporting IDs. It cannot recall reports already received.
   </p>
   <h2>What Hayzen sends</h2>
   <ul>
     <li>
       App version, operating system, companion use and a random installation ID that changes each
-      calendar month. These measure activity and repeat visits.
+      calendar month. A second monthly ID counts features and affected installations, including
+      Today, Calendar, grade simulation, flashcards, notebooks, AI, companion use and errors.
     </li>
     <li>
-      A supported university code after a successful real sync, with a separate random monthly ID
-      per university. Sync reports count outcomes and elapsed time. We use these numbers to
-      prioritize fixes and find university maintainers.
+      A separate random ID records setup milestones (school selection, sign-in, successful sync and
+      an AI answer) and days since opt-in, including returns on days 1, 7 and 30 UTC. The app stops
+      using this ID after day 30. This report has no university, model or version.
+    </li>
+    <li>
+      A supported university code with a separate monthly ID per university counts sign-ins, sync
+      attempts, successful syncs and connector problems. This includes attempts before a first
+      successful sync. Only installations with a real sync count toward public university totals.
+      Separate counters include whether syncs returned no courses, timetable meetings or official
+      grade records. They report university code, app version, sync type, elapsed time, connector
+      outcomes and failure categories such as a network error or an expired sign-in.
     </li>
     <li>
       Provider, recognized model (other names become “custom”), reasoning effort, counts of turns,
-      app sessions and conversations per session, tool calls, stops, errors, limits, images,
-      reported tokens including cache, reasoning and image tokens, and response times. These help us
-      measure cost and reliability.
+      app sessions and conversations per session, tool calls, stops, failure categories, limits,
+      image counts, reported tokens including cache, reasoning and image tokens, and response times.
+      These help us measure cost and reliability. Tool failures include a recognized tool name and a
+      category, never arguments or results.
     </li>
     <li>
-      Startup time, memory use and error counts. Counter batches have one-time IDs for retry
-      protection.
+      Startup and response time ranges, memory use, renderer crashes, out-of-memory exits, unclean
+      shutdowns detected at the next start, and request errors by app version, operating system,
+      feature and error code. We do not send crash files or stack traces. Counter batches have
+      one-time IDs for retry protection.
     </li>
   </ul>
   <p>
     No prompts, answers, course names, grades, files, images, links, error messages, credentials,
     names, email addresses, student numbers or chat IDs are included. Local history, university sync
     and requests to your chosen AI provider work independently of this setting.
+  </p>
+  <h2>Website university requests</h2>
+  <p>
+    The separate website form emails the request to the maintainer. If you check the optional
+    counting box, the feedback service stores the school name and a daily request count for 30 UTC
+    dates. These private totals exclude the email and notes fields. Do not enter personal
+    information in the school name. They are not linked to desktop usage or published.
   </p>
   <h2>Who sees it</h2>
   <p>
@@ -72,10 +93,11 @@
   </p>
   <h2>Retention</h2>
   <p>
-    Cleanup runs hourly. Daily installation records are kept for 35 UTC dates, university IDs
-    through the current UTC month, retry IDs for three UTC dates, daily counters for 365 UTC dates
-    and monthly university totals for 12 completed months. Reports carry no account identifier that
-    lets us look up your history by name.
+    Cleanup runs hourly. Daily installation records are kept for 35 UTC dates, university IDs and
+    feature IDs through the current UTC month, setup and return records for up to 61 UTC dates from
+    opt-in, retry IDs for three UTC dates, daily counters for 365 UTC dates and monthly university
+    totals for 12 completed months. Reports carry no account identifier that lets us look up your
+    history by name.
   </p>
   <p>
     Set DO_NOT_TRACK=1 or HAYZEN_TELEMETRY_ENABLED=false before starting Hayzen to disable

@@ -9,6 +9,11 @@ services:
     env_file:
       - path: ./.env
         required: false
+    volumes:
+      - demand:/app/counts
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     networks: [hayzen_internal]
     mem_limit: 48m
     logging:
@@ -32,6 +37,9 @@ services:
     logging:
       driver: json-file
       options: { max-size: 10m, max-file: "3" }
+
+volumes:
+  demand:
 
 networks:
   webnet:

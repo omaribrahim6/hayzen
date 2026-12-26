@@ -16,3 +16,7 @@ Before any shared analytics rollout, decide consent, retention and the counting 
 ### 2026-12-12 · Usage sharing
 
 The packaged desktop added a preselected sharing switch with a notice before first transmission. University demand uses a separate monthly report after a real sync. Its identifier is independent of installation activity. Counter batches carry neither monthly identifier. See [operations](../operations/04_usage.md) and the [wire schema](../../packages/contracts/src/telemetry.ts).
+
+### 2026-12-26 · Expanded reporting
+
+The second usage notice replaced the preselected switch with explicit opt-in. Previous consent did not carry forward. The desktop kept the opt-in date independent of calendar-month rotation so return visits through day 30 could cross a month boundary without extending the lifetime of university or feature IDs. The website counted requested schools separately with its own permission.

@@ -2035,7 +2035,9 @@ export class SqliteEngine {
   getSettings(): AppSettings {
     if (this.cachedSettings) return this.cachedSettings;
     const raw = this.getMeta(this.configDb, "settings_json");
-    const parsed = raw ? AppSettingsSchema.parse(JSON.parse(raw)) : AppSettingsSchema.parse({});
+    const stored = raw ? JSON.parse(raw) : {};
+    const parsed = AppSettingsSchema.parse(stored);
+    if (stored.usageNotice !== 2 && parsed.shareUsage) parsed.shareUsage = null;
     this.cachedSettings = parsed;
     return parsed;
   }
@@ -2052,7 +2054,7 @@ export class SqliteEngine {
       defined.timezone = lms && "timeZone" in lms ? lms.timeZone : "America/Toronto";
     }
     const next = AppSettingsSchema.parse({ ...current, ...defined });
-    this.setMeta(this.configDb, "settings_json", JSON.stringify(next));
+    this.setMeta(this.configDb, "settings_json", JSON.stringify({ ...next, usageNotice: 2 }));
     this.cachedSettings = next;
     this.cachedSemester = null;
     return next;
