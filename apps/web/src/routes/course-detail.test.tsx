@@ -1,8 +1,56 @@
-import { createDemoSemester, evaluateCourseGrades } from "@hayzen/core";
+import {
+  classifyUrgency,
+  createDemoSemester,
+  evaluateCourseGrades,
+  parseDueAt,
+} from "@hayzen/core";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { OfflinePreviewTransport } from "~/rpc/offline";
-import { assessmentRestoreInput, LmsUpdates, validateNumberCell } from "./course-detail";
+import { assessmentRestoreInput, LmsUpdates, Simulator, validateNumberCell } from "./course-detail";
+
+const now = new Date("2026-10-14T14:00:00-04:00");
+vi.mock("~/state/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/state/store")>()),
+  useHayzen: () => ({}),
+  useNow: () => now,
+}));
+
+it("offers a score for past-due open work but not explicit misses or practice", () => {
+  const demo = createDemoSemester(now);
+  const course = { ...demo.courses[0]!, grading: undefined, syllabus: undefined };
+  const item = {
+    courseId: course.id,
+    kind: "Assignment" as const,
+    score: null,
+    state: "upcoming" as const,
+    sourceIds: [],
+  };
+  const overdue = {
+    ...item,
+    id: demo.assessments[0]!.id,
+    title: "Late lab",
+    weight: 80,
+    due: parseDueAt("2026-10-01T12:00:00Z"),
+    submittable: false,
+  };
+  const items = [
+    overdue,
+    { ...item, id: demo.assessments[1]!.id, title: "Missed", weight: 20, state: "missed" as const },
+    { ...item, id: demo.assessments[2]!.id, title: "Practice", weight: 0 },
+  ];
+  expect(classifyUrgency(overdue, now).missed).toBe(true);
+  expect(evaluateCourseGrades(course, items).simulation.openWeight).toBe(80);
+  const html = renderToStaticMarkup(<Simulator course={course} items={items} />);
+  expect(html).toContain("What-if score on Late lab");
+  expect(html).not.toContain("What-if score on Missed");
+  expect(html).not.toContain("What-if score on Practice");
+  for (const score of [0, 90]) {
+    const { simulation } = evaluateCourseGrades(course, items, 80, { [overdue.id]: score });
+    expect(simulation.projectedFinal).toBe(score * 0.8);
+    expect(simulation.heaviestOpen).toBeNull();
+  }
+});
 
 describe("course-detail assessment undo restore", () => {
   it("preserves grading category and keeps course weights at 100% after delete + undo", async () => {
