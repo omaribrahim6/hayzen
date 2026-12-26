@@ -760,6 +760,48 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
     }
   });
 
+  it("keeps separate-login SIS and exam connections connected when only LMS cookies are missing", async () => {
+    const now = new Date().toISOString();
+    for (const [universityId, providers] of [
+      ["concordia", ["brightspace", "banner_sis"] as const],
+      ["western", ["brightspace", "banner_sis", "western_exams"] as const],
+    ] as const) {
+      const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+      const bridge: BrightspaceBridge = {
+        openSignInWindow: async () => undefined,
+        checkSession: async () => false,
+        hasSessionCookies: async () => false,
+        clearSession: async () => undefined,
+        fetchJson: async () => ({ status: 401, data: null, isJson: false, redirectedToSso: true }),
+      };
+      try {
+        await store.updateSettings({ universityId });
+        for (const provider of providers) {
+          await store.saveConnection({
+            provider,
+            universityId,
+            state: "connected",
+            lastSuccessAt: now,
+            lastAttemptAt: now,
+            courseCount: 1,
+          });
+        }
+        const brightspace = createBrightspaceService({ store, bridge });
+        await brightspace.reconcileSessionState(universityId);
+        const byProvider = new Map(
+          (await store.getSemester()).connections.map((c) => [c.provider, c.state]),
+        );
+        expect(byProvider.get("brightspace")).toBe("needs_reauth");
+        expect(byProvider.get("banner_sis")).toBe("connected");
+        if (universityId === "western") {
+          expect(byProvider.get("western_exams")).toBe("connected");
+        }
+      } finally {
+        await store.close();
+      }
+    }
+  });
+
   it("keeps Banner data read before the session expired but reports needs_reauth, not connected", async () => {
     const dir = makeTempDir();
     const store = createSqliteSemesterStore({ dataDir: dir });

@@ -799,4 +799,23 @@ describe("session cookie vault", () => {
     expect(vault.save).toHaveBeenCalledTimes(1);
     expect(vault.save).toHaveBeenLastCalledWith("carleton", [fresh]);
   });
+
+  it.each([
+    ["utoronto", "https://idpz.utorauth.utoronto.ca/", "_shibsession_abc"],
+    ["concordia", "https://login.microsoftonline.com/", "ESTSAUTH"],
+  ] as const)(
+    "recognizes a live SSO IdP cookie for %s when the LMS session cookie has expired",
+    async (universityId, idpUrl, cookieName) => {
+      mockSession.cookies.get.mockImplementation(async (filter?: unknown) => {
+        const url = (filter as { url?: string } | undefined)?.url;
+        if (url === idpUrl) return [{ name: cookieName, value: "live-idp" }];
+        return [];
+      });
+      const bridge = createElectronBrightspaceBridge(() => null);
+      expect(await bridge.hasSessionCookies!(universityId)).toBe(true);
+
+      mockSession.cookies.get.mockImplementation(async () => []);
+      expect(await bridge.hasSessionCookies!(universityId)).toBe(false);
+    },
+  );
 });

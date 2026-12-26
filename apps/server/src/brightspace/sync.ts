@@ -163,9 +163,12 @@ export function createBrightspaceService(deps: {
     if (!deps.bridge?.hasSessionCookies || activeOperations > 0) return;
     const universityId = await resolveUniversity(requestedUniversity);
     const sem = await deps.store.getSemester();
+    const uni = getUniversity(universityId);
     const stale = sem.connections.filter(
       (conn) =>
         conn.universityId === universityId &&
+        (conn.provider === "brightspace" ||
+          (!uni.separateSisSignIn && conn.provider !== "western_exams")) &&
         (conn.state === "connected" ||
           conn.state === "syncing" ||
           conn.state === "waiting_for_signin"),
@@ -176,7 +179,6 @@ export function createBrightspaceService(deps: {
     if (hasCookies) return;
 
     const now = new Date().toISOString();
-    const uni = getUniversity(universityId);
     for (const conn of stale) {
       await deps.store.saveConnection(
         transitionConnection(conn, conn.provider, universityId, {

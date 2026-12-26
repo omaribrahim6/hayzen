@@ -1172,20 +1172,21 @@ export function createElectronBrightspaceBridge(
     try {
       if (uni.lms?.driver === "moodle_lms") {
         const cookies = await bsSession.cookies.get({ url: lmsHomeUrl(uni) });
-        return cookies.some((c) => isLive(c) && c.name.startsWith("MoodleSession") && !!c.value);
-      }
-      if (uni.lms?.driver === "canvas_lms") {
+        if (cookies.some((c) => isLive(c) && c.name.startsWith("MoodleSession") && !!c.value))
+          return true;
+      } else if (uni.lms?.driver === "canvas_lms") {
         const cookies = await bsSession.cookies.get({
           url: uni.lms.origin,
           name: "canvas_session",
         });
-        return cookies.some((c) => isLive(c) && c.value.length > 0);
+        if (cookies.some((c) => isLive(c) && c.value.length > 0)) return true;
+      } else {
+        const bsCookies = await bsSession.cookies.get({ url: lmsOrigin(uni) });
+        const hasBsSession = bsCookies.some(
+          (c) => isLive(c) && /^d2l(?:Secure)?SessionVal$/i.test(c.name) && c.value.length > 0,
+        );
+        if (hasBsSession) return true;
       }
-      const bsCookies = await bsSession.cookies.get({ url: lmsOrigin(uni) });
-      const hasBsSession = bsCookies.some(
-        (c) => isLive(c) && /^d2l(?:Secure)?SessionVal$/i.test(c.name) && c.value.length > 0,
-      );
-      if (hasBsSession) return true;
 
       if (uni.ssoIdpHost) {
         const idpCookies = await bsSession.cookies.get({ url: `https://${uni.ssoIdpHost}/` });
