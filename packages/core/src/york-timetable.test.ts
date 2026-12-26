@@ -42,12 +42,18 @@ it("reads York's exact times, dates, sections and rooms, ignoring duplicate rows
   ).toEqual(["SC/TEST 1 234 3.00"]);
 });
 it("keeps timed blended and online classes even without a room", () => {
-  for (const type of ["BLEN", "ONCA"]) {
+  for (const type of ["BLEN", "ONCA", "HYFX", "REMT", "STDO", "PRAC"]) {
     const result = parseYorkTimetable(
       row.replace("LECT", type).replace("ABC 123", "").replace("\tM\t", "\tMW\t").trim(),
     );
     expect(result.map((r) => r.day)).toEqual(["Mon", "Wed"]);
   }
+});
+it("skips unscheduled asynchronous rows instead of rejecting the whole timetable", () => {
+  const asyncRow = "AP/DEMO 2 000 3.00\tW\tJan 6, 2031 – Apr 8, 2031\tM\tONLN 01\t\t\t\t";
+  const result = parseYorkTimetable([header, row, asyncRow].join("\n"));
+  expect(result).toHaveLength(1);
+  expect(result[0]?.courseCode).toBe("TEST 1234");
 });
 it("rejects the entire paste for corrupt dates, unsupported rows or impossible times", () => {
   for (const bad of [

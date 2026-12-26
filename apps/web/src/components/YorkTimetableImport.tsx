@@ -81,18 +81,23 @@ export function YorkTimetableImport() {
         revision: preview.revision,
         meetings,
       });
+      const firstDate = meetings.map((m) => m.startDate).sort()[0] ?? meetings[0]!.startDate;
       setMessage(
         "Saved " +
           result.imported +
           " weekly meetings. View the week of " +
-          meetings[0]!.startDate +
+          firstDate +
           " to see the first classes.",
       );
       setText("");
       setPreview(undefined);
       setLinks({});
-    } catch {
-      setMessage("Could not save. Review the table again and check your course selections.");
+    } catch (e) {
+      setMessage(
+        e instanceof Error && e.message
+          ? e.message
+          : "Could not save. Review the table again and check your course selections.",
+      );
     } finally {
       setBusy(false);
     }

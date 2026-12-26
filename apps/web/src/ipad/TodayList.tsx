@@ -67,7 +67,7 @@ export function TodayList({
             <span className="min-w-0 flex-1">
               {e.kind === "class" && (
                 <>
-                  <Code course={e.course} /> {e.meeting.kind}
+                  {e.course ? <Code course={e.course} /> : e.meeting.courseCode} {e.meeting.kind}
                   {e.meeting.location ? ` · ${e.meeting.location}` : ""}
                 </>
               )}

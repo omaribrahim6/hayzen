@@ -106,7 +106,7 @@ Continuing a thread began sharing selected tool summaries, prior attachment labe
 
 ### York timetable
 
-The desktop window opens York's class schedule service only on request. It uses the York session without a preload. The isolated reader checks the HTTPS origin and application path and returns only the nine columns of the course table. The student reviews the rows and course matches before saving. Only validated meeting fields reach the database. Importing does not enrol students or change records at York.
+The desktop window opens York's class schedule service only on request. It uses the York session without a preload, pins the current ASCII hostname in the title bar, refuses popups, non-HTTPS navigations, and SSO logout URLs, and flushes session cookies on close. The isolated reader checks the HTTPS origin and application path and returns only the nine columns of the course table (capped at 64 KiB). The student reviews the rows and course matches before saving. Only validated meeting fields reach the database. Importing does not enrol students or change records at York.
 
 ### Moodle
 

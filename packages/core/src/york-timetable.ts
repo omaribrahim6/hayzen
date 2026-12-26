@@ -18,6 +18,18 @@ const kinds = new Map<string, ClassMeeting["kind"]>([
   ["SEM", "Seminar"],
   ["BLEN", "Lecture"],
   ["ONCA", "Lecture"],
+  ["ONLN", "Lecture"],
+  ["ONPS", "Lecture"],
+  ["HYFX", "Lecture"],
+  ["REMT", "Lecture"],
+  ["STDO", "Lab"],
+  ["PRAC", "Lab"],
+  ["CLIN", "Lab"],
+  ["FLD", "Lab"],
+  ["WORK", "Lab"],
+  ["DIRD", "Seminar"],
+  ["ISTY", "Seminar"],
+  ["THES", "Seminar"],
 ]);
 const months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -117,6 +129,12 @@ export function parseYorkTimetable(text: string): YorkRow[] {
       !endDate ||
       dates?.length !== 2 ||
       endDate < startDate ||
+      (room?.length ?? 0) > 180
+    )
+      throw invalid;
+    // Asynchronous courses (e.g. ONLN) list dates and section with blank days/start/duration.
+    if (!days && !start && (!duration || duration === "0")) continue;
+    if (
       !days ||
       !/[A-Z]/.test(days) ||
       days.length > 14 ||
@@ -124,8 +142,7 @@ export function parseYorkTimetable(text: string): YorkRow[] {
       !/^([01]?\d|2[0-3]):[0-5]\d$/.test(start) ||
       !/^\d{1,3}$/.test(duration ?? "") ||
       mins < 1 ||
-      end >= 1440 ||
-      (room?.length ?? 0) > 180
+      end >= 1440
     )
       throw invalid;
     for (const letter of days.replace(/[ ,]/g, "")) {

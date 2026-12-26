@@ -380,7 +380,7 @@ export function EntryBody({
   if (e.kind === "class") {
     return (
       <span className="min-w-0">
-        {code} {e.meeting.kind}
+        {code || e.meeting.courseCode} {e.meeting.kind}
         {e.status === "in_progress" && <span className="text-foreground"> · now</span>}
         {e.meeting.location && (
           <span className="block truncate text-xs text-muted-foreground">{e.meeting.location}</span>
