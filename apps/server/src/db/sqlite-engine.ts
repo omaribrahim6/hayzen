@@ -1787,6 +1787,7 @@ export class SqliteEngine {
     termLabel?: string | undefined;
     nextTerm?: UpcomingSisTerm | undefined;
     nextTermSynced?: boolean | undefined;
+    notice?: string | undefined;
     syncedAt: string;
   }): {
     meetingsSynced: number;
@@ -1963,6 +1964,7 @@ export class SqliteEngine {
                   (m) => m.courseCode ?? m.courseId,
                 ),
               ).size,
+        ...(payload.notice ? { notice: payload.notice } : {}),
       };
       this.activeDb
         .prepare(

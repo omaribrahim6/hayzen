@@ -924,6 +924,9 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
                 {c?.error && !isThisSyncing && !isThisSigningIn && (
                   <p className="mt-0.5 text-xs text-destructive-foreground">{c.error}</p>
                 )}
+                {c?.notice && effectiveState === "connected" && (
+                  <p className="mt-0.5 text-xs text-warning-foreground">{c.notice}</p>
+                )}
               </div>
               {needsAction && mode === "live" && (
                 <Button

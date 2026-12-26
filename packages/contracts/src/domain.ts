@@ -724,6 +724,8 @@ export const ConnectionSchema = z.object({
   lastSuccessAt: z.string().datetime({ offset: true }).optional(),
   lastAttemptAt: z.string().datetime({ offset: true }).optional(),
   error: z.string().max(500).optional(),
+  /** What a successful sync could not update, e.g. an exam page that is offline. */
+  notice: z.string().max(500).optional(),
   courseCount: z.number().int().min(0).default(0),
 });
 export type Connection = z.infer<typeof ConnectionSchema>;

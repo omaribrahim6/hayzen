@@ -1390,6 +1390,11 @@ describe("Banner sync with failed or partial pages", () => {
       <tr><th>Type</th><th>Time</th><th>Days</th><th>Where</th><th>Date Range</th><th>Schedule Type</th><th>Instructors</th></tr>
       <tr><td>Class</td><td>2:35 pm - 3:55 pm</td><td>TR</td><td>ME 3275</td><td>Jan 05, ${year} - Dec 08, ${year}</td><td>Lecture</td><td>TBA</td></tr>
     </table>`;
+  const examTable = `
+    <table>
+      <tr><th>Reg Term</th><th>CRN</th><th>Course</th><th>Section</th><th>Exam Type</th><th>Exam Start Date</th><th>Exam Start Time</th><th>Exam End Time</th></tr>
+      <tr><td>${current.code}</td><td>34476</td><td>SYSC2310</td><td>A</td><td>Final Exam</td><td>Dec 15, ${year}</td><td>9:00 am</td><td>12:00 pm</td></tr>
+    </table>`;
   /** One 0.5-credit course per term: A+ (12) in the oldest term, C (5) in every later one. */
   const gradesPage = (termCode: string) => {
     const oldest = termCode === gradeTerms.at(-1)!.code;
@@ -1411,6 +1416,7 @@ describe("Banner sync with failed or partial pages", () => {
     const html = (opts: PortalFetchOptions): string => {
       if (opts.path.includes("P_CrseSchdDetl")) return termSelect([current]);
       if (opts.path.includes("P_StoreTerm")) return timetable;
+      if (opts.path.includes("p_exam_list")) return examTable;
       if (opts.path.includes("P_ViewTermGrde")) return termSelect(gradeTerms);
       if (opts.path.includes("P_ViewGrde"))
         return gradesPage(new URLSearchParams(opts.body).get("term_in") ?? "");
@@ -1489,17 +1495,46 @@ describe("Banner sync with failed or partial pages", () => {
     expect(banner).toMatchObject({ state: "error", error: expect.stringMatching(/HTTP 500/) });
   }, 30_000);
 
-  it("explains a dropped exam schedule connection instead of reporting HTTP 0 while saving the rest of SIS", async () => {
+  it("stays connected with a notice when only the exam page drops the connection", async () => {
     const { semester, banner } = await syncBanner([
       (opts) => (opts.path.includes("p_exam_list") ? 0 : false),
     ]);
     expect(banner).toMatchObject({
-      state: "error",
-      error: expect.stringMatching(/Could not reach Carleton Central for your exam schedule/),
+      state: "connected",
+      notice: "Exam schedule not updated. The exam page on Carleton Central did not respond.",
     });
-    expect(banner?.error).not.toMatch(/HTTP 0/);
+    expect(banner?.error).toBeUndefined();
+    expect(banner?.lastSuccessAt).toBeDefined();
     expect(semester.meetings.length).toBeGreaterThan(0);
     expect(semester.transcript).toHaveLength(8);
+  }, 30_000);
+
+  it("keeps saved exams when the exam page goes offline later", async () => {
+    const { semester, banner } = await syncBanner([
+      () => false,
+      (opts) => (opts.path.includes("p_exam_list") ? 0 : false),
+    ]);
+    expect(banner?.notice).toMatch(/Exam schedule not updated/);
+    expect(semester.exams).toMatchObject([{ courseCode: "SYSC 2310", examType: "Final" }]);
+  }, 30_000);
+
+  it("clears the exam notice once the exam page answers again", async () => {
+    const { banner } = await syncBanner([
+      (opts) => (opts.path.includes("p_exam_list") ? 0 : false),
+      () => false,
+    ]);
+    expect(banner?.state).toBe("connected");
+    expect(banner?.notice).toBeUndefined();
+  }, 30_000);
+
+  it("is still an error when another page drops the connection too", async () => {
+    const { banner } = await syncBanner([
+      (opts) => (/p_exam_list|P_ViewTermGrde/.test(opts.path) ? 0 : false),
+    ]);
+    expect(banner).toMatchObject({
+      state: "error",
+      error: expect.stringMatching(/for your grades .*Exam schedule not updated/),
+    });
   }, 30_000);
 });
 
