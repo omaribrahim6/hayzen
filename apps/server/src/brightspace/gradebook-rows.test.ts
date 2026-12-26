@@ -206,6 +206,67 @@ describe("stored rows a sync replaces", () => {
     expect((await store.undoChange(change.id)).change.status).toBe("undone");
   });
 
+  it("restores relinked assessment IDs when undoing a revised outline after retirement", async () => {
+    await saveOld([
+      categoryItem(101, "Lab 1"),
+      categoryItem(102, "Lab 2"),
+      categoryItem(103, "Lab 3"),
+    ]);
+    const first = await confirmOutline([lab(1, id("grade_101")), lab(3, id("grade_103"))]);
+    const prevSyllabus = (await storedCourse()).syllabus!;
+    await store.upsertMaterial({
+      id: "mat_outline_v2" as MaterialId,
+      courseId: course.id,
+      sourceKind: "local_import",
+      title: "Outline v2",
+      fileName: "outline-v2.pdf",
+      mimeType: "application/pdf",
+      byteSize: 100,
+      pageCount: 1,
+      modulePath: "",
+      sha256: "b".repeat(64),
+      downloadState: "indexed",
+      createdAt: "2026-09-12T12:00:00.000Z",
+      updatedAt: "2026-09-12T12:00:00.000Z",
+    });
+    const second = await store.proposeChange({
+      courseId: course.id,
+      entityType: "course",
+      entityId: course.id,
+      entityTitle: "Outline",
+      field: "syllabus",
+      oldValue: prevSyllabus,
+      newValue: {
+        ...prevSyllabus,
+        materialId: "mat_outline_v2",
+        contentHash: "b".repeat(64),
+        consolidatedAt: "2026-09-12T12:00:00.000Z",
+        facts: [{ topic: "Grades", detail: "Labs 40%, final 60% (rev 2)", page: 1 }],
+      },
+      oldDisplay: "Labs 40%, final 60%",
+      newDisplay: "Labs 40%, final 60% (rev 2)",
+      reason: "Revised outline",
+      proposedBy: "ai_assistant",
+      sourceIds: [],
+    });
+    await store.approveChange(second.id);
+
+    // Brightspace sync retires grade_101 -> grade_11 and grade_103 -> grade_13.
+    await save();
+    expect(await labLinks()).toEqual([id("grade_11"), id("grade_13")]);
+
+    // Undoing the revision restores S1 with the relinked IDs, not the deleted grade_101/grade_103.
+    await store.undoChange(second.id);
+    expect(await labLinks()).toEqual([id("grade_11"), id("grade_13")]);
+    expect(
+      evaluateCourseGrades(await storedCourse(), await stored()).summary.currentPercent,
+    ).toBeCloseTo(80);
+
+    // Undoing the first outline right after still succeeds and clears the syllabus cleanly.
+    await store.undoChange(first.id);
+    expect((await storedCourse()).syllabus).toBeUndefined();
+  });
+
   it("links a lab to its grade when the grade is released after the outline was confirmed", async () => {
     await save();
     await confirmOutline([lab(1, id("grade_11")), lab(2)]);

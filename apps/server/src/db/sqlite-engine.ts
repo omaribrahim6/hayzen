@@ -1232,8 +1232,20 @@ export class SqliteEngine {
           if (!current || JSON.stringify(current.syllabus) !== JSON.stringify(change.newValue))
             throw new HayzenRpcError("Conflict", "A newer outline has already been applied.");
           restoredFrom = current;
+          const parsedOld =
+            change.oldValue == null ? null : CourseSyllabusSchema.safeParse(change.oldValue);
+          const restoredSyllabus =
+            change.oldValue == null
+              ? undefined
+              : parsedOld?.success
+                ? parsedOld.data
+                : prev.syllabus;
+          const nextCourse: Course = { ...current };
+          if (restoredSyllabus === undefined)
+            delete (nextCourse as { syllabus?: CourseSyllabus }).syllabus;
+          else nextCourse.syllabus = restoredSyllabus;
           this.stmt(this.activeDb, "UPDATE courses SET json = ? WHERE id = ?").run(
-            JSON.stringify({ ...current, syllabus: prev.syllabus }),
+            JSON.stringify(nextCourse),
             current.id,
           );
         } else if (priorReceipt?.previousSnapshot && change.entityType === "assessment") {
