@@ -80,6 +80,8 @@ As of 2026-12-12, packaged builds wait for the usage notice before sending repor
 
 The desktop server and collector validate the [same strict schema](packages/contracts/src/telemetry.ts). University counts use different monthly random IDs from activity. Counter batches use fresh retry IDs. Free-form model names, messages, errors, files, credentials and academic records are excluded. Network timing and small cohorts can still distinguish an installation. The [usage policy](https://analytics.hayzen.ca/privacy) explains retention and public thresholds. Reports are unauthenticated and unsuitable for billing or security decisions.
 
+On 2026-12-26, usage reporting added aggregate counts for attempted university syncs, connector outcomes, tool failures and request errors. The desktop limited university codes to its built-in manifests. The collector validated the same codes against its bundled registry and a size-limited directory from the static site container on the shared Docker network. Only public IDs and display names cross that boundary. No reports are forwarded to the site. Failure labels come from fixed categories, with no raw error text, tool arguments or results.
+
 The official public Carleton and uOttawa policy pages are exact URL exceptions for research tabs. Wikimedia Commons is available for requested image searches. Search text reaches the public site. The assistant can request a local exam change for review. The university application and the local approval have separate effects.
 
 ### hayzen.ca forms (2026-12-22)

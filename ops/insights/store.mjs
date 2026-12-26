@@ -64,23 +64,3 @@ export async function universities(db = sql) {
   return db`select school, (installs/10)*10 as installs, to_char(month,'YYYY-MM') as month from directory
     where month = date_trunc('month',current_date) - interval '1 month' and installs >= 20 order by installs desc`;
 }
-
-export async function stats(db = sql) {
-  const [activity] = await db`select count(distinct id) filter(where day=current_date) as today,
-    count(distinct id) filter(where day>=greatest(current_date-6,date_trunc('month',current_date))) as week,
-    count(distinct id) as month, count(distinct id) filter(where companion) as companion from active
-    where day>=date_trunc('month',current_date)`;
-  const [repeat] =
-    await db`select count(*) as returning from (select id from active where day>=date_trunc('month',current_date)
-    group by id having count(*)>1) t`;
-  const schools =
-    await db`select school,count(*) as installs from campus where month=date_trunc('month',current_date) group by school order by installs desc`;
-  const releases =
-    await db`select platform,version,count(*) as installs from active where day=current_date group by platform,version`;
-  const metrics = await db`select kind,dimensions,jsonb_object_agg(metric,n) as values from
-    (select kind,dimensions,metric,sum(n) as n from totals where day>=current_date-29 group by kind,dimensions,metric) t
-    group by kind,dimensions order by kind,dimensions`;
-  const trend =
-    await db`select to_char(day,'YYYY-MM-DD') as day,count(*) as active from active group by day order by day desc`;
-  return { activity: { ...activity, ...repeat }, schools, releases, metrics, trend };
-}

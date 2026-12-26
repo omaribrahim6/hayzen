@@ -1,11 +1,13 @@
 import { createServer } from "node:http";
 import { createHmac, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { AnalyticsReport } from "./telemetry.ts";
+import { AnalyticsReport, schools, refreshSchools } from "./registry.mjs";
+import { text } from "./page.mjs";
 import { initialize, retain, save, sql, universities } from "./store.mjs";
 
 const privacy = readFileSync("privacy.html");
-const names = { carleton: "Carleton University", uottawa: "University of Ottawa" };
+await refreshSchools();
+setInterval(refreshSchools, 15 * 60_000).unref();
 const buckets = new Map();
 let salt = randomBytes(32);
 setInterval(() => {
@@ -54,7 +56,7 @@ createServer({ requestTimeout: 10000, headersTimeout: 10000 }, async (req, res) 
         <title>Hayzen at universities</title><style>body{color-scheme:light dark;font:17px/1.55 system-ui;max-width:38rem;margin:9vh auto;padding:1.4rem}li{padding:.7rem 0;border-bottom:1px solid #8886}</style>
         <a href="https://hayzen.ca">Hayzen</a><h1>Where students use Hayzen</h1>
         <p>Reporting installations with a synced university last month. Counts start at 20 and round down to the nearest ten. One student may use several devices.</p>
-        ${rows.length ? `<ul>${rows.map((r) => `<li>${names[r.school]} · ${r.installs}+ installations (${r.month})</li>`).join("")}</ul>` : "<p>No universities have reached the reporting threshold for last month.</p>"}
+        ${rows.length ? `<ul>${rows.map((r) => `<li>${text(schools.get(r.school)?.name ?? r.school)} · ${r.installs}+ installations (${r.month})</li>`).join("")}</ul>` : "<p>No universities have reached the reporting threshold for last month.</p>"}
         <a href="/privacy">How usage sharing works</a> · <a href="https://github.com/omaribrahim6/hayzen/blob/main/CONTRIBUTING-UNIVERSITIES.md">Help maintain a university</a></html>`,
         );
       }

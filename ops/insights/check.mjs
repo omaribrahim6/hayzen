@@ -1,7 +1,8 @@
+import { stats } from "./stats.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { initialize, sql, save, stats, universities } from "./store.mjs";
-import { AnalyticsReport } from "./telemetry.ts";
+import { initialize, sql, save, universities } from "./store.mjs";
+import { AnalyticsReport, schools, refreshSchools } from "./registry.mjs";
 import { render } from "./page.mjs";
 
 try {
@@ -37,16 +38,93 @@ try {
     assert.equal(s.activity.companion, "1");
     assert.equal(s.metrics[0].values.ok, 2);
     assert.equal(s.metrics[0].values.ms, 40);
+    const campus = { kind: "campus", id: randomUUID(), school: "new-school" };
+    for (const school of schools.keys()) {
+      assert.ok(AnalyticsReport.safeParse({ ...campus, school }).success);
+      assert.ok(AnalyticsReport.safeParse({ ...sync, school }).success);
+    }
+    assert.ok(!AnalyticsReport.safeParse(campus).success);
+    await refreshSchools(async () =>
+      Response.json([{ id: campus.school, name: "New University", shortName: "New & Co" }]),
+    );
+    await save(AnalyticsReport.parse(campus), tx);
+    await save(campus, tx);
+    await save(
+      AnalyticsReport.parse({
+        ...sync,
+        id: randomUUID(),
+        version: "2.2.0",
+        scope: "full",
+        failed: 2,
+      }),
+      tx,
+    );
+    const connector = AnalyticsReport.parse({
+      kind: "connector",
+      id: randomUUID(),
+      school: campus.school,
+      connector: "banner_sis",
+      version: "2.2.0",
+      ok: 2,
+      failed: 1,
+      reauth: 0,
+      network: 1,
+      denied: 0,
+      http4xx: 0,
+      http5xx: 0,
+      unreadable: 0,
+      other: 0,
+    });
+    await save(connector, tx);
+    await save(connector, tx);
+    await save(
+      AnalyticsReport.parse({
+        kind: "rpc",
+        id: randomUUID(),
+        area: "materials",
+        code: "Invalid",
+        version: "2.2.0",
+        errors: 4,
+      }),
+      tx,
+    );
+    await save(
+      AnalyticsReport.parse({
+        kind: "tool",
+        id: randomUUID(),
+        tool: "get_course",
+        reason: "input",
+        errors: 7,
+      }),
+      tx,
+    );
+    await tx`update totals set day=current_date-7 where kind='tool'`;
+    assert.ok(!AnalyticsReport.safeParse({ ...connector, school: "unregistered" }).success);
+    assert.ok(!AnalyticsReport.safeParse({ ...connector, error: "private" }).success);
+    assert.ok(!AnalyticsReport.safeParse({ ...connector, connector: "private" }).success);
+    const full = await stats(tx);
+    assert.equal(full.schools.find((r) => r.school === campus.school).installs, "1");
+    assert.equal(full.metrics.find((r) => r.kind === "connector").week.failed, 1);
+    assert.equal(full.metrics.find((r) => r.kind === "tool").week.errors, 0);
+    assert.equal(full.metrics.find((r) => r.kind === "tool").values.errors, 7);
     const html = render(
-      { ...s, releases: [{ platform: "win32", version: "<script>", installs: "1" }] },
+      { ...full, releases: [{ platform: "win32", version: "<script>", installs: "1" }] },
       new Date(),
+      [...schools.values()],
     );
     assert.match(html, /Active installs this month<\/dt><dd>1</);
     assert.match(html, /<td>Carleton<\/td>/);
     assert.match(html, /&lt;script&gt;/);
+    assert.match(html, /New &amp; Co · Student portal/);
+    assert.match(html, /<td>Waterloo<\/td>/);
+    assert.match(html, /2 \(40%\)/);
+    assert.ok(html.indexOf("App · materials") < html.indexOf("Tool · get_course"));
+    assert.match(html, /Invalid input/);
+    assert.match(html, /Network or timeout/);
     assert.doesNotMatch(html, /<script|undefined|NaN/);
     await tx`insert into directory select date_trunc('month',current_date)-interval '1 month',school,n
       from (values ('carleton',19),('uottawa',29)) as x(school,n)`;
+    assert.equal((await stats(tx)).schools.find((r) => r.school === "uottawa").previous, 29);
     const visible = await universities(tx);
     assert.equal(visible.length, 1);
     assert.equal(visible[0].installs, 20);
