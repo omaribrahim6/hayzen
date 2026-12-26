@@ -37,6 +37,7 @@ export interface CreateServerOptions {
 
 export interface HayzenServerInstance extends StartedRpcServer {
   readonly store: SemesterStore;
+  readonly rendererCrash: (reason: "crashed" | "oom") => void;
 }
 
 /**
@@ -133,6 +134,7 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
   return {
     ...rpc,
     store,
+    rendererCrash: (reason) => analytics.incident(reason),
     async close() {
       analytics.close();
       ai.close?.();

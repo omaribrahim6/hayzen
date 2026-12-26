@@ -1,6 +1,6 @@
 import { OfflineInkReplaySchema, OfflineNotebookSnapshotSchema } from "./offline-notebook.js";
 import { StudyRecordSchema } from "./study.js";
-import { AnalyticsPreview } from "./telemetry.js";
+import { AnalyticsPreview, UsageFeature } from "./telemetry.js";
 import { z } from "zod";
 import {
   AiProviderIdSchema,
@@ -527,6 +527,17 @@ export const RPC_METHODS = {
   }),
 
   // Settings & Data Management
+  "analytics.feature": defineMethod({
+    name: "analytics.feature",
+    kind: "unary",
+    input: z.strictObject({
+      feature: z.union([
+        UsageFeature.extract(["today", "calendar", "simulator"]),
+        z.literal("selected"),
+      ]),
+    }),
+    output: z.null(),
+  }),
   "analytics.preview": defineMethod({
     name: "analytics.preview",
     kind: "unary",

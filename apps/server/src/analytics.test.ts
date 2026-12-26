@@ -1,3 +1,4 @@
+import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -88,8 +89,20 @@ it("separates university and activity IDs, drops custom strings and counts only 
       "limit",
     );
     const batch = reports.preview().pending;
-    expect(batch).toHaveLength(4);
-    expect(new Set(batch.map((r) => r.id)).size).toBe(4);
+    expect(batch).toHaveLength(9);
+    expect(batch.find((r) => r.kind === "cohort")?.stages).toEqual(["answered"]);
+    expect(new Set(batch.map((r) => r.id)).size).toBe(9);
+    expect(batch.map((r) => r.kind).sort()).toEqual([
+      "active",
+      "ai",
+      "campus",
+      "cohort",
+      "perf",
+      "perf",
+      "perf",
+      "reach",
+      "runtime",
+    ]);
     expect(batch.find((r) => r.kind === "ai")).toMatchObject({
       model: "custom",
       sessions: 1,
@@ -127,6 +140,8 @@ it("separates university and activity IDs, drops custom strings and counts only 
       "ok",
     );
     expect(reports.preview().pending).toMatchObject([
+      { kind: "perf", operation: "turn", samples: 1 },
+      { kind: "perf", operation: "firstText", samples: 1 },
       { kind: "ai", turns: 1, sessions: 0, conversations: 0 },
     ]);
   } finally {
@@ -195,7 +210,10 @@ it("counts every built-in school independently and preserves existing IDs on upg
     reports.close();
     const campuses = pending.filter((r) => r.kind === "campus");
     expect(campuses.map((r) => r.school)).toEqual(schools);
-    expect(new Set(pending.map((r) => r.id)).size).toBe(schools.length + 2);
+    expect(pending).toHaveLength(
+      schools.length + 3 + (pending.some((r) => r.kind === "cohort") ? 1 : 0),
+    );
+    expect(new Set(pending.map((r) => r.id)).size).toBe(pending.length);
     return Object.fromEntries(campuses.map((r) => [r.school, r.id]));
   };
   const before = read();
@@ -319,4 +337,110 @@ it("recognizes built-in tools, app areas, and default models", () => {
     expect(AnalyticsArea.options).toContain(method.split(".")[0]);
   for (const provider of Object.values(PROVIDER_CATALOG))
     expect(AnalyticsModel.options).toContain(provider.defaultModel);
+});
+
+it("requires fresh permission after the disclosure changes, and respects earlier refusals", async () => {
+  for (const old of [true, false]) {
+    const dir = makeTempDir();
+    let store = createSqliteSemesterStore({ dataDir: dir });
+    await store.updateSettings({ shareUsage: old });
+    await store.close();
+    const db = new DatabaseSync(join(dir, "config.db"));
+    db.prepare("UPDATE meta SET value=? WHERE key='settings_json'").run(
+      JSON.stringify({ shareUsage: old }),
+    );
+    db.close();
+    store = createSqliteSemesterStore({ dataDir: dir });
+    expect((await store.getSettings()).shareUsage).toBe(old ? null : false);
+    await store.updateSettings({ shareUsage: true });
+    await store.close();
+    store = createSqliteSemesterStore({ dataDir: dir });
+    expect((await store.getSettings()).shareUsage).toBe(true);
+    await store.close();
+  }
+});
+
+it("measures milestones and exact return days across months, then retires the cohort ID", () => {
+  vi.useFakeTimers();
+  const dir = makeTempDir();
+  const read = (age: number) => {
+    vi.setSystemTime(Date.UTC(2026, 0, 31 + age));
+    const app = new Analytics(dir, "2.2.0", vi.fn());
+    app.configure(true);
+    if (age === 0) app.onboarding("waterloo", "signed");
+    app.feature("calendar");
+    app.feature("calendar");
+    const pending = app.preview().pending;
+    app.close();
+    expect(pending.find((r) => r.kind === "reach")?.events).toEqual(["calendar"]);
+    return {
+      cohort: pending.find((r) => r.kind === "cohort"),
+      active: pending.find((r) => r.kind === "active")?.id,
+    };
+  };
+  const first = read(0);
+  expect(first.cohort).toMatchObject({ age: 0, stages: ["selected", "signed"] });
+  expect(read(1).active).not.toBe(first.active);
+  for (const age of [1, 7, 30])
+    expect(read(age).cohort).toMatchObject({ age, id: first.cohort!.id });
+  for (const age of [31, 61]) expect(read(age).cohort).toBeUndefined();
+});
+
+it("distinguishes a missing clean exit from renderer crashes and sends only empty-result counts", () => {
+  const dir = makeTempDir();
+  writeFileSync(join(dir, "reporting.json"), JSON.stringify({ running: "2.1.0" }));
+  const app = new Analytics(dir, "2.2.0", vi.fn());
+  app.configure(true);
+  app.incident("oom");
+  const links = [
+    { provider: "brightspace", state: "connected", courseCount: 3, universityId: "waterloo" },
+    { provider: "banner_sis", state: "connected", courseCount: 0, universityId: "waterloo" },
+  ] as const;
+  app.sync("waterloo", links, 325, "full", undefined, {
+    coursesSynced: 3,
+    meetingsSynced: 0,
+    transcriptCoursesSynced: 0,
+  });
+  const pending = app.preview().pending;
+  expect(pending.find((r) => r.kind === "coverage")).toMatchObject({
+    courses: 1,
+    emptyCourses: 0,
+    grades: 1,
+    emptyGrades: 1,
+    timetable: 1,
+    emptyTimetable: 1,
+  });
+  expect(pending.filter((r) => r.kind === "incident")).toMatchObject([
+    { version: "2.1.0", unclean: 1, oom: 0 },
+    { version: "2.2.0", unclean: 0, oom: 1 },
+  ]);
+  expect(pending.find((r) => r.kind === "perf" && r.operation === "sync")).toMatchObject({
+    bucket: "500",
+    samples: 1,
+  });
+  app.close();
+  app.configure(true);
+  expect(app.preview().pending.some((r) => r.kind === "incident")).toBe(false);
+  app.configure(false);
+  expect(existsSync(join(dir, "reporting.json"))).toBe(false);
+});
+
+it("drops pending and retried setup reports at UTC rollover", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.UTC(2026, 0, 1));
+  const app = new Analytics(
+    makeTempDir(),
+    "2.2.0",
+    async () => new Response(null, { status: 503 }),
+  );
+  app.configure(true);
+  vi.setSystemTime(Date.UTC(2026, 0, 31));
+  app.feature("calendar");
+  await app.flush();
+  app.selected();
+  expect(app.preview().pending.filter((r) => r.kind === "cohort")).toHaveLength(2);
+  vi.setSystemTime(Date.UTC(2026, 1, 1));
+  app.feature("today");
+  expect(app.preview().pending.some((r) => r.kind === "cohort")).toBe(false);
+  app.close();
 });

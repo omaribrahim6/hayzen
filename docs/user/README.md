@@ -198,7 +198,7 @@ Every grade and CGPA number is calculated deterministically by code, every citat
 ## 7. Privacy, Export & Wipe
 
 - Your academic data is stored locally on your computer (`hayzen-data/`).
-- **Usage statistics are your choice.** Installed builds show a notice with sharing switched on, and send nothing until you click **Continue**. It covers your synced university, app version, OS family, AI provider and model, token counts, timings and errors, never messages, files or grades. Turn it off in the notice or in **Settings → Privacy** ([privacy policy](https://analytics.hayzen.ca/privacy)).
+- **Usage statistics are your choice.** The updated desktop app sends nothing to the usage collector until you click **Share usage**. It asks again if you accepted an older notice. If you declined, sharing stays off. Reports cover university codes, sign-in and sync outcomes, whether results were empty, feature use, app version, OS, AI usage, timing, memory and crash or error categories. They exclude messages, files, grades and crash dumps. Random IDs count activity and affected installations each month. A separate ID measures setup and return visits through day 30 after opt-in. **Settings → Privacy** lets you see the queue or turn sharing off. Turning it off clears pending reports and IDs on this computer. Reports already received expire as described in the [privacy policy](https://analytics.hayzen.ca/privacy).
 - Demo mode runs in a separate `demo.db` file and never touches your real semester.
 - Open **Settings → Your data** at any time to **Export JSON** or **Wipe all data**.
 

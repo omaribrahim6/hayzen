@@ -6,7 +6,6 @@ import { useHayzen } from "~/state/store";
 export function Privacy({ notice = false }: { readonly notice?: boolean }) {
   const { settings, updateSettings, transport } = useHayzen();
   const [available, setAvailable] = useState<boolean>();
-  const [choice, setChoice] = useState(true);
   const [pending, setPending] = useState<string>();
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -44,25 +43,31 @@ export function Privacy({ notice = false }: { readonly notice?: boolean }) {
     <section className={notice ? "shrink-0 border-b border-border bg-bg px-4 py-3" : "py-3"}>
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-52 flex-1 text-xs text-muted-foreground">
-          <label htmlFor="share-usage" className="mb-1 block text-sm font-medium text-foreground">
-            Share usage statistics
-          </label>
-          Help prioritize university fixes and improve performance. Shares the university you try to
-          sync, connector outcomes, app version and OS family, AI provider, known model, reasoning
-          setting, token and image counts, timings, and error categories by feature and tool.
-          Monthly random IDs count installs and successfully synced universities. No messages, error
-          text, files or grades.{" "}
-          <a
-            className="underline"
-            href="https://analytics.hayzen.ca/privacy"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Privacy policy
-          </a>
+          <div id="usage-title" className="mb-1 block text-sm font-medium text-foreground">
+            Share optional usage statistics with Hayzen?
+          </div>
+          Help find sync problems and improve performance. Hayzen receives your university code,
+          sign-in and sync outcomes, whether courses, official grade records or meetings were
+          missing, features used, app version, OS, timing, memory, crash and error categories, AI
+          provider, known model, reasoning setting, tool names on failure, token and image counts.
+          No grades, course names, messages, files, error text or crash dumps.
+          <p className="mt-1">
+            Separate random IDs count activity, features and affected installs per university each
+            month. Another ID measures setup and returns through day 30. Only rounded university
+            totals of at least 20 appear publicly.{" "}
+            <a
+              className="underline"
+              href="https://analytics.hayzen.ca/privacy"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Privacy policy
+            </a>
+          </p>
           {first && available && (
             <p className="mt-1">
-              Nothing is sent until you continue. Change this anytime in Settings → Privacy.
+              Sharing is off until you opt in. You can change this in Settings → Privacy. Turning it
+              off clears the queue and IDs on this device.
             </p>
           )}
           {available === false && (
@@ -70,16 +75,23 @@ export function Privacy({ notice = false }: { readonly notice?: boolean }) {
           )}
           {error && <p role="alert">Could not load or save usage sharing. Please try again.</p>}
         </div>
-        <Switch
-          id="share-usage"
-          disabled={!available || busy}
-          checked={!!available && (first ? choice : settings.shareUsage === true)}
-          onCheckedChange={(value) => (first ? setChoice(value) : void save(value))}
-        />
-        {first && available && (
-          <Button size="sm" disabled={busy} onClick={() => void save(choice)}>
-            Continue
-          </Button>
+        {first && available ? (
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void save(false)}>
+              No thanks
+            </Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void save(true)}>
+              Share usage
+            </Button>
+          </div>
+        ) : (
+          <Switch
+            id="share-usage"
+            aria-labelledby="usage-title"
+            disabled={!available || busy}
+            checked={!!available && settings.shareUsage === true}
+            onCheckedChange={(value) => void save(value)}
+          />
         )}
       </div>
       {!notice && available && settings.shareUsage && (

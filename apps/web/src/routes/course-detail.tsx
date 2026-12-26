@@ -747,6 +747,13 @@ function Simulator({
 }) {
   const now = useNow();
   const [target, setTarget] = useState(80);
+  const { transport, settings } = useHayzen();
+  const [used, setUsed] = useState(false);
+  const recordSimulation = () => {
+    if (used || !settings?.shareUsage) return;
+    setUsed(true);
+    void transport.call("analytics.feature", { feature: "simulator" }).catch(() => undefined);
+  };
   const [whatIf, setWhatIf] = useState<Record<string, string>>({});
 
   const scenario = useMemo(() => {
@@ -835,13 +842,25 @@ function Simulator({
             {pct(target, 0)} {letter && <span className="text-fg-subtle">· {letter}</span>}
           </span>
         </div>
-        <Slider value={target} onChange={setTarget} min={50} max={100} label="Target final grade" />
+        <Slider
+          value={target}
+          onChange={(v) => {
+            recordSimulation();
+            setTarget(v);
+          }}
+          min={50}
+          max={100}
+          label="Target final grade"
+        />
         <div className="mt-1.5 flex flex-wrap gap-1">
           {letters.slice(0, 6).map(([l, min]) => (
             <button
               key={l}
               type="button"
-              onClick={() => setTarget(min)}
+              onClick={() => {
+                recordSimulation();
+                setTarget(min);
+              }}
               className={cx(
                 "nums rounded-md px-1.5 py-0.5 text-[0.72rem] font-semibold transition-colors",
                 target === min ? "bg-brand-soft text-brand-ink" : "text-fg-subtle hover:bg-hover",
@@ -910,7 +929,10 @@ function Simulator({
                     aria-label={`What-if score on ${a.title}`}
                     placeholder="?"
                     value={whatIf[a.id] ?? ""}
-                    onChange={(e) => setWhatIf((w) => ({ ...w, [a.id]: e.target.value }))}
+                    onChange={(e) => {
+                      recordSimulation();
+                      setWhatIf((w) => ({ ...w, [a.id]: e.target.value }));
+                    }}
                   />
                   <span className="pointer-events-none absolute right-1.5 text-xs text-fg-subtle">
                     %

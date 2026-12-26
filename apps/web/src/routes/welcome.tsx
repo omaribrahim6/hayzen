@@ -117,6 +117,7 @@ export default function WelcomeRoute() {
       </p>
 
       <div className="mt-8 border-t border-border/60">
+        <Privacy notice />
         <UniversityBand offline={offline} />
         <Collapsible>
           <CollapsibleTrigger className="group flex w-full items-center gap-3 rounded-md py-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
@@ -175,9 +176,6 @@ export default function WelcomeRoute() {
           {finishing === "demo" && <Spinner />} Explore sample data
         </Button>
       )}
-      <div className="mt-6">
-        <Privacy notice />
-      </div>
       <p className="mt-auto pt-8 text-xs leading-relaxed text-muted-foreground">
         Your semester is stored on this computer. Return here from Settings → University.
       </p>
@@ -255,7 +253,7 @@ function plural(n: number, one: string, many = `${one}s`): string {
 }
 
 function UniversityBand({ offline }: { readonly offline: boolean }) {
-  const { semester, settings, updateSettings, signInAndSync, syncing } = useHayzen();
+  const { semester, settings, updateSettings, signInAndSync, syncing, transport } = useHayzen();
   const { syncProgress } = useSyncProgress();
   const now = useNow();
   const universities = useUniversities();
@@ -356,7 +354,14 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
           <Select
             value={university}
             disabled={own || busy || offline}
-            onValueChange={(v) => v && setUniversity(v as UniversityId)}
+            onValueChange={(v) => {
+              if (!v) return;
+              setUniversity(v as UniversityId);
+              if (settings?.shareUsage)
+                void transport
+                  .call("analytics.feature", { feature: "selected" })
+                  .catch(() => undefined);
+            }}
           >
             <SelectTrigger size="sm" aria-label="University">
               <SelectValue>{summary?.name ?? profile.name}</SelectValue>

@@ -20,7 +20,7 @@
   <img src="./.github/readme/hero.png" width="100%" alt="Hayzen on desktop answering whether you're on track for an A- in a course, with the folder mascot thinking about a follow-up" />
 </p>
 
-Hayzen brings your courses, grades, timetable, exams, course files and degree audit onto your own laptop, then lets any AI model you already use answer questions about them. Sign in once through your university's own login. Your academic data stays on your computer unless you send it to a model. Installed builds ask once whether to share usage statistics; you can change that in **Settings → Privacy** ([privacy policy](https://analytics.hayzen.ca/privacy)).
+Hayzen brings your courses, grades, timetable, exams, course files and degree audit onto your own laptop, then lets any AI model you already use answer questions about them. Sign in once through your university's own login. Your academic data stays on your computer unless you send it to a model. The updated desktop app shares usage statistics only if you opt in. Review queued reports or turn sharing off in **Settings → Privacy** ([privacy policy](https://analytics.hayzen.ca/privacy)).
 
 On an iPad it becomes a notebook: the class you're in opens its lecture beside today's notes, and you write on both with Apple Pencil.
 

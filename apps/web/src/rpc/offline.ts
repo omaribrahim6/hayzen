@@ -212,6 +212,8 @@ export class OfflinePreviewTransport implements RpcTransport {
         throw new Error("No archived terms in this local demo.");
       case "semester.get":
         return this.semester;
+      case "analytics.feature":
+        return null;
       case "analytics.preview":
         return { available: false, enabled: false, pending: [] };
       case "settings.get":

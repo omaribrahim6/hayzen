@@ -327,6 +327,10 @@ async function createMainWindow(): Promise<BrowserWindow> {
       details.isMainFrame && allowAudio(wc, permission, origin, [details.mediaType ?? "unknown"]),
   );
 
+  win.webContents.on("render-process-gone", (_event, { reason }) => {
+    if (!quitting && (reason === "crashed" || reason === "oom"))
+      serverInstance?.rendererCrash(reason);
+  });
   // Never allow untrusted navigation or popups inside the app renderer
   win.webContents.on("will-navigate", (evt, navUrl) => {
     if (!isTrustedRendererUrl(navUrl)) {

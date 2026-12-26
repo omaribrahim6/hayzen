@@ -1301,6 +1301,14 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           schedulePrefetch,
           wireSemesterCache,
         });
+        if (methodName === "flashcards.create" || methodName === "flashcards.review")
+          deps.analytics?.feature("flashcards");
+        if (
+          methodName === "notebooks.create" ||
+          methodName === "notebooks.pages.edit" ||
+          methodName === "notebooks.replayOfflineInk"
+        )
+          deps.analytics?.feature("notebooks");
         sendFrame(ws, { type: "response", id: frame.id, ok: true, result });
       } catch (err) {
         deps.analytics?.error(methodName, err instanceof HayzenRpcError ? err.code : "Internal");
@@ -1389,7 +1397,11 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
   };
 }
 
-async function reportSync<T extends { connection: Connection } | { connections: Connection[] }>(
+async function reportSync<
+  T extends ({ connection: Connection } | { connections: Connection[] }) & {
+    coursesSynced: number;
+  },
+>(
   { analytics, store }: RpcServerDeps,
   school: UniversityId,
   scope: "full" | "lms" | "background",
@@ -1421,9 +1433,9 @@ async function reportSync<T extends { connection: Connection } | { connections: 
           c.lastAttemptAt &&
           Date.parse(c.lastAttemptAt) >= started,
       );
-      analytics.sync(school, current, ms, scope, failure);
+      analytics.sync(school, current, ms, scope, failure, result);
       if (
-        current.some((c) => c.lastSuccessAt) &&
+        current.some((c) => c.state === "connected" && c.lastSuccessAt) &&
         (await store.getOrigin().catch(() => null)) === "real"
       )
         analytics.campuses("real", current);
@@ -1483,7 +1495,8 @@ async function dispatchUnary(
     }
     case "semester.get": {
       const semester = await store.getSemester();
-      ctx.deps.analytics?.campuses(semester.origin, semester.connections);
+      if (semester.lastSyncedAt)
+        ctx.deps.analytics?.campuses(semester.origin, semester.connections);
       const key = `${semester.origin}:${semester.revision}:${semester.universityId}`;
       if (ctx.wireSemesterCache.key === key && ctx.wireSemesterCache.value) {
         return ctx.wireSemesterCache.value;
@@ -1542,12 +1555,16 @@ async function dispatchUnary(
         await ctx.cancelPrefetch();
         if (signal.aborted) throw new HayzenRpcError("Unavailable", "Sync cancelled.");
         const universityId = input.universityId as UniversityId | undefined;
-        if (method === "brightspace.connect")
-          return brightspace.connect(
-            universityId,
+        const id = universityId ?? (await store.getSettings()).universityId;
+        if (method === "brightspace.connect") {
+          ctx.deps.analytics?.onboarding(id, "selected");
+          const connection = await brightspace.connect(
+            id,
             input.platform as ConnectionProvider | undefined,
           );
-        const id = universityId ?? (await store.getSettings()).universityId;
+          if (connection.state === "connected") ctx.deps.analytics?.onboarding(id, "signed");
+          return connection;
+        }
         const result =
           method === "university.syncAll"
             ? await reportSync(ctx.deps, id, "full", signal, () =>
@@ -1612,19 +1629,29 @@ async function dispatchUnary(
 
     case "settings.get":
       return store.getSettings();
+    case "analytics.feature": {
+      const feature = input.feature;
+      if (feature === "selected") ctx.deps.analytics?.selected();
+      if (feature === "today" || feature === "calendar" || feature === "simulator")
+        ctx.deps.analytics?.feature(feature);
+      return null;
+    }
     case "analytics.preview":
       return ctx.deps.analytics?.preview() ?? { available: false, enabled: false, pending: [] };
     case "settings.update": {
       const updated = await store.updateSettings(input as never);
       ctx.wireSemesterCache.key = "";
       ctx.wireSemesterCache.value = null;
+      if (input.universityId !== undefined) ctx.deps.analytics?.selected();
       if (input.shareUsage !== undefined) {
         ctx.deps.analytics?.configure(updated.shareUsage);
         if (ctx.deps.analytics?.enabled) {
           const analytics = ctx.deps.analytics;
           void store
             .getSemester()
-            .then((s) => analytics.campuses(s.origin, s.connections))
+            .then((s) => {
+              if (s.lastSyncedAt) analytics.campuses(s.origin, s.connections);
+            })
             .catch(() => undefined);
         }
       }
