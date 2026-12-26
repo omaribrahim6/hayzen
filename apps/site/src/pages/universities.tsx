@@ -35,6 +35,7 @@ export function UniversitiesPage() {
   const [notes, setNotes] = useState("");
   const [honeypot, setHoneypot] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [countRequest, setCountRequest] = useState(false);
   const [sentSchool, setSentSchool] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const startedAtRef = useRef(Date.now());
@@ -63,6 +64,7 @@ export function UniversitiesPage() {
     const res = await submitFeedback({
       kind: "university",
       school: school.trim(),
+      countRequest,
       lms,
       sis,
       email: email.trim() || undefined,
@@ -74,6 +76,7 @@ export function UniversitiesPage() {
     setSubmitting(false);
     if (res.ok) {
       setSentSchool(school.trim());
+      setCountRequest(false);
       setSchool("");
       setNotes("");
       setEmail("");
@@ -290,6 +293,17 @@ export function UniversitiesPage() {
                     />
                   </div>
 
+                  <label className="flex items-start gap-2 text-sm text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      checked={countRequest}
+                      onChange={(e) => setCountRequest(e.target.checked)}
+                    />
+                    Also count my school in Hayzen’s private request totals for 30 days. Only the
+                    school name and daily count are saved there. The full request is emailed to the
+                    maintainer either way.
+                  </label>
                   {error && (
                     <p
                       role="alert"

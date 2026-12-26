@@ -3,6 +3,7 @@ export type FeedbackKind = "university" | "bug" | "idea" | "general";
 export interface FeedbackPayload {
   readonly kind: FeedbackKind;
   readonly school?: string;
+  readonly countRequest?: boolean;
   readonly lms?: string;
   readonly sis?: string;
   readonly subject?: string;

@@ -251,3 +251,39 @@ describe("createFeedbackServer HTTP integration", () => {
     });
   });
 });
+
+it("counts only opted-in delivered requests and expires the private daily totals", async () => {
+  const { mkdtempSync, readFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { demand, updateDemand } = await import("./demand.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "hayzen-demand-"));
+  const file = join(dir, "counts.json");
+  const now = Date.UTC(2026, 11, 1);
+  try {
+    const request = {
+      kind: "university",
+      school: "Sample University",
+      email: "student@example.org",
+      message: "private notes",
+    };
+    await withServer(
+      { sendMail: async () => {}, recordDemand: (name) => updateDemand(name, file, now) },
+      async ({ post }) => {
+        expect((await post(request)).status).toBe(200);
+        expect(demand(file, now)).toEqual([]);
+        expect((await post({ ...request, countRequest: true })).status).toBe(200);
+        expect((await post({ ...request, countRequest: true, website: "bot" })).status).toBe(200);
+      },
+    );
+    updateDemand("SAMPLE  University", file, now);
+    updateDemand("<script>", file, now);
+    updateDemand("private@example.org", file, now);
+    expect(demand(file, now)).toEqual([["sample university", 2]]);
+    expect(readFileSync(file, "utf8")).not.toMatch(/student|private|notes|script/);
+    updateDemand(undefined, file, now + 30 * 86400000);
+    expect(readFileSync(file, "utf8")).toBe("[]");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

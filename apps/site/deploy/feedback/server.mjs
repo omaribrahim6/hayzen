@@ -1,3 +1,4 @@
+import { updateDemand } from "./demand.mjs";
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import tls from "node:tls";
@@ -341,6 +342,7 @@ function getClientIp(req) {
 
 export function createFeedbackServer({
   sendMail = sendViaSmtp,
+  recordDemand = updateDemand,
   limiter = createRateLimiter(),
   env = process.env,
 } = {}) {
@@ -407,9 +409,20 @@ export function createFeedbackServer({
         subject: validated.data.subject,
         text: `${validated.data.body}${metaFooter}`,
       });
+      if (
+        raw.kind === "university" &&
+        raw.countRequest === true &&
+        typeof raw.school === "string"
+      ) {
+        try {
+          recordDemand(raw.school);
+        } catch {
+          console.error("Could not count a university request.");
+        }
+      }
       return sendJson(res, 200, { ok: true });
-    } catch (err) {
-      console.error("[hayzen-feedback] SMTP delivery failed:", err?.message || err);
+    } catch {
+      console.error("[hayzen-feedback] SMTP delivery failed.");
       return sendJson(res, 502, {
         ok: false,
         error: "Could not deliver your message right now. Please try again or use GitHub.",
@@ -420,6 +433,15 @@ export function createFeedbackServer({
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const server = createFeedbackServer();
+  const prune = () => {
+    try {
+      updateDemand();
+    } catch {
+      console.error("Could not prune university counts.");
+    }
+  };
+  prune();
+  setInterval(prune, 3600000).unref();
   server.listen(PORT, "0.0.0.0", () => {
     console.log(`[hayzen-feedback] listening on :${PORT}`);
   });
