@@ -101,6 +101,12 @@ To connect later, or to sign in again:
 
    Your MyUW schedule, exams and official grades, and your degree audit, do not sync yet. UW has no campus-wide percentage scale, so Hayzen shows percentages without converting them to a grade. GPA projections use UW's undergraduate numeric grades (4.0 to 0.7, and 0.0).
 
+   At **Seneca Polytechnic**, sign in with your Seneca Microsoft account. Hayzen syncs:
+   - **Learn@Seneca** (Blackboard Learn Ultra at `learn.senecapolytechnic.ca`) — active courses, gradebook deadlines, released grades, overall coursework totals, and announcements
+   - **Student Home** (`studenterp.senecapolytechnic.ca`) — Fluid class schedule and Academic Records course history
+
+   Projected letter grades and GPA use Seneca's 4.0 scale (A+ from 90% and A from 80% both equal 4.0; no minus grades; DNA counts as 0.0, while DNC, SAT, and UN stay out of the GPA).
+
 ### Import a York timetable
 
 After connecting eClass, open **Calendar → Import York timetable → Read timetable from York**. Sign in if asked, then choose the session in Plot My Timetable. If the table does not appear, copy the nine columns from Course through Room above the visual grid and paste them into Hayzen. Choose **Review classes**.

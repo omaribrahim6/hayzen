@@ -51,6 +51,7 @@ import type {
 } from "../interfaces.js";
 import { syncMoodleLms } from "../connectors/moodle-sync.js";
 import { syncCanvasLms } from "../connectors/canvas-sync.js";
+import { syncBlackboardLms } from "../connectors/blackboard-sync.js";
 import { syncWesternExams } from "../connectors/western-exams-sync.js";
 import { incomingCourseTerm, singleAcademicTerm } from "../db/term-archive.js";
 import { parseBrightspaceContentToc } from "../materials/service.js";
@@ -561,18 +562,31 @@ export function createBrightspaceService(deps: {
 
         try {
           await deps.bridge.beginSync?.(universityId);
-          if (uni.lms?.driver === "canvas_lms" || uni.lms?.driver === "moodle_lms") {
+          if (
+            uni.lms?.driver === "canvas_lms" ||
+            uni.lms?.driver === "moodle_lms" ||
+            uni.lms?.driver === "blackboard_lms"
+          ) {
             const saved =
               uni.lms.driver === "moodle_lms"
                 ? await syncMoodleLms(uni.lms, universityId, deps.bridge, deps.store, signal)
-                : await syncCanvasLms({
-                    config: uni.lms,
-                    universityId,
-                    bridge: deps.bridge,
-                    store: deps.store,
-                    signal,
-                    emit,
-                  });
+                : uni.lms.driver === "blackboard_lms"
+                  ? await syncBlackboardLms({
+                      config: uni.lms,
+                      universityId,
+                      bridge: deps.bridge,
+                      store: deps.store,
+                      signal,
+                      emit,
+                    })
+                  : await syncCanvasLms({
+                      config: uni.lms,
+                      universityId,
+                      bridge: deps.bridge,
+                      store: deps.store,
+                      signal,
+                      emit,
+                    });
             const connection = await deps.store.getConnection();
             emit({
               platform: "brightspace",

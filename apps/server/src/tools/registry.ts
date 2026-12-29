@@ -878,6 +878,7 @@ const BASE_TOOLS = [
             linked.has(s.id) &&
             (s.kind === "brightspace_grade" ||
               s.kind === "canvas_assignment" ||
+              s.kind === "blackboard_assignment" ||
               s.kind === "syllabus" ||
               s.kind === "manual"),
         )

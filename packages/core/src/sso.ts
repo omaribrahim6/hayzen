@@ -14,12 +14,13 @@ import {
  */
 
 const SSO_BOUNCE_PATH_PATTERN =
-  /\/saml\/(?:login|sso)(?:\/|;|$)|\/general\/loginroute(?:\.html)?(?:\/|;|$)|\/d2l\/login(?:\/|;|$)|\/d2l\/lp\/auth\/|twbkwbis\.p_(?:idm_logout|logout|wwwlogin|vallogin)|\/ssomanager\/|IScript_(?:StartPage|LaunchPage)(?:$|[/;?])/i;
+  /\/saml\/(?:login|sso)(?:\/|;|$)|\/auth-saml\/saml2?\/(?:login|authenticate)(?:\/|;|$)|\/general\/loginroute(?:\.html)?(?:\/|;|$)|\/d2l\/login(?:\/|;|$)|\/d2l\/lp\/auth\/|twbkwbis\.p_(?:idm_logout|logout|wwwlogin|vallogin)|\/ssomanager\/|IScript_(?:StartPage|LaunchPage)(?:$|[/;?])/i;
 
 const LOGOUT_PATH_PATTERN =
-  /twbkwbis\.p_(?:idm_logout|logout)|\/d2l\/logout(?:\/|;|$)|\/cas\/logout(?:\/|;|$)|\/saml\/logout(?:\/|;|$)|\/slo(?:\/|;|$)/i;
+  /twbkwbis\.p_(?:idm_logout|logout)|\/d2l\/logout(?:\/|;|$)|\/cas\/logout(?:\/|;|$)|\/saml\/logout(?:\/|;|$)|\/auth-saml\/saml2?\/logout(?:\/|;|$)|\/learn\/api\/v1\/sessions\/logout(?:\/|;|$)|\/slo(?:\/|;|$)/i;
 
-const LOGOUT_QUERY_PATTERN = /wsignout1\.0|(?:^|[?&])wa=wsignout|(?:^|[?&])cmd=logout\b/i;
+const LOGOUT_QUERY_PATTERN =
+  /wsignout1\.0|(?:^|[?&])wa=wsignout|(?:^|[?&])cmd=logout\b|(?:^|[?&])action=logout\b/i;
 
 /** PeopleSoft's own sign-in form (`?cmd=login`) is a bounce, never an authenticated landing. */
 const LOGIN_QUERY_PATTERN = /(?:^|[?&])cmd=login\b/i;

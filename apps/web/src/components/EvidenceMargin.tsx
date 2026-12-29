@@ -20,6 +20,8 @@ const KIND_LABEL: Readonly<Record<SourceKind, string>> = {
   moodle_activity: "Moodle activity",
   canvas_assignment: "Canvas assessment",
   canvas_announcement: "Canvas announcement",
+  blackboard_assignment: "Blackboard assessment",
+  blackboard_announcement: "Blackboard announcement",
   banner_schedule: "SIS timetable",
   banner_exam: "Official exam schedule",
   banner_grades: "Official final grades",

@@ -260,14 +260,18 @@ export function archiveFinishedLmsTerms(
   db: DatabaseSync,
   listed: readonly Course[],
   universityId: UniversityId,
-  driver: "canvas_lms" | "moodle_lms",
+  driver: "canvas_lms" | "moodle_lms" | "blackboard_lms",
   syncedAt: string,
   revision: number,
 ): string | null {
   const current = listedLmsTerm(listed);
   if (!current) return null;
   const prefix =
-    driver === "moodle_lms" ? `course_moodle_${universityId}_` : `course_canvas_${universityId}_`;
+    driver === "moodle_lms"
+      ? `course_moodle_${universityId}_`
+      : driver === "blackboard_lms"
+        ? `course_bb_${universityId}_`
+        : `course_canvas_${universityId}_`;
   const listedIds = new Set(listed.map((c) => c.id));
   const archives = new Map<string, string>();
   for (const row of db.prepare("SELECT json FROM courses").all()) {

@@ -25,6 +25,10 @@ export const PROPOSER: Readonly<
   brightspace_sync: { label: "Found during sync", icon: <RefreshCw className="size-3" /> },
   moodle_sync: { label: "Found during Moodle sync", icon: <RefreshCw className="size-3" /> },
   canvas_sync: { label: "Found during Canvas sync", icon: <RefreshCw className="size-3" /> },
+  blackboard_sync: {
+    label: "Found during Blackboard sync",
+    icon: <RefreshCw className="size-3" />,
+  },
   ai_assistant: { label: "Suggested by Hayzen", icon: <Bot className="size-3" /> },
   reconciler: {
     label: "Found by comparing sources",

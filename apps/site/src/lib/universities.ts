@@ -46,6 +46,10 @@ export const ADAPTERS: Readonly<
     name: "Moodle",
     detail: "Active courses and upcoming deadlines from the Moodle timeline.",
   },
+  blackboard_lms: {
+    name: "Blackboard",
+    detail: "Active courses, gradebook columns, released grades, totals, and announcements.",
+  },
   ellucian_banner_ssb: {
     name: "Banner",
     detail:

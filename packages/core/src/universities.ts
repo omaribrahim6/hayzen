@@ -1,3 +1,4 @@
+import { matchesPeopleSoftComponentBase } from "./peoplesoft.js";
 import { isSupportedTimezone } from "./time.js";
 import type {
   PlatformDriverKind,
@@ -40,6 +41,13 @@ export interface MoodleDriverConfig {
   readonly timeZone: string;
   /** Use a leading course code and dated term in Moodle titles to match the SIS timetable. */
   readonly courseDetailsInTitle?: boolean;
+}
+
+export interface BlackboardDriverConfig {
+  readonly driver: "blackboard_lms";
+  readonly origin: string;
+  /** Default IANA zone for due dates reported by Blackboard Learn. */
+  readonly timeZone: string;
 }
 
 export interface BannerSsbDriverConfig {
@@ -162,7 +170,11 @@ export interface UniversityProfile {
   readonly separateSisSignIn?: boolean;
   /** Western's personal exam schedule uses a separate One Experience session. */
   readonly examPortalUrl?: string;
-  readonly lms?: BrightspaceDriverConfig | CanvasDriverConfig | MoodleDriverConfig;
+  readonly lms?:
+    | BrightspaceDriverConfig
+    | CanvasDriverConfig
+    | MoodleDriverConfig
+    | BlackboardDriverConfig;
   readonly sis?: SisDriverConfig;
   readonly audit?: AuditDriverConfig;
 }
@@ -317,6 +329,19 @@ const BENTLEY_GRADE_POINTS: Readonly<Record<string, number>> = {
 const UW_GRADE_POINTS: Readonly<Record<string, number>> = Object.fromEntries(
   [...Array.from({ length: 34 }, (_, i) => (40 - i) / 10), 0].map((n) => [n.toFixed(1), n]),
 );
+
+/** Seneca Polytechnic's 4.0 grading scale: A+ and A are both 4.0, and there are no minus grades. */
+const SENECA_GRADE_POINTS: Readonly<Record<string, number>> = {
+  "A+": 4,
+  A: 4,
+  "B+": 3.5,
+  B: 3,
+  "C+": 2.5,
+  C: 2,
+  "D+": 1.5,
+  D: 1,
+  F: 0,
+};
 
 /** Schools that round a final percentage to a whole number before converting it to a letter. */
 const ROUNDS_FINAL_PERCENT: ReadonlySet<string> = new Set(["uottawa", "tmu", "sheridan"]);
@@ -886,6 +911,51 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
       },
       // No `sis` or `audit`: MyUW and MyPlan are UW's own systems, which no driver reads.
     },
+    seneca: {
+      id: "seneca",
+      name: "Seneca Polytechnic",
+      shortName: "Seneca",
+      domain: "senecapolytechnic.ca",
+      portalName: "Student Home",
+      portalUrl: "https://students.senecapolytechnic.ca/",
+      gpaMaximum: 4,
+      courseExample: "IPC 144",
+      // Learn@Seneca and Student Home both sign in through Seneca's Microsoft Entra tenant.
+      ssoIdpHost: "login.microsoftonline.com",
+      letterGrades: [
+        ["A+", 90],
+        ["A", 80],
+        ["B+", 75],
+        ["B", 70],
+        ["C+", 65],
+        ["C", 60],
+        ["D+", 55],
+        ["D", 50],
+      ],
+      gradePoints: SENECA_GRADE_POINTS,
+      // DNA (Did Not Attend) counts as 0.0 in the GPA; DNC (Did Not Complete) and UN earn no credit and stay out of it.
+      failingGrades: ["F", "DNA", "DNC", "UN"],
+      zeroPointGrades: ["DNA"],
+      creditGrades: ["SAT"],
+      lms: {
+        driver: "blackboard_lms",
+        origin: "https://learn.senecapolytechnic.ca",
+        timeZone: "America/Toronto",
+      },
+      // Student Home runs PeopleSoft Campus Solutions Fluid behind an F5 /my.policy gateway.
+      // Classic SA_LEARNER_SERVICES.* components return (40,20) "not authorized"; Fluid navigation URLs are used instead.
+      sis: {
+        driver: "peoplesoft_cs",
+        origin: "https://studenterp.senecapolytechnic.ca",
+        componentBase: "/psc/ps/EMPLOYEE/SA/c/",
+        ssoEntryUrl:
+          "https://studenterp.senecapolytechnic.ca/psc/ps/EMPLOYEE/SA/c/SSR_STUDENT_FL.SSR_MD_SP_FL.GBL?Action=U&MD=Y&GMenu=SSR_STUDENT_FL&GComp=SSR_START_PAGE_FL&GPage=SSR_START_PAGE_FL&scname=CS_SSR_MANAGE_CLASSES_NAV",
+        classSchedule:
+          "SSR_STUDENT_FL.SSR_MD_SP_FL.GBL?Action=U&MD=Y&GMenu=SSR_STUDENT_FL&GComp=SSR_START_PAGE_FL&GPage=SSR_START_PAGE_FL&scname=CS_SSR_MANAGE_CLASSES_NAV",
+        courseHistory:
+          "SSR_STUDENT_ACAD_REC_FL.SSR_MD_ACAD_REC_FL.GBL?Action=U&MD=Y&GMenu=SSR_STUDENT_ACAD_REC_FL&GComp=SSR_ACADREC_NAV_FL&GPage=SCC_START_PAGE_FL&scname=CS_SSR_ACADEMIC_RECORDS_FL",
+      },
+    },
   },
 );
 
@@ -964,8 +1034,8 @@ export function registerUniversity(profile: UniversityProfile): void {
       assertComponentBase(profile.sis.componentBase, "sis.componentBase");
       if (
         profile.sis.studentCenter !== undefined ||
-        profile.sis.courseHistory ||
-        profile.sis.examSchedule
+        profile.sis.examSchedule ||
+        (profile.sis.courseHistory && !profile.sis.ssoEntryUrl)
       )
         assertComponentName(profile.sis.studentCenter, "sis.studentCenter");
       assertComponentName(profile.sis.classSchedule.split("?", 1)[0], "sis.classSchedule");
@@ -973,8 +1043,13 @@ export function registerUniversity(profile: UniversityProfile): void {
         throw new Error("sis.classSchedule must be a PeopleSoft component with an optional query.");
       if (profile.sis.examSchedule !== undefined)
         assertComponentName(profile.sis.examSchedule, "sis.examSchedule");
-      if (profile.sis.courseHistory !== undefined)
-        assertComponentName(profile.sis.courseHistory, "sis.courseHistory");
+      if (profile.sis.courseHistory !== undefined) {
+        assertComponentName(profile.sis.courseHistory.split("?", 1)[0], "sis.courseHistory");
+        if (/[#\\\p{Cc}]|[?&]cmd=/iu.test(profile.sis.courseHistory))
+          throw new Error(
+            "sis.courseHistory must be a PeopleSoft component with an optional query.",
+          );
+      }
       if (profile.sis.postedGrades !== undefined)
         assertComponentName(profile.sis.postedGrades, "sis.postedGrades");
       if (profile.sis.termGrades !== undefined)
@@ -1101,18 +1176,22 @@ export function lmsOrigin(uni: UniversityProfile): string {
   return uni.lms && !isBrightspaceLms(uni) ? uni.lms.origin : (uni.brightspaceOrigin ?? "");
 }
 
-export function lmsName(uni: UniversityProfile): "Canvas" | "Moodle" | "Brightspace" {
+export function lmsName(
+  uni: UniversityProfile,
+): "Canvas" | "Moodle" | "Blackboard" | "Brightspace" {
   if (uni.lms?.driver === "canvas_lms") return "Canvas";
+  if (uni.lms?.driver === "blackboard_lms") return "Blackboard";
   return uni.lms?.driver === "moodle_lms" ? "Moodle" : "Brightspace";
 }
 
 export function lmsHomeUrl(uni: UniversityProfile): string {
   if (uni.lms?.driver === "canvas_lms") return `${uni.lms.origin}/courses`;
+  if (uni.lms?.driver === "blackboard_lms") return `${uni.lms.origin}/ultra/`;
   if (uni.lms?.driver === "moodle_lms") return `${uni.lms.origin}${uni.lms.basePath ?? ""}/my/`;
   return `${lmsOrigin(uni)}/d2l/home`;
 }
 
-/** A Canvas or Moodle home page on the configured origin. Only an API call proves the session. */
+/** A Canvas, Moodle, or Blackboard home page on the configured origin. Only an API call proves the session. */
 export function isSessionLmsHomeUrl(url: string, uni: UniversityProfile): boolean {
   try {
     const parsed = new URL(url);
@@ -1121,6 +1200,11 @@ export function isSessionLmsHomeUrl(url: string, uni: UniversityProfile): boolea
     if (parsed.protocol !== "https:" || parsed.origin !== lms.origin) return false;
     if (lms.driver === "canvas_lms")
       return /^\/(?:courses(?:\/\d+)?\/?|dashboard\/?)?$/.test(parsed.pathname);
+    if (lms.driver === "blackboard_lms")
+      return (
+        /^\/ultra(?:\/|$)/.test(parsed.pathname) ||
+        /^\/webapps\/portal\/execute\/tabs\/tabAction$/.test(parsed.pathname)
+      );
     const base = lms.basePath ?? "";
     return (
       parsed.pathname.startsWith(base) &&
@@ -1177,7 +1261,7 @@ export function isPeopleSoftHomeUrl(url: string, origin: string, componentBase: 
     return (
       parsed.protocol === "https:" &&
       parsed.origin === new URL(origin).origin &&
-      parsed.pathname.startsWith(componentBase) &&
+      matchesPeopleSoftComponentBase(parsed.pathname, componentBase) &&
       !/(?:^|[?&])cmd=(?:login|logout)\b/i.test(parsed.search)
     );
   } catch {

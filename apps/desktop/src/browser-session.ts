@@ -24,6 +24,8 @@ import { buildMoodleApiScript } from "./moodle-session-fetch.js";
 import { moodleCoursesCall, moodleResponseData } from "@hayzen/core/moodle";
 import { canvasCoursesPath } from "@hayzen/core/canvas";
 import { buildCanvasApiScript } from "./canvas-session-fetch.js";
+import { blackboardMePath } from "@hayzen/core/blackboard";
+import { buildBlackboardApiScript } from "./blackboard-session-fetch.js";
 import type {
   BrightspaceBridge,
   BrightspaceFetchResult,
@@ -520,7 +522,9 @@ export function createElectronBrightspaceBridge(
     const script =
       uni.lms?.driver === "moodle_lms"
         ? buildMoodleApiScript(uni.lms, apiPath)
-        : buildCanvasApiScript(lmsOrigin(uni), apiPath);
+        : uni.lms?.driver === "blackboard_lms"
+          ? buildBlackboardApiScript(lmsOrigin(uni), apiPath)
+          : buildCanvasApiScript(lmsOrigin(uni), apiPath);
     if (!script) return empty;
     try {
       // Separate world so same-origin page scripts cannot tamper with this fetch.
@@ -537,6 +541,14 @@ export function createElectronBrightspaceBridge(
       const result = moodleResponseData((await executeLmsFetch(win, uni, moodleCoursesCall)).data);
       return (
         "data" in result && Array.isArray((result.data as { courses?: unknown } | null)?.courses)
+      );
+    }
+    if (uni.lms?.driver === "blackboard_lms") {
+      const result = await executeLmsFetch(win, uni, blackboardMePath);
+      return (
+        result.status === 200 &&
+        result.isJson &&
+        typeof (result.data as { id?: unknown } | null)?.id === "string"
       );
     }
     const result = await executeLmsFetch(
@@ -1180,6 +1192,17 @@ export function createElectronBrightspaceBridge(
           name: "canvas_session",
         });
         if (cookies.some((c) => isLive(c) && c.value.length > 0)) return true;
+      } else if (uni.lms?.driver === "blackboard_lms") {
+        const cookies = await bsSession.cookies.get({ url: uni.lms.origin });
+        if (
+          cookies.some(
+            (c) =>
+              isLive(c) &&
+              c.value.length > 0 &&
+              /^(?:s_session_id|session_id|BbRouter|JSESSIONID)$/i.test(c.name),
+          )
+        )
+          return true;
       } else {
         const bsCookies = await bsSession.cookies.get({ url: lmsOrigin(uni) });
         const hasBsSession = bsCookies.some(

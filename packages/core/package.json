@@ -8,6 +8,7 @@
     "./universities": "./src/universities.ts",
     "./moodle": "./src/moodle.ts",
     "./canvas": "./src/canvas.ts",
+    "./blackboard": "./src/blackboard.ts",
     "./practice": "./src/practice.ts",
     "./campus-exports": "./src/campus-exports.ts",
     "./demo": "./src/demo.ts",

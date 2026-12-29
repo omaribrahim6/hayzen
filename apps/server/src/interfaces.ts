@@ -249,7 +249,7 @@ export interface SemesterStore {
   readonly saveConnection: (connection: Connection) => Promise<Connection>;
   readonly applyBrightspaceSync: (payload: {
     universityId: UniversityId;
-    lmsDriver?: "canvas_lms" | "moodle_lms";
+    lmsDriver?: "canvas_lms" | "moodle_lms" | "blackboard_lms";
     completeEnrollmentOrgIds?: readonly string[];
     /** Each course's title as the LMS lists it, by course ID, to tell an old uncleaned name from the student's own. */
     lmsCourseTitles?: Readonly<Record<string, string>>;

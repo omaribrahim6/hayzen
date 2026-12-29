@@ -138,6 +138,7 @@ export const PlatformDriverKindSchema = z.enum([
   "uachieve_audit",
   "canvas_lms",
   "moodle_lms",
+  "blackboard_lms",
 ]);
 export type PlatformDriverKind = z.infer<typeof PlatformDriverKindSchema>;
 
@@ -626,6 +627,8 @@ export const SourceKindSchema = z.enum([
   "moodle_activity",
   "canvas_assignment",
   "canvas_announcement",
+  "blackboard_assignment",
+  "blackboard_announcement",
   "banner_schedule",
   "banner_exam",
   "banner_grades",
@@ -706,6 +709,7 @@ export const ChangeSchema = z.object({
     "brightspace_sync",
     "canvas_sync",
     "moodle_sync",
+    "blackboard_sync",
     "ai_assistant",
     "reconciler",
   ]),

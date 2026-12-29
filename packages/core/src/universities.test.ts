@@ -292,3 +292,52 @@ it("leaves the grades and terms of the first seven schools as they were", () => 
     ]
   `);
 });
+
+it("offers Seneca Polytechnic through Blackboard Ultra and Fluid PeopleSoft Student Home", () => {
+  const seneca = getUniversity("seneca");
+  expect(seneca.id).toBe("seneca");
+  expect(() => registerUniversity(seneca)).not.toThrow();
+  expect(lmsHomeUrl(seneca)).toBe("https://learn.senecapolytechnic.ca/ultra/");
+  expect(isSessionLmsHomeUrl("https://learn.senecapolytechnic.ca/ultra/course", seneca)).toBe(true);
+  expect(
+    isSessionLmsHomeUrl(
+      "https://learn.senecapolytechnic.ca/auth-saml/saml/login?apId=_1910_1",
+      seneca,
+    ),
+  ).toBe(false);
+  expect(listUniversitySummaries().find((u) => u.id === "seneca")).toMatchObject({
+    drivers: ["blackboard_lms", "peoplesoft_cs"],
+    gpaMaximum: 4,
+    capabilities: {
+      lms: true,
+      timetable: true,
+      officialGrades: true,
+      degreeAudit: false,
+      singleSso: true,
+    },
+  });
+  expect(universityLetterGrade(92, "seneca")).toBe("A+");
+  expect(universityLetterGrade(84, "seneca")).toBe("A");
+  expect(universityLetterGrade(76, "seneca")).toBe("B+");
+  expect(universityLetterGrade(49.9, "seneca")).toBe("F");
+  // A+ and A both equal 4.0; DNA counts as 0.0; DNC and SAT stay out of the GPA.
+  expect(
+    simulateCgpa(
+      [],
+      [
+        { credits: 3, expectedGrade: "A+" },
+        { credits: 3, expectedGrade: "A" },
+        { credits: 3, expectedGrade: "B+" },
+        { credits: 3, expectedGrade: "DNA" },
+        { credits: 3, expectedGrade: "DNC" },
+        { credits: 1, expectedGrade: "SAT" },
+      ],
+      "seneca",
+    ),
+  ).toMatchObject({
+    gpaScale: 4,
+    projectedGpa: 2.88, // (12 + 12 + 10.5 + 0) / 12
+    projectedTotalCredits: 9,
+    unmappedGrades: ["DNC", "SAT"],
+  });
+});
