@@ -15,11 +15,13 @@ import {
 import {
   buildPeopleSoftPostback,
   computeCgpaSummary,
+  findFluidTargetPath,
   findPeopleSoftAction,
   isPeopleSoftNotAuthorized,
   isPeopleSoftSessionExpired,
   isSsoLogoutUrl,
   isUpcomingPeopleSoftTerm,
+  matchesPeopleSoftComponentBase,
   parsePeopleSoftAcademicRequirements,
   parsePeopleSoftAcademicProgram,
   parsePeopleSoftClassSchedule,
@@ -94,7 +96,8 @@ export function peopleSoftPath(cfg: Origin, target: string): string | null {
     return null;
   }
   if (url.protocol !== "https:" || url.origin !== new URL(cfg.origin).origin) return null;
-  if (!url.pathname.startsWith(cfg.componentBase) || isSsoLogoutUrl(url.href)) return null;
+  if (!matchesPeopleSoftComponentBase(url.pathname, cfg.componentBase) || isSsoLogoutUrl(url.href))
+    return null;
   return `${url.pathname}${url.search}`;
 }
 
@@ -137,6 +140,9 @@ async function postTerm(
 ): Promise<PortalFetchResult | null> {
   const form = parsePeopleSoftForm(html);
   if (!form) return null;
+  if (option.action) {
+    return portal(form.action ?? component, buildPeopleSoftPostback(form, option.action));
+  }
   const go = findPeopleSoftAction(html, "SSR_PB_GO") ?? "DERIVED_SSS_SCT_SSR_PB_GO";
   return portal(
     form.action ?? component,
@@ -383,7 +389,19 @@ export async function syncPeopleSoftSis(
       ctx.lookupCourseId(code) ?? (`course_banner_${ctx.normCode(code).toLowerCase()}` as CourseId);
     const timetableOnly = !sis.courseHistory && !sis.examSchedule && !sis.studentCenter;
     const schedulePortal: Portal = async (target, post) => {
-      const res = await portal(target, post);
+      let res = await portal(target, post);
+      if (post === undefined && res.status === 200 && !isPeopleSoftNotAuthorized(res.html)) {
+        const inner = findFluidTargetPath(res.html, "SSR_VW_CLASS_FL");
+        const innerPath = inner ? peopleSoftPath(sis, inner) : null;
+        if (
+          innerPath &&
+          innerPath !== peopleSoftPath(sis, target) &&
+          !res.html.includes("SSR_SBJCT_LVL1_row$") &&
+          !res.html.includes("DERIVED_SSR_FL_SSR_VW_CLSCHD_OPT")
+        ) {
+          res = await portal(innerPath);
+        }
+      }
       const byClass = "DERIVED_SSR_FL_SSR_VW_CLSCHD_OPT";
       const button = /<input\b[^>]*\bid=["']DERIVED_SSR_FL_SSR_VW_CLSCHD_OPT["'][^>]*>/i.exec(
         res.html,
@@ -519,7 +537,24 @@ export async function syncPeopleSoftSis(
         total: SIS_STEPS,
       });
     }
-    const history = historyComponent ? await portal(historyComponent) : undefined;
+    let history = historyComponent ? await portal(historyComponent) : undefined;
+    if (
+      history &&
+      sis.courseHistory &&
+      history.status === 200 &&
+      !isPeopleSoftNotAuthorized(history.html)
+    ) {
+      const innerHistory = findFluidTargetPath(history.html, "SSR_CRSE_HIST_FL");
+      const innerHistoryPath = innerHistory ? peopleSoftPath(sis, innerHistory) : null;
+      if (
+        innerHistoryPath &&
+        innerHistoryPath !== peopleSoftPath(sis, sis.courseHistory) &&
+        !history.html.includes("CRSE_NAME$0") &&
+        !history.html.includes("ps_grid-flex")
+      ) {
+        history = await portal(innerHistoryPath);
+      }
+    }
     if (history && (history.status !== 200 || isPeopleSoftNotAuthorized(history.html))) {
       const why =
         history.status === 200

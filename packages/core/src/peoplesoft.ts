@@ -151,11 +151,45 @@ export function isPeopleSoftSessionExpired(html: string): boolean {
   );
 }
 
-/** True for PeopleSoft's "You are not authorized for this page." stub. */
+/**
+ * True when `pathname` lives under `componentBase`, also permitting PeopleSoft's dynamic multi-window
+ * site suffix (e.g. `/psc/ps_9/EMPLOYEE/SA/c/` or `/psc/ps_19/EMPLOYEE/SA/c/` for base `/psc/ps/EMPLOYEE/SA/c/`).
+ */
+export function matchesPeopleSoftComponentBase(pathname: string, componentBase: string): boolean {
+  if (pathname.startsWith(componentBase)) return true;
+  const baseMatch = /^(\/psc\/)([A-Za-z0-9-]+)(\/.*)$/.exec(componentBase);
+  if (!baseMatch) return false;
+  const [, prefix, site, rest] = baseMatch;
+  if (!pathname.startsWith(prefix!)) return false;
+  const afterPrefix = pathname.slice(prefix!.length);
+  const slash = afterPrefix.indexOf("/");
+  if (slash === -1) return false;
+  const seg = afterPrefix.slice(0, slash);
+  const tail = afterPrefix.slice(slash);
+  if (!tail.startsWith(rest!)) return false;
+  return seg === site || new RegExp(`^${escapeRegExp(site!)}_(?:\\d+|newwin)$`).test(seg);
+}
+
+/** True for PeopleSoft's "You are not authorized..." stubs (both page-level and component 40,20 errors). */
 export function isPeopleSoftNotAuthorized(html: string): boolean {
-  return /You are not authorized for this page|Vous n'êtes pas autorisé/i.test(
+  return /You are not authorized (?:for this page|to access this component)|Vous n'êtes pas autorisé/i.test(
     html.slice(0, 60_000),
   );
+}
+
+/**
+ * Extracts a same-site PeopleSoft Fluid component URL containing `targetToken` (e.g. `SSR_CRSE_HIST_FL`
+ * or `SSR_VW_CLASS_FL`) when a Fluid Master/Detail shell embeds or links to its detail component.
+ */
+export function findFluidTargetPath(html: string, targetToken: string): string | null {
+  if (!/^[A-Za-z0-9_]+$/.test(targetToken)) return null;
+  const re = new RegExp(
+    `(?:https?:\\/\\/[^"'\\s<>]+)?(\\/psc\\/[A-Za-z0-9_./-]+\\/${escapeRegExp(targetToken)}\\.GBL[^"'\\s<>]*|\\/psc\\/[A-Za-z0-9_./-]+\\.GBL\\?[^"'\\s<>]*Page=${escapeRegExp(targetToken)}[^"'\\s<>]*)`,
+    "i",
+  );
+  const m = re.exec(html.slice(0, 200_000));
+  if (!m?.[1]) return null;
+  return m[1].replace(/&amp;/g, "&");
 }
 
 export interface PeopleSoftForm {
@@ -267,16 +301,18 @@ export function parsePeopleSoftTerm(raw: string): PeopleSoftTerm | null {
 }
 
 export interface PeopleSoftTermOption {
-  /** Radio button name to post (e.g. `SSR_DUMMY_RECV1$sels$0`). */
+  /** Radio button name to post (e.g. `SSR_DUMMY_RECV1$sels$0`). Empty on Fluid row-click pickers. */
   readonly radioName: string;
   /** Radio value: the grid row of this term. */
   readonly value: string;
+  /** Fluid term-picker postback `ICAction` when selecting a term clicks a row instead of a radio button. */
+  readonly action?: string;
   /** Term text as PeopleSoft shows it ("2026 Fall Term"). */
   readonly label: string;
   readonly term: PeopleSoftTerm | null;
 }
 
-/** Term-selection grid shown before My Class Schedule, Exam Schedule and View My Grades. */
+/** Term-selection grid shown before My Class Schedule, Exam Schedule and View My Grades (Classic and Fluid). */
 export function parsePeopleSoftTermOptions(html: string): PeopleSoftTermOption[] {
   const page = psPage(html);
   const out: PeopleSoftTermOption[] = [];
@@ -300,6 +336,18 @@ export function parsePeopleSoftTermOptions(html: string): PeopleSoftTermOption[]
       page.text(`TERM_DESCR${suffix}$${value}`);
     if (!label) continue;
     out.push({ radioName, value, label, term: parsePeopleSoftTerm(label) });
+  }
+  if (out.length > 0) return out;
+  // PeopleSoft Fluid term selector (SSR_TERM_STA2_FL / SSR_TERM_STA3_FL / SSR_CSTRMPRV_VW):
+  // rows post their own id as ICAction without a radio button.
+  for (const id of page.idsMatching(
+    /^(?:SSR_CSTRMPRV_VW\$0_row_\d+|SSR_TERM_STA[23]_FL_(?:TERM_)?DESCR\$\d+|TERM_GRID\$0_row_\d+)$/,
+  )) {
+    const label = page.text(id);
+    const term = parsePeopleSoftTerm(label);
+    if (!term) continue;
+    const row = /\d+$/.exec(id)?.[0] ?? "0";
+    out.push({ radioName: "", value: row, action: id, label, term });
   }
   return out;
 }
@@ -492,7 +540,7 @@ function groupDividerCells(html: string): Array<{ index: number; text: string }>
   }
 }
 
-/** Western's Fluid enrollment summary groups component rows under each course heading. */
+/** Fluid enrollment summary (`SSR_VW_CLASS_FL`) groups component rows under each course heading. */
 function parseFluidClassSchedule(
   page: PsPage,
   resolveCourseId: (courseCode: string) => CourseId,
@@ -503,7 +551,8 @@ function parseFluidClassSchedule(
     const group = psPage(page.inner(groupId));
     const row = rowOf(groupId);
     const heading = group.text(`DERIVED_SSR_FL_SSR_SCRTAB_DTLS$${row}`);
-    const courseCode = /^[A-Z]{2,10}\s+\d{3,4}[A-Z]?\b/.exec(heading)?.[0].replace(/\s+/g, " ");
+    const codeMatch = /^([A-Z]{2,10})\s*(\d{3,4}[A-Z]?)\b/.exec(heading.trim().toUpperCase());
+    const courseCode = codeMatch ? `${codeMatch[1]} ${codeMatch[2]}` : undefined;
     const status = group.text(`DERIVED_SSR_FL_SSR_DRV_STAT$392$$${row}`);
     if (!courseCode || !/^enrolled$/i.test(status)) continue;
     const courseId = resolveCourseId(courseCode);
@@ -511,23 +560,25 @@ function parseFluidClassSchedule(
     for (const id of group.idsMatching(/^DERIVED_SSR_FL_SSR_SBJ_CAT_NBR\$355\$\$\d+$/)) {
       const component = /^Section\s+(\S+)\s+(\w+)\s+(\d+)$/i.exec(group.text(id));
       const r = rowOf(id);
-      const days = group
+      const rawDays = group
         .text(`DERIVED_SSR_FL_SSR_DAYS1$${r}`)
         .replace(/^Days:\s*/i, "")
-        .toLowerCase()
-        .split(/[,\s]+/);
+        .trim();
+      const dayTokens = rawDays.toLowerCase().split(/[,\s]+/);
+      const matchedDays: Weekday[] = dayNames
+        .filter((name) => dayTokens.includes(name.toLowerCase()))
+        .map((name) => name.slice(0, 3) as Weekday);
+      const days = matchedDays.length > 0 ? matchedDays : parseDays(rawDays);
       const times = parseTimeRange(
         group.text(`DERIVED_SSR_FL_SSR_DAYSTIMES1$${r}`).replace(/^Times:\s*/i, ""),
       );
-      if (!component || !times || times.end <= times.start) continue;
+      if (!component || !times || times.end <= times.start || days.length === 0) continue;
       const [, section, kind, crn] = component;
       const location = group.text(`DERIVED_SSR_FL_SSR_DRV_ROOM1$${r}`);
       const [rawFrom, rawTo] = group.text(`DERIVED_SSR_FL_SSR_ST_END_DT1$${r}`).split(/\s+-\s+/);
       const startDate = parsePeopleSoftDate(rawFrom ?? "");
       const endDate = parsePeopleSoftDate(rawTo ?? "");
-      for (const name of dayNames) {
-        if (!days.includes(name.toLowerCase())) continue;
-        const day = name.slice(0, 3) as Weekday;
+      for (const day of days) {
         meetings.push({
           id: `mtg_${crn}_${day}_${times.start.replace(":", "")}_${r}` as MeetingId,
           courseId,
@@ -544,7 +595,8 @@ function parseFluidClassSchedule(
         });
       }
     }
-    const title = heading.replace(/^[A-Z]+\s+\d{3,4}[A-Z]?\s*/, "") || courseCode;
+    const title =
+      heading.replace(/^[A-Z]{2,10}\s*\d{3,4}[A-Z]?\s*[-–—:]?\s*/i, "").trim() || courseCode;
     courses.push({ courseCode, title: title.slice(0, 240), status, meetings });
   }
   return courses;
@@ -766,8 +818,180 @@ function scorePeopleSoftGrade(
   return { gpaHours: 0, qualityPoints: 0, earnedCredits: 0 };
 }
 
+/** Extracts cell text from a single `<tr>...</tr>` slice linearly without nested backtracking. */
+function extractTableCells(rowHtml: string, tag: "th" | "td"): string[] {
+  const cells: string[] = [];
+  const openTag = `<${tag}`;
+  const closeTag = `</${tag}>`;
+  const lower = rowHtml.toLowerCase();
+  let pos = 0;
+  for (;;) {
+    const start = lower.indexOf(openTag, pos);
+    if (start === -1) return cells;
+    const afterName = lower[start + openTag.length];
+    if (
+      afterName !== ">" &&
+      afterName !== " " &&
+      afterName !== "\t" &&
+      afterName !== "\n" &&
+      afterName !== "\r"
+    ) {
+      pos = start + openTag.length;
+      continue;
+    }
+    const gt = lower.indexOf(">", start + openTag.length);
+    if (gt === -1) return cells;
+    const end = lower.indexOf(closeTag, gt + 1);
+    if (end === -1) return cells;
+    const inner = rowHtml.slice(gt + 1, end);
+    cells.push(stripHtml(inner) || imageAlt(inner));
+    pos = end + closeTag.length;
+  }
+}
+
+/** Parses Fluid Course History (`SSR_CRSE_HIST_FL`) rendered as field IDs or a `ps_grid-flex` table. */
+function parseFluidCourseHistory(
+  html: string,
+  page: PsPage,
+  rules: PeopleSoftGradingRules,
+  zero: ReadonlySet<string>,
+  credit: ReadonlySet<string>,
+): TranscriptCourse[] {
+  const out: TranscriptCourse[] = [];
+  const appendRow = (raw: {
+    course: string;
+    title: string;
+    termText: string;
+    grade: string;
+    unitsText: string;
+    status: string;
+    repeat?: string;
+  }) => {
+    const courseCode = normalizeCourseCode(raw.course);
+    const grade = raw.grade.trim().toUpperCase();
+    const termText = raw.termText.trim();
+    if (!courseCode || !termText || !grade) return;
+    if (/progress|planned|en cours|planifi/i.test(raw.status)) return;
+    const units = parseUnits(raw.unitsText);
+    const credits = Number.isFinite(units) && units > 0 ? units : 0;
+    const priorAttempt = /^R\b|prior attempt|tentative ant[ée]rieure/i.test(
+      (raw.repeat ?? "").trim(),
+    );
+    const term = parsePeopleSoftTerm(termText);
+    const scored = priorAttempt
+      ? { earnedCredits: 0, gpaHours: 0, qualityPoints: 0 }
+      : scorePeopleSoftGrade(
+          grade,
+          credits,
+          rules,
+          zero,
+          credit,
+          /transfer|transf/i.test(raw.status),
+        );
+    out.push({
+      termCode: term?.code ?? termText.slice(0, 24),
+      termLabel: (term?.label ?? termText).slice(0, 80),
+      courseCode,
+      title: (raw.title.trim() || courseCode).slice(0, 240),
+      finalGrade: grade.slice(0, 24),
+      attemptedCredits: credits,
+      earnedCredits: scored.earnedCredits,
+      gpaHours: scored.gpaHours,
+      qualityPoints: scored.qualityPoints,
+    });
+  };
+
+  // 1. Fluid field-id convention (`SSR_CRSE_HIST_FL_CRSE_NAME$0` / `DERIVED_SSR_FL_SSR_CRSE_DESCR$0`).
+  for (const id of page.idsMatching(
+    /^(?:SSR_CRSE_HIST_FL_CRSE_NAME|DERIVED_SSR_FL_SSR_CRSE_DESCR)\$\d+$/,
+  )) {
+    const r = rowOf(id);
+    const statusHtml =
+      page.inner(`win0divSSR_CRSE_INFO_V_SSR_CRSE_STATUS$${r}`) ||
+      page.inner(`win0divCRSE_STATUS$${r}`) ||
+      page.inner(`DERIVED_SSR_FL_SSR_STATUS_DESCR$${r}`);
+    appendRow({
+      course: page.text(id),
+      title:
+        page.text(`SSR_CRSE_INFO_V_COURSE_TITLE_LONG$${r}`) ||
+        page.text(`DERIVED_SSR_FL_SSR_DESCR80$${r}`) ||
+        page.text(`CRSE_DESCR$${r}`) ||
+        page.text(`CRSE_LINK$${r}`),
+      termText:
+        page.text(`SSR_CRSE_INFO_V_SSR_TERM_DESCR$${r}`) ||
+        page.text(`CRSE_TERM$${r}`) ||
+        page.text(`TERM_DESCR$${r}`),
+      grade:
+        page.text(`SSR_CRSE_INFO_V_CRSE_GRADE_OFF$${r}`) ||
+        page.text(`DERIVED_SSR_FL_CRSE_GRADE_OFF$${r}`) ||
+        page.text(`CRSE_GRADE$${r}`) ||
+        page.text(`win0divDERIVED_SSS_HST_SSR_GRADE_LONG$${r}`),
+      unitsText:
+        page.text(`SSR_CRSE_INFO_V_UNT_TAKEN$${r}`) ||
+        page.text(`CRSE_UNITS$${r}`) ||
+        page.text(`UNT_TAKEN$${r}`),
+      status: imageAlt(statusHtml) || stripHtml(statusHtml),
+      repeat: page.text(`DERIVED_SSS_HST_DESCR45$${r}`) || page.text(`CRSE_REPEAT$${r}`),
+    });
+  }
+  if (out.length > 0) return out;
+
+  // 2. Fluid flex-grid table (`table.ps_grid-flex` with Course / Description / Term / Grade / Units / Status columns).
+  const lower = html.toLowerCase();
+  let pos = 0;
+  for (;;) {
+    const tblStart = lower.indexOf("<table", pos);
+    if (tblStart === -1) break;
+    const tblEnd = lower.indexOf("</table>", tblStart);
+    if (tblEnd === -1) break;
+    pos = tblEnd + 8;
+    const tableHtml = html.slice(tblStart, tblEnd + 8);
+    const tableLower = tableHtml.toLowerCase();
+    if (!tableLower.includes("ps_grid-flex") && !tableLower.includes("crse_hist")) continue;
+    const theadStart = tableLower.indexOf("<thead");
+    const theadEnd = theadStart === -1 ? -1 : tableLower.indexOf("</thead>", theadStart);
+    if (theadStart === -1 || theadEnd === -1) continue;
+    const headers = extractTableCells(tableHtml.slice(theadStart, theadEnd), "th").map((h) =>
+      h.toLowerCase().trim(),
+    );
+    const colOf = (re: RegExp) => headers.findIndex((h) => re.test(h));
+    const iCourse = colOf(/^course(?:\s+code)?$/);
+    const iTerm = colOf(/^term$/);
+    const iGrade = colOf(/^grade$/);
+    if (iCourse === -1 || iTerm === -1 || iGrade === -1) continue;
+    const iTitle = colOf(/^(?:description|title|course\s+title)$/);
+    const iUnits = colOf(/^(?:units|credits)$/);
+    const iStatus = colOf(/^status$/);
+    const tbodyStart = tableLower.indexOf("<tbody", theadEnd);
+    const tbodyEnd = tbodyStart === -1 ? -1 : tableLower.indexOf("</tbody>", tbodyStart);
+    if (tbodyStart === -1 || tbodyEnd === -1) continue;
+    const tbody = tableHtml.slice(tbodyStart, tbodyEnd);
+    const tbodyLower = tbody.toLowerCase();
+    let rPos = 0;
+    for (;;) {
+      const trStart = tbodyLower.indexOf("<tr", rPos);
+      if (trStart === -1) break;
+      const trEnd = tbodyLower.indexOf("</tr>", trStart);
+      if (trEnd === -1) break;
+      rPos = trEnd + 5;
+      const cells = extractTableCells(tbody.slice(trStart, trEnd), "td");
+      if (cells.length <= Math.max(iCourse, iTerm, iGrade)) continue;
+      appendRow({
+        course: cells[iCourse] ?? "",
+        title: iTitle === -1 ? "" : (cells[iTitle] ?? ""),
+        termText: cells[iTerm] ?? "",
+        grade: cells[iGrade] ?? "",
+        unitsText: iUnits === -1 ? "" : (cells[iUnits] ?? ""),
+        status: iStatus === -1 ? "" : (cells[iStatus] ?? ""),
+      });
+    }
+    if (out.length > 0) return out;
+  }
+  return out;
+}
+
 /**
- * Builds the official transcript from My Course History in one request (no per-term postbacks).
+ * Builds the official transcript from My Course History in one request (Classic or Fluid).
  * Repeat rows marked as a prior attempt are kept for the record but count for neither GPA nor
  * credit, which reproduces the official cumulative GPA. Courses still in progress (no grade) are skipped.
  */
@@ -812,7 +1036,7 @@ export function parsePeopleSoftCourseHistory(
       qualityPoints: scored.qualityPoints,
     });
   }
-  return out;
+  return out.length > 0 ? out : parseFluidCourseHistory(html, page, rules, zero, credit);
 }
 
 /** Western's academic session dropdown. */

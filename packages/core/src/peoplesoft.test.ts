@@ -3,10 +3,12 @@ import type { CourseId } from "@hayzen/contracts";
 import { computeCgpaSummary } from "./cgpa.js";
 import {
   buildPeopleSoftPostback,
+  findFluidTargetPath,
   findPeopleSoftAction,
   isPeopleSoftNotAuthorized,
   isPeopleSoftSessionExpired,
   isUpcomingPeopleSoftTerm,
+  matchesPeopleSoftComponentBase,
   parsePeopleSoftAcademicRequirements,
   parsePeopleSoftClassSchedule,
   parsePeopleSoftCourseHistory,
@@ -1077,6 +1079,132 @@ describe("parsePeopleSoftClassSchedule on hostile input", () => {
       ["P", 0.5, 0],
       ["CR", 0.5, 0],
       ["82", 1, 1],
+    ]);
+  });
+});
+
+describe("PeopleSoft Fluid multi-window and Academic Records", () => {
+  it("recognizes PeopleSoft (40,20) component authorization errors and dynamic window suffixes", () => {
+    expect(
+      isPeopleSoftNotAuthorized(
+        "<div>You are not authorized to access this component. (40,20)</div>",
+      ),
+    ).toBe(true);
+    expect(
+      matchesPeopleSoftComponentBase(
+        "/psc/ps_9/EMPLOYEE/SA/c/SSR_STUDENT_FL.SSR_MD_SP_FL.GBL",
+        "/psc/ps/EMPLOYEE/SA/c/",
+      ),
+    ).toBe(true);
+    expect(
+      matchesPeopleSoftComponentBase(
+        "/psc/ps_19/EMPLOYEE/SA/c/SSR_STUDENT_ACAD_REC_FL.SSR_MD_ACAD_REC_FL.GBL",
+        "/psc/ps/EMPLOYEE/SA/c/",
+      ),
+    ).toBe(true);
+    expect(
+      matchesPeopleSoftComponentBase(
+        "/psc/ps_newwin/EMPLOYEE/SA/c/SSR_STUDENT_FL.SSR_COMPONENT_FL.GBL",
+        "/psc/ps/EMPLOYEE/SA/c/",
+      ),
+    ).toBe(true);
+    expect(
+      matchesPeopleSoftComponentBase(
+        "/psc/ps_evil/EMPLOYEE/SA/c/SSR_STUDENT_FL.SSR_MD_SP_FL.GBL",
+        "/psc/ps/EMPLOYEE/SA/c/",
+      ),
+    ).toBe(false);
+    expect(
+      matchesPeopleSoftComponentBase(
+        "/psp/ps/EMPLOYEE/SA/c/SSR_STUDENT_FL.SSR_MD_SP_FL.GBL",
+        "/psc/ps/EMPLOYEE/SA/c/",
+      ),
+    ).toBe(false);
+  });
+
+  it("extracts Fluid detail targets and Fluid clickable term picker rows", () => {
+    const shell = `<iframe src="https://studenterp.example.invalid/psc/ps_19/EMPLOYEE/SA/c/SSR_STUDENT_FL.SSR_COMPONENT_FL.GBL?Page=SSR_CRSE_HIST_FL&amp;NavColl=true"></iframe>`;
+    expect(findFluidTargetPath(shell, "SSR_CRSE_HIST_FL")).toBe(
+      "/psc/ps_19/EMPLOYEE/SA/c/SSR_STUDENT_FL.SSR_COMPONENT_FL.GBL?Page=SSR_CRSE_HIST_FL&NavColl=true",
+    );
+
+    const picker = `<form name="win0">
+      <tr id="SSR_CSTRMPRV_VW$0_row_0"><td>Winter 2026</td></tr>
+      <tr id="SSR_CSTRMPRV_VW$0_row_1"><td>Fall 2025</td></tr>
+    </form>`;
+    expect(parsePeopleSoftTermOptions(picker)).toEqual([
+      {
+        radioName: "",
+        value: "0",
+        action: "SSR_CSTRMPRV_VW$0_row_0",
+        label: "Winter 2026",
+        term: { season: "winter", year: 2026, code: "20261", label: "Winter 2026" },
+      },
+      {
+        radioName: "",
+        value: "1",
+        action: "SSR_CSTRMPRV_VW$0_row_1",
+        label: "Fall 2025",
+        term: { season: "fall", year: 2025, code: "20259", label: "Fall 2025" },
+      },
+    ]);
+  });
+
+  it("parses Fluid Course History ps_grid-flex tables with Seneca grading rules", () => {
+    const html = `<table class="ps_grid-flex" id="SSR_CRSE_HIST$scroll$0">
+      <thead><tr><th>Course</th><th>Description</th><th>Term</th><th>Grade</th><th>Units</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr class="ps_grid-row"><td>IPC144</td><td>Intro to C</td><td>Fall 2025</td><td>A+</td><td>3.00</td><td>Taken</td></tr>
+        <tr class="ps_grid-row"><td>ULI101</td><td>Intro to UNIX</td><td>Fall 2025</td><td>B+</td><td>3.00</td><td>Taken</td></tr>
+        <tr class="ps_grid-row"><td>COM101</td><td>Communicating Across Contexts</td><td>Fall 2025</td><td>DNC</td><td>3.00</td><td>Taken</td></tr>
+        <tr class="ps_grid-row"><td>MAT101</td><td>Applied Math</td><td>Fall 2025</td><td>DNA</td><td>3.00</td><td>Taken</td></tr>
+        <tr class="ps_grid-row"><td>WTP100</td><td>Work Term Prep</td><td>Fall 2025</td><td>SAT</td><td>1.00</td><td>Taken</td></tr>
+        <tr class="ps_grid-row"><td>OOP244</td><td>Object Oriented Programming</td><td>Winter 2026</td><td></td><td>3.00</td><td>In Progress</td></tr>
+      </tbody>
+    </table>`;
+    const rows = parsePeopleSoftCourseHistory(html, {
+      gradePoints: { "A+": 4, A: 4, "B+": 3.5, B: 3, "C+": 2.5, C: 2, "D+": 1.5, D: 1, F: 0 },
+      failingGrades: ["F", "DNA", "DNC", "UN"],
+      zeroPointGrades: ["DNA"],
+      creditGrades: ["SAT"],
+    });
+    expect(rows).toHaveLength(5);
+    expect(
+      rows.map((r) => [r.courseCode, r.finalGrade, r.earnedCredits, r.gpaHours, r.qualityPoints]),
+    ).toEqual([
+      ["IPC 144", "A+", 3, 3, 12],
+      ["ULI 101", "B+", 3, 3, 10.5],
+      ["COM 101", "DNC", 0, 0, 0],
+      ["MAT 101", "DNA", 0, 3, 0],
+      ["WTP 100", "SAT", 1, 0, 0],
+    ]);
+  });
+
+  it("parses Fluid class schedules with compact course codes and abbreviated days", () => {
+    const html = `<div id="win0divSSR_SBJCT_LVL1_row$0">
+      <h2><a id="DERIVED_SSR_FL_SSR_SCRTAB_DTLS$0">IPC144 - Intro to Programming</a></h2>
+      ${span("DERIVED_SSR_FL_SSR_DRV_STAT$392$$0", "Enrolled")}
+      <table><tbody><tr>
+        <td><a id="DERIVED_SSR_FL_SSR_SBJ_CAT_NBR$355$$0">Section NAA LEC 2412</a></td>
+        <td>${span("DERIVED_SSR_FL_SSR_ST_END_DT1$0", "2026/01/05 - 2026/04/17")}</td>
+        <td>${span("DERIVED_SSR_FL_SSR_DAYS1$0", "MoWe")}${span("DERIVED_SSR_FL_SSR_DAYSTIMES1$0", "9:50AM - 11:35AM")}</td>
+        <td>${span("DERIVED_SSR_FL_SSR_DRV_ROOM1$0", "Newnham B2050")}</td>
+      </tr></tbody></table>
+    </div>`;
+    const parsed = parsePeopleSoftClassSchedule(
+      html,
+      (c) => `course_${c.replace(" ", "")}` as CourseId,
+    );
+    expect(parsed.courses).toHaveLength(1);
+    expect(parsed.courses[0]).toMatchObject({
+      courseCode: "IPC 144",
+      title: "Intro to Programming",
+    });
+    expect(
+      parsed.courses[0]!.meetings.map((m) => [m.day, m.startTime, m.endTime, m.location]),
+    ).toEqual([
+      ["Mon", "09:50", "11:35", "Newnham B2050"],
+      ["Wed", "09:50", "11:35", "Newnham B2050"],
     ]);
   });
 });
