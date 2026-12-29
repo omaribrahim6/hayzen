@@ -182,7 +182,7 @@ export function CommandPalette({
                 .map((p) => platformName(p, uni))
                 .join(" · "),
               icon: <RefreshCw className="size-4" />,
-              keywords: "refresh brightspace canvas banner university",
+              keywords: "refresh brightspace canvas blackboard moodle banner university",
               run: go(() => void syncAll().catch(() => undefined)),
             },
           ]

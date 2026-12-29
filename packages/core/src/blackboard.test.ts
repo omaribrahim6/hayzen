@@ -319,4 +319,46 @@ describe("Blackboard parsers", () => {
     });
     expect(rows[0]!.source.kind).toBe("blackboard_announcement");
   });
+
+  it(
+    "handles regex-special course keys without ReDoS and fails closed on missing role/userId",
+    { timeout: 2_000 },
+    () => {
+      // Unescaped regex metacharacters and asterisk codes must not throw or backtrack.
+      const evilKey = "(a+)+";
+      const evilName = `${"a".repeat(1500)}!`;
+      const parsedEvil = parseBlackboardCourse(
+        { id: "_501_1", courseId: evilKey, name: evilName, availability: { available: "Yes" } },
+        CTX,
+      );
+      expect(parsedEvil?.course.code).toBe(evilKey);
+      expect(parsedEvil?.course.name).toBe(evilName.slice(0, 180));
+
+      const asterisk = parseBlackboardCourse(
+        {
+          id: "_502_1",
+          courseId: "BIOL*1080",
+          name: "BIOL*1080 - Biological Concepts",
+          availability: { available: "Yes" },
+        },
+        CTX,
+      );
+      expect(asterisk?.course.name).toBe("Biological Concepts");
+
+      // Enrollments missing courseRoleId or availability fail closed.
+      expect(
+        parseBlackboardEnrollments({
+          results: [
+            { courseId: "_1_1", availability: { available: "Yes" } },
+            { courseId: "_2_1", courseRoleId: "Student" },
+          ],
+        }),
+      ).toEqual([]);
+
+      // Grade rows missing userId fail closed.
+      expect(() =>
+        parseBlackboardUserGrades({ results: [{ columnId: "_c1", score: 10 }] }, "_987_1"),
+      ).toThrow();
+    },
+  );
 });

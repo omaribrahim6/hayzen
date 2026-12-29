@@ -1249,7 +1249,7 @@ const SOURCE_GROUPS: ReadonlyArray<{
   {
     id: "announcements",
     label: "Announcements",
-    kinds: ["brightspace_announcement", "canvas_announcement"],
+    kinds: ["brightspace_announcement", "canvas_announcement", "blackboard_announcement"],
   },
 ];
 const SOURCE_PREVIEW = 4;
@@ -1286,7 +1286,11 @@ function AnnouncementsSection({
               className="inline-flex cursor-pointer items-center gap-1 text-brand-ink hover:underline"
             >
               <ExternalLink size={11} />{" "}
-              {boardItem?.sourceId?.startsWith("src_canvas_") ? "Canvas" : "Brightspace"}
+              {boardItem?.sourceId?.startsWith("src_canvas_")
+                ? "Canvas"
+                : boardItem?.sourceId?.startsWith("src_bb_")
+                  ? "Blackboard"
+                  : "Brightspace"}
             </button>
           )}
         </span>

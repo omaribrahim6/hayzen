@@ -10,6 +10,7 @@ import type {
   SourceId,
   UniversityId,
 } from "@hayzen/contracts";
+import { escapeRegExp } from "./clean.js";
 import { extractCourseCode } from "./courses.js";
 import { stripHtml, validateIsoDate } from "./html-text.js";
 import { parseDueAt } from "./time.js";
@@ -207,9 +208,9 @@ export function parseBlackboardEnrollments(data: unknown): BlackboardEnrollment[
   return asResults(data).flatMap((row): BlackboardEnrollment[] => {
     const courseId = reqId(row.courseId);
     const role = optStr(row.courseRoleId, 80);
-    if (role && !/^student$/i.test(role)) return [];
+    if (!role || !/^student$/i.test(role)) return [];
     const available = optStr(optObj(row.availability)?.available, 40);
-    if (available && !/^yes$/i.test(available)) return [];
+    if (!available || !/^yes$/i.test(available)) return [];
     const embeddedCourse = optObj(row.course);
     return [{ courseId, ...(embeddedCourse ? { embeddedCourse } : {}) }];
   });
@@ -260,15 +261,12 @@ function extractBlackboardCourseCode(courseKey: string | undefined, name: string
 }
 
 function cleanCourseTitle(name: string, code: string): string {
-  const compactCode = code.replace(/\s+/g, "");
+  const parts = /^([A-Z]{2,5})([\s*_-]?)(\d{3,5}[A-Z]?)$/i.exec(code.trim());
+  const pattern = parts
+    ? `${escapeRegExp(parts[1]!)}${parts[2] === "*" ? "\\*" : "\\s*"}${escapeRegExp(parts[3]!)}`
+    : escapeRegExp(code.trim());
   const stripped = name
-    .replace(
-      new RegExp(
-        `^${compactCode.replace(/^([A-Z]+)(\d+)/, "$1\\s*$2")}[A-Z0-9._-]*\\s*[-–—:]\\s*`,
-        "i",
-      ),
-      "",
-    )
+    .replace(new RegExp(`^${pattern}[A-Z0-9._-]*\\s*[-–—:]\\s*`, "i"), "")
     .trim();
   return (stripped || name).slice(0, 180);
 }
@@ -384,8 +382,8 @@ export function parseBlackboardUserGrades(
   expectedUserId: string,
 ): BlackboardUserGrade[] {
   return asResults(data).flatMap((row): BlackboardUserGrade[] => {
-    const userId = optId(row.userId);
-    if (userId && userId !== expectedUserId) {
+    const userId = reqId(row.userId);
+    if (userId !== expectedUserId) {
       bad("Blackboard returned a grade row for another user.");
     }
     const columnId = reqId(row.columnId);

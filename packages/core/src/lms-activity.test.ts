@@ -551,6 +551,18 @@ describe("mergeSyncedAssessment", () => {
     // Brightspace can refuse the grades request, so a grade missing there proves nothing.
     const brightspace: Assessment = { ...base, score: 40, displayedGrade: "4", state: "graded" };
     expect(mergeSyncedAssessment(brightspace, base)).toMatchObject({ score: 40, state: "graded" });
+
+    // Blackboard sends each column with its grade too, so a retracted Blackboard grade clears.
+    const bb: Assessment = {
+      ...base,
+      id: "asmt_bb_seneca__101_1__col_1" as AssessmentId,
+      submissionTracked: true,
+    };
+    const bbPosted: Assessment = { ...bb, score: 90, displayedGrade: "18/20", state: "graded" };
+    expect(mergeSyncedAssessment(bbPosted, { ...bb, state: "submitted" })).toMatchObject({
+      score: null,
+      state: "submitted",
+    });
   });
 });
 

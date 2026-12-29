@@ -1207,4 +1207,38 @@ describe("PeopleSoft Fluid multi-window and Academic Records", () => {
       ["Wed", "09:50", "11:35", "Newnham B2050"],
     ]);
   });
+
+  it(
+    "stays linear in findFluidTargetPath on hostile HTML and excludes Fluid repeat prior attempts",
+    { timeout: 2_000 },
+    () => {
+      const hostile = "/psc/a".repeat(25_000);
+      expect(findFluidTargetPath(hostile, "SSR_CRSE_HIST_FL")).toBeNull();
+
+      const dupHtml = `<div>
+        <span id="SSR_CRSE_HIST_FL_CRSE_NAME$0">IPC144</span>
+        <span id="DERIVED_SSR_FL_SSR_CRSE_DESCR$0">IPC144</span>
+        <span id="SSR_CRSE_INFO_V_SSR_TERM_DESCR$0">Fall 2025</span>
+        <span id="SSR_CRSE_INFO_V_CRSE_GRADE_OFF$0">A</span>
+        <span id="SSR_CRSE_INFO_V_UNT_TAKEN$0">3.00</span>
+      </div>`;
+      const rules = {
+        gradePoints: { "A+": 4, A: 4, F: 0 },
+        failingGrades: ["F"],
+        zeroPointGrades: [],
+      };
+      expect(parsePeopleSoftCourseHistory(dupHtml, rules)).toHaveLength(1);
+
+      const gridHtml = `<table class="ps_grid-flex">
+        <tr><th>Course</th><th>Description</th><th>Term</th><th>Grade</th><th>Units</th><th>Repeat</th></tr>
+        <tr><td>IPC144</td><td>Intro to C</td><td>Fall 2024</td><td>F</td><td>3.00</td><td>R - Prior attempt</td></tr>
+        <tr><td>IPC144</td><td>Intro to C</td><td>Winter 2025</td><td>A</td><td>3.00</td><td></td></tr>
+      </table>`;
+      const gridRows = parsePeopleSoftCourseHistory(gridHtml, rules);
+      expect(gridRows.map((r) => [r.finalGrade, r.earnedCredits, r.gpaHours])).toEqual([
+        ["F", 0, 0],
+        ["A", 3, 3],
+      ]);
+    },
+  );
 });

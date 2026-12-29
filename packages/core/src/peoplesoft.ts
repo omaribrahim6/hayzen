@@ -180,16 +180,44 @@ export function isPeopleSoftNotAuthorized(html: string): boolean {
 /**
  * Extracts a same-site PeopleSoft Fluid component URL containing `targetToken` (e.g. `SSR_CRSE_HIST_FL`
  * or `SSR_VW_CLASS_FL`) when a Fluid Master/Detail shell embeds or links to its detail component.
+ * Uses a strictly linear scan over untrusted HTML to avoid regex backtracking.
  */
 export function findFluidTargetPath(html: string, targetToken: string): string | null {
   if (!/^[A-Za-z0-9_]+$/.test(targetToken)) return null;
-  const re = new RegExp(
-    `(?:https?:\\/\\/[^"'\\s<>]+)?(\\/psc\\/[A-Za-z0-9_./-]+\\/${escapeRegExp(targetToken)}\\.GBL[^"'\\s<>]*|\\/psc\\/[A-Za-z0-9_./-]+\\.GBL\\?[^"'\\s<>]*Page=${escapeRegExp(targetToken)}[^"'\\s<>]*)`,
-    "i",
-  );
-  const m = re.exec(html.slice(0, 200_000));
-  if (!m?.[1]) return null;
-  return m[1].replace(/&amp;/g, "&");
+  const slice = html.slice(0, 200_000);
+  const lower = slice.toLowerCase();
+  const tokenLower = targetToken.toLowerCase();
+  const dotGbl = `${tokenLower}.gbl`;
+  const pageParam = `page=${tokenLower}`;
+  let pos = 0;
+  for (;;) {
+    const start = lower.indexOf("/psc/", pos);
+    if (start === -1) return null;
+    let end = start + 5;
+    while (end < slice.length) {
+      const ch = slice[end]!;
+      if (ch === '"' || ch === "'" || ch === "<" || ch === ">" || ch <= " ") break;
+      end += 1;
+    }
+    pos = end;
+    if (end - start > 2000) continue;
+    const raw = slice.slice(start, end).replace(/&amp;/g, "&");
+    const rawLower = raw.toLowerCase();
+    const qIdx = rawLower.indexOf("?");
+    const pathPart = qIdx === -1 ? rawLower : rawLower.slice(0, qIdx);
+    const queryPart = qIdx === -1 ? "" : rawLower.slice(qIdx + 1);
+    if (
+      pathPart.endsWith(`/${dotGbl}`) ||
+      pathPart.endsWith(`.${dotGbl}`) ||
+      (pathPart.endsWith(".gbl") &&
+        (queryPart === pageParam ||
+          queryPart.startsWith(`${pageParam}&`) ||
+          queryPart.includes(`&${pageParam}&`) ||
+          queryPart.endsWith(`&${pageParam}`)))
+    ) {
+      return raw;
+    }
+  }
 }
 
 export interface PeopleSoftForm {
@@ -902,9 +930,11 @@ function parseFluidCourseHistory(
   };
 
   // 1. Fluid field-id convention (`SSR_CRSE_HIST_FL_CRSE_NAME$0` / `DERIVED_SSR_FL_SSR_CRSE_DESCR$0`).
-  for (const id of page.idsMatching(
-    /^(?:SSR_CRSE_HIST_FL_CRSE_NAME|DERIVED_SSR_FL_SSR_CRSE_DESCR)\$\d+$/,
-  )) {
+  // Prefer `SSR_CRSE_HIST_FL_CRSE_NAME` when both aliases exist so a row is never emitted twice.
+  const primaryIds = page.idsMatching(/^SSR_CRSE_HIST_FL_CRSE_NAME\$\d+$/);
+  const fluidIds =
+    primaryIds.length > 0 ? primaryIds : page.idsMatching(/^DERIVED_SSR_FL_SSR_CRSE_DESCR\$\d+$/);
+  for (const id of fluidIds) {
     const r = rowOf(id);
     const statusHtml =
       page.inner(`win0divSSR_CRSE_INFO_V_SSR_CRSE_STATUS$${r}`) ||
@@ -948,33 +978,31 @@ function parseFluidCourseHistory(
     const tableHtml = html.slice(tblStart, tblEnd + 8);
     const tableLower = tableHtml.toLowerCase();
     if (!tableLower.includes("ps_grid-flex") && !tableLower.includes("crse_hist")) continue;
-    const theadStart = tableLower.indexOf("<thead");
-    const theadEnd = theadStart === -1 ? -1 : tableLower.indexOf("</thead>", theadStart);
-    if (theadStart === -1 || theadEnd === -1) continue;
-    const headers = extractTableCells(tableHtml.slice(theadStart, theadEnd), "th").map((h) =>
+    const firstTrStart = tableLower.indexOf("<tr");
+    const firstTrEnd = firstTrStart === -1 ? -1 : tableLower.indexOf("</tr>", firstTrStart);
+    if (firstTrStart === -1 || firstTrEnd === -1) continue;
+    const headers = extractTableCells(tableHtml.slice(firstTrStart, firstTrEnd), "th").map((h) =>
       h.toLowerCase().trim(),
     );
     const colOf = (re: RegExp) => headers.findIndex((h) => re.test(h));
-    const iCourse = colOf(/^course(?:\s+code)?$/);
-    const iTerm = colOf(/^term$/);
-    const iGrade = colOf(/^grade$/);
+    const iCourse = colOf(/^(?:course(?:\s+code)?|cours)$/);
+    const iTerm = colOf(/^(?:term|session|trimestre)$/);
+    const iGrade = colOf(/^(?:grade|note)$/);
     if (iCourse === -1 || iTerm === -1 || iGrade === -1) continue;
-    const iTitle = colOf(/^(?:description|title|course\s+title)$/);
-    const iUnits = colOf(/^(?:units|credits)$/);
-    const iStatus = colOf(/^status$/);
-    const tbodyStart = tableLower.indexOf("<tbody", theadEnd);
-    const tbodyEnd = tbodyStart === -1 ? -1 : tableLower.indexOf("</tbody>", tbodyStart);
-    if (tbodyStart === -1 || tbodyEnd === -1) continue;
-    const tbody = tableHtml.slice(tbodyStart, tbodyEnd);
-    const tbodyLower = tbody.toLowerCase();
+    const iTitle = colOf(/^(?:description|title|course\s+title|titre)$/);
+    const iUnits = colOf(/^(?:units|credits|crédits|unités)$/);
+    const iStatus = colOf(/^(?:status|statut)$/);
+    const iRepeat = colOf(/^(?:repeat(?:\s+code)?|reprise)$/);
+    const bodySlice = tableHtml.slice(firstTrEnd + 5);
+    const bodyLower = bodySlice.toLowerCase();
     let rPos = 0;
     for (;;) {
-      const trStart = tbodyLower.indexOf("<tr", rPos);
+      const trStart = bodyLower.indexOf("<tr", rPos);
       if (trStart === -1) break;
-      const trEnd = tbodyLower.indexOf("</tr>", trStart);
+      const trEnd = bodyLower.indexOf("</tr>", trStart);
       if (trEnd === -1) break;
       rPos = trEnd + 5;
-      const cells = extractTableCells(tbody.slice(trStart, trEnd), "td");
+      const cells = extractTableCells(bodySlice.slice(trStart, trEnd), "td");
       if (cells.length <= Math.max(iCourse, iTerm, iGrade)) continue;
       appendRow({
         course: cells[iCourse] ?? "",
@@ -983,6 +1011,7 @@ function parseFluidCourseHistory(
         grade: cells[iGrade] ?? "",
         unitsText: iUnits === -1 ? "" : (cells[iUnits] ?? ""),
         status: iStatus === -1 ? "" : (cells[iStatus] ?? ""),
+        ...(iRepeat === -1 ? {} : { repeat: cells[iRepeat] ?? "" }),
       });
     }
     if (out.length > 0) return out;
