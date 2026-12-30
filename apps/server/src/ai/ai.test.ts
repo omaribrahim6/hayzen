@@ -15,6 +15,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { SecretStore, SemesterStore } from "../interfaces.js";
 import { CHATGPT_SECRET_KEY } from "./chatgpt-oauth.js";
 import { createAiService, providerKeySecret } from "./service.js";
+import { importLocalMaterial } from "../materials/service.js";
+import { createSqliteSemesterStore } from "../store/sqlite-store.js";
 import { createLanguageModel, type ModelFactory } from "./providers.js";
 import { parseCliToolCall, effortArgs, probeLocalCli, streamLocalCliChat } from "./local-cli.js";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -693,6 +695,137 @@ describe("AiService chat", () => {
     expect(stored.contextItems).toEqual([
       { kind: "selection", id: "sel_1", label: "Week 5 notes", pageNumber: 2, excerpt: "Moore vs" },
     ]);
+  });
+
+  it("sends uploaded image materials directly to vision models instead of empty extracted text", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "hayzen-img-upload-"));
+    const store = createSqliteSemesterStore({ dataDir });
+    const prompts: unknown[] = [];
+    const usage = { inputTokens: 12, outputTokens: 5, totalTokens: 17 };
+    const seeing: ModelFactory = async () =>
+      new MockLanguageModelV2({
+        doStream: async (opts) => {
+          prompts.push(opts.prompt);
+          return {
+            stream: simulateReadableStream({
+              chunks: [
+                { type: "text-start", id: "t1" },
+                { type: "text-delta", id: "t1", delta: "I see the diagram." },
+                { type: "text-end", id: "t1" },
+                { type: "finish", finishReason: "stop", usage },
+              ] as StreamPart[],
+            }),
+          };
+        },
+      }) as unknown as LanguageModel;
+    try {
+      const pngBytes = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=",
+        "base64",
+      );
+      const jpegBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+      const pngMat = await importLocalMaterial(dataDir, store, {
+        fileName: "homework.png",
+        mimeType: "image/png",
+        content: pngBytes.toString("base64"),
+      });
+      // Mismatched extension: JPEG bytes saved as .png must still be sent with real image/jpeg mediaType.
+      const misnamedMat = await importLocalMaterial(dataDir, store, {
+        fileName: "photo.png",
+        mimeType: "image/png",
+        content: jpegBytes.toString("base64"),
+      });
+      const ai = createAiService({
+        store,
+        secrets: memorySecrets(),
+        dataDir,
+        modelFactory: seeing,
+      });
+      await ai.saveProvider({ id: "openai_compat", apiKey: "sk-test" });
+
+      const events = await collect(
+        ai.streamChat(
+          {
+            prompt: "Explain these two images.",
+            contextItems: [
+              { kind: "material", id: pngMat.id, label: pngMat.fileName, materialId: pngMat.id },
+              {
+                kind: "material",
+                id: misnamedMat.id,
+                label: misnamedMat.fileName,
+                materialId: misnamedMat.id,
+              },
+            ],
+          },
+          new AbortController().signal,
+        ),
+      );
+      const done = events.at(-1);
+      expect(done?.type).toBe("done");
+      if (done?.type === "done") {
+        expect(done.message.usage?.images).toBe(2);
+      }
+      const sent = JSON.stringify(prompts[0]);
+      expect(sent).toContain('"mediaType":"image/png"');
+      expect(sent).toContain('"mediaType":"image/jpeg"');
+      expect(sent).toContain("attached as an image in this message");
+      expect(sent).not.toContain(`[M:${pngMat.id}:p1]`);
+
+      // Non-vision provider gets an explicit unseen-image note instead of silent empty text.
+      await ai.saveProvider({ id: "ollama", model: "llama3.2" });
+      const textOnlyEvents = await collect(
+        ai.streamChat(
+          {
+            providerId: "ollama",
+            prompt: "What is in this screenshot?",
+            contextItems: [
+              { kind: "material", id: pngMat.id, label: pngMat.fileName, materialId: pngMat.id },
+            ],
+          },
+          new AbortController().signal,
+        ),
+      );
+      const textOnlyDone = textOnlyEvents.at(-1);
+      expect(textOnlyDone?.type).toBe("done");
+      if (textOnlyDone?.type === "done") {
+        expect(textOnlyDone.message.usage?.images).toBe(0);
+      }
+      const textOnlySent = JSON.stringify(prompts[1]);
+      expect(textOnlySent).not.toContain('"mediaType":"image/png"');
+      expect(textOnlySent).toContain("this model can't see pictures");
+
+      // Oversized image for Anthropic (> 3.9 MB) reports the limit honestly instead of crashing.
+      const hugePng = Buffer.concat([pngBytes, Buffer.alloc(4_000_000)]);
+      const hugeMat = await importLocalMaterial(dataDir, store, {
+        fileName: "huge.png",
+        mimeType: "image/png",
+        content: hugePng.toString("base64"),
+      });
+      await ai.saveProvider({ id: "anthropic", apiKey: "sk-ant-test" });
+      const hugeEvents = await collect(
+        ai.streamChat(
+          {
+            providerId: "anthropic",
+            prompt: "Check this large diagram.",
+            contextItems: [
+              { kind: "material", id: hugeMat.id, label: hugeMat.fileName, materialId: hugeMat.id },
+            ],
+          },
+          new AbortController().signal,
+        ),
+      );
+      const hugeDone = hugeEvents.at(-1);
+      expect(hugeDone?.type).toBe("done");
+      if (hugeDone?.type === "done") {
+        expect(hugeDone.message.usage?.images).toBe(0);
+      }
+      const hugeSent = JSON.stringify(prompts[2]);
+      expect(hugeSent).toContain("too large to send directly to this model");
+      expect(hugeSent).toContain("Do not infer their visual content");
+    } finally {
+      await store.close();
+      rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   it("refuses to replace a message that isn't a user message in this thread", async () => {

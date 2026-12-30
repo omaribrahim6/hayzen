@@ -4,7 +4,6 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SELECTION_IMAGE_MAX_CHARS } from "@hayzen/contracts";
 import { handleMcpJsonRpc, safeTokenMatch } from "../mcp/mcp-http.js";
 
 export type CliToolDescriptor = {
@@ -23,33 +22,52 @@ export interface CliImage {
   readonly mediaType: string;
 }
 
+export type SupportedImageMediaType = "image/png" | "image/jpeg" | "image/webp" | "image/gif";
+
+export const MAX_TURN_IMAGES = 4;
+export const MAX_ATTACHED_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_CLI_IMAGE_CHARS = Math.ceil((MAX_ATTACHED_IMAGE_BYTES * 4) / 3) + 4;
+
 const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
+
+export function detectImageMediaType(bytes: Buffer): SupportedImageMediaType | null {
+  if (bytes.length >= 8 && bytes.subarray(0, 8).equals(PNG_SIGNATURE)) return "image/png";
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return "image/jpeg";
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes.toString("ascii", 0, 4) === "RIFF" &&
+    bytes.toString("ascii", 8, 12) === "WEBP"
+  ) {
+    return "image/webp";
+  }
+  if (bytes.length >= 6) {
+    const header = bytes.toString("ascii", 0, 6);
+    if (header === "GIF87a" || header === "GIF89a") return "image/gif";
+  }
+  return null;
+}
+
+const IMAGE_EXTENSION: Record<SupportedImageMediaType, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+};
 
 export function codexImages(images: readonly CliImage[]): Array<{
   readonly extension: string;
   readonly bytes: Buffer;
 }> {
   const decoded: Array<{ extension: string; bytes: Buffer }> = [];
-  for (const { data, mediaType } of images.slice(0, 2)) {
-    if (data.length > SELECTION_IMAGE_MAX_CHARS || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) continue;
+  for (const { data, mediaType } of images.slice(0, MAX_TURN_IMAGES)) {
+    if (data.length > MAX_CLI_IMAGE_CHARS || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) continue;
     const bytes = Buffer.from(data, "base64");
-    if (mediaType === "image/png" && bytes.subarray(0, 8).equals(PNG_SIGNATURE)) {
-      decoded.push({ extension: "png", bytes });
-    } else if (
-      mediaType === "image/jpeg" &&
-      bytes.length >= 3 &&
-      bytes[0] === 0xff &&
-      bytes[1] === 0xd8 &&
-      bytes[2] === 0xff
-    ) {
-      decoded.push({ extension: "jpg", bytes });
-    } else if (
-      mediaType === "image/webp" &&
-      bytes.length >= 12 &&
-      bytes.toString("ascii", 0, 4) === "RIFF" &&
-      bytes.toString("ascii", 8, 12) === "WEBP"
-    ) {
-      decoded.push({ extension: "webp", bytes });
+    if (bytes.byteLength === 0 || bytes.byteLength > MAX_ATTACHED_IMAGE_BYTES) continue;
+    const detected = detectImageMediaType(bytes);
+    if (detected && detected === mediaType) {
+      decoded.push({ extension: IMAGE_EXTENSION[detected], bytes });
     }
   }
   return decoded;

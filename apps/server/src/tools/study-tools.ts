@@ -322,15 +322,24 @@ export const STUDY_TOOLS = [
       const anns = (await store.listAnnotations({ materialId })).filter(
         (a) => a.pageNumber >= startPage && a.pageNumber <= cappedEnd,
       );
+      const isImageWithoutText =
+        mat.mimeType.toLowerCase().startsWith("image/") &&
+        pages.every((p) => !p.textContent.trim());
       return {
         data: {
           material: {
             id: mat.id,
             title: mat.title,
             fileName: mat.fileName,
+            mimeType: mat.mimeType,
             pageCount: mat.pageCount,
           },
           pages,
+          ...(isImageWithoutText
+            ? {
+                note: "This material is an image file with no extracted text. If it is not already attached to this message, ask the student to attach it in chat to inspect it visually.",
+              }
+            : {}),
           annotations: anns.slice(0, MAX_TOOL_ANNOTATIONS).map((a) => ({
             id: a.id,
             pageNumber: a.pageNumber,

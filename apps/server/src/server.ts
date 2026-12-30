@@ -74,6 +74,7 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
             analytics,
             store,
             secrets,
+            dataDir: options.dataDir,
             researchBrowser: options.researchBrowser,
             ...(options.openExternal ? { openExternal: options.openExternal } : {}),
           }),

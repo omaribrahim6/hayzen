@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { createReadStream, lstatSync, statSync } from "node:fs";
+import { createReadStream, statSync } from "node:fs";
 import { access, chmod, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
@@ -8,10 +8,11 @@ import { promisify } from "node:util";
 import { crc32, inflateRaw } from "node:zlib";
 import { segmentHtmlDocument, segmentTextDocument, type ExtractedPageDraft } from "@hayzen/core";
 import { extractPdfPages, isPdfDocument } from "./pdf-pages.js";
+import { resolveBlobPath, SHA256_RE } from "./blob-path.js";
+
+export { resolveBlobPath };
 
 const inflateRawAsync = promisify(inflateRaw);
-
-const SHA256_RE = /^[a-f0-9]{64}$/;
 
 /** Only safe non-scripting MIME types may be rendered inline on the server's own origin. */
 const SAFE_INLINE_MIMES = new Set([
@@ -32,16 +33,6 @@ function normalizeContentTypeForServing(rawMime: string): { contentType: string;
     };
   }
   return { contentType: "application/octet-stream", inline: false };
-}
-
-export function resolveBlobPath(dataDir: string, sha256: string): string | null {
-  if (!SHA256_RE.test(sha256)) return null;
-  const full = join(dataDir, "blobs", sha256.slice(0, 2), sha256);
-  try {
-    return lstatSync(full).isFile() ? full : null;
-  } catch {
-    return null;
-  }
 }
 
 /** Async so downloads and imports never stall Electron's main thread on disk I/O. */

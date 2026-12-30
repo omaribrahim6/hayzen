@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { type ChatEvent, SourceSchema } from "@hayzen/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDevFileSecretStore } from "../secrets/file-secret-store.js";
+import { importLocalMaterial } from "../materials/service.js";
 import { createSqliteSemesterStore } from "../store/sqlite-store.js";
 import { cleanupTempDirs, makeTempDir } from "../test-support.js";
 import { codexImages, openCodexTurnTransport } from "./local-cli-mcp.js";
@@ -224,8 +225,9 @@ function setupFixture() {
   vi.stubEnv("HAYZEN_TEST_REPORT", report);
   const dataDir = makeTempDir("hayzen-ask-fixture-");
   const store = createSqliteSemesterStore({ dataDir });
-  const ai = createAiService({ store, secrets: createDevFileSecretStore(dataDir) });
+  const ai = createAiService({ store, secrets: createDevFileSecretStore(dataDir), dataDir });
   return {
+    dataDir,
     store,
     ai,
     reports: () =>
@@ -403,6 +405,44 @@ describe("Ask through a scripted Codex executable", () => {
       expect(reports()[0]?.prompt).toContain("this model can't see pictures");
       expect(reports()[0]?.args).not.toContain("--image");
       expect(reports()[0]?.args).not.toContain("--ephemeral");
+    } finally {
+      await store.close();
+    }
+  }, 15_000);
+
+  it("stages uploaded image materials as --image files for Codex CLI and removes them after the turn", async () => {
+    const { ai, store, dataDir, reports } = setupFixture();
+    try {
+      await seed(store);
+      const uploaded = await importLocalMaterial(dataDir, store, {
+        fileName: "whiteboard.png",
+        mimeType: "image/png",
+        content: PNG,
+      });
+      const events = await gather(
+        ai.streamChat(
+          {
+            providerId: "codex_cli",
+            prompt: "What is on this whiteboard?",
+            contextItems: [
+              {
+                kind: "material",
+                id: uploaded.id,
+                label: uploaded.fileName,
+                materialId: uploaded.id,
+              },
+            ],
+          },
+          new AbortController().signal,
+        ),
+      );
+      expect(events.at(-1)).toMatchObject({
+        type: "done",
+        message: { usage: { images: 1 } },
+      });
+      expect(reports()[0]?.bytes).toBe(PNG);
+      expect(reports()[0]?.prompt).toContain("attached as an image in this message");
+      expect(existsSync(reports()[0]?.image)).toBe(false);
     } finally {
       await store.close();
     }

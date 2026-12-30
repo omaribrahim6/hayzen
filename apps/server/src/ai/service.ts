@@ -2,6 +2,7 @@ import { conversationHistory } from "./history.js";
 import { validateMaterialCitations } from "./material-citations.js";
 import { lessonContext, parseLesson, rememberPages } from "./study.js";
 import { randomUUID } from "node:crypto";
+import { readFile, stat } from "node:fs/promises";
 import type {
   AiProviderId,
   ChatContextItem,
@@ -34,7 +35,13 @@ import {
   codexNativeAvailable,
   type CliUsage,
 } from "./local-cli.js";
-import { codexImages } from "./local-cli-mcp.js";
+import { resolveBlobPath } from "../materials/blob-path.js";
+import {
+  codexImages,
+  detectImageMediaType,
+  MAX_ATTACHED_IMAGE_BYTES,
+  MAX_TURN_IMAGES,
+} from "./local-cli-mcp.js";
 import {
   PROVIDER_CATALOG,
   PROVIDER_IDS,
@@ -49,6 +56,7 @@ export interface AiServiceDeps {
   readonly researchBrowser?: import("@hayzen/contracts").ResearchBrowser | undefined;
   readonly store: SemesterStore;
   readonly secrets: SecretStore;
+  readonly dataDir?: string | undefined;
   readonly openExternal?: ((url: string) => Promise<void>) | undefined;
   /** Test seams. */
   readonly modelFactory?: ModelFactory | undefined;
@@ -212,19 +220,152 @@ function toolJsonSchema(schema: z.ZodType): Record<string, unknown> {
   return compactToolSchema(schema);
 }
 
-async function buildAttachedContextBlock(
+type AttachedImagePart = ImagePart & { readonly image: string; readonly mediaType: string };
+
+/** Anthropic's Messages API enforces a 5 MiB ceiling on base64 image payloads (~3.75 MiB raw). */
+const ANTHROPIC_MAX_IMAGE_BYTES = 3_900_000;
+/** Total raw image byte budget per turn (~16 MB base64, safely under Gemini's 20 MB inline limit). */
+const MAX_TURN_IMAGE_BYTES = 12 * 1024 * 1024;
+
+function maxImageBytesForProvider(providerId: AiProviderId): number {
+  return providerId === "anthropic" ? ANTHROPIC_MAX_IMAGE_BYTES : MAX_ATTACHED_IMAGE_BYTES;
+}
+
+type MaterialImageResult =
+  | { readonly status: "attached"; readonly image: AttachedImagePart; readonly byteSize: number }
+  | { readonly status: "too_large"; readonly byteSize: number }
+  | { readonly status: "unsupported" }
+  | { readonly status: "unavailable" };
+
+async function loadMaterialImage(opts: {
+  readonly dataDir?: string | undefined;
+  readonly sha256?: string | undefined;
+  readonly maxBytes: number;
+}): Promise<MaterialImageResult> {
+  if (!opts.dataDir || !opts.sha256) return { status: "unavailable" };
+  const blobPath = resolveBlobPath(opts.dataDir, opts.sha256);
+  if (!blobPath) return { status: "unavailable" };
+  try {
+    const info = await stat(blobPath);
+    if (info.size === 0) return { status: "unavailable" };
+    if (info.size > opts.maxBytes) return { status: "too_large", byteSize: info.size };
+    const bytes = await readFile(blobPath);
+    const mediaType = detectImageMediaType(bytes);
+    if (!mediaType) return { status: "unsupported" };
+    return {
+      status: "attached",
+      image: { type: "image", image: bytes.toString("base64"), mediaType },
+      byteSize: bytes.byteLength,
+    };
+  } catch {
+    return { status: "unavailable" };
+  }
+}
+
+async function buildAttachedContext(
   items: ReadonlyArray<ChatContextItem> | undefined,
-  store: SemesterStore,
-  evidencePages: Set<string>,
-): Promise<string> {
-  if (!items || items.length === 0) return "";
-  const rendered = await Promise.all(
-    items.slice(0, 8).map(async (item): Promise<string[]> => {
-      if (
-        (item.kind === "material" || item.kind === "material_page") &&
-        item.materialId &&
-        typeof store.readMaterialPages === "function"
-      ) {
+  opts: {
+    readonly store: SemesterStore;
+    readonly evidencePages: Set<string>;
+    readonly dataDir?: string | undefined;
+    readonly canSee: boolean;
+    readonly maxImageBytes: number;
+  },
+): Promise<{
+  readonly text: string;
+  readonly images: ReadonlyArray<AttachedImagePart>;
+  readonly unseenImageCount: number;
+}> {
+  if (!items || items.length === 0) return { text: "", images: [], unseenImageCount: 0 };
+  const { store, evidencePages, dataDir, canSee, maxImageBytes } = opts;
+  const images: AttachedImagePart[] = [];
+  const seenImageMaterialIds = new Set<string>();
+  let totalImageBytes = 0;
+  let unseenImageCount = 0;
+  const rendered: string[][] = [];
+
+  for (const item of items.slice(0, 8)) {
+    if ((item.kind === "material" || item.kind === "material_page") && item.materialId) {
+      const material =
+        typeof store.getMaterial === "function"
+          ? await store.getMaterial(item.materialId).catch(() => null)
+          : null;
+      const isImageMaterial = Boolean(material?.mimeType.toLowerCase().startsWith("image/"));
+
+      if (isImageMaterial && material) {
+        const page = item.pageNumber ?? 1;
+        const [pages, rawAnns] = await Promise.all([
+          typeof store.readMaterialPages === "function"
+            ? store.readMaterialPages(item.materialId, page, page).catch(() => [])
+            : Promise.resolve([]),
+          typeof store.listAnnotations === "function"
+            ? store.listAnnotations({ materialId: item.materialId }).catch(() => [])
+            : Promise.resolve([]),
+        ]);
+        const anns = rawAnns.filter((a) => !item.pageNumber || a.pageNumber === item.pageNumber);
+
+        let imageStatus: string;
+        if (seenImageMaterialIds.has(item.materialId)) {
+          imageStatus = "same image as the item above";
+        } else if (!canSee) {
+          seenImageMaterialIds.add(item.materialId);
+          unseenImageCount++;
+          imageStatus = "image file attached, but this model cannot view images";
+        } else if (images.length >= MAX_TURN_IMAGES) {
+          seenImageMaterialIds.add(item.materialId);
+          unseenImageCount++;
+          imageStatus = `not attached visually (limit ${MAX_TURN_IMAGES} images per message)`;
+        } else {
+          seenImageMaterialIds.add(item.materialId);
+          const remainingBytes = Math.max(0, MAX_TURN_IMAGE_BYTES - totalImageBytes);
+          const effectiveMaxBytes = Math.min(maxImageBytes, remainingBytes);
+          const loaded = await loadMaterialImage({
+            dataDir,
+            sha256: material.sha256,
+            maxBytes: effectiveMaxBytes,
+          });
+          if (loaded.status === "attached") {
+            images.push(loaded.image);
+            totalImageBytes += loaded.byteSize;
+            imageStatus = "attached as an image in this message; inspect it directly";
+          } else {
+            unseenImageCount++;
+            if (loaded.status === "too_large") {
+              const limitMb = (effectiveMaxBytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, "");
+              imageStatus =
+                effectiveMaxBytes < maxImageBytes
+                  ? "image file exceeds the remaining total image size budget for this message"
+                  : `image file is too large to send directly to this model (limit ${limitMb} MB)`;
+            } else if (loaded.status === "unsupported") {
+              imageStatus =
+                "image format is not supported for visual inspection (supported: PNG, JPEG, WebP, GIF)";
+            } else {
+              imageStatus = "image file could not be loaded for visual inspection";
+            }
+          }
+        }
+
+        const lines: string[] = [
+          `- Image ${item.label} (materialId=${item.materialId}) — ${imageStatus}`,
+        ];
+        for (const p of pages) {
+          if (p.textContent.trim()) {
+            evidencePages.add(item.materialId + ":" + p.pageNumber);
+            lines.push(
+              `  [M:${item.materialId}:p${p.pageNumber}] ${p.heading ? p.heading + ": " : ""}${p.textContent.slice(0, 1400)}`,
+            );
+          }
+        }
+        for (const a of anns.filter((x) => x.quote || x.comment || x.ocrText).slice(0, 8)) {
+          lines.push(
+            `  [Annotation ${a.id} · ${a.tag}/${a.color}${a.layer === "ai" ? "/AI" : ""}] ${a.quote ? `"${a.quote}" ` : ""}${a.comment ?? a.ocrText ?? ""}`,
+          );
+        }
+        rendered.push(lines);
+        continue;
+      }
+
+      if (typeof store.readMaterialPages === "function") {
         const page = item.pageNumber ?? 1;
         const [pages, rawAnns] = await Promise.all([
           store.readMaterialPages(item.materialId, page, page + 1).catch(() => []),
@@ -248,56 +389,73 @@ async function buildAttachedContextBlock(
             `  [Annotation ${a.id} · ${a.tag}/${a.color}${a.layer === "ai" ? "/AI" : ""}] ${a.quote ? `"${a.quote}" ` : ""}${a.comment ?? a.ocrText ?? ""}`,
           );
         }
-        return lines;
+        rendered.push(lines);
+        continue;
       }
-      if (item.kind === "selection" && !item.materialId && !item.image && item.excerpt) {
-        return ["Student-selected browser text from " + item.label + ": " + item.excerpt];
-      }
-      if (item.kind === "selection") {
-        const page = item.pageNumber ?? 1;
-        const lines: string[] = [
-          `- Area the student circled on ${item.label}${item.materialId ? ` [M:${item.materialId}:p${page}]` : ""}${item.image ? " (a picture of it is attached: read any handwriting in it)" : ""}`,
-        ];
-        if (item.excerpt) {
-          if (item.materialId) evidencePages.add(item.materialId + ":" + page);
-          lines.push(`  Printed text inside it: "${item.excerpt}"`);
-        }
-        if (item.materialId && typeof store.readMaterialPages === "function") {
-          const [rest] = await store.readMaterialPages(item.materialId, page, page).catch(() => []);
-          if (rest?.textContent.trim()) {
-            evidencePages.add(item.materialId + ":" + rest.pageNumber);
-            lines.push(`  The rest of that page, for context: ${rest.textContent.slice(0, 1200)}`);
+    }
+
+    if (item.kind === "selection" && !item.materialId && !item.image && item.excerpt) {
+      rendered.push(["Student-selected browser text from " + item.label + ": " + item.excerpt]);
+      continue;
+    }
+
+    if (item.kind === "selection") {
+      const page = item.pageNumber ?? 1;
+      const match = item.image ? /^data:(image\/[a-z]+);base64,(.+)$/s.exec(item.image) : null;
+      let attachedSelectionImage = false;
+      if (match) {
+        if (!canSee || images.length >= MAX_TURN_IMAGES) {
+          unseenImageCount++;
+        } else {
+          const estimatedBytes = Math.ceil((match[2]!.length * 3) / 4);
+          if (totalImageBytes + estimatedBytes > MAX_TURN_IMAGE_BYTES) {
+            unseenImageCount++;
+          } else {
+            images.push({ type: "image", image: match[2]!, mediaType: match[1]! });
+            totalImageBytes += estimatedBytes;
+            attachedSelectionImage = true;
           }
         }
-        return lines;
       }
-      if (item.kind === "annotation") {
-        return [
-          `- Highlight/Note: ${item.label}${item.materialId ? ` [M:${item.materialId}:p${item.pageNumber ?? 1}]` : ""}${item.excerpt ? ` — "${item.excerpt}"` : ""}`,
-        ];
-      }
-      return [
-        `- ${item.kind}: ${item.label} (id=${item.id}${item.courseCode ? `, course=${item.courseCode}` : ""})${item.excerpt ? ` — ${item.excerpt}` : ""}`,
+      const lines: string[] = [
+        `- Area the student circled on ${item.label}${item.materialId ? ` [M:${item.materialId}:p${page}]` : ""}${attachedSelectionImage ? " (a picture of it is attached: read any handwriting in it)" : ""}`,
       ];
-    }),
-  );
-  return ["", "[ATTACHED STUDENT CONTEXT]", ...rendered.flat()].join("\n");
-}
+      if (item.excerpt) {
+        if (item.materialId) evidencePages.add(item.materialId + ":" + page);
+        lines.push(`  Printed text inside it: "${item.excerpt}"`);
+      }
+      if (item.materialId && typeof store.readMaterialPages === "function") {
+        const [rest] = await store.readMaterialPages(item.materialId, page, page).catch(() => []);
+        if (rest?.textContent.trim()) {
+          evidencePages.add(item.materialId + ":" + rest.pageNumber);
+          lines.push(`  The rest of that page, for context: ${rest.textContent.slice(0, 1200)}`);
+        }
+      }
+      rendered.push(lines);
+      continue;
+    }
 
-/** The circled areas' pictures, as image parts for a model that can see. */
-function selectionImages(
-  items: ReadonlyArray<ChatContextItem> | undefined,
-): Array<ImagePart & { readonly image: string; readonly mediaType: string }> {
-  const images: Array<ImagePart & { readonly image: string; readonly mediaType: string }> = [];
-  for (const item of items ?? []) {
-    const match = item.image ? /^data:(image\/[a-z]+);base64,(.+)$/s.exec(item.image) : null;
-    if (match) images.push({ type: "image", image: match[2]!, mediaType: match[1]! });
+    if (item.kind === "annotation") {
+      rendered.push([
+        `- Highlight/Note: ${item.label}${item.materialId ? ` [M:${item.materialId}:p${item.pageNumber ?? 1}]` : ""}${item.excerpt ? ` — "${item.excerpt}"` : ""}`,
+      ]);
+      continue;
+    }
+
+    rendered.push([
+      `- ${item.kind}: ${item.label} (id=${item.id}${item.courseCode ? `, course=${item.courseCode}` : ""})${item.excerpt ? ` — ${item.excerpt}` : ""}`,
+    ]);
   }
-  return images.slice(0, 2);
+
+  return {
+    text: ["", "[ATTACHED STUDENT CONTEXT]", ...rendered.flat()].join("\n"),
+    images,
+    unseenImageCount,
+  };
 }
 
 const UNSEEN_IMAGE_NOTE =
-  "\n(The circled area also came as a picture, but this model can't see pictures, so only its printed text is above. If the question is about handwriting, say so.)";
+  "\n(An attached image could not be included because this model can't see pictures, so only any extracted text is above. Do not guess what is in the image; say that this model cannot view images.)";
 
 const newMessageId = (): MessageId => `msg_${randomUUID()}` as MessageId;
 
@@ -756,22 +914,31 @@ export function createAiService(deps: AiServiceDeps): AiService {
     let credential: string | undefined;
     try {
       const turnStore = createTurnStore(store);
-      const [spec, settings, attachedContext] = await Promise.all([
+      const [spec, settings, nativeCodex] = await Promise.all([
         resolveSpec(providerId, input.model),
         turnStore.getSettings(),
-        buildAttachedContextBlock(input.contextItems, turnStore, pages),
+        providerId === "codex_cli" ? codexNativeAvailable() : Promise.resolve(false),
       ]);
       credential = spec.apiKey;
       model = spec.model;
-      const images = selectionImages(input.contextItems);
-      const nativeCodex = providerId === "codex_cli" && (await codexNativeAvailable());
+      const apiVision =
+        PROVIDER_CATALOG[providerId].capabilities.vision && !isLocalCliProvider(providerId);
+      const canSee = apiVision || nativeCodex;
+      const {
+        text: attachedContext,
+        images,
+        unseenImageCount,
+      } = await buildAttachedContext(input.contextItems, {
+        store: turnStore,
+        evidencePages: pages,
+        dataDir: deps.dataDir,
+        canSee,
+        maxImageBytes: maxImageBytesForProvider(providerId),
+      });
       const cliImages = nativeCodex
         ? codexImages(images.map(({ image, mediaType }) => ({ data: image, mediaType })))
         : [];
-      const apiVision =
-        PROVIDER_CATALOG[providerId].capabilities.vision && !isLocalCliProvider(providerId);
       const seenImages = nativeCodex ? cliImages.length : apiVision ? images.length : 0;
-      const canSee = apiVision || nativeCodex;
       usage.images = seenImages;
       const now = new Date();
       const localNow = getLocalParts(now, settings.timezone);
@@ -794,11 +961,13 @@ export function createAiService(deps: AiServiceDeps): AiService {
             : "")
         : "";
       const timeTag = `[Local time: ${localNow.time}] `;
+      const droppedByCli = nativeCodex ? Math.max(0, images.length - cliImages.length) : 0;
+      const totalUnseenImages = unseenImageCount + droppedByCli;
       const imageNote =
-        images.length <= seenImages
+        totalUnseenImages === 0
           ? ""
           : canSee
-            ? "\n(Some selection pictures could not be attached. Do not infer their visual content.)"
+            ? "\n(Some attached images could not be included. Do not infer their visual content.)"
             : UNSEEN_IMAGE_NOTE;
       const turnPrompt =
         timeTag +
