@@ -597,7 +597,8 @@ function parseFluidClassSchedule(
     const group = psPage(page.inner(groupId));
     const row = rowOf(groupId);
     const heading = group.text(`DERIVED_SSR_FL_SSR_SCRTAB_DTLS$${row}`);
-    const codeMatch = /^([A-Z]{2,10})\s*(\d{3,4}[A-Z]?)\b/.exec(heading.trim().toUpperCase());
+    const standard = /^([A-Z]{2,10})\s*(\d{3,4}[A-Z]?)\b/.exec(heading.trim().toUpperCase());
+    const codeMatch = standard ?? MCMASTER_CODE_RE.exec(heading.trim().toUpperCase());
     const courseCode = codeMatch ? `${codeMatch[1]} ${codeMatch[2]}` : undefined;
     const status = group.text(`DERIVED_SSR_FL_SSR_DRV_STAT$392$$${row}`);
     if (!courseCode || !/^enrolled$/i.test(status)) continue;
@@ -641,8 +642,13 @@ function parseFluidClassSchedule(
         });
       }
     }
-    const title =
-      heading.replace(/^[A-Z]{2,10}\s*\d{3,4}[A-Z]?\s*[-–—:]?\s*/i, "").trim() || courseCode;
+    const title = standard
+      ? heading.replace(/^[A-Z]{2,10}\s*\d{3,4}[A-Z]?\s*[-–—:]?\s*/i, "").trim() || courseCode
+      : heading
+          .trim()
+          .slice(codeMatch![0].length)
+          .replace(/^\s*[-–—:]\s*/, "")
+          .trim() || courseCode;
     courses.push({ courseCode, title: title.slice(0, 240), status, meetings });
   }
   return courses;

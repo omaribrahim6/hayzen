@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type {
+  Announcement,
   ArchivedTerm,
+  Assessment,
+  ClassMeeting,
+  ExamEvent,
   CourseMaterial,
   Course,
   CourseId,
@@ -16,7 +20,11 @@ import type {
 } from "@hayzen/contracts";
 import { HayzenRpcError } from "@hayzen/contracts/protocol";
 import type { HeldSisTerm, UpcomingSisTerm } from "../interfaces.js";
-import { identifyNotebookMaterial, parseAcademicTerm } from "@hayzen/core";
+import {
+  identifyNotebookMaterial,
+  mcmasterTermFromActivity,
+  parseAcademicTerm,
+} from "@hayzen/core";
 
 const SEASON_ORDER = ["winter", "spring", "summer", "fall"] as const;
 const ACADEMIC_MATERIALS = "SELECT id FROM materials WHERE course_id IS NOT NULL";
@@ -419,6 +427,65 @@ function upcomingTimetableYields(db: DatabaseSync, lmsTerm: string, today: strin
     .all()
     .map((r) => JSON.parse(r.json as string) as DatedMeeting);
   return upcomingSwitch(meetings, today) !== null;
+}
+
+/**
+ * Avenue shells often omit the term. A McMaster workspace saved that way can be dated by its
+ * saved coursework, or by a Mosaic timetable containing every one of those courses.
+ * Unrelated courses stay undated so the existing guard still prevents mixing semesters.
+ */
+export function dateUndatedMcMasterWorkspace(
+  db: DatabaseSync,
+  payload: {
+    readonly universityId: UniversityId;
+    readonly termLabel?: string | undefined;
+    readonly meetings: readonly ClassMeeting[];
+    readonly exams: readonly ExamEvent[];
+  },
+): void {
+  if (payload.universityId !== "mcmaster") return;
+  if (payload.meetings.length === 0 && payload.exams.length === 0) return;
+  const incoming = singleAcademicTerm(payload.termLabel);
+  if (!incoming || liveAcademicTerm(db)) return;
+  const courses = db
+    .prepare("SELECT json FROM courses")
+    .all()
+    .map((r) => JSON.parse(String(r.json)) as Course);
+  if (
+    courses.length === 0 ||
+    courses.some((c) => c.universityId !== "mcmaster" || c.term !== "Current Semester")
+  )
+    return;
+
+  const assessments = db
+    .prepare("SELECT json FROM assessments")
+    .all()
+    .map((r) => JSON.parse(String(r.json)) as Assessment);
+  const announcements = db
+    .prepare("SELECT json FROM announcements")
+    .all()
+    .map((r) => JSON.parse(String(r.json)) as Announcement);
+  const norm = (s: string | undefined) => (s ?? "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  const timetable = new Set(
+    payload.meetings.flatMap((m) => (m.courseCode ? [norm(m.courseCode)] : [])),
+  );
+  const evidence = courses.map((c) => ({
+    course: c,
+    term: mcmasterTermFromActivity(c.id, assessments, announcements),
+    matches: timetable.has(norm(c.code)),
+  }));
+  const known = new Set(evidence.flatMap((e) => (e.term ? [e.term] : [])));
+  if (known.size > 1) return;
+  const chosen = [...known][0] ?? incoming.label;
+  const safe = evidence.every((e) =>
+    e.term ? e.term === chosen : chosen === incoming.label && e.matches,
+  );
+  if (!safe) return;
+  const update = db.prepare("UPDATE courses SET json = ? WHERE id = ?");
+  for (const c of courses) update.run(JSON.stringify({ ...c, term: chosen }), c.id);
+  db.prepare(
+    "INSERT INTO meta (key, value) VALUES ('term_label', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+  ).run(chosen);
 }
 
 export function archiveBeforeSisSync(

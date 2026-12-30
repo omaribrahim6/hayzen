@@ -87,7 +87,9 @@ import type {
 import { configureSqliteDatabase, migrateSqliteDatabase } from "./schema.js";
 import {
   archiveBeforeBrightspaceSync,
+  singleAcademicTerm,
   archiveBeforeSisSync,
+  dateUndatedMcMasterWorkspace,
   heldUpcomingSisTerm,
   isExamBeforeTerm,
   readNextTerm,
@@ -1411,10 +1413,25 @@ export class SqliteEngine {
   }): { coursesSynced: number; changesProposed: number; revision: number } {
     return this.runRealDbTransaction(() => {
       const shouldPruneBrightspace = payload.lmsDriver === undefined;
+      let incomingCourses = payload.courses;
+      if (shouldPruneBrightspace && payload.universityId === "mcmaster") {
+        const previous = new Map(this.readAllJson<Course>("courses").map((c) => [c.id, c]));
+        const restored = payload.courses.map((c) => {
+          const prev = previous.get(c.id);
+          return prev?.universityId === "mcmaster" &&
+            c.universityId === "mcmaster" &&
+            c.term === "Current Semester" &&
+            singleAcademicTerm(prev.term)
+            ? { ...c, term: prev.term }
+            : c;
+        });
+        const terms = new Set(restored.flatMap((c) => singleAcademicTerm(c.term)?.label ?? []));
+        if (terms.size <= 1) incomingCourses = restored;
+      }
       const detectedTerm = shouldPruneBrightspace
         ? archiveBeforeBrightspaceSync(
             this.activeDb,
-            payload.courses,
+            incomingCourses,
             payload.universityId,
             payload.syncedAt,
             this.getRevision(),
@@ -1422,7 +1439,7 @@ export class SqliteEngine {
           )
         : archiveFinishedLmsTerms(
             this.activeDb,
-            payload.courses,
+            incomingCourses,
             payload.universityId,
             payload.lmsDriver!,
             payload.syncedAt,
@@ -1433,7 +1450,7 @@ export class SqliteEngine {
       // A feed that selects no current course is no evidence that every course was dropped.
       if (
         shouldPruneBrightspace &&
-        payload.courses.length > 0 &&
+        incomingCourses.length > 0 &&
         payload.completeEnrollmentOrgIds
       ) {
         const enrolled = new Set(payload.completeEnrollmentOrgIds.map((id) => "course_bs_" + id));
@@ -1447,7 +1464,7 @@ export class SqliteEngine {
       const insCourse = this.activeDb.prepare(
         "INSERT INTO courses (id, json) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json",
       );
-      for (const c of payload.courses) {
+      for (const c of incomingCourses) {
         const prev = existingCourses.get(c.id);
         const lmsTitle = payload.lmsCourseTitles?.[c.id] ?? "";
         const oldTitle = prev !== undefined && isOldLmsTitle(prev.name, lmsTitle, c.name, c.code);
@@ -1518,7 +1535,7 @@ export class SqliteEngine {
           );
           return plan === data.plan ? value : { ...(value as CourseSyllabus), plan };
         };
-        for (const { id } of payload.courses) {
+        for (const { id } of incomingCourses) {
           const course = existingCourses.get(id)!;
           const syllabus = relink(course.syllabus, id) as CourseSyllabus | undefined;
           if (syllabus === course.syllabus) continue;
@@ -1592,7 +1609,7 @@ export class SqliteEngine {
         const delSyncedCourseAnns = this.activeDb.prepare(
           "DELETE FROM announcements WHERE course_id = ? AND id LIKE ?",
         );
-        const pruneCourseIds = payload.announcementCourseIds ?? payload.courses.map((c) => c.id);
+        const pruneCourseIds = payload.announcementCourseIds ?? incomingCourses.map((c) => c.id);
         for (const courseId of pruneCourseIds) {
           delSyncedCourseAnns.run(courseId, annPrefix);
         }
@@ -1749,7 +1766,7 @@ export class SqliteEngine {
         state: "connected",
         lastSuccessAt: payload.syncedAt,
         lastAttemptAt: payload.syncedAt,
-        courseCount: payload.courses.length,
+        courseCount: incomingCourses.length,
       };
       this.activeDb
         .prepare(
@@ -1759,7 +1776,7 @@ export class SqliteEngine {
 
       const revision = this.bumpRevision();
       return {
-        coursesSynced: payload.courses.length,
+        coursesSynced: incomingCourses.length,
         changesProposed,
         revision,
       };
@@ -1839,6 +1856,7 @@ export class SqliteEngine {
     revision: number;
   } {
     return this.runRealDbTransaction(() => {
+      dateUndatedMcMasterWorkspace(this.activeDb, payload);
       // A term that has not started yet keeps its timetable and exams out of the live semester.
       const heldTerm = heldUpcomingSisTerm(
         this.activeDb,

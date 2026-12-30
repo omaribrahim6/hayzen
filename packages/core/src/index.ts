@@ -3,6 +3,7 @@ export * from "./york-timetable.js";
 export * from "./time.js";
 export * from "./clean.js";
 export * from "./courses.js";
+export * from "./mcmaster.js";
 export * from "./syllabus.js";
 export * from "./grades.js";
 export * from "./grade-plan.js";

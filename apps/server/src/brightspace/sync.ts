@@ -24,6 +24,7 @@ import {
   UACHIEVE_DENIED_MESSAGE,
   lmsName,
   getLocalParts,
+  dateMcMasterCoursesFromActivity,
   auditEntryUrl,
   isBannerSessionExpired,
   isPeopleSoftSessionExpired,
@@ -991,6 +992,26 @@ export function createBrightspaceService(deps: {
               }
               allAssessments.push(fresh);
             }
+          }
+
+          if (universityId === "mcmaster") {
+            const dated = dateMcMasterCoursesFromActivity(
+              courses.map((c, i) => {
+                const e = courseGroups[i]!.primary;
+                return {
+                  course: c,
+                  canInfer:
+                    Boolean(e.catalogCode) &&
+                    c.term === "Current Semester" &&
+                    !e.startDate &&
+                    !e.endDate,
+                };
+              }),
+              allAssessments,
+              allAnnouncements,
+              syncNowDate,
+            );
+            courses.splice(0, courses.length, ...dated);
           }
 
           emit({
