@@ -109,9 +109,9 @@ To connect later, or to sign in again:
 
    At **McMaster University**, sign in with your McMaster Microsoft account. Hayzen syncs:
    - **Avenue to Learn** (Brightspace at `avenue.cllmcmaster.ca`) — active courses, assignments, quizzes, live gradebook, announcements, and course content files
-   - **Mosaic** — class schedule, official course history and holds
+   - **Mosaic** — class schedule, exam schedule, official course history, holds and Academic Advisement Report
 
-   Mosaic exam schedules and Academic Advisement Reports do not sync yet. Projected letter grades and GPA use McMaster's undergraduate 12-point scale (A+ from 90%, D- from 50%). P, CR, COM and T earn credit outside the GPA.
+   Projected letter grades and GPA use McMaster's undergraduate 12-point scale (A+ from 90%, D- from 50%). P, CR, COM and T earn credit outside the GPA.
 
 ### Import a York timetable
 

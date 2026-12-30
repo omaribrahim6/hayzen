@@ -22,7 +22,7 @@ import {
 const field = (id: string, value: string) => '<span id="' + id + '">' + value + "</span>";
 
 describe("McMaster University", () => {
-  it("offers Avenue to Learn and Mosaic, leaving unconfirmed exams and degree audit off", () => {
+  it("offers Avenue to Learn and Mosaic, including exams and degree audit", () => {
     const mac = getUniversity("mcmaster");
     expect(mac.id).toBe("mcmaster");
     expect(() => registerUniversity(mac)).not.toThrow();
@@ -36,16 +36,31 @@ describe("McMaster University", () => {
     expect(isSisHomeUrl("https://csprd.mcmaster.ca/psp/prcsprd/?cmd=login", "mcmaster")).toBe(
       false,
     );
-    expect(configuredProvidersForUniversity("mcmaster")).toEqual(["brightspace", "banner_sis"]);
+    expect(configuredProvidersForUniversity("mcmaster")).toEqual([
+      "brightspace",
+      "banner_sis",
+      "uachieve_audit",
+    ]);
+    expect(mac.sis).toMatchObject({
+      origin: "https://csprd.mcmaster.ca",
+      componentBase: "/psc/prcsprd/EMPLOYEE/SA/c/",
+      examSchedule: "MCM_CUSTOM_MENU.MCM_DTB_PTT.GBL",
+    });
+    expect(mac.audit).toEqual({
+      driver: "peoplesoft_cs",
+      origin: "https://csprd.mcmaster.ca",
+      componentBase: "/psc/prcsprd/EMPLOYEE/SA/c/",
+      academicRequirements: "SA_LEARNER_SERVICES.SAA_SS_DPR_ADB.GBL",
+    });
     expect(listUniversitySummaries().find((u) => u.id === "mcmaster")).toMatchObject({
-      drivers: ["brightspace_d2l", "peoplesoft_cs"],
+      drivers: ["brightspace_d2l", "peoplesoft_cs", "peoplesoft_cs"],
       gpaMaximum: 12,
       capabilities: {
         lms: true,
         timetable: true,
-        exams: false,
+        exams: true,
         officialGrades: true,
-        degreeAudit: false,
+        degreeAudit: true,
         singleSso: true,
       },
     });

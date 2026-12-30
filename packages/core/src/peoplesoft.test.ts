@@ -849,6 +849,23 @@ describe("PeopleSoft academic requirements", () => {
     ]);
     expect(audit.requirements[1]!.summary).toBe("Satisfy the requirement at the 2000 level");
   });
+
+  it("reads academic requirements with double-quoted attributes, including apostrophes", () => {
+    const single = parsePeopleSoftAcademicRequirements(REQUIREMENTS, "src_audit" as never);
+    const double = REQUIREMENTS.replace(
+      /\b(id|name|title|class|type|value|action)=\s*'([^']*)'/g,
+      (_all, name: string, value: string) => name + '="' + value + '"',
+    );
+    expect(double).toContain('id="CRSE_NAME$span$1"');
+    expect(parsePeopleSoftAcademicRequirements(double, "src_audit" as never)).toEqual(single);
+
+    const apostrophe = double.replaceAll("Elective Courses", "Students' Elective Courses");
+    expect(
+      parsePeopleSoftAcademicRequirements(apostrophe).requirements.some((r) =>
+        r.title.includes("Students' Elective Courses"),
+      ),
+    ).toBe(true);
+  });
 });
 
 describe("PeopleSoft manifest validation", () => {

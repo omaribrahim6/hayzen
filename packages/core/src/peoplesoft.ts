@@ -824,6 +824,155 @@ export function parsePeopleSoftExamSchedule(
   });
 }
 
+export const MCMASTER_EXAM_COMPONENT = "MCM_CUSTOM_MENU.MCM_DTB_PTT.GBL";
+
+const EXAM_MONTHS = [
+  "january",
+  "february",
+  "march",
+  "april",
+  "may",
+  "june",
+  "july",
+  "august",
+  "september",
+  "october",
+  "november",
+  "december",
+];
+
+function mcmasterExamDate(raw: string): IsoDate | undefined {
+  const m =
+    /^(?:(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),?\s+)?([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})$/i.exec(
+      raw.trim(),
+    );
+  if (!m) return parsePeopleSoftDate(raw);
+  const month = EXAM_MONTHS.indexOf(m[1]!.toLowerCase()) + 1;
+  return month ? validateIsoDate(m[3]!, String(month), m[2]!) : undefined;
+}
+
+function mcmasterExamDuration(raw: string): number | undefined {
+  const s = raw.trim();
+  const hm = /^(\d{1,2})\s+hours?(?:(?:\s*,\s*|\s+and\s+|\s+)(\d{1,3})\s+minutes?)?$/i.exec(s);
+  const mm = /^(\d{1,3})\s+minutes?$/i.exec(s);
+  const minutes = hm ? Number(hm[1]) * 60 + Number(hm[2] ?? 0) : mm ? Number(mm[1]) : 0;
+  return minutes > 0 ? minutes : undefined;
+}
+
+/** Exam events listed on McMaster Mosaic's custom My Exam Schedule page. */
+export function parseMcMasterExamEvents(
+  html: string,
+): Array<{ readonly action: string; readonly label: string }> {
+  const page = psPage(html);
+  return page
+    .idsMatching(/^MCM_DTB_PTTLIST_DESCR254\$\d+$/)
+    .filter((id) => page.ids.get(id)?.tag === "a")
+    .map((id) => ({ action: id, label: page.text(id) }));
+}
+
+/** Reads the exam table McMaster Mosaic returns after an exam event is opened. */
+export function parseMcMasterExamSchedule(
+  html: string,
+  opts: {
+    readonly eventLabel?: string;
+    readonly sourceId?: SourceId;
+    readonly courseIdLookup?: (courseCode: string) => CourseId | undefined;
+  } = {},
+): { readonly tableFound: boolean; readonly exams: ExamEvent[]; readonly unreadableRows: number } {
+  const page = psPage(html);
+  const ids = page.idsMatching(/^MCM_DTB_PTTDTL_SD_TEXT254_1\$\d+$/);
+  const tableFound = ids.length > 0 || page.idsMatching(/^MCM_DTB_PTTDTL\$scroll\$\d+$/).length > 0;
+  const label = (opts.eventLabel ?? "").toLowerCase();
+  const examType: ExamEvent["examType"] = /defer/.test(label)
+    ? "Deferred"
+    : /mid/.test(label)
+      ? "Midterm"
+      : /final/.test(label)
+        ? "Final"
+        : "Other";
+  const exams = new Map<ExamId, ExamEvent>();
+  let unreadableRows = 0;
+  for (const id of ids) {
+    const r = rowOf(id);
+    const field = (name: string) => page.text(name + "$" + r);
+    const rawCode = page.text(id);
+    const title = field("MCM_DTB_PTTDTL_SSR_DESCR254_1");
+    const rawDate = field("MCM_DTB_PTTDTL_SD_TEXT254_2");
+    const rawTime = field("MCM_DTB_PTTDTL_SD_TEXT254_3");
+    const room = field("MCM_DTB_PTTDTL_SD_TEXT254_4");
+    const rawDuration = field("MCM_DTB_PTTDTL_SD_TEXT254_5");
+    if (!rawCode && !title && !rawDate && !rawTime && !room && !rawDuration) continue;
+
+    const courseCode = normalizeCourseCode(rawCode);
+    const date = mcmasterExamDate(rawDate);
+    const startTime = /^(\d{1,2}):(\d{2})\s*(?:am|pm|a\.m\.|p\.m\.)$/i.test(rawTime)
+      ? parseBannerClockTime(rawTime)
+      : undefined;
+    const durationMinutes = mcmasterExamDuration(rawDuration);
+    if (
+      !courseCode ||
+      courseCode.replace(/\s/g, "") !== rawCode.toUpperCase().replace(/\s/g, "") ||
+      !date ||
+      !startTime ||
+      !durationMinutes
+    ) {
+      unreadableRows++;
+      continue;
+    }
+    const end =
+      Number(startTime.slice(0, 2)) * 60 + Number(startTime.slice(3, 5)) + durationMinutes;
+    const endTime =
+      end < 24 * 60
+        ? parseBannerClockTime(Math.floor(end / 60) + ":" + String(end % 60).padStart(2, "0"))
+        : undefined;
+    if (!endTime) {
+      unreadableRows++;
+      continue;
+    }
+    const examId = [
+      "exam",
+      date,
+      courseCode.replace(/\s+/g, ""),
+      startTime.replace(":", ""),
+      "mcmaster",
+    ].join("_") as ExamId;
+    const location = room && !isPlaceholder(room) ? room.slice(0, 180) : undefined;
+    const delivery: ExamEvent["delivery"] = location
+      ? /on\s*line|virtual/i.test(location)
+        ? "online"
+        : "in_person"
+      : "tba";
+    const existing = exams.get(examId);
+    if (existing) {
+      if (location && !existing.location?.split(", ").includes(location)) {
+        exams.set(examId, {
+          ...existing,
+          location: [existing.location, location].filter(Boolean).join(", ").slice(0, 180),
+          delivery,
+        });
+      }
+      continue;
+    }
+    const courseId = opts.courseIdLookup?.(courseCode);
+    exams.set(examId, {
+      id: examId,
+      ...(courseId ? { courseId } : {}),
+      courseCode,
+      title: (title || courseCode + " " + (examType === "Other" ? "Exam" : examType)).slice(0, 240),
+      examType,
+      date,
+      startTime,
+      endTime,
+      durationMinutes,
+      ...(location ? { location } : {}),
+      delivery,
+      alternate: false,
+      sourceIds: opts.sourceId ? [opts.sourceId] : [],
+    });
+  }
+  return { tableFound, exams: [...exams.values()], unreadableRows };
+}
+
 // ── My Course History (SSS_MY_CRSEHIST) ───────────────────────────────────────
 
 export interface PeopleSoftGradingRules {
@@ -1379,11 +1528,11 @@ export function parsePeopleSoftAcademicRequirements(
     }
   };
   push(
-    /title\s*=\s*'(?:Expand|Collapse|Développer|Réduire)[^']*?section\s+([^']*)'\s+name\s*=\s*'DERIVED_SAA_DPR_GROUPBOX(\d)\$\d+'/i,
+    /title\s*=\s*(?:'(?:Expand|Collapse|Développer|Réduire)[^']*?section\s+([^']*)'|"(?:Expand|Collapse|Développer|Réduire)[^"]*?section\s+([^"]*)")\s+name\s*=\s*(['"])DERIVED_SAA_DPR_GROUPBOX(\d)\$\d+\3/i,
     (m) => ({
       at: m.index,
-      kind: m[2] === "1" ? "group" : "sub",
-      text: stripHtml(m[1]!),
+      kind: m[4] === "1" ? "group" : "sub",
+      text: stripHtml(m[1] ?? m[2] ?? ""),
     }),
   );
   push(
@@ -1399,11 +1548,11 @@ export function parsePeopleSoftAcademicRequirements(
     kind: "units",
     text: stripHtml(m[1]!),
   }));
-  push(/\bid\s*=\s*'CRSE_NAME\$span\$(\d+)'/, (m) => ({
+  push(/\bid\s*=\s*(['"])CRSE_NAME\$span\$(\d+)\1/, (m) => ({
     at: m.index,
     kind: "course",
     text: "",
-    row: m[1]!,
+    row: m[2]!,
   }));
   events.sort((a, b) => a.at - b.at);
 

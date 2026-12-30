@@ -21,7 +21,10 @@ import {
   isPeopleSoftSessionExpired,
   isSsoLogoutUrl,
   isUpcomingPeopleSoftTerm,
+  MCMASTER_EXAM_COMPONENT,
   matchesPeopleSoftComponentBase,
+  parseMcMasterExamEvents,
+  parseMcMasterExamSchedule,
   parsePeopleSoftAcademicRequirements,
   parsePeopleSoftAcademicProgram,
   parsePeopleSoftClassSchedule,
@@ -344,6 +347,87 @@ async function readTermGrades(
 export const heldTermNote = (held: HeldSisTerm): string =>
   `${held.label} classes start ${held.firstClassDate}. Hayzen switches to that term on ${held.switchDate}.`;
 
+const MAX_MCMASTER_EXAM_EVENTS = 20;
+
+/** Mosaic's exam landing page lists events; each event must be opened to read its exam table. */
+async function readMcMasterExams(
+  portal: Portal,
+  component: string,
+  opts: {
+    readonly sourceId: SourceId;
+    readonly courseIdLookup: (code: string) => CourseId | undefined;
+  },
+  portalName: string,
+): Promise<{ exams: ExamEvent[]; note: string }> {
+  const fail = (why: string): never => {
+    throw new HayzenRpcError(
+      "Unavailable",
+      "Could not read " + portalName + " exam schedule: " + why + ".",
+    );
+  };
+  const check = (res: PortalFetchResult): PortalFetchResult => {
+    if (res.status !== 200)
+      fail(res.status ? "HTTP " + res.status : "connection reset or timed out");
+    if (isPeopleSoftNotAuthorized(res.html)) fail("not available to this account");
+    return res;
+  };
+  let page = check(await portal(component));
+  const events = parseMcMasterExamEvents(page.html);
+  if (events.length === 0)
+    return {
+      exams: [],
+      note: " " + portalName + " listed no exam events; previously saved exams were kept.",
+    };
+  if (events.length > MAX_MCMASTER_EXAM_EVENTS)
+    fail("too many exam events (more than " + MAX_MCMASTER_EXAM_EVENTS + ")");
+
+  const exams = new Map<ExamEvent["id"], ExamEvent>();
+  for (const [n, event] of events.entries()) {
+    let action = event.action;
+    if (n > 0) {
+      // Reopen the landing page for fresh PeopleSoft state before the next event.
+      page = check(await portal(component));
+      const current = parseMcMasterExamEvents(page.html);
+      const same = current.find((e) => e.action === event.action && e.label === event.label);
+      const matches = current.filter((e) => e.label === event.label);
+      const selected = same ?? (matches.length === 1 ? matches[0] : undefined);
+      if (!selected) fail("an exam event is no longer listed");
+      action = selected!.action;
+    }
+    const form = parsePeopleSoftForm(page.html);
+    if (!form) fail("the exam event has no form");
+    const res = check(
+      await portal(form!.action ?? component, buildPeopleSoftPostback(form!, action)),
+    );
+    const parsed = parseMcMasterExamSchedule(res.html, { ...opts, eventLabel: event.label });
+    if (!parsed.tableFound) fail("an exam event did not return an exam table");
+    if (parsed.unreadableRows > 0)
+      fail(
+        parsed.unreadableRows +
+          (parsed.unreadableRows === 1 ? " exam row" : " exam rows") +
+          " could not be read",
+      );
+    for (const exam of parsed.exams) {
+      const existing = exams.get(exam.id);
+      if (!existing) exams.set(exam.id, exam);
+      else if (exam.location && !existing.location?.split(", ").includes(exam.location)) {
+        exams.set(exam.id, {
+          ...existing,
+          location: [existing.location, exam.location].filter(Boolean).join(", ").slice(0, 180),
+          delivery: existing.location ? existing.delivery : exam.delivery,
+        });
+      }
+    }
+  }
+  return {
+    exams: [...exams.values()],
+    note:
+      exams.size === 0
+        ? " " + portalName + " listed no exams; previously saved exams were kept."
+        : "",
+  };
+}
+
 /** Timetable, exams, transcript/CGPA and holds from PeopleSoft Student Self Service. */
 export async function syncPeopleSoftSis(
   ctx: PeopleSoftSyncContext,
@@ -357,6 +441,8 @@ export async function syncPeopleSoftSis(
   const termName = (label: string) =>
     springStartsInMay(uni) ? label.replace(/^Spring\/Summer\b/, "Spring") : label;
   let synced = { meetingsSynced: 0, examsSynced: 0, transcriptCoursesSynced: 0 };
+  let examNote = "";
+  let examProblem: { error: unknown } | undefined;
   const saveState = async (kind: "needs_reauth" | "error", error: string, done: number) => {
     await store.saveConnection(
       transitionConnection(prevSis, "banner_sis", universityId, {
@@ -491,18 +577,42 @@ export async function syncPeopleSoftSis(
         total: SIS_STEPS,
       });
       const examSourceId = `src_ps_exams_${termCode ?? "cur"}` as SourceId;
-      const found = await openTermPage(
-        portal,
-        sis.examSchedule,
-        (html) =>
-          parsePeopleSoftExamSchedule(html, {
-            sourceId: examSourceId,
-            courseIdLookup: ctx.lookupCourseId,
-          }),
-        (list) => list.length > 0,
-        { preferredCode: termCode, maxTerms: 1 },
-      );
-      exams = found?.parsed ?? [];
+      if (sis.examSchedule === MCMASTER_EXAM_COMPONENT) {
+        try {
+          const found = await readMcMasterExams(
+            portal,
+            sis.examSchedule,
+            { sourceId: examSourceId, courseIdLookup: ctx.lookupCourseId },
+            uni.portalName,
+          );
+          exams = found.exams;
+          examNote = found.note;
+        } catch (err) {
+          if (
+            err instanceof SessionLost ||
+            ctx.signal?.aborted ||
+            (err instanceof HayzenRpcError && err.code === "Invalid")
+          )
+            throw err;
+          // Saved exams are replaced only by a complete result. Keep them and still save the
+          // timetable and grades, then report the exam problem after the save.
+          examProblem = { error: err };
+          exams = [];
+        }
+      } else {
+        const found = await openTermPage(
+          portal,
+          sis.examSchedule,
+          (html) =>
+            parsePeopleSoftExamSchedule(html, {
+              sourceId: examSourceId,
+              courseIdLookup: ctx.lookupCourseId,
+            }),
+          (list) => list.length > 0,
+          { preferredCode: termCode, maxTerms: 1 },
+        );
+        exams = found?.parsed ?? [];
+      }
       if (exams.length > 0) {
         sources.push({
           id: examSourceId,
@@ -731,6 +841,7 @@ export async function syncPeopleSoftSis(
     });
     synced = saved;
     if (sessions?.problem) throw sessions.problem;
+    if (examProblem) throw examProblem.error;
     const unreadNote = sessions?.unread.length
       ? ` Could not read grades for ${sessions.unread.join(", ")}.`
       : "";
@@ -741,7 +852,8 @@ export async function syncPeopleSoftSis(
         (saved.heldTerm
           ? heldTermNote(saved.heldTerm)
           : `Synced ${saved.meetingsSynced} class meetings${termLabel ? ` (${termLabel})` : ""} and ${saved.examsSynced} exams from ${uni.portalName}.`) +
-        unreadNote,
+        unreadNote +
+        examNote,
       done: SIS_STEPS,
       total: SIS_STEPS,
     });

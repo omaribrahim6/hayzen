@@ -1022,9 +1022,15 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
         studentCenter: "SA_LEARNER_SERVICES.SSS_STUDENT_CENTER.GBL",
         classSchedule: "SA_LEARNER_SERVICES.SSR_SSENRL_LIST.GBL",
         courseHistory: "SA_LEARNER_SERVICES.SSS_MY_CRSEHIST.GBL",
-        // No examSchedule yet: Mosaic has a "My Exam Schedule" tile, but its component is unconfirmed.
+        // Mosaic's custom My Exam Schedule; students are not authorized for the standard component.
+        examSchedule: "MCM_CUSTOM_MENU.MCM_DTB_PTT.GBL",
       },
-      // No audit yet: the Academic Advisement Report's component is unconfirmed.
+      audit: {
+        driver: "peoplesoft_cs",
+        origin: "https://csprd.mcmaster.ca",
+        componentBase: "/psc/prcsprd/EMPLOYEE/SA/c/",
+        academicRequirements: "SA_LEARNER_SERVICES.SAA_SS_DPR_ADB.GBL",
+      },
     },
   },
 );
