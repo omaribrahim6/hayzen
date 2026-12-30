@@ -870,6 +870,24 @@ export function parseMcMasterExamEvents(
     .map((id) => ({ action: id, label: page.text(id) }));
 }
 
+/** Multiple rooms may share a sitting, but conflicting end times make the schedule unreliable. */
+export function addMcMasterExam(exams: Map<ExamId, ExamEvent>, exam: ExamEvent): boolean {
+  const existing = exams.get(exam.id);
+  if (!existing) {
+    exams.set(exam.id, exam);
+    return true;
+  }
+  if (existing.endTime !== exam.endTime) return false;
+  if (!exam.location) return true;
+  const rooms = new Set([existing.location, exam.location].flatMap((s) => s?.split(", ") ?? []));
+  exams.set(exam.id, {
+    ...existing,
+    location: [...rooms].join(", ").slice(0, 180),
+    delivery: existing.delivery === "online" ? "online" : exam.delivery,
+  });
+  return true;
+}
+
 /** Reads the exam table McMaster Mosaic returns after an exam event is opened. */
 export function parseMcMasterExamSchedule(
   html: string,
@@ -880,8 +898,10 @@ export function parseMcMasterExamSchedule(
   } = {},
 ): { readonly tableFound: boolean; readonly exams: ExamEvent[]; readonly unreadableRows: number } {
   const page = psPage(html);
-  const ids = page.idsMatching(/^MCM_DTB_PTTDTL_SD_TEXT254_1\$\d+$/);
-  const tableFound = ids.length > 0 || page.idsMatching(/^MCM_DTB_PTTDTL\$scroll\$\d+$/).length > 0;
+  const rows = new Set(
+    page.idsMatching(/^MCM_DTB_PTTDTL_(?:SD_TEXT254_[1-5]|SSR_DESCR254_1)\$\d+$/).map(rowOf),
+  );
+  const tableFound = rows.size > 0 || page.idsMatching(/^MCM_DTB_PTTDTL\$scroll\$\d+$/).length > 0;
   const label = (opts.eventLabel ?? "").toLowerCase();
   const examType: ExamEvent["examType"] = /defer/.test(label)
     ? "Deferred"
@@ -892,10 +912,9 @@ export function parseMcMasterExamSchedule(
         : "Other";
   const exams = new Map<ExamId, ExamEvent>();
   let unreadableRows = 0;
-  for (const id of ids) {
-    const r = rowOf(id);
+  for (const r of rows) {
     const field = (name: string) => page.text(name + "$" + r);
-    const rawCode = page.text(id);
+    const rawCode = field("MCM_DTB_PTTDTL_SD_TEXT254_1");
     const title = field("MCM_DTB_PTTDTL_SSR_DESCR254_1");
     const rawDate = field("MCM_DTB_PTTDTL_SD_TEXT254_2");
     const rawTime = field("MCM_DTB_PTTDTL_SD_TEXT254_3");
@@ -942,19 +961,8 @@ export function parseMcMasterExamSchedule(
         ? "online"
         : "in_person"
       : "tba";
-    const existing = exams.get(examId);
-    if (existing) {
-      if (location && !existing.location?.split(", ").includes(location)) {
-        exams.set(examId, {
-          ...existing,
-          location: [existing.location, location].filter(Boolean).join(", ").slice(0, 180),
-          delivery,
-        });
-      }
-      continue;
-    }
     const courseId = opts.courseIdLookup?.(courseCode);
-    exams.set(examId, {
+    const exam: ExamEvent = {
       id: examId,
       ...(courseId ? { courseId } : {}),
       courseCode,
@@ -968,7 +976,8 @@ export function parseMcMasterExamSchedule(
       delivery,
       alternate: false,
       sourceIds: opts.sourceId ? [opts.sourceId] : [],
-    });
+    };
+    if (!addMcMasterExam(exams, exam)) unreadableRows++;
   }
   return { tableFound, exams: [...exams.values()], unreadableRows };
 }
@@ -1527,14 +1536,16 @@ export function parsePeopleSoftAcademicRequirements(
       if (ev) events.push(ev);
     }
   };
-  push(
-    /title\s*=\s*(?:'(?:Expand|Collapse|Développer|Réduire)[^']*?section\s+([^']*)'|"(?:Expand|Collapse|Développer|Réduire)[^"]*?section\s+([^"]*)")\s+name\s*=\s*(['"])DERIVED_SAA_DPR_GROUPBOX(\d)\$\d+\3/i,
-    (m) => ({
-      at: m.index,
-      kind: m[4] === "1" ? "group" : "sub",
-      text: stripHtml(m[1] ?? m[2] ?? ""),
-    }),
-  );
+  push(/<a\b[^<>]*>/i, (m) => {
+    const group = /\sname\s*=\s*(['"])DERIVED_SAA_DPR_GROUPBOX(\d)\$\d+\1/i.exec(m[0]);
+    if (!group) return null;
+    const title = /\stitle\s*=\s*(?:'([^']*)'|"([^"]*)")/i.exec(m[0]);
+    const section = /^(?:Expand|Collapse|Développer|Réduire).*?section\s+(.+)$/is.exec(
+      title?.[1] ?? title?.[2] ?? "",
+    );
+    if (!section) return null;
+    return { at: m.index, kind: group[2] === "1" ? "group" : "sub", text: stripHtml(section[1]!) };
+  });
   push(
     /<strong>\s*((?:Not\s+)?Satisfied|Non\s+satisfait|Satisfait)\s*:[\s\S]{0,40}?<\/strong>([^<]{0,300})/i,
     (m) => ({

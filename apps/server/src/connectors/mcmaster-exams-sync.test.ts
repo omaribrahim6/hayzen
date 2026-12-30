@@ -204,6 +204,35 @@ describe("McMaster exam and audit sync", () => {
       { responses: { MCM_DTB_PTTLIST_DESCR254$1: result(details("MATH 1XX3", "TBA")) } },
       "could not be read",
     ],
+    [
+      "a row missing its course field",
+      {
+        responses: {
+          MCM_DTB_PTTLIST_DESCR254$1: result(
+            second.replace(field("SD_TEXT254_1", "MATH 1XX3"), ""),
+          ),
+        },
+      },
+      "could not be read",
+    ],
+    [
+      "an empty detail grid after a populated event",
+      {
+        responses: {
+          MCM_DTB_PTTLIST_DESCR254$1: result("<table id='MCM_DTB_PTTDTL$scroll$0'></table>"),
+        },
+      },
+      "empty exam table",
+    ],
+    [
+      "conflicting lengths for the same exam across events",
+      {
+        responses: {
+          MCM_DTB_PTTLIST_DESCR254$1: result(first.replace("2 hours and 30 minutes", "1 hour")),
+        },
+      },
+      "conflicting",
+    ],
   ];
 
   it.each(failures)(

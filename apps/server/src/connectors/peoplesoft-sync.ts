@@ -13,6 +13,7 @@ import {
   type UniversityId,
 } from "@hayzen/contracts";
 import {
+  addMcMasterExam,
   buildPeopleSoftPostback,
   computeCgpaSummary,
   findFluidTargetPath,
@@ -359,12 +360,12 @@ async function readMcMasterExams(
   },
   portalName: string,
 ): Promise<{ exams: ExamEvent[]; note: string }> {
-  const fail = (why: string): never => {
+  function fail(why: string): never {
     throw new HayzenRpcError(
       "Unavailable",
       "Could not read " + portalName + " exam schedule: " + why + ".",
     );
-  };
+  }
   const check = (res: PortalFetchResult): PortalFetchResult => {
     if (res.status !== 200)
       fail(res.status ? "HTTP " + res.status : "connection reset or timed out");
@@ -392,12 +393,12 @@ async function readMcMasterExams(
       const matches = current.filter((e) => e.label === event.label);
       const selected = same ?? (matches.length === 1 ? matches[0] : undefined);
       if (!selected) fail("an exam event is no longer listed");
-      action = selected!.action;
+      action = selected.action;
     }
     const form = parsePeopleSoftForm(page.html);
     if (!form) fail("the exam event has no form");
     const res = check(
-      await portal(form!.action ?? component, buildPeopleSoftPostback(form!, action)),
+      await portal(form.action ?? component, buildPeopleSoftPostback(form, action)),
     );
     const parsed = parseMcMasterExamSchedule(res.html, { ...opts, eventLabel: event.label });
     if (!parsed.tableFound) fail("an exam event did not return an exam table");
@@ -407,16 +408,9 @@ async function readMcMasterExams(
           (parsed.unreadableRows === 1 ? " exam row" : " exam rows") +
           " could not be read",
       );
+    if (!parsed.exams.length && events.length > 1) fail("an event returned an empty exam table");
     for (const exam of parsed.exams) {
-      const existing = exams.get(exam.id);
-      if (!existing) exams.set(exam.id, exam);
-      else if (exam.location && !existing.location?.split(", ").includes(exam.location)) {
-        exams.set(exam.id, {
-          ...existing,
-          location: [existing.location, exam.location].filter(Boolean).join(", ").slice(0, 180),
-          delivery: existing.location ? existing.delivery : exam.delivery,
-        });
-      }
+      if (!addMcMasterExam(exams, exam)) fail("conflicting end times for the same exam");
     }
   }
   return {

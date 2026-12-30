@@ -125,6 +125,13 @@ describe("McMaster Mosaic exam schedule", () => {
     ]);
   });
 
+  it("combines exam rooms only when the times agree", () => {
+    const same = parseMcMasterExamSchedule(table(row(0), row(1, { location: "Hall B" })));
+    expect(same.exams.map((e) => e.location)).toEqual(["Example Hall 101, Hall B"]);
+    const conflict = parseMcMasterExamSchedule(table(row(0), row(1, { duration: "1 hour" })));
+    expect(conflict.unreadableRows).toBe(1);
+  });
+
   it.each([
     { date: "Monday February 30, 2028" },
     { date: "TBA" },

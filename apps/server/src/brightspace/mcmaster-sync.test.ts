@@ -37,6 +37,26 @@ describe("McMaster full sync", () => {
         '<span id="MTG_SCHED$0">MoWe 10:00AM - 11:20AM</span>',
         '<span id="MTG_DATES$0">09/08/2026 - 12/10/2026</span>',
       ].join("");
+      const portalPage = (path: string, method?: string) => {
+        if (path.includes("SSR_SSENRL_LIST")) return schedule;
+        if (path.includes("MCM_DTB_PTT.GBL")) {
+          if (method !== "POST")
+            return '<form name="win0"><a id="MCM_DTB_PTTLIST_DESCR254$0">Fall 2026 Final Exams</a></form>';
+          return [
+            '<span id="MCM_DTB_PTTDTL_SD_TEXT254_1$0">COMPSCI 2XX3</span>',
+            '<span id="MCM_DTB_PTTDTL_SD_TEXT254_2$0">December 15, 2026</span>',
+            '<span id="MCM_DTB_PTTDTL_SD_TEXT254_3$0">2:00pm</span>',
+            '<span id="MCM_DTB_PTTDTL_SD_TEXT254_5$0">90 minutes</span>',
+          ].join("");
+        }
+        if (path.includes("SAA_SS_DPR_ADB"))
+          return [
+            '<a name="DERIVED_SAA_DPR_GROUPBOX1$0" title="Collapse section Core courses"></a>',
+            "<strong>Not Satisfied:</strong> Example requirement",
+            '<span id="CRSE_NAME$span$0">MATH 1XX3</span>',
+          ].join("");
+        return "<html></html>";
+      };
       const bridge: BrightspaceBridge = {
         openSignInWindow: async () => undefined,
         checkSession: async () => true,
@@ -86,7 +106,7 @@ describe("McMaster full sync", () => {
         },
         fetchPortalPage: async (_uni, opts) => ({
           status: 200,
-          html: opts.path.includes("SSR_SSENRL_LIST") ? schedule : "<html></html>",
+          html: portalPage(opts.path, opts.method),
           finalUrl: opts.expectedOrigin + opts.path,
           redirectedToSso: false,
         }),
@@ -107,6 +127,21 @@ describe("McMaster full sync", () => {
         expect(sem.meetings).toHaveLength(2);
         expect(sem.assessments.map((a) => a.courseId)).toEqual([sem.courses[0]!.id]);
         expect(sem.meetings.every((m) => m.courseId === sem.courses[0]!.id)).toBe(true);
+        expect(sem.exams).toMatchObject([
+          {
+            courseId: sem.courses[0]!.id,
+            examType: "Final",
+            date: "2026-12-15",
+            startTime: "14:00",
+            endTime: "15:30",
+          },
+        ]);
+        expect(sem.degreeAudit?.requirements).toMatchObject([
+          { title: "Core courses", remainingCourses: ["MATH 1XX3"] },
+        ]);
+        expect(result.connections.find((c) => c.provider === "uachieve_audit")?.state).toBe(
+          "connected",
+        );
         expect(result.connections.find((c) => c.provider === "banner_sis")?.state).toBe(
           "connected",
         );

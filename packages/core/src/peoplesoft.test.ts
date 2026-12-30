@@ -859,6 +859,13 @@ describe("PeopleSoft academic requirements", () => {
     expect(double).toContain('id="CRSE_NAME$span$1"');
     expect(parsePeopleSoftAcademicRequirements(double, "src_audit" as never)).toEqual(single);
 
+    const reordered = double.replaceAll(
+      /(title="[^"]*") (name="DERIVED_SAA_DPR_GROUPBOX[^"]*")/g,
+      '$2 class="section" $1',
+    );
+    expect(reordered).not.toBe(double);
+    expect(parsePeopleSoftAcademicRequirements(reordered, "src_audit" as never)).toEqual(single);
+
     const apostrophe = double.replaceAll("Elective Courses", "Students' Elective Courses");
     expect(
       parsePeopleSoftAcademicRequirements(apostrophe).requirements.some((r) =>
