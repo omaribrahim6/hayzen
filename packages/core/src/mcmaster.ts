@@ -90,6 +90,7 @@ export function mcmasterTermFromText(
 ): ReturnType<typeof parseAcademicTerm> {
   if (!text) return null;
   const direct = parseAcademicTerm(text);
+  if (direct?.season === "spring") return parseAcademicTerm(`Summer ${direct.year}`);
   if (direct) return direct;
   const seasonFirst = text.match(
     /(?<![A-Za-z0-9])(Fall|Autumn|Winter|Spring\/Summer|Spring|Summer)[\s_.:-]*(20[23]\d)(?![A-Za-z0-9])/i,
@@ -158,19 +159,14 @@ export function mcmasterTermFromActivity(
   return posted.length >= 2 ? dominantTerm(posted) : null;
 }
 
-/** Whether missing enrollment dates, rather than an evergreen or invalid window, left the course undated. */
-
-/**
- * Fill in terms after Avenue content has been read. If late evidence separates courses into
- * different terms, keep one term and leave conflicting courses undated rather than mislabeling them
- * or failing the whole sync.
- */
+/** Mark shells from a different semester before their coursework reaches the live workspace. */
 export function dateMcMasterCoursesFromActivity(
   entries: readonly { readonly course: Course; readonly canInfer: boolean }[],
   assessments: readonly Assessment[],
   announcements: readonly Announcement[],
   now: Date,
-): Course[] {
+) {
+  const excluded = new Set<CourseId>();
   const dated = entries.map(({ course, canInfer }) => {
     const term = canInfer ? mcmasterTermFromActivity(course.id, assessments, announcements) : null;
     return term ? { ...course, term } : course;
@@ -180,9 +176,9 @@ export function dateMcMasterCoursesFromActivity(
     return t && t.season !== "full_year" ? t.label : null;
   };
   const terms = new Set(dated.flatMap((c) => single(c) ?? []));
-  if (terms.size <= 1) return dated;
+  if (terms.size <= 1) return { courses: dated, excluded };
   const original = new Set(entries.flatMap((e) => single(e.course) ?? []));
-  if (original.size > 1) return dated;
+  if (original.size > 1) return { courses: dated, excluded };
   let chosen = [...original][0];
   if (!chosen) {
     const current = calendarTerm(getLocalParts(now, "America/Toronto").date);
@@ -198,7 +194,11 @@ export function dateMcMasterCoursesFromActivity(
       if (ranked[0] && ranked[0][1] !== ranked[1]?.[1]) chosen = ranked[0][0];
     }
   }
-  return dated.map((c, i) =>
-    c !== entries[i]!.course && single(c) !== chosen ? entries[i]!.course : c,
-  );
+  const courses = dated.map((c, i) => {
+    const original = entries[i]!.course;
+    if (c === original || single(c) === chosen) return c;
+    excluded.add(c.id);
+    return original;
+  });
+  return { courses, excluded };
 }

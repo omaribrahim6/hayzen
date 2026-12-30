@@ -26,6 +26,8 @@ export interface EnrollmentCandidate {
   readonly code: string;
   /** A catalog code verified by the school's enrollment parser. */
   readonly catalogCode?: string;
+  /** School-specific term when a raw label means a different season on this campus. */
+  readonly academicTerm?: ParsedAcademicTerm;
   readonly name: string;
   readonly term: string;
   readonly canAccess: boolean;
@@ -776,6 +778,7 @@ export function extractRegisteredCourseCodes(input: {
 
 function getEnrollmentTerm(e: EnrollmentCandidate): ParsedAcademicTerm | null {
   return (
+    e.academicTerm ??
     parseAcademicTerm(e.rawName ?? "") ??
     parseAcademicTerm(e.rawCode ?? "") ??
     parseAcademicTerm(e.term) ??

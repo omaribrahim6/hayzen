@@ -671,28 +671,12 @@ export function createBrightspaceService(deps: {
             fiveDigitCourseCodes,
             timetableOmitsOnlineCourses: uni.timetableOmitsOnlineCourses ?? false,
           });
-          const courses: Course[] = courseGroups.map((g, idx) => {
+          const selectedCourses: Course[] = courseGroups.map((g, idx) => {
             const course = enrollmentToCourse(g.primary, idx, universityId);
             return g.section
               ? { ...course, code: `${course.code}${g.section}`, name: g.primary.name }
               : course;
           });
-          // Never carry a prior attempt's user-approved due date into a new term
-          // just because a provider happens to reuse its assessment ID.
-          const priorTerm =
-            singleAcademicTerm(existingSemester.termLabel)?.label ??
-            incomingCourseTerm(existingSemester.courses);
-          const nextTerm = incomingCourseTerm(courses);
-          const existingById =
-            isRealDb && (!priorTerm || !nextTerm || priorTerm === nextTerm)
-              ? new Map(existingSemester.assessments.map((a) => [a.id, a]))
-              : new Map<string, Assessment>();
-          const allAssessments: Assessment[] = [];
-          const allAnnouncements: Announcement[] = [];
-          const allSources: Source[] = [];
-          const allMaterials: CourseMaterial[] = [];
-          const proposedChanges: ProposeChangeInput[] = [];
-          const retiredAssessments: RetiredAssessment[] = [];
           const observedAt = new Date().toISOString();
 
           // One "Work To Do" read covers every shell: it says which dropboxes and quizzes the
@@ -797,16 +781,15 @@ export function createBrightspaceService(deps: {
               }
               staff = parseBrightspaceInstructors(rows, instructorRoleIds);
             }
-            if (contentTocRaw) {
-              const tocMaterials = parseBrightspaceContentToc(
-                contentTocRaw,
-                targetCourse.id,
-                shellOrgId,
-                observedAt,
-                uni.brightspaceOrigin ?? "",
-              );
-              allMaterials.push(...tocMaterials);
-            }
+            const materials = contentTocRaw
+              ? parseBrightspaceContentToc(
+                  contentTocRaw,
+                  targetCourse.id,
+                  shellOrgId,
+                  observedAt,
+                  uni.brightspaceOrigin ?? "",
+                )
+              : [];
             const gradebook = parseBrightspaceGradebook(gradeSetup, gradeCats);
             // Pass a cloned course scoped to shellOrgId so companion lab/tutorial shells
             // never collide with parent source IDs or mutate the parent course's grading rules.
@@ -824,13 +807,13 @@ export function createBrightspaceService(deps: {
               gradebook,
               ...(completions ? { completions } : {}),
             });
-            return { ...parsedShell, updates, staff };
+            return { ...parsedShell, updates, staff, materials };
           };
 
           // Responses are gathered in any order, then merged below in course order.
           const shellResponses = new Map<string, ReadonlyArray<unknown>>();
-          let coursesRead = 0;
-          const shells = courses.flatMap((course, i) => {
+          let selectedCoursesRead = 0;
+          const shells = selectedCourses.flatMap((course, i) => {
             const { companions } = courseGroups[i]!;
             return [
               {
@@ -853,33 +836,36 @@ export function createBrightspaceService(deps: {
                   platform: "brightspace",
                   phase: "fetching",
                   message: `Reading ${shell.label}…`,
-                  done: coursesRead,
-                  total: courses.length,
+                  done: selectedCoursesRead,
+                  total: selectedCourses.length,
                 });
                 shellResponses.set(shell.orgId, await readShell(shell.orgId, shell.primary));
-                if (shell.primary) coursesRead += 1;
+                if (shell.primary) selectedCoursesRead += 1;
               }),
             ],
             MAX_SHELLS_AT_ONCE,
             (read) => read(),
           );
 
-          for (let i = 0; i < courses.length; i++) {
-            const course = courses[i]!;
+          let batches = selectedCourses.map((course, i) => {
             const group = courseGroups[i]!;
+            const sources: Source[] = [];
+            const materials: CourseMaterial[] = [];
+            const retiredAssessments: RetiredAssessment[] = [];
             const orgId = course.brightspaceOrgId!;
             const parsed = parseShell(course, orgId, shellResponses.get(orgId)!);
             const staff = parsed.staff;
             let unreadFeedback = parsed.updates?.unreadFeedback ?? 0;
             let unreadDiscussions = parsed.updates?.unreadDiscussions ?? 0;
             let unattemptedQuizzes = parsed.updates?.unattemptedQuizzes ?? 0;
-            courses[i] = {
+            let enriched: Course = {
               ...course,
               ...(parsed.grading ? { grading: parsed.grading } : {}),
               ...(staff.instructor ? { instructor: staff.instructor } : {}),
               ...(staff.email ? { email: staff.email } : {}),
             };
-            allSources.push(...parsed.sources);
+            sources.push(...parsed.sources);
+            materials.push(...parsed.materials);
             retiredAssessments.push(...parsed.absorbed);
             // An earlier sync may have stored this section's work under the other one, as if it were its lab.
             if (group.section) {
@@ -904,7 +890,8 @@ export function createBrightspaceService(deps: {
               unreadFeedback += compParsed.updates?.unreadFeedback ?? 0;
               unreadDiscussions += compParsed.updates?.unreadDiscussions ?? 0;
               unattemptedQuizzes += compParsed.updates?.unattemptedQuizzes ?? 0;
-              allSources.push(...compParsed.sources);
+              sources.push(...compParsed.sources);
+              materials.push(...compParsed.materials);
               for (const ann of compParsed.announcements) {
                 const sig = `${ann.title.trim().toLowerCase()}|${ann.postedAt}`;
                 if (seenAnnSignatures.has(sig)) continue;
@@ -952,17 +939,64 @@ export function createBrightspaceService(deps: {
             }
 
             courseAnnouncements.sort((a, b) => Date.parse(b.postedAt) - Date.parse(a.postedAt));
-            allAnnouncements.push(...courseAnnouncements.slice(0, MAX_ANNOUNCEMENTS_PER_COURSE));
 
             if (parsed.updates || group.companions.length > 0) {
-              courses[i] = {
-                ...courses[i]!,
+              enriched = {
+                ...enriched,
                 lmsUpdates: { unreadFeedback, unreadDiscussions, unattemptedQuizzes, observedAt },
               };
             }
 
+            return {
+              course: enriched,
+              assessments: courseAssessments,
+              announcements: courseAnnouncements.slice(0, MAX_ANNOUNCEMENTS_PER_COURSE),
+              sources,
+              materials,
+              retiredAssessments,
+              title: group.primary.rawName ?? group.primary.name,
+            };
+          });
+
+          if (universityId === "mcmaster") {
+            const dated = dateMcMasterCoursesFromActivity(
+              batches.map(({ course: c }, i) => {
+                const e = courseGroups[i]!.primary;
+                return {
+                  course: c,
+                  canInfer:
+                    Boolean(e.catalogCode) &&
+                    c.term === "Current Semester" &&
+                    !e.startDate &&
+                    !e.endDate,
+                };
+              }),
+              batches.flatMap((b) => b.assessments),
+              batches.flatMap((b) => b.announcements),
+              syncNowDate,
+            );
+            batches = batches
+              .map((batch, i) => ({ ...batch, course: dated.courses[i]! }))
+              .filter((batch) => !dated.excluded.has(batch.course.id));
+          }
+          const courses = batches.map((b) => b.course);
+
+          // Never carry a prior attempt's user-approved due date into a new term
+          // just because a provider happens to reuse its assessment ID.
+          const priorTerm =
+            singleAcademicTerm(existingSemester.termLabel)?.label ??
+            incomingCourseTerm(existingSemester.courses);
+          const nextTerm = incomingCourseTerm(courses);
+          const existingById =
+            isRealDb && (!priorTerm || !nextTerm || priorTerm === nextTerm)
+              ? new Map(existingSemester.assessments.map((a) => [a.id, a]))
+              : new Map<string, Assessment>();
+          const allAssessments: Assessment[] = [];
+          const proposedChanges: ProposeChangeInput[] = [];
+          for (const batch of batches) {
+            const { course } = batch;
             // Reconcile against existing assessments: propose Inbox changes instead of silently overwriting dates/weights
-            for (const fresh of courseAssessments) {
+            for (const fresh of batch.assessments) {
               const prev = existingById.get(fresh.id);
               if (prev) {
                 const prevDueDate = dueDisplay(prev.due);
@@ -994,26 +1028,6 @@ export function createBrightspaceService(deps: {
             }
           }
 
-          if (universityId === "mcmaster") {
-            const dated = dateMcMasterCoursesFromActivity(
-              courses.map((c, i) => {
-                const e = courseGroups[i]!.primary;
-                return {
-                  course: c,
-                  canInfer:
-                    Boolean(e.catalogCode) &&
-                    c.term === "Current Semester" &&
-                    !e.startDate &&
-                    !e.endDate,
-                };
-              }),
-              allAssessments,
-              allAnnouncements,
-              syncNowDate,
-            );
-            courses.splice(0, courses.length, ...dated);
-          }
-
           emit({
             platform: "brightspace",
             phase: "reconciling",
@@ -1027,15 +1041,13 @@ export function createBrightspaceService(deps: {
             universityId,
             courses,
             assessments: allAssessments,
-            announcements: allAnnouncements,
-            sources: allSources,
-            materials: allMaterials,
+            announcements: batches.flatMap((b) => b.announcements),
+            sources: batches.flatMap((b) => b.sources),
+            materials: batches.flatMap((b) => b.materials),
             proposedChanges,
-            retiredAssessments,
+            retiredAssessments: batches.flatMap((b) => b.retiredAssessments),
             ...(complete ? { completeEnrollmentOrgIds: enrolledOrgIds } : {}),
-            lmsCourseTitles: Object.fromEntries(
-              courseGroups.map((g, idx) => [courses[idx]!.id, g.primary.rawName ?? g.primary.name]),
-            ),
+            lmsCourseTitles: Object.fromEntries(batches.map((b) => [b.course.id, b.title])),
             syncedAt: observedAt,
           });
 

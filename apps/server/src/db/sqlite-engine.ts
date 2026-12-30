@@ -88,6 +88,8 @@ import { configureSqliteDatabase, migrateSqliteDatabase } from "./schema.js";
 import {
   archiveBeforeBrightspaceSync,
   singleAcademicTerm,
+  liveAcademicTerm,
+  incomingCourseTerm,
   archiveBeforeSisSync,
   dateUndatedMcMasterWorkspace,
   heldUpcomingSisTerm,
@@ -1425,8 +1427,24 @@ export class SqliteEngine {
             ? { ...c, term: prev.term }
             : c;
         });
-        const terms = new Set(restored.flatMap((c) => singleAcademicTerm(c.term)?.label ?? []));
-        if (terms.size <= 1) incomingCourses = restored;
+        incomingCourses = restored;
+        const term = incomingCourseTerm(restored);
+        if (term && previous.size && !liveAcademicTerm(this.activeDb)) {
+          const dated = new Set(
+            restored
+              .filter(
+                (c) => c.universityId === "mcmaster" && singleAcademicTerm(c.term)?.label === term,
+              )
+              .map((c) => c.id),
+          );
+          if (
+            [...previous.values()].every(
+              (c) =>
+                c.universityId === "mcmaster" && c.term === "Current Semester" && dated.has(c.id),
+            )
+          )
+            this.setMeta(this.activeDb, "term_label", term);
+        }
       }
       const detectedTerm = shouldPruneBrightspace
         ? archiveBeforeBrightspaceSync(

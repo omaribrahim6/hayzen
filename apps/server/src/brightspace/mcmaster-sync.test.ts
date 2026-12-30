@@ -16,9 +16,10 @@ describe("McMaster full sync", () => {
   it.each([
     ["access dates", true],
     ["assignment dates", false],
+    ["assignment dates with a winter shell still visible", false],
   ] as const)(
     "dates an unlabeled course from %s and saves the Mosaic timetable",
-    async (_, dated) => {
+    async (scenario, dated) => {
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date("2026-10-20T16:00:00Z"));
       const realSetTimeout = globalThis.setTimeout;
@@ -62,10 +63,24 @@ describe("McMaster full sync", () => {
                     EndDate: dated ? "2026-12-31T04:59:00Z" : null,
                   },
                 },
+                ...(scenario.includes("winter")
+                  ? [
+                      {
+                        OrgUnit: { Id: 102, Name: "MATH 1XX3:Winter Example", Code: null },
+                        Access: { CanAccess: true, IsActive: true },
+                      },
+                    ]
+                  : []),
               ],
             };
           } else if (path.includes("/dropbox/folders/")) {
-            data = [{ Id: 1, Name: "Example assignment", DueDate: "2026-10-25T03:59:00Z" }];
+            data = [
+              {
+                Id: 1,
+                Name: "Example assignment",
+                DueDate: path.includes("/102/") ? "2027-02-25T03:59:00Z" : "2026-10-25T03:59:00Z",
+              },
+            ];
           }
           return { status: 200, isJson: true, redirectedToSso: false, data };
         },
@@ -90,6 +105,7 @@ describe("McMaster full sync", () => {
           ["COMPSCI 2XX3", "Example Course", "Fall 2026"],
         ]);
         expect(sem.meetings).toHaveLength(2);
+        expect(sem.assessments.map((a) => a.courseId)).toEqual([sem.courses[0]!.id]);
         expect(sem.meetings.every((m) => m.courseId === sem.courses[0]!.id)).toBe(true);
         expect(result.connections.find((c) => c.provider === "banner_sis")?.state).toBe(
           "connected",

@@ -159,6 +159,7 @@ export function parseBrightspaceEnrollments(
         code,
         ...(catalogCode ? { catalogCode } : {}),
         name: cleanCourseTitle(o.Name, code).slice(0, 180),
+        ...(universityId === "mcmaster" && parsedTerm ? { academicTerm: parsedTerm } : {}),
         term: parsedTerm?.label ?? inferredTerm ?? "Current Semester",
         canAccess: true,
         rawName: o.Name,

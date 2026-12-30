@@ -170,7 +170,8 @@ describe("McMaster terms", () => {
       [],
       new Date(syncedAt),
     );
-    expect(result.map((x) => x.term)).toEqual(["Fall 2026", "Current Semester"]);
+    expect(result.courses.map((x) => x.term)).toEqual(["Fall 2026", "Current Semester"]);
+    expect([...result.excluded]).toEqual([other.id]);
   });
 
   it("stores the Mosaic timetable for a dated Avenue course", () => {
@@ -183,6 +184,47 @@ describe("McMaster terms", () => {
       expect(sem.termLabel).toBe("Fall 2026");
       expect(sem.meetings).toHaveLength(2);
       expect(sem.meetings.every((m) => m.courseId === c.id)).toBe(true);
+    } finally {
+      engine.close();
+    }
+  });
+
+  it("matches Avenue spring labels to Mosaic without archiving the same term", () => {
+    const engine = new SqliteEngine(makeTempDir());
+    try {
+      for (const label of ["Spring 2027", "2027 Spring/Summer", "Spring2027"]) {
+        const parsed = parseBrightspaceEnrollments(
+          enrollment(101, "COMPSCI 2XX3:Example - " + label),
+          "mcmaster",
+        );
+        const select = (date: string) =>
+          selectCurrentTermEnrollments(parsed.enrollments, { now: new Date(date) });
+        expect(select("2027-02-20")).toEqual([]);
+        const selected = select("2027-07-10");
+        expect(selected).toHaveLength(1);
+        const c = enrollmentToCourse(selected[0]!, 0, "mcmaster");
+        save(engine, [c]);
+        engine.applySisSync(timetable(c.id, "2027 Spring/Summer Term"));
+        expect(engine.getSemester().courses).toMatchObject([{ id: c.id, term: "Summer 2027" }]);
+        expect(engine.listArchivedTerms()).toEqual([]);
+      }
+    } finally {
+      engine.close();
+    }
+  });
+
+  it("accepts new Avenue dates only when they cover all previously undated shells", () => {
+    const engine = new SqliteEngine(makeTempDir());
+    try {
+      const c = course();
+      save(engine, [c]);
+      const dated = { ...c, term: "Fall 2026" };
+      expect(() => save(engine, [{ ...dated, id: "course_bs_999" as CourseId }])).toThrow(
+        /No courses were replaced/,
+      );
+      save(engine, [dated]);
+      expect(engine.getSemester().courses).toMatchObject([{ id: c.id, term: "Fall 2026" }]);
+      expect(engine.listArchivedTerms()).toEqual([]);
     } finally {
       engine.close();
     }
