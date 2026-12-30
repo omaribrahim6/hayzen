@@ -17,6 +17,7 @@ import type {
 import { parseBannerClockTime } from "./banner.js";
 import { countsInAverage, finalGradePoints, isFailingGrade } from "./cgpa.js";
 import { escapeRegExp } from "./clean.js";
+import { MCMASTER_COURSE_PATTERN } from "./courses.js";
 import { stripHtml, validateIsoDate } from "./html-text.js";
 import { diffCalendarDays } from "./time.js";
 import type { UniversityProfile } from "./universities.js";
@@ -517,9 +518,26 @@ const isPlaceholder = (s: string): boolean =>
  */
 const COURSE_CODE_RE = /^([A-Z]{2,6})\s*(\d{1,4}[A-Z]?|\d{3,4}[A-Z]{2})\b(?!#)/;
 
+// Read only when the standard pattern finds nothing, so other schools' codes keep their meaning.
+const MCMASTER_CODE_RE = new RegExp("^" + MCMASTER_COURSE_PATTERN + "(?=$|[^A-Z0-9#])");
+
 function normalizeCourseCode(raw: string): string | null {
-  const m = COURSE_CODE_RE.exec(raw.trim().toUpperCase());
-  return m ? `${m[1]} ${m[2]}` : null;
+  const text = raw.trim().toUpperCase();
+  const m = COURSE_CODE_RE.exec(text) ?? MCMASTER_CODE_RE.exec(text);
+  return m ? m[1]! + " " + m[2]! : null;
+}
+
+function scheduleTitle(header: string): string {
+  const upper = header.trim().toUpperCase();
+  const m = MCMASTER_CODE_RE.exec(upper);
+  if (m && !COURSE_CODE_RE.test(upper)) {
+    return header
+      .trim()
+      .slice(m[0].length)
+      .replace(/^\s*[-–—]\s*/, "")
+      .trim();
+  }
+  return header.replace(/^[A-Z]{2,6}\s*\d{1,4}[A-Z]{0,2}\s*[-–—]\s*/i, "").trim();
 }
 
 function meetingKind(component: string): ClassMeeting["kind"] {
@@ -656,8 +674,7 @@ export function parsePeopleSoftClassSchedule(
     const header = headers[i]!;
     const courseCode = normalizeCourseCode(header.text);
     if (!courseCode) continue;
-    const title =
-      header.text.replace(/^[A-Z]{2,6}\s*\d{1,4}[A-Z]{0,2}\s*[-–—]\s*/i, "").trim() || courseCode;
+    const title = scheduleTitle(header.text) || courseCode;
     const slice = html.slice(header.index, headers[i + 1]?.index ?? html.length);
     const rowsIn = (field: string): string[] => {
       const re = new RegExp(`\\bid\\s*=\\s*['"]${escapeRegExp(field)}\\$(\\d+)['"]`, "g");

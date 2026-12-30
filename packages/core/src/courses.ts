@@ -342,6 +342,26 @@ export function extractWesternCourseCode(text: string): string | null {
   return null;
 }
 
+/**
+ * McMaster course numbers: "COMPSCI 2ME3", "MATH 1A03", "KINESIOL 1AA3".
+ * Multi-term parts keep their A/B suffix.
+ */
+export const MCMASTER_COURSE_PATTERN = "([A-Z][A-Z&]{1,7})[\\s_*-]?(\\d[A-Z][A-Z0-9]\\d{1,2}[AB]?)";
+
+export function extractMcMasterCourseCode(text: string): string | null {
+  const re = new RegExp(
+    "(?:^|[^A-Za-z0-9&])" + MCMASTER_COURSE_PATTERN + "(?=$|[^A-Za-z0-9])",
+    "g",
+  );
+  // Avenue writes some subjects with mixed case ("CompSci 2XB3").
+  for (const m of text.toUpperCase().matchAll(re)) {
+    const subject = m[1]!;
+    if (NON_SUBJECT_PREFIXES.has(subject) && subject !== "INFO" && subject !== "COOP") continue;
+    return subject + " " + m[2]!;
+  }
+  return null;
+}
+
 /** Waterloo's LEARN org codes end in a term number: "PD1_081_online_1269" is PD 1 in Fall 2026. */
 export function extractWaterlooCourseCode(orgCode: string): string | null {
   const match = /^([A-Z]{2,6})(\d{1,4}[A-Z]{0,2})_\w+_1\d{2}[159]$/.exec(orgCode);

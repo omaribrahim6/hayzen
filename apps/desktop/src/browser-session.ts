@@ -2,6 +2,7 @@ import { app, BrowserWindow, session, type Session } from "electron";
 import type { ConnectionProvider, UniversityId } from "@hayzen/contracts";
 import {
   auditEntryUrl,
+  brightspaceLoginEntryUrl,
   classifySsoPageState,
   getUniversity,
   isBannerSessionExpired,
@@ -881,6 +882,22 @@ export function createElectronBrightspaceBridge(
             return;
           }
 
+          const loginEntry =
+            opts.isBrightspace && !ssoButtonClicked
+              ? brightspaceLoginEntryUrl(dom.url, opts.universityId)
+              : null;
+          if (loginEntry && state !== "interactive_prompt") {
+            ssoButtonClicked = true;
+            clearPendingTimer();
+            void wc.loadURL(loginEntry).catch(() => {
+              // Redirects abort loadURL; did-fail-load reports real failures.
+            });
+            pendingTimer = setTimeout(() => {
+              if (!settled) finish("needs_reauth", win.isDestroyed() ? dom.url : wc.getURL());
+            }, 8_000);
+            return;
+          }
+
           if (state === "transit_sso_button" && opts.ssoButtonPattern) {
             ssoButtonClicked = true;
             const pattern = opts.ssoButtonPattern;
@@ -1269,7 +1286,10 @@ export function createElectronBrightspaceBridge(
     const safeParent = parent && !parent.isDestroyed() ? parent : null;
 
     let targetPlatform: ConnectionProvider = platform;
-    let startUrl = lmsHomeUrl(uni);
+    let startUrl =
+      platform === "brightspace" && uni.lms?.driver === "brightspace_d2l" && uni.lms.ssoEntryUrl
+        ? uni.lms.ssoEntryUrl
+        : lmsHomeUrl(uni);
     let windowTitle = `Sign in to ${uni.shortName} — Hayzen`;
 
     const sisStart = sisEntryUrl(uni);

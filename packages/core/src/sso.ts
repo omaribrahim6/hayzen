@@ -150,6 +150,13 @@ export function isBrightspaceLoginUrl(url: string, universityId: UniversityId): 
   }
 }
 
+/** The separate sign-in page to open when a Brightspace login page does not start SSO itself. */
+export function brightspaceLoginEntryUrl(url: string, universityId: UniversityId): string | null {
+  const lms = getUniversity(universityId).lms;
+  if (lms?.driver !== "brightspace_d2l" || !lms.ssoEntryUrl) return null;
+  return isBrightspaceLoginUrl(url, universityId) ? lms.ssoEntryUrl : null;
+}
+
 /** True when a URL represents an authenticated landing page for a specific university platform. */
 export function isPlatformSignInCompleteUrl(
   url: string,

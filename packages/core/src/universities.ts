@@ -12,6 +12,11 @@ export interface BrightspaceDriverConfig {
   /** Optional text pattern of the SSO button on /d2l/login so Hayzen can auto-initiate SAML. */
   readonly ssoButtonPattern?: string;
   /**
+   * Separate HTTPS sign-in page that starts the university's SSO, when the Brightspace login page
+   * itself does not (McMaster's Avenue to Learn front page).
+   */
+  readonly ssoEntryUrl?: string;
+  /**
    * Brightspace role ids whose classlist entries name the course instructor (they differ per school).
    * Sync asks only for these roles, so classmates are never read; leave unset to skip the lookup.
    */
@@ -340,6 +345,23 @@ const SENECA_GRADE_POINTS: Readonly<Record<string, number>> = {
   C: 2,
   "D+": 1.5,
   D: 1,
+  F: 0,
+};
+
+/** McMaster undergraduate 12-point scale: https://registrar.mcmaster.ca/exams-grades/grades/ */
+const MCMASTER_GRADE_POINTS: Readonly<Record<string, number>> = {
+  "A+": 12,
+  A: 11,
+  "A-": 10,
+  "B+": 9,
+  B: 8,
+  "B-": 7,
+  "C+": 6,
+  C: 5,
+  "C-": 4,
+  "D+": 3,
+  D: 2,
+  "D-": 1,
   F: 0,
 };
 
@@ -956,6 +978,54 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
           "SSR_STUDENT_ACAD_REC_FL.SSR_MD_ACAD_REC_FL.GBL?Action=U&MD=Y&GMenu=SSR_STUDENT_ACAD_REC_FL&GComp=SSR_ACADREC_NAV_FL&GPage=SCC_START_PAGE_FL&scname=CS_SSR_ACADEMIC_RECORDS_FL",
       },
     },
+    mcmaster: {
+      id: "mcmaster",
+      name: "McMaster University",
+      shortName: "McMaster",
+      domain: "mcmaster.ca",
+      // avenue.mcmaster.ca is the public login page; Brightspace itself is on avenue.cllmcmaster.ca.
+      brightspaceOrigin: "https://avenue.cllmcmaster.ca",
+      portalName: "Mosaic",
+      portalUrl: "https://mosaic.mcmaster.ca/",
+      gpaMaximum: 12,
+      courseExample: "COMPSCI 2ME3",
+      // Both Avenue to Learn and Mosaic redirect to McMaster's Microsoft Entra tenant.
+      ssoIdpHost: "login.microsoftonline.com",
+      letterGrades: [
+        ["A+", 90],
+        ["A", 85],
+        ["A-", 80],
+        ["B+", 77],
+        ["B", 73],
+        ["B-", 70],
+        ["C+", 67],
+        ["C", 63],
+        ["C-", 60],
+        ["D+", 57],
+        ["D", 53],
+        ["D-", 50],
+      ],
+      gradePoints: MCMASTER_GRADE_POINTS,
+      // Completed courses and transfer credit stay out of the GPA. P and CR are defaults.
+      creditGrades: ["COM", "T"],
+      lms: {
+        driver: "brightspace_d2l",
+        origin: "https://avenue.cllmcmaster.ca",
+        // /d2l/login links back to avenue.mcmaster.ca, whose "Login with Office 365" link starts SAML.
+        ssoEntryUrl: "https://avenue.mcmaster.ca/login.php",
+      },
+      sis: {
+        driver: "peoplesoft_cs",
+        // McMaster UTS sends students to csprd.mcmaster.ca.
+        origin: "https://csprd.mcmaster.ca",
+        componentBase: "/psc/prcsprd/EMPLOYEE/SA/c/",
+        studentCenter: "SA_LEARNER_SERVICES.SSS_STUDENT_CENTER.GBL",
+        classSchedule: "SA_LEARNER_SERVICES.SSR_SSENRL_LIST.GBL",
+        courseHistory: "SA_LEARNER_SERVICES.SSS_MY_CRSEHIST.GBL",
+        // No examSchedule yet: Mosaic has a "My Exam Schedule" tile, but its component is unconfirmed.
+      },
+      // No audit yet: the Academic Advisement Report's component is unconfirmed.
+    },
   },
 );
 
@@ -1013,6 +1083,22 @@ export function registerUniversity(profile: UniversityProfile): void {
   )
     throw new Error("examPortalUrl must be Western's personal exam schedule URL.");
   if (profile.lms) assertHttpsUrl(profile.lms.origin, "lms.origin");
+  if (profile.lms?.driver === "brightspace_d2l" && profile.lms.ssoEntryUrl !== undefined) {
+    assertHttpsUrl(profile.lms.ssoEntryUrl, "lms.ssoEntryUrl");
+    const entry = new URL(profile.lms.ssoEntryUrl);
+    const onDomain =
+      entry.hostname === profile.domain || entry.hostname.endsWith("." + profile.domain);
+    if (
+      (entry.origin !== profile.lms.origin && !onDomain) ||
+      (onDomain && entry.port) ||
+      entry.username ||
+      entry.password ||
+      /log-?out/i.test(entry.pathname + entry.search)
+    )
+      throw new Error(
+        "lms.ssoEntryUrl must be a sign-in page on the LMS origin or university domain",
+      );
+  }
   if (profile.lms && profile.lms.driver !== "brightspace_d2l") {
     assertBareOrigin(profile.lms.origin, "lms.origin");
     if (!isSupportedTimezone(profile.lms.timeZone))

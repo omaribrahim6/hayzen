@@ -23,6 +23,7 @@ import {
   createQuoteAnchor,
   detectCourseCode,
   extractCompanionShellInfo,
+  extractMcMasterCourseCode,
   extractWaterlooCourseCode,
   extractWesternCourseCode,
   getUniversity,
@@ -135,9 +136,11 @@ export function parseBrightspaceEnrollments(
       const catalogCode =
         universityId === "western"
           ? (extractWesternCourseCode(o.Name) ?? extractWesternCourseCode(o.Code ?? ""))
-          : universityId === "waterloo"
-            ? extractWaterlooCourseCode(o.Code ?? "")
-            : null;
+          : universityId === "mcmaster"
+            ? (extractMcMasterCourseCode(o.Name) ?? extractMcMasterCourseCode(o.Code ?? ""))
+            : universityId === "waterloo"
+              ? extractWaterlooCourseCode(o.Code ?? "")
+              : null;
       const detectedCode =
         catalogCode ?? detectCourseCode([o.Name, o.Code ?? undefined], fiveDigitCourseCodes);
       const code = (detectedCode || o.Code || `COURSE ${o.Id}`).slice(0, 40);

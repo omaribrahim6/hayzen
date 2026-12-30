@@ -107,6 +107,12 @@ To connect later, or to sign in again:
 
    Projected letter grades and GPA use Seneca's 4.0 scale (A+ from 90% and A from 80% both equal 4.0; no minus grades; DNA counts as 0.0, while DNC, SAT, and UN stay out of the GPA).
 
+   At **McMaster University**, sign in with your McMaster Microsoft account. Hayzen syncs:
+   - **Avenue to Learn** (Brightspace at `avenue.cllmcmaster.ca`) — active courses, assignments, quizzes, live gradebook, announcements, and course content files
+   - **Mosaic** — class schedule, official course history and holds
+
+   Mosaic exam schedules and Academic Advisement Reports do not sync yet. Projected letter grades and GPA use McMaster's undergraduate 12-point scale (A+ from 90%, D- from 50%). P, CR, COM and T earn credit outside the GPA.
+
 ### Import a York timetable
 
 After connecting eClass, open **Calendar → Import York timetable → Read timetable from York**. Sign in if asked, then choose the session in Plot My Timetable. If the table does not appear, copy the nine columns from Course through Room above the visual grid and paste them into Hayzen. Choose **Review classes**.

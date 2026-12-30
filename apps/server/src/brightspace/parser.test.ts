@@ -68,6 +68,40 @@ describe("Brightspace D2L parser", () => {
     expect(active.map((e) => enrollmentToCourse(e, 0, "western").code)).toEqual(["EXAMPLE 3000B"]);
   });
 
+  it("reads McMaster course codes from Avenue to Learn enrollments", () => {
+    const parsed = parseBrightspaceEnrollments(
+      {
+        Items: [
+          {
+            OrgUnit: {
+              Id: 1,
+              Name: "COMPSCI 2ME3 - Introduction to Software Engineering - Fall 2026",
+              Code: "COMPSCI2ME3",
+            },
+            Access: { CanAccess: true },
+          },
+          {
+            OrgUnit: { Id: 2, Name: "Example Calculus - Fall 2026", Code: "MATH1A03A" },
+            Access: { CanAccess: true },
+          },
+        ],
+        PagingInfo: { HasMoreItems: false },
+      },
+      "mcmaster",
+    );
+    expect(parsed.enrollments.map((e) => [e.code, e.name, e.term])).toEqual([
+      ["COMPSCI 2ME3", "Introduction to Software Engineering", "Fall 2026"],
+      ["MATH 1A03A", "Example Calculus", "Fall 2026"],
+    ]);
+    expect(
+      selectCurrentTermEnrollments(parsed.enrollments, {
+        now: new Date("2026-10-15T17:00:00Z"),
+      })
+        .map((e) => e.code)
+        .sort(),
+    ).toEqual(["COMPSCI 2ME3", "MATH 1A03A"]);
+  });
+
   it("trusts weights only in Weighted gradebooks and never guesses in Points gradebooks", () => {
     const weightedBook = parseBrightspaceGradebook({ GradingSystem: "Weighted" }, [
       {
