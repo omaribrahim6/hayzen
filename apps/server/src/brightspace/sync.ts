@@ -20,6 +20,7 @@ import {
   selectCurrentTermCourseGroups,
   finalizeInterruptedConnection,
   getUniversity,
+  isLeftoverDate,
   isUAchieveDenied,
   UACHIEVE_DENIED_MESSAGE,
   lmsName,
@@ -1002,7 +1003,8 @@ export function createBrightspaceService(deps: {
             for (const fresh of batch.assessments) {
               const prev = existingById.get(fresh.id);
               if (prev) {
-                const prevDueDate = dueDisplay(prev.due);
+                const leftover = prev.due && isLeftoverDate(prev.due, course.term, syncNowDate);
+                const prevDueDate = leftover ? "" : dueDisplay(prev.due);
                 const freshDueDate = dueDisplay(fresh.due);
                 if (prevDueDate && freshDueDate && prevDueDate !== freshDueDate) {
                   proposedChanges.push({

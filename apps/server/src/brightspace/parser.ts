@@ -9,6 +9,7 @@ import type {
   CourseColor,
   CourseGradingRules,
   CourseId,
+  DueAt,
   GradeCategory,
   Source,
   SourceId,
@@ -33,6 +34,7 @@ import {
   mcmasterTermFromText,
   isAssessmentMissed,
   isDueAtInPast,
+  isLeftoverDate,
   categoryNamesItem,
   mergeActivityDuplicates,
   normalizeActivityName,
@@ -607,6 +609,15 @@ export function parseCourseBrightspacePayload(input: {
     (typeof v === "number" && Number.isFinite(v)) || (typeof v === "string" && /^\d+$/.test(v))
       ? String(v)
       : null;
+  /** No dates at all when the work ended in an earlier offering of the course. */
+  const currentDates = (
+    dates: Partial<Record<"due" | "availableFrom" | "closesAt", DueAt | undefined>>,
+  ) => {
+    const ends = [dates.due, dates.closesAt].filter((d) => d !== undefined);
+    const leftover =
+      ends.length > 0 && ends.every((d) => isLeftoverDate(d, input.course.term, observedNow));
+    return leftover ? {} : dates;
+  };
   const startsLater = (v: unknown): boolean => {
     const ms = typeof v === "string" ? Date.parse(v) : NaN;
     return Number.isFinite(ms) && ms > observedNow.getTime();
@@ -676,13 +687,15 @@ export function parseCourseBrightspacePayload(input: {
     if (r.Id == null || typeof r.Name !== "string" || !r.Name.trim()) continue;
     const idStr = String(r.Id);
     const title = cleanAssessmentTitle(r.Name);
-    const due = parseDueAt(r.DueDate, input.timezone);
     const availability =
       r.Availability && typeof r.Availability === "object"
         ? (r.Availability as { EndDate?: unknown; StartDate?: unknown })
         : null;
-    const availableFrom = parseDueAt(availability?.StartDate ?? r.StartDate, input.timezone);
-    const closesAt = parseDueAt(availability?.EndDate ?? r.EndDate, input.timezone);
+    const { due, availableFrom, closesAt } = currentDates({
+      due: parseDueAt(r.DueDate, input.timezone),
+      availableFrom: parseDueAt(availability?.StartDate ?? r.StartDate, input.timezone),
+      closesAt: parseDueAt(availability?.EndDate ?? r.EndDate, input.timezone),
+    });
     const isClosed =
       r.IsHidden === true ||
       (closesAt !== undefined && isDueAtInPast(closesAt, observedNow, input.timezone));
@@ -759,9 +772,15 @@ export function parseCourseBrightspacePayload(input: {
       r.Availability && typeof r.Availability === "object"
         ? (r.Availability as { EndDate?: unknown; StartDate?: unknown })
         : null;
-    const availableFrom = parseDueAt(r.StartDate ?? availability?.StartDate, input.timezone);
-    const explicitDue = parseDueAt(r.DueDate, input.timezone);
-    const closesAt = parseDueAt(r.EndDate ?? availability?.EndDate, input.timezone);
+    const {
+      due: explicitDue,
+      availableFrom,
+      closesAt,
+    } = currentDates({
+      due: parseDueAt(r.DueDate, input.timezone),
+      availableFrom: parseDueAt(r.StartDate ?? availability?.StartDate, input.timezone),
+      closesAt: parseDueAt(r.EndDate ?? availability?.EndDate, input.timezone),
+    });
     const due = explicitDue ?? closesAt;
     const submittable =
       closesAt !== undefined ? !isDueAtInPast(closesAt, observedNow, input.timezone) : undefined;

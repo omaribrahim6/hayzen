@@ -1,6 +1,6 @@
-import type { ClassMeeting, ExamEvent } from "@hayzen/contracts";
+import type { ClassMeeting, DueAt, ExamEvent } from "@hayzen/contracts";
 import type { ParsedBannerCourseDetail } from "./banner.js";
-import { DEFAULT_TIMEZONE, diffCalendarDays, getLocalParts } from "./time.js";
+import { DEFAULT_TIMEZONE, diffCalendarDays, dueCalendarDate, getLocalParts } from "./time.js";
 
 export type AcademicSeason = "winter" | "spring" | "summer" | "fall" | "full_year";
 
@@ -576,6 +576,28 @@ export function classifyTermRelativeToDate(
   if (daysUntilStart > (buffered ? PRE_TERM_BUFFER_DAYS : 0)) return "future";
   if (daysUntilEnd < -(buffered ? POST_TERM_BUFFER_DAYS : 0)) return "past";
   return "current";
+}
+
+const TERM_START: Readonly<Record<AcademicSeason, string>> = {
+  winter: "01-01",
+  spring: "01-01",
+  summer: "05-01",
+  fall: "09-01",
+  full_year: "09-01",
+};
+/** September 1 to January 1: a full-year course listed under Winter keeps the work it had in Fall. */
+const LEFTOVER_DATE_DAYS = 122;
+
+/**
+ * True when a past date is from an earlier offering of the course. Instructors copy a course into the new term's
+ * shell, and it keeps last year's dates until they change them.
+ */
+export function isLeftoverDate(due: DueAt, courseTerm: string, now: Date): boolean {
+  const term = parseAcademicTerm(courseTerm);
+  const date = dueCalendarDate(due);
+  if (!term || date >= getLocalParts(now, due.tz).date) return false;
+  const start = `${term.year}-${TERM_START[term.season]}`;
+  return diffCalendarDays(date, start) > LEFTOVER_DATE_DAYS;
 }
 
 export type DateWindowStatus = "current" | "past" | "future" | "evergreen" | "unknown";

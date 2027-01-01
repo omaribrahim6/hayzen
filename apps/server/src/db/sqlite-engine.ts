@@ -60,6 +60,7 @@ import {
   findUnlistedDuplicate,
   getLocalParts,
   getUniversity,
+  isLeftoverDate,
   isOldLmsTitle,
   isUntitledCourseName,
   relinkGradePlan,
@@ -1583,6 +1584,7 @@ export class SqliteEngine {
           .join("\n\n")
           .slice(0, 4000);
         const categories = existingCourses.get(fresh.courseId)?.grading?.categories;
+        const courseTerm = existingCourses.get(fresh.courseId)?.term ?? "";
         const categorized = earlier.find((a) => categories?.some((c) => c.id === a.categoryId));
         // A weight imported with a Canvas category goes when that category does.
         const weighted = earlier.find(
@@ -1590,7 +1592,9 @@ export class SqliteEngine {
         );
         const prev: Assessment | undefined = base && {
           ...base,
-          due: earlier.find((a) => a.due)?.due,
+          due: earlier.find(
+            (a) => a.due && !isLeftoverDate(a.due, courseTerm, new Date(payload.syncedAt)),
+          )?.due,
           categoryId: categorized?.categoryId,
           categoryWeight: categorized?.categoryWeight,
           score: earlier.find((x) => x.score !== null)?.score ?? null,
@@ -1736,6 +1740,11 @@ export class SqliteEngine {
       const fieldKey = (c: Pick<Change, "entityId" | "field">) => `${c.entityId}|${c.field}`;
       const sameValue = (c: Pick<Change, "field">, x: unknown, y: unknown) =>
         assessmentFieldKey(c.field, x) === assessmentFieldKey(c.field, y);
+      const proposesLeftoverDate = (c: Change) => {
+        const term = c.courseId && existingCourses.get(c.courseId)?.term;
+        const due = c.newValue as DueAt | null | undefined;
+        return Boolean(term && due && isLeftoverDate(due, term, new Date(payload.syncedAt)));
+      };
       const proposals = new Map(payload.proposedChanges.map((p) => [fieldKey(p), p]));
       const latest = new Map<string, Change>();
       const delChg = this.activeDb.prepare("DELETE FROM changes WHERE id = ?");
@@ -1746,7 +1755,7 @@ export class SqliteEngine {
         const p = proposals.get(fieldKey(c));
         const outdated = p
           ? !sameValue(c, c.oldValue, p.oldValue) || !sameValue(c, c.newValue, p.newValue)
-          : c.field === "due" && dueReported.has(c.entityId);
+          : c.field === "due" && (dueReported.has(c.entityId) || proposesLeftoverDate(c));
         const fromSync = c.proposedBy.endsWith("_sync");
         if (c.status === "pending" && fromSync && outdated) delChg.run(c.id);
         else if (fromSync || (p && sameValue(c, c.newValue, p.newValue)))
