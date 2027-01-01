@@ -20,6 +20,11 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - name: Check lockfile keeps libc metadata
+        run: |
+          git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          node scripts/check-lockfile-libc.mjs
+
       - name: Check collector schema against the shared contract
         run: cmp packages/contracts/src/telemetry.ts ops/insights/telemetry.ts
 
