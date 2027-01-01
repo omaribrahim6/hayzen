@@ -794,7 +794,7 @@ describe("PeopleSoft course history", () => {
   it("ignores TMU's commented-out copy of each grade", () => {
     const tmu = getUniversity("tmu");
     const grade = (text: string) =>
-      `<!-- CSPUM35-40 START <div><div><span>${text}</span></div></div> CSPUM35-40 END -->\n<div class="ps_box-edit"><span>${text}</span></div>`;
+      `<!-- OLD START <div><div><span>${text}</span></div></div> OLD END -->\n<div class="ps_box-edit"><span>${text}</span></div>`;
     const html = form(
       "SSS_MY_CRSEHIST",
       [

@@ -627,6 +627,8 @@ describe("hostile portal HTML", () => {
     expect(performance.now() - started).toBeLessThan(500);
     expect(stripHtml("<p>a</p><style>.x{}</style><script>bad()</script>b")).toBe("a b");
     expect(stripHtml("a<!-- <b>old</b> -->b <!-- x --> c")).toBe("a b c");
+    for (const closed of ["<!-->", "<!--->", "<!-- x --!>"])
+      expect(stripHtml(`a${closed}<p>kept</p><!-- y -->c`)).toBe("a kept c");
     expect(stripHtml("<p>kept <!-- also kept</p>")).toContain("also kept");
     expect(
       parseBannerTermOptions(
