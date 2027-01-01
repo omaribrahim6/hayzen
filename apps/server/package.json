@@ -27,7 +27,7 @@
     "@hayzen/core": "workspace:*",
     "ai": "^5.0.296",
     "pdfjs-dist": "6.5.438",
-    "ws": "^8.18.2",
+    "ws": "^8.23.4",
     "zod": "^4.0.0"
   },
   "devDependencies": {
