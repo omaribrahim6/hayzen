@@ -622,9 +622,12 @@ describe("hostile portal HTML", () => {
     const { stripHtml } = await import("./html-text.js");
     const started = performance.now();
     stripHtml("<style>".repeat(40_000) + "<p>Fall</p>");
+    stripHtml("<!--".repeat(40_000) + "<p>Fall</p>");
     parseBannerTermOptions("<select name=term_in>" + "<option value=202630>Fall".repeat(40_000));
     expect(performance.now() - started).toBeLessThan(500);
     expect(stripHtml("<p>a</p><style>.x{}</style><script>bad()</script>b")).toBe("a b");
+    expect(stripHtml("a<!-- <b>old</b> -->b <!-- x --> c")).toBe("a b c");
+    expect(stripHtml("<p>kept <!-- also kept</p>")).toContain("also kept");
     expect(
       parseBannerTermOptions(
         '<select name="term_in"><option value="202630">Fall 2026</option><option value="202710">Winter 2027</option></select>',

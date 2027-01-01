@@ -791,6 +791,31 @@ describe("PeopleSoft course history", () => {
     expect(cgpa.totalEarnedCredits).toBe(9);
   });
 
+  it("ignores TMU's commented-out copy of each grade", () => {
+    const tmu = getUniversity("tmu");
+    const grade = (text: string) =>
+      `<!-- CSPUM35-40 START <div><div><span>${text}</span></div></div> CSPUM35-40 END -->\n<div class="ps_box-edit"><span>${text}</span></div>`;
+    const html = form(
+      "SSS_MY_CRSEHIST",
+      [
+        historyRow(0, "ABC 101", "EXAMPLE ONE", "Fall 2026", grade("A+"), "1.00", "Taken"),
+        historyRow(1, "ABC 102", "EXAMPLE TWO", "Fall 2026", grade("PSD"), "1.00", "Taken"),
+      ].join(""),
+    );
+    const rows = parsePeopleSoftCourseHistory(html, {
+      gradePoints: tmu.gradePoints,
+      failingGrades: tmu.failingGrades ?? [],
+      zeroPointGrades: tmu.zeroPointGrades ?? [],
+      creditGrades: tmu.creditGrades ?? [],
+    });
+    expect(
+      rows.map((r) => `${r.courseCode} ${r.finalGrade} ${r.gpaHours}/${r.earnedCredits}`),
+    ).toEqual(["ABC 101 A+ 1/1", "ABC 102 PSD 0/1"]);
+    const cgpa = computeCgpaSummary(rows, "tmu");
+    expect(cgpa.cumulativeGpa).toBe(4.33);
+    expect(cgpa.totalEarnedCredits).toBe(2);
+  });
+
   it("gives S units credit when the grade carries units", () => {
     const html = form(
       "SSS_MY_CRSEHIST",

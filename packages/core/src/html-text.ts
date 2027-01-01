@@ -62,12 +62,26 @@ export function removeElementBlocks(html: string, tag: BlockTag): string {
   return out + html.slice(index);
 }
 
+/** Removes closed `<!-- -->` comments, with any tags inside them. Stops at the first one left open. */
+function removeComments(html: string): string {
+  let out = "";
+  let index = 0;
+  let open: number;
+  while ((open = html.indexOf("<!--", index)) !== -1) {
+    const close = html.indexOf("-->", open + 4);
+    if (close === -1) break;
+    out += html.slice(index, open) + " ";
+    index = close + 3;
+  }
+  return out + html.slice(index);
+}
+
 export function stripHtml(html: string): string {
   const hasTag = html.includes("<");
   const hasEntity = html.includes("&");
   if (!hasTag && !hasEntity) return html.replace(/\s+/g, " ").trim();
   let s = hasTag
-    ? removeElementBlocks(removeElementBlocks(html, "style"), "script")
+    ? removeComments(removeElementBlocks(removeElementBlocks(html, "style"), "script"))
         .replace(/<br\s*\/?>/gi, " ")
         .replace(/<[^<>]+>/g, " ")
     : html;
