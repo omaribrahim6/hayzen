@@ -11,13 +11,14 @@ import {
   blackboardUserGradesPath,
 } from "@hayzen/core/blackboard";
 import { createBrightspaceService } from "../brightspace/sync.js";
-import type { BrightspaceBridge, BrightspaceFetchResult } from "../interfaces.js";
+import type { BrightspaceBridge, BrightspaceFetchResult, SemesterStore } from "../interfaces.js";
 import { createSqliteSemesterStore } from "../store/sqlite-store.js";
 import { cleanupTempDirs, makeTempDir } from "../test-support.js";
 import { syncUniversityAll } from "./university-sync.js";
 
 const origin = "https://learn.example.invalid";
 const id = "synthetic-blackboard";
+const openStores: SemesterStore[] = [];
 
 const ok = (
   data: unknown,
@@ -46,11 +47,16 @@ beforeAll(() => {
     lms: { driver: "blackboard_lms", origin, timeZone: "America/Toronto" },
   });
 });
-afterEach(cleanupTempDirs);
+afterEach(async () => {
+  // Windows refuses to delete a folder while SQLite still has its files open.
+  while (openStores.length > 0) await openStores.pop()!.close();
+  cleanupTempDirs();
+});
 
 async function setup(fetch: BrightspaceBridge["fetchJson"]) {
   const dir = makeTempDir();
   const store = createSqliteSemesterStore({ dataDir: dir });
+  openStores.push(store);
   const bridge: BrightspaceBridge = {
     openSignInWindow: async () => undefined,
     checkSession: async () => true,
