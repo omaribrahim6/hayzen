@@ -995,6 +995,26 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
       },
       // No `sis` or `audit`: MyUW and MyPlan are UW's own systems, which no driver reads.
     },
+    usask: {
+      id: "usask",
+      name: "University of Saskatchewan",
+      shortName: "USask",
+      domain: "usask.ca",
+      portalName: "PAWS",
+      portalUrl: "https://paws.usask.ca/",
+      gpaMaximum: 100,
+      courseExample: "MATH 110",
+      semesters: ["Winter", "Spring", "Summer", "Fall"],
+      ssoIdpHost: "idp.usask.ca",
+      letterGrades: [],
+      gradePoints: {},
+      percentGrades: { passMark: 50 },
+      lms: {
+        driver: "canvas_lms",
+        origin: "https://canvas.usask.ca",
+        timeZone: "America/Regina",
+      },
+    },
     seneca: {
       id: "seneca",
       name: "Seneca Polytechnic",

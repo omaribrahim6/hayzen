@@ -139,6 +139,30 @@ it("runs Spring from May to August at a school that also has a Winter term", () 
   expect(running(school, "Winter 2027", "2027-02-10")).toBe(true);
 });
 
+it("offers USask Canvas coursework with Saskatchewan deadlines and percentage grades", () => {
+  const usask = getUniversity("usask");
+  expect(lmsHomeUrl(usask)).toBe("https://canvas.usask.ca/courses");
+  expect(usask.lms).toMatchObject({ driver: "canvas_lms", timeZone: "America/Regina" });
+  expect(isSessionLmsHomeUrl("https://canvas.usask.ca/login", usask)).toBe(false);
+  expect(listUniversitySummaries()).toContainEqual(
+    expect.objectContaining({
+      id: "usask",
+      name: "University of Saskatchewan",
+      drivers: ["canvas_lms"],
+      gpaMaximum: 100,
+      capabilities: expect.objectContaining({
+        lms: true,
+        timetable: false,
+        officialGrades: false,
+        degreeAudit: false,
+      }),
+    }),
+  );
+  expect(universityLetterGrade(85, usask.id)).toBeNull();
+  expect(isFailingGrade("49", usask)).toBe(true);
+  expect(isFailingGrade("50", usask)).toBe(false);
+});
+
 it("offers UW Seattle through Canvas with its numeric 4.0 scale and quarters", () => {
   const uw = getUniversity("washington");
   expect(uw.id).toBe("washington");

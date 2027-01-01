@@ -103,6 +103,8 @@ To connect later, or to sign in again:
 
    Your MyUW schedule, exams and official grades, and your degree audit, do not sync yet. UW has no campus-wide percentage scale, so Hayzen shows percentages without converting them to a grade. GPA projections use UW's undergraduate numeric grades (4.0 to 0.7, and 0.0).
 
+   At the **University of Saskatchewan**, sign in through Canvas with your USask NSID. Hayzen syncs active courses, assignment deadlines, your submissions and released grades, and announcements from `canvas.usask.ca`. Your PAWS timetable, exams, official grades, and Degree Works audit do not sync.
+
    At **Seneca Polytechnic**, sign in with your Seneca Microsoft account. Hayzen syncs:
    - **Learn@Seneca** (Blackboard Learn Ultra at `learn.senecapolytechnic.ca`) — active courses, gradebook deadlines, released grades, overall coursework totals, and announcements
    - **Student Home** (`studenterp.senecapolytechnic.ca`) — Fluid class schedule and Academic Records course history
