@@ -389,4 +389,37 @@ describe("Waterloo grades sync", () => {
       );
     },
   );
+
+  it("clicks Change Term when View My Grades opens on a remembered single term", async () => {
+    const terms = ["Fall 2026", "Winter 2026"];
+    const termPage = (term: string, posted: boolean) =>
+      result(
+        `<form name="win0" action="${gradesPath}">` +
+          `<span id="DERIVED_REGFRM1_SSR_STDNTKEY_DESCR$11$">${term} | Undergraduate</span>` +
+          '<input type="button" id="DERIVED_SSS_SCT_SSS_TERM_LINK">' +
+          `<div id="win0divCLS_LINK$0"><a id="CLS_LINK$0">SYN 101</a></div>` +
+          `<span id="CLASS_TBL_VW_DESCR$0">Example</span>` +
+          `<span id="STDNT_ENRL_SSV1_UNT_TAKEN$0">3.00</span>` +
+          `<span id="STDNT_ENRL_SSV1_CRSE_GRADE_OFF$0">${posted ? "A" : "&nbsp;"}</span>` +
+          "</form>",
+      );
+    const { ctx, sis, applySisSync } = quest(() => undefined);
+    const asked: string[] = [];
+    const fetchPortalPage: PeopleSoftSyncContext["fetchPortalPage"] = vi.fn(async (_uni, req) => {
+      if (req.path === gradesPath && req.method === "GET") return termPage("Fall 2026", false);
+      if (req.path === gradesPath && req.method === "POST") {
+        const body = new URLSearchParams(req.body);
+        if (body.get("ICAction") === "DERIVED_SSS_SCT_SSS_TERM_LINK") return termList(terms, 2);
+        const term = terms[Number(body.get("SSR_DUMMY_RECV1$sels$0"))]!;
+        asked.push(term);
+        return termPage(term, term === "Winter 2026");
+      }
+      return result("");
+    });
+    await syncPeopleSoftSis({ ...ctx, fetchPortalPage }, sis, undefined);
+    expect(asked).toEqual(["Fall 2026", "Winter 2026"]);
+    expect(applySisSync.mock.calls[0]![0].transcript).toMatchObject([
+      { termLabel: "Winter 2026", courseCode: "SYN 101", finalGrade: "A" },
+    ]);
+  });
 });

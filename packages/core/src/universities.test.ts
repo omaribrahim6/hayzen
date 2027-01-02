@@ -5,12 +5,16 @@ import { computeCgpaSummary, isFailingGrade, simulateCgpa } from "./cgpa.js";
 import { findCourseByCode, selectCurrentTermCourses } from "./courses.js";
 import { parsePeopleSoftCourseHistory } from "./peoplesoft.js";
 import {
+  auditEntryUrl,
   getUniversity,
   isBrightspaceHomeUrl,
+  isPeopleSoftHomeUrl,
   isSessionLmsHomeUrl,
+  isSisHomeUrl,
   listUniversitySummaries,
   lmsHomeUrl,
   registerUniversity,
+  sisEntryUrl,
   springStartsInMay,
   universityLetterGrade,
   type UniversityProfile,
@@ -367,24 +371,45 @@ it("offers Seneca Polytechnic through Blackboard Ultra and Fluid PeopleSoft Stud
   });
 });
 
-it("offers UCalgary for D2L only and uses undergraduate grade points", () => {
+it("offers UCalgary D2L, PeopleSoft Student Centre and Academic Requirements", () => {
   const school = listUniversitySummaries().find((u) => u.id === "ucalgary");
   expect(school).toMatchObject({
     name: "University of Calgary",
-    drivers: ["brightspace_d2l"],
+    drivers: ["brightspace_d2l", "peoplesoft_cs", "peoplesoft_cs"],
     capabilities: {
       lms: true,
-      timetable: false,
-      exams: false,
-      officialGrades: false,
-      degreeAudit: false,
-      singleSso: false,
+      timetable: true,
+      exams: true,
+      officialGrades: true,
+      degreeAudit: true,
+      singleSso: true,
     },
   });
   const uni = getUniversity("ucalgary");
+  expect(() => registerUniversity(uni)).not.toThrow();
   expect(lmsHomeUrl(uni)).toBe("https://d2l.ucalgary.ca/d2l/home");
   expect(isBrightspaceHomeUrl("https://d2l.ucalgary.ca/d2l/home/123", uni.id)).toBe(true);
   expect(isBrightspaceHomeUrl("https://d2l.ucalgary.ca/d2l/login", uni.id)).toBe(false);
+  expect(sisEntryUrl(uni)).toBe(
+    "https://csprd.my.ucalgary.ca/psc/csprd/EMPLOYEE/SA/c/SA_LEARNER_SERVICES.SSS_STUDENT_CENTER.GBL",
+  );
+  expect(
+    isSisHomeUrl(
+      "https://csprd.my.ucalgary.ca/psc/csprd/EMPLOYEE/SA/c/SA_LEARNER_SERVICES.SSR_SSENRL_LIST.GBL",
+      uni.id,
+    ),
+  ).toBe(true);
+  expect(isSisHomeUrl("https://csprd.my.ucalgary.ca/psp/csprd/?cmd=login", uni.id)).toBe(false);
+  expect(auditEntryUrl(uni)).toBe(
+    "https://csprd.my.ucalgary.ca/psc/csprd/EMPLOYEE/SA/c/SA_LEARNER_SERVICES.SAA_SS_DPR_ADB.GBL",
+  );
+  expect(
+    isPeopleSoftHomeUrl(
+      "https://csprd.my.ucalgary.ca/psc/csprd/EMPLOYEE/SA/c/SA_LEARNER_SERVICES.SAA_SS_DPR_ADB.GBL",
+      "https://csprd.my.ucalgary.ca",
+      "/psc/csprd/EMPLOYEE/SA/c/",
+    ),
+  ).toBe(true);
   expect(universityLetterGrade(85, uni.id)).toBeNull();
   const grades = ["A+", "B-", "D+", "CG", "CR"].map(taken);
   expect(computeCgpaSummary(grades, uni.id).cumulativeGpa).toBeCloseTo(8 / 3, 2);

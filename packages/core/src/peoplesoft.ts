@@ -1295,7 +1295,8 @@ export function parsePeopleSoftAcademicProgram(
   html: string,
 ): Pick<StudentProfile, "program" | "level" | "college"> | null {
   const page = psPage(html);
-  if (page.text("app_label") !== "Academic Program") return null;
+  const appLabel = page.text("app_label");
+  if (appLabel !== "Academic Program" && appLabel !== "My Academics") return null;
   const tree = psPage(page.inner("win0divDERIVED_SSSACAD_HTMLAREA1"));
   const entries = tree
     .idsMatching(/^#ICSetFieldSSS_MY_ACAD\.TREECNTRLFIELD1\.S\d+$/)
@@ -1306,7 +1307,8 @@ export function parsePeopleSoftAcademicProgram(
       .map((entry) => entry.slice(prefix.length).trim());
     return [...new Set(matching.filter(Boolean))].join(" · ").slice(0, limit);
   };
-  const program = values("Degree/M - ", 240);
+  const program =
+    values("Degree/M - ", 240) || values("(Major) - ", 240) || values("(Degree Stream) - ", 240);
   const level = values("Career - ", 80);
   const college = values("Program - ", 180);
   return program || level || college
@@ -1943,7 +1945,7 @@ export function parsePeopleSoftAcademicRequirements(
     });
   } else {
     push(
-      /<strong>\s*((?:Not\s+)?Satisfied|Non\s+satisfait|Satisfait)\s*:[\s\S]{0,40}?<\/strong>([^<]{0,300})/i,
+      /<strong>\s*(?:<font\b[^>]*>\s*)?((?:Not(?:\s|&nbsp;)+)?Satisfied|Non(?:\s|&nbsp;)+satisfait|Satisfait)\s*(?::[\s\S]{0,40}?)?(?:<\/font>\s*)?<\/strong>([^<]{0,300})/i,
       (m) => ({
         at: m.index,
         kind: "status",

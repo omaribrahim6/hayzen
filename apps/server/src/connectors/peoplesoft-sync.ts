@@ -317,6 +317,26 @@ async function readPostedGradeSessions(
   return { grades, unread };
 }
 
+const changeTermAction = (html: string): string | null =>
+  findPeopleSoftAction(html, "SSS_TERM_LINK") ??
+  /<(?:a|button|input)\b[^>]*\bid\s*=\s*["'](DERIVED_SSS_SCT_SSS_TERM_LINK)["']/i.exec(html)?.[1] ??
+  null;
+
+/** Opens the term list, clicking "Change Term" if PeopleSoft landed on a remembered single term. */
+async function openTermList(
+  portal: Portal,
+  component: string,
+  from?: PortalFetchResult,
+): Promise<PortalFetchResult> {
+  const first = from ?? (await portal(component));
+  if (parsePeopleSoftTermOptions(first.html).length > 0) return first;
+  const action = changeTermAction(first.html);
+  const form = action ? parsePeopleSoftForm(first.html) : null;
+  if (!action || !form) return first;
+  const list = await portal(form.action ?? component, buildPeopleSoftPostback(form, action));
+  return list.status === 200 && !isPeopleSoftNotAuthorized(list.html) ? list : first;
+}
+
 /**
  * Posted grades from the standard View My Grades page, for every listed term that has started.
  * Returns what it could read. If a page fails or the session ends, `problem` says so.
@@ -329,7 +349,7 @@ async function readTermGrades(
   const grades: TranscriptCourse[] = [];
   const unread: string[] = [];
   try {
-    let list = await portal(component);
+    let list = await openTermList(portal, component);
     const options = parsePeopleSoftTermOptions(list.html);
     // Students with a single term go straight to its grades.
     if (options.length === 0) {
@@ -342,12 +362,17 @@ async function readTermGrades(
     );
     let tried = 0;
     let why = "";
+    let prev: PortalFetchResult | undefined;
     for (const option of started.slice(0, MAX_GRADE_TERMS)) {
-      // Each postback needs the state number of a fresh term list.
-      if (tried > 0) list = await portal(component);
+      // Each postback needs a fresh term list (either via "Change Term" or a fresh GET).
+      if (tried > 0) {
+        const reuse = prev?.status === 200 && changeTermAction(prev.html) ? prev : undefined;
+        list = await openTermList(portal, component, reuse);
+      }
       tried++;
       const posted = await postTerm(portal, component, list.html, option);
       const res = posted ?? list;
+      prev = res;
       const shown = parsePeopleSoftTermGrades(res.html, rules);
       // Never file one term's grades under another.
       if (shown && shown.term.code === option.term?.code) grades.push(...shown.grades);
