@@ -592,9 +592,14 @@ function groupDividerCells(html: string): Array<{ index: number; end: number; te
 function parseFluidClassSchedule(
   page: PsPage,
   resolveCourseId: (courseCode: string) => CourseId,
+  term: PeopleSoftTerm | null,
 ): PeopleSoftScheduledCourse[] {
   const courses: PeopleSoftScheduledCourse[] = [];
   const dayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  const pageDayFirst = isDayFirst(
+    page.idsMatching(/^DERIVED_SSR_FL_SSR_ST_END_DT\d{1,2}\$\d{1,2}$/).map((id) => page.text(id)),
+    term,
+  );
   for (const groupId of page.idsMatching(/^win\d+divSSR_SBJCT_LVL1_row\$\d+$/)) {
     const group = psPage(page.inner(groupId));
     const row = rowOf(groupId);
@@ -613,42 +618,60 @@ function parseFluidClassSchedule(
       const component = /^Section\s+(\S+)\s+(\w+)\s+(\d+)$/i.exec(label);
       // Sheridan lists the component first, with day-first dates and no CRN.
       const sheridan = /^(\w+)\s+-\s+Section\s+(\S+)$/i.exec(label);
+      // Seneca lists the component and class number without a section ("Lecture - 5637").
+      const kindCrn = !sheridan
+        ? /^([A-Za-z][A-Za-z0-9 /-]{0,40}?)\s+-\s+(\d+)$/i.exec(label)
+        : null;
       const r = rowOf(id);
-      const rawDays = group
-        .text(`DERIVED_SSR_FL_SSR_DAYS1$${r}`)
-        .replace(/^Days:\s*/i, "")
-        .trim();
-      const dayTokens = rawDays.toLowerCase().split(/[,\s]+/);
-      const matchedDays: Weekday[] = dayNames
-        .filter((name) => dayTokens.includes(name.toLowerCase()))
-        .map((name) => name.slice(0, 3) as Weekday);
-      const days = matchedDays.length > 0 ? matchedDays : parseDays(rawDays);
-      const times = parseTimeRange(
-        group.text(`DERIVED_SSR_FL_SSR_DAYSTIMES1$${r}`).replace(/^Times:\s*/i, ""),
-      );
-      const section = component?.[1] ?? sheridan?.[2];
-      const kind = component?.[2] ?? sheridan?.[1];
-      const crn = component?.[3];
-      if (!section || !kind || !times || times.end <= times.start || days.length === 0) continue;
-      const location = group.text(`DERIVED_SSR_FL_SSR_DRV_ROOM1$${r}`);
-      const [rawFrom, rawTo] = group.text(`DERIVED_SSR_FL_SSR_ST_END_DT1$${r}`).split(/\s+-\s+/);
-      const startDate = parsePeopleSoftDate(rawFrom ?? "", !!sheridan);
-      const endDate = parsePeopleSoftDate(rawTo ?? "", !!sheridan);
-      for (const day of days) {
-        meetings.push({
-          id: `mtg_${crn ?? courseCode.replace(" ", "") + "_" + section}_${day}_${times.start.replace(":", "")}_${r}` as MeetingId,
-          courseId,
-          courseCode,
-          section,
-          ...(crn ? { crn: crn.slice(0, 24) } : {}),
-          kind: meetingKind(kind),
-          day,
-          startTime: times.start,
-          endTime: times.end,
-          ...(location && !isPlaceholder(location) ? { location: location.slice(0, 180) } : {}),
-          ...(startDate ? { startDate } : {}),
-          ...(endDate ? { endDate } : {}),
-        });
+      const section = (component?.[1] ?? sheridan?.[2])?.slice(0, 24);
+      const kind = component?.[2] ?? sheridan?.[1] ?? kindCrn?.[1];
+      const crn = component?.[3] ?? kindCrn?.[2];
+      if (!kind || (!section && !crn)) continue;
+      // A class with multiple weekly patterns (different times or rooms) renders numbered slots:
+      // DAYS1/DAYSTIMES1/DRV_ROOM1/ST_END_DT1, DAYS2/DAYSTIMES2/DRV_ROOM2/ST_END_DT2, ...
+      const slots = group
+        .idsMatching(new RegExp(`^DERIVED_SSR_FL_SSR_DAYS(\\d+)\\$${r}$`))
+        .map((slotId) => Number(/^DERIVED_SSR_FL_SSR_DAYS(\d+)\$/.exec(slotId)?.[1] ?? "0"))
+        .filter((n) => n >= 1)
+        .sort((a, b) => a - b);
+      const dayFirst = pageDayFirst || !!sheridan;
+      for (const slot of slots) {
+        const rawDays = group
+          .text(`DERIVED_SSR_FL_SSR_DAYS${slot}$${r}`)
+          .replace(/^Days:\s*/i, "")
+          .trim();
+        const dayTokens = rawDays.toLowerCase().split(/[,\s]+/);
+        const matchedDays: Weekday[] = dayNames
+          .filter((name) => dayTokens.includes(name.toLowerCase()))
+          .map((name) => name.slice(0, 3) as Weekday);
+        const days = matchedDays.length > 0 ? matchedDays : parseDays(rawDays);
+        const times = parseTimeRange(
+          group.text(`DERIVED_SSR_FL_SSR_DAYSTIMES${slot}$${r}`).replace(/^Times:\s*/i, ""),
+        );
+        if (!times || times.end <= times.start || days.length === 0) continue;
+        const location = group.text(`DERIVED_SSR_FL_SSR_DRV_ROOM${slot}$${r}`);
+        const [rawFrom, rawTo] = group
+          .text(`DERIVED_SSR_FL_SSR_ST_END_DT${slot}$${r}`)
+          .split(/\s+-\s+/);
+        const startDate = parsePeopleSoftDate(rawFrom ?? "", dayFirst);
+        const endDate = parsePeopleSoftDate(rawTo ?? "", dayFirst);
+        const slotSuffix = slot === 1 ? "" : `_${slot}`;
+        for (const day of days) {
+          meetings.push({
+            id: `mtg_${crn ?? courseCode.replace(" ", "") + "_" + section}_${day}_${times.start.replace(":", "")}_${r}${slotSuffix}` as MeetingId,
+            courseId,
+            courseCode,
+            ...(section ? { section } : {}),
+            ...(crn ? { crn: crn.slice(0, 24) } : {}),
+            kind: meetingKind(kind),
+            day,
+            startTime: times.start,
+            endTime: times.end,
+            ...(location && !isPlaceholder(location) ? { location: location.slice(0, 180) } : {}),
+            ...(startDate ? { startDate } : {}),
+            ...(endDate ? { endDate } : {}),
+          });
+        }
       }
     }
     const title =
@@ -675,7 +698,7 @@ export function parsePeopleSoftClassSchedule(
   const term = headerTerm(page);
   const headers = groupDividerCells(html);
   if (headers.length === 0)
-    return { term, courses: parseFluidClassSchedule(page, resolveCourseId) };
+    return { term, courses: parseFluidClassSchedule(page, resolveCourseId, term) };
   // Only rows 0 to 99: reading an unclosed cell scans the rest of the page, so a hostile page could take very long.
   const dayFirst = isDayFirst(
     page.idsMatching(/^MTG_DATES\$\d{1,2}$/).map((id) => page.text(id)),

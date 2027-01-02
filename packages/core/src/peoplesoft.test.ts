@@ -98,6 +98,80 @@ it.each(["12345", "12345AB"])("reads Sheridan Fluid sections for TEST %s", (numb
   expect(courses[0]?.meetings[0]).not.toHaveProperty("crn");
 });
 
+it("reads multi-slot Fluid schedules with kind-CRN labels and day-first dates", () => {
+  const html = `${span("TERM_VAL_TBL_DESCR", "Winter 2027")}<div id="win0divSSR_SBJCT_LVL1_row$0">
+    ${span("DERIVED_SSR_FL_SSR_SCRTAB_DTLS$0", "TEST 101 Intro to Testing")}
+    ${span("DERIVED_SSR_FL_SSR_DRV_STAT$392$$0", "Enrolled")}
+    ${span("DERIVED_SSR_FL_SSR_SBJ_CAT_NBR$355$$0", "Lecture - 4001")}
+    ${span("DERIVED_SSR_FL_SSR_DAYS1$0", "Days: Tuesday")}
+    ${span("DERIVED_SSR_FL_SSR_DAYSTIMES1$0", "Times: 10:45 to 12:30")}
+    ${span("DERIVED_SSR_FL_SSR_DRV_ROOM1$0", "North Bldg - N101")}
+    ${span("DERIVED_SSR_FL_SSR_ST_END_DT1$0", "11/01/2027 - 23/04/2027")}
+    ${span("DERIVED_SSR_FL_SSR_DAYS2$0", "Days: Thursday")}
+    ${span("DERIVED_SSR_FL_SSR_DAYSTIMES2$0", "Times: 08:00 to 09:45")}
+    ${span("DERIVED_SSR_FL_SSR_DRV_ROOM2$0", "South Bldg - S202")}
+    ${span("DERIVED_SSR_FL_SSR_ST_END_DT2$0", "11/01/2027 - 23/04/2027")}
+  </div><div id="win0divSSR_SBJCT_LVL1_row$1">
+    ${span("DERIVED_SSR_FL_SSR_SCRTAB_DTLS$1", "TEST 202 Systems Lab")}
+    ${span("DERIVED_SSR_FL_SSR_DRV_STAT$392$$1", "Enrolled")}
+    ${span("DERIVED_SSR_FL_SSR_SBJ_CAT_NBR$355$$1", "Computer Lab - 4002")}
+    ${span("DERIVED_SSR_FL_SSR_DAYS1$1", "Days: Friday")}
+    ${span("DERIVED_SSR_FL_SSR_DAYSTIMES1$1", "Times: 13:00 to 14:45")}
+    ${span("DERIVED_SSR_FL_SSR_DRV_ROOM1$1", "West Bldg - W303")}
+    ${span("DERIVED_SSR_FL_SSR_ST_END_DT1$1", "04/01/2027 - 12/04/2027")}
+  </div>`;
+  const { courses, term } = parsePeopleSoftClassSchedule(html, (code) => code as CourseId);
+  expect(term?.label).toBe("Winter 2027");
+  expect(courses).toMatchObject([
+    {
+      courseCode: "TEST 101",
+      title: "Intro to Testing",
+      meetings: [
+        {
+          id: "mtg_4001_Tue_1045_0",
+          crn: "4001",
+          kind: "Lecture",
+          day: "Tue",
+          startTime: "10:45",
+          endTime: "12:30",
+          location: "North Bldg - N101",
+          startDate: "2027-01-11",
+          endDate: "2027-04-23",
+        },
+        {
+          id: "mtg_4001_Thu_0800_0_2",
+          crn: "4001",
+          kind: "Lecture",
+          day: "Thu",
+          startTime: "08:00",
+          endTime: "09:45",
+          location: "South Bldg - S202",
+          startDate: "2027-01-11",
+          endDate: "2027-04-23",
+        },
+      ],
+    },
+    {
+      courseCode: "TEST 202",
+      title: "Systems Lab",
+      meetings: [
+        {
+          id: "mtg_4002_Fri_1300_1",
+          crn: "4002",
+          kind: "Lab",
+          day: "Fri",
+          startTime: "13:00",
+          endTime: "14:45",
+          location: "West Bldg - W303",
+          startDate: "2027-01-04",
+          endDate: "2027-04-12",
+        },
+      ],
+    },
+  ]);
+  expect(courses[0]?.meetings[0]).not.toHaveProperty("section");
+});
+
 it("reads Fluid lectures and labs and skips unannounced meeting times", () => {
   const component = (row: number, label: string, days: string, times: string) => `<tr>
     <td><a id="DERIVED_SSR_FL_SSR_SBJ_CAT_NBR$355$$${row}">${label}</a></td>

@@ -341,6 +341,11 @@ it("offers Seneca Polytechnic through Blackboard Ultra and Fluid PeopleSoft Stud
       singleSso: true,
     },
   });
+  expect(seneca.sis).toMatchObject({
+    driver: "peoplesoft_cs",
+    classSchedule: "SSR_STUDENT_FL.SSR_COMPONENT_FL.GBL?Page=SSR_VW_CLASS_FL&NavColl=true",
+    courseHistory: "SSR_STUDENT_ACAD_REC_FL.SSR_CRSE_HIST_FL.GBL?Page=SSR_CRSE_HIST_FL",
+  });
   expect(universityLetterGrade(92, "seneca")).toBe("A+");
   expect(universityLetterGrade(84, "seneca")).toBe("A");
   expect(universityLetterGrade(76, "seneca")).toBe("B+");
