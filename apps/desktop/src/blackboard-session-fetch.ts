@@ -4,12 +4,13 @@ import { isBlackboardApiPath } from "@hayzen/core/blackboard";
 // No copied cookies, no token headers, no cross-origin redirects, bounded to 4 MiB JSON.
 export function buildBlackboardApiScript(origin: string, apiPath: string): string | null {
   if (!isBlackboardApiPath(apiPath, origin)) return null;
+  const requestUrl = new URL(apiPath, origin).href;
   const empty = { status: 0, data: null, isJson: false, redirectedToSso: false };
   return `(async () => {
       const noData = ${JSON.stringify(empty)};
       if (location.origin !== ${JSON.stringify(origin)}) return noData;
       try {
-        const r = await fetch(${JSON.stringify(apiPath)}, {
+        const r = await fetch(${JSON.stringify(requestUrl)}, {
           method: "GET",
           mode: "same-origin",
           credentials: "same-origin",
