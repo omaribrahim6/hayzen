@@ -2636,6 +2636,14 @@ describe("parsePeopleSoftClassSchedule on hostile input", () => {
     expect(parsePeopleSoftClassSchedule(html, (code) => code as CourseId).courses).toHaveLength(1);
   });
 
+  it("stays linear on many unclosed Fluid date cells", { timeout: 2_000 }, () => {
+    const cells = Array.from(
+      { length: 4_000 },
+      (_, n) => `<span id="DERIVED_SSR_FL_SSR_ST_END_DT${n % 40}$${Math.floor(n / 40)}">04/01/2027`,
+    ).join("");
+    expect(parsePeopleSoftClassSchedule(cells, (code) => code as CourseId).courses).toEqual([]);
+  });
+
   it("stays linear on many unclosed td tags", { timeout: 2_000 }, () => {
     const html = "<td".repeat(100_000);
     expect(parsePeopleSoftClassSchedule(html, (code) => code as CourseId).courses).toEqual([]);

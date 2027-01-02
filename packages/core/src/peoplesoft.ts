@@ -596,8 +596,12 @@ function parseFluidClassSchedule(
 ): PeopleSoftScheduledCourse[] {
   const courses: PeopleSoftScheduledCourse[] = [];
   const dayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  // Only 100 dates: reading an unclosed cell scans the rest of the page, so a hostile page could take very long.
   const pageDayFirst = isDayFirst(
-    page.idsMatching(/^DERIVED_SSR_FL_SSR_ST_END_DT\d{1,2}\$\d{1,2}$/).map((id) => page.text(id)),
+    page
+      .idsMatching(/^DERIVED_SSR_FL_SSR_ST_END_DT\d{1,2}\$\d{1,2}$/)
+      .slice(0, 100)
+      .map((id) => page.text(id)),
     term,
   );
   for (const groupId of page.idsMatching(/^win\d+divSSR_SBJCT_LVL1_row\$\d+$/)) {
@@ -629,13 +633,9 @@ function parseFluidClassSchedule(
       if (!kind || (!section && !crn)) continue;
       // A class with multiple weekly patterns (different times or rooms) renders numbered slots:
       // DAYS1/DAYSTIMES1/DRV_ROOM1/ST_END_DT1, DAYS2/DAYSTIMES2/DRV_ROOM2/ST_END_DT2, ...
-      const slots = group
-        .idsMatching(new RegExp(`^DERIVED_SSR_FL_SSR_DAYS(\\d+)\\$${r}$`))
-        .map((slotId) => Number(/^DERIVED_SSR_FL_SSR_DAYS(\d+)\$/.exec(slotId)?.[1] ?? "0"))
-        .filter((n) => n >= 1)
-        .sort((a, b) => a - b);
       const dayFirst = pageDayFirst || !!sheridan;
-      for (const slot of slots) {
+      for (let slot = 1; slot <= 99; slot++) {
+        if (!group.ids.has(`DERIVED_SSR_FL_SSR_DAYS${slot}$${r}`)) continue;
         const rawDays = group
           .text(`DERIVED_SSR_FL_SSR_DAYS${slot}$${r}`)
           .replace(/^Days:\s*/i, "")
