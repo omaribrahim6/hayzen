@@ -490,6 +490,53 @@ describe("Western Student Center sign-in", () => {
   });
 });
 
+describe("My UCalgary sign-in", () => {
+  afterEach(() => {
+    mockSession.cookies.get.mockImplementation(async () => []);
+  });
+
+  it.each(["banner_sis", "uachieve_audit"] as const)(
+    "starts %s at Microsoft MFA without stale PeopleSoft cookies, and closes on the portal",
+    async (platform) => {
+      const mfa = "https://csprd.my.ucalgary.ca/psp/csprd/?cmd=login&languageCd=ENG&MFA=yes";
+      const jar = ["UCLogEnv", "ucSamlLogin", "PS_TOKEN", "OtherCookie"].map((name) => ({
+        name,
+        value: "synthetic",
+        domain: ".my.ucalgary.ca",
+        path: "/",
+      }));
+      mockSession.cookies.get.mockImplementation(async (filter?: unknown) =>
+        (filter as { domain?: string } | undefined)?.domain === "my.ucalgary.ca" ? jar : [],
+      );
+      mockSession.cookies.remove.mockClear();
+
+      const signIn = createElectronBrightspaceBridge(() => null).openSignInWindow(
+        "ucalgary",
+        platform,
+      );
+      const win = await vi.waitFor(() => {
+        expect(createdWindows[0]?.loadURL).toHaveBeenCalledWith(mfa);
+        return createdWindows[0]!;
+      });
+      expect(mockSession.cookies.remove.mock.calls).toEqual([
+        ["https://my.ucalgary.ca/", "UCLogEnv"],
+        ["https://my.ucalgary.ca/", "ucSamlLogin"],
+        ["https://my.ucalgary.ca/", "PS_TOKEN"],
+      ]);
+
+      win.webContents.executeJavaScript.mockResolvedValue("<body>Student Centre</body>");
+      win.webContents.emit("did-finish-load");
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(win.isDestroyed()).toBe(false);
+
+      win.webContents.url = "https://csprd.my.ucalgary.ca/psp/csprd/EMPLOYEE/SA/h/?tab=DEFAULT";
+      win.webContents.emit("did-finish-load");
+      await vi.waitFor(() => expect(win.isDestroyed()).toBe(true));
+      await signIn;
+    },
+  );
+});
+
 describe("Western Exam Schedule sign-in", () => {
   it("verifies the schedule after a One Experience landing page instead of waiting for an exact URL", async () => {
     const bridge = createElectronBrightspaceBridge(() => null);

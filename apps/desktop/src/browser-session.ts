@@ -1317,6 +1317,24 @@ export function createElectronBrightspaceBridge(
     } else {
       targetPlatform = "brightspace";
     }
+    if (uni.id === "ucalgary" && (platform === "banner_sis" || platform === "uachieve_audit")) {
+      // Bare .GBL URLs get errorCode=999 from PeopleSoft and bounce to legacy CAS instead of Entra MFA.
+      // Clear stale PeopleSoft SAML markers so signin2d.js doesn't loop through errorCode=116.
+      startUrl = "https://csprd.my.ucalgary.ca/psp/csprd/?cmd=login&languageCd=ENG&MFA=yes";
+      try {
+        const cookies = await bsSession.cookies.get({ domain: "my.ucalgary.ca" });
+        for (const c of cookies) {
+          if (c.name === "UCLogEnv" || c.name === "ucSamlLogin" || c.name.startsWith("PS_")) {
+            const host = c.domain?.replace(/^\./, "") || "csprd.my.ucalgary.ca";
+            await bsSession.cookies
+              .remove(`https://${host}${c.path || "/"}`, c.name)
+              .catch(() => undefined);
+          }
+        }
+      } catch {
+        // Non-fatal
+      }
+    }
 
     await new Promise<void>((resolve) => {
       const win = new BrowserWindow({

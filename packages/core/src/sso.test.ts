@@ -409,4 +409,14 @@ describe("connection state transitions & concurrency", () => {
     expect(next?.lastSuccessAt).toBe("2026-09-20T09:00:00.000Z");
     expect(next?.error).toBe("HTTP 503");
   });
+
+  it("treats UCalgary PeopleSoft portal landing pages as signed in for SIS and degree audit", () => {
+    const portalHome =
+      "https://csprd.my.ucalgary.ca/psp/csprd/EMPLOYEE/SA/c/SA_LEARNER_SERVICES.SSS_STUDENT_CENTER.GBL";
+    const mfaLogin = "https://csprd.my.ucalgary.ca/psp/csprd/?cmd=login&languageCd=ENG&MFA=yes";
+    expect(isPlatformSignInCompleteUrl(portalHome, "ucalgary", "banner_sis")).toBe(true);
+    expect(isPlatformSignInCompleteUrl(portalHome, "ucalgary", "uachieve_audit")).toBe(true);
+    expect(isPlatformSignInCompleteUrl(mfaLogin, "ucalgary", "banner_sis")).toBe(false);
+    expect(isPlatformSignInCompleteUrl(mfaLogin, "ucalgary", "uachieve_audit")).toBe(false);
+  });
 });
