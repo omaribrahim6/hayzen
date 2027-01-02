@@ -29,7 +29,7 @@ describe("Blackboard isolated-world request", () => {
     );
     const result = await execute(fetch);
     expect(fetch).toHaveBeenCalledWith(
-      blackboardEnrollmentsPath,
+      new URL(blackboardEnrollmentsPath, origin).href,
       expect.objectContaining({
         method: "GET",
         mode: "same-origin",
