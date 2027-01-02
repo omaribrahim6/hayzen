@@ -850,7 +850,25 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
         driver: "brightspace_d2l",
         origin: "https://d2l.ucalgary.ca",
       },
-      // My UCalgary's PeopleSoft Student Centre components have not been verified.
+      // Classic Student Centre and Academic Requirements components on csprd.
+      // Holds box is not shown in Classic Student Centre, so holds sync preserves saved holds.
+      // Live sync verified timetable, term grades, program, and degree audit (exam schedule unavailable for current term).
+      sis: {
+        driver: "peoplesoft_cs",
+        origin: "https://csprd.my.ucalgary.ca",
+        componentBase: "/psc/csprd/EMPLOYEE/SA/c/",
+        studentCenter: "SA_LEARNER_SERVICES.SSS_STUDENT_CENTER.GBL",
+        classSchedule: "SA_LEARNER_SERVICES.SSR_SSENRL_LIST.GBL",
+        examSchedule: "SA_LEARNER_SERVICES.SSR_SSENRL_EXAM_L.GBL",
+        termGrades: "SA_LEARNER_SERVICES.SSR_SSENRL_GRADE.GBL",
+        academicProgram: "SA_LEARNER_SERVICES.SSS_MY_ACAD.GBL",
+      },
+      audit: {
+        driver: "peoplesoft_cs",
+        origin: "https://csprd.my.ucalgary.ca",
+        componentBase: "/psc/csprd/EMPLOYEE/SA/c/",
+        academicRequirements: "SA_LEARNER_SERVICES.SAA_SS_DPR_ADB.GBL",
+      },
     },
     guelph: {
       id: "guelph",
@@ -1378,6 +1396,13 @@ export function springStartsInMay(uni: UniversityProfile): boolean {
   const { semesters } = uni;
   return Boolean(
     semesters?.includes("Winter") && semesters.includes("Spring") && !semesters.includes("Summer"),
+  );
+}
+
+/** Whether Spring (May to June) and Summer (July to August) are two terms, each with its own timetable. */
+export function hasSeparateSpringSummer({ semesters }: UniversityProfile): boolean {
+  return Boolean(
+    semesters?.includes("Winter") && semesters.includes("Spring") && semesters.includes("Summer"),
   );
 }
 

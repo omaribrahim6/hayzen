@@ -598,6 +598,19 @@ describe("PeopleSoft terms and postbacks", () => {
     expect(parsePeopleSoftTerm("Session d'automne 2026")?.code).toBe("20269");
     expect(parsePeopleSoftTerm("Hiver 2027")?.code).toBe("20271");
     expect(parsePeopleSoftTerm("Undergraduate")).toBeNull();
+    expect(parsePeopleSoftTerm("Spring 2027")?.label).toBe("Spring/Summer 2027");
+  });
+
+  it("keeps Spring and Summer apart when the school runs both", () => {
+    const term = (raw: string) => parsePeopleSoftTerm(raw, true);
+    expect(term("Spring 2027")).toMatchObject({ code: "20274", label: "Spring 2027" });
+    expect(term("2027 Summer Term")).toMatchObject({ code: "20275", label: "Summer 2027" });
+    expect(term("Spring/Summer 2027")?.label).toBe("Spring/Summer 2027");
+    const listed = ["Fall 2027", "Summer 2027", "Spring 2027"].map((raw) => ({ term: term(raw) }));
+    const first = (today: string) =>
+      rankPeopleSoftTerms(listed, new Date(`${today}T12:00:00`))[0]?.term?.label;
+    expect(first("2027-05-20")).toBe("Spring 2027");
+    expect(first("2027-07-05")).toBe("Summer 2027");
   });
 
   it("reads the term grid and ranks the current term first, then upcoming, then past", () => {
@@ -1024,6 +1037,59 @@ describe("Concordia My Academics program", () => {
         card([institution, ...undergraduate]).replace("My Program", "Different Page"),
       ),
     ).toBeNull();
+  });
+
+  it("reads UCalgary-style advisement status tags wrapped in font elements", () => {
+    const html =
+      section(1, 0, "Example Requirement Group", false) +
+      '<div id="win0divDERIVED_SAA_DPR_SAA_DESCRLONG_01$4"><div><p><span class="PSLONGEDITBOX"><strong><font color="red">Not Satisfied: &nbsp;&nbsp;</font></strong>Complete remaining courses</span></p></div></div>' +
+      section(3, 13, "Example Subrequirement", false) +
+      '<div id="win0divDERIVED_SAA_DPR_SAA_DESCRLONG_03$13"><div><p><span class="PSLONGEDITBOX"><strong><font color="green">Satisfied: &nbsp;&nbsp;</font></strong>Done</span></p></div></div>' +
+      '<div id="win0divDERIVED_SAA_DPR_SAA_DESCRLONG_04$34$$13"><div><span class="PSLONGEDITBOX"><ul><li>Units: 3.00 required, 3.00 taken, 0.00 needed</li></ul></span></div></div>' +
+      section(3, 14, "Example Remaining Subrequirement", false) +
+      '<div id="win0divDERIVED_SAA_DPR_SAA_DESCRLONG_03$14"><div><p><span class="PSLONGEDITBOX"><strong><font color="red">Not Satisfied: &nbsp;&nbsp;</font></strong></span></p></div></div>' +
+      '<div id="win0divDERIVED_SAA_DPR_SAA_DESCRLONG_04$34$$14"><div><span class="PSLONGEDITBOX"><ul><li>Units: 6.00 required, 3.00 taken, 3.00 needed</li></ul></span></div></div>';
+    const audit = parsePeopleSoftAcademicRequirements(html, "src_audit" as never);
+    expect(audit.requirements).toMatchObject([
+      {
+        title: "Example Requirement Group · Example Subrequirement",
+        status: "complete",
+        requiredCredits: 3,
+        earnedCredits: 3,
+      },
+      {
+        title: "Example Requirement Group · Example Remaining Subrequirement",
+        status: "incomplete",
+        requiredCredits: 6,
+        earnedCredits: 3,
+      },
+    ]);
+  });
+
+  it("does not read bold text without a colon as a status", () => {
+    const audit = parsePeopleSoftAcademicRequirements(
+      section(1, 0, "Example Requirement Group", false) +
+        "<p>Shows <strong>Satisfied</strong> once grades post.</p>" +
+        "<p><strong>Not Satisfied: &nbsp;</strong>Complete remaining courses</p>",
+      "src_audit" as never,
+    );
+    expect(audit.requirements).toMatchObject([{ status: "incomplete" }]);
+  });
+
+  it("reads UCalgary My Academics program from (Major) prefix", () => {
+    const ucalgary =
+      '<span id="app_label">My Academics</span><div id="win0divDERIVED_SSSACAD_HTMLAREA1">' +
+      '<span id="#ICSetFieldSSS_MY_ACAD.TREECNTRLFIELD1.S1">Institution - Example University</span>' +
+      '<span id="#ICSetFieldSSS_MY_ACAD.TREECNTRLFIELD1.S2">Career - Undergraduate Programs</span>' +
+      '<span id="#ICSetFieldSSS_MY_ACAD.TREECNTRLFIELD1.S3">Program - Example Faculty Bachelor</span>' +
+      '<span id="#ICSetFieldSSS_MY_ACAD.TREECNTRLFIELD1.S4">(Degree Stream) - Example Stream</span>' +
+      '<span id="#ICSetFieldSSS_MY_ACAD.TREECNTRLFIELD1.S5">(Major) - Example Engineering</span>' +
+      "</div>";
+    expect(parsePeopleSoftAcademicProgram(ucalgary)).toEqual({
+      program: "Example Engineering",
+      level: "Undergraduate Programs",
+      college: "Example Faculty Bachelor",
+    });
   });
 
   it("leaves the Western program parser intact", () => {

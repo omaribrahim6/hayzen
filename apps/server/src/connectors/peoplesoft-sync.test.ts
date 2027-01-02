@@ -221,6 +221,51 @@ describe("Western timetable sync", () => {
   });
 });
 
+describe("UCalgary Spring and Summer", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  it("saves Spring as the current term and Summer as the next, with their own grades", async () => {
+    vi.useFakeTimers({ now: new Date("2027-05-20T12:00:00"), toFake: ["Date"] });
+    const terms = ["Summer 2027", "Spring 2027", "Winter 2027"];
+    const header = (term: string) =>
+      `<span id="DERIVED_REGFRM1_SSR_STDNTKEY_DESCR$5$">${term} | Undergraduate</span>`;
+    const pages: Record<string, (term: string) => string> = {
+      SSR_SSENRL_LIST: (term) => `${header(term)}
+        <table><tr><td class="PAGROUPDIVIDER">SYN 101 - Example Course</td></tr></table>
+        <span id="MTG_SCHED$0">TuTh 10:00AM - 11:15AM</span>`,
+      SSR_SSENRL_GRADE: (term) => `${header(term)}
+        <div id="win0divCLS_LINK$0"><a id="CLS_LINK$0">SYN 101</a></div>
+        <span id="STDNT_ENRL_SSV1_CRSE_GRADE_OFF$0">A</span>`,
+    };
+    const fetchPortalPage = vi.fn<PeopleSoftSyncContext["fetchPortalPage"]>(async (_id, req) => {
+      const page = Object.entries(pages).find(([name]) => req.path.includes(name))?.[1];
+      if (!page) return result("");
+      if (req.method === "POST") {
+        const row = new URLSearchParams(req.body).get("SSR_DUMMY_RECV1$sels$0");
+        return result(page(terms[Number(row)]!));
+      }
+      return result(
+        `<form name="win0">${terms
+          .map(
+            (term, n) =>
+              `<input type="radio" name="SSR_DUMMY_RECV1$sels$0" value="${n}"><span id="TERM_CAR$${n}">${term}</span>`,
+          )
+          .join("")}</form>`,
+      );
+    });
+    const { ctx, sis, applySisSync } = syncContext(fetchPortalPage, "ucalgary");
+    await syncPeopleSoftSis(ctx, sis, undefined);
+    const saved = applySisSync.mock.calls[0]![0];
+    // D2L calls these courses "Spring 2027". Any later label would archive them.
+    expect(saved.termLabel).toBe("Spring 2027");
+    expect(saved.nextTerm?.label).toBe("Summer 2027");
+    expect(saved.transcript.map((c) => [c.termCode, c.termLabel])).toEqual([
+      ["20274", "Spring 2027"],
+      ["20271", "Winter 2027"],
+    ]);
+  });
+});
+
 describe("Waterloo grades sync", () => {
   beforeEach(() => vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-25T15:00:00Z") }));
   afterEach(() => vi.useRealTimers());
@@ -389,4 +434,84 @@ describe("Waterloo grades sync", () => {
       );
     },
   );
+
+  describe("when View My Grades opens on a remembered term", () => {
+    const terms = ["Fall 2026", "Winter 2026"];
+    const termPage = (term: string, posted: boolean) =>
+      result(
+        `<form name="win0" action="${gradesPath}">` +
+          `<span id="DERIVED_REGFRM1_SSR_STDNTKEY_DESCR$11$">${term} | Undergraduate</span>` +
+          '<input type="button" id="DERIVED_SSS_SCT_SSS_TERM_LINK">' +
+          `<div id="win0divCLS_LINK$0"><a id="CLS_LINK$0">SYN 101</a></div>` +
+          `<span id="CLASS_TBL_VW_DESCR$0">Example</span>` +
+          `<span id="STDNT_ENRL_SSV1_UNT_TAKEN$0">3.00</span>` +
+          `<span id="STDNT_ENRL_SSV1_CRSE_GRADE_OFF$0">${posted ? "A" : "&nbsp;"}</span>` +
+          "</form>",
+      );
+    /** Syncs with `remembered` on screen first. Each Change Term takes the next answer, then repeats the last. */
+    const sync = async (remembered: PortalFetchResult, ...changeTerm: PortalFetchResult[]) => {
+      const { ctx, sis, applySisSync, saveConnection } = quest(() => undefined);
+      const asked: string[] = [];
+      const fetchPortalPage: PeopleSoftSyncContext["fetchPortalPage"] = async (_uni, req) => {
+        if (req.path !== gradesPath) return result("");
+        if (req.method === "GET") return remembered;
+        const body = new URLSearchParams(req.body);
+        if (body.get("ICAction") === "DERIVED_SSS_SCT_SSS_TERM_LINK")
+          return changeTerm.length > 1 ? changeTerm.shift()! : changeTerm[0]!;
+        const term = terms[Number(body.get("SSR_DUMMY_RECV1$sels$0"))]!;
+        asked.push(term);
+        return termPage(term, term === "Winter 2026");
+      };
+      await syncPeopleSoftSis({ ...ctx, fetchPortalPage }, sis, undefined);
+      const { transcript } = applySisSync.mock.calls[0]![0];
+      return { asked, saveConnection, transcript, emit: ctx.emit };
+    };
+
+    it("clicks Change Term to read every term", async () => {
+      const { asked, transcript } = await sync(termPage("Fall 2026", false), termList(terms, 2));
+      expect(asked).toEqual(terms);
+      expect(transcript).toMatchObject([
+        { termLabel: "Winter 2026", courseCode: "SYN 101", finalGrade: "A" },
+      ]);
+    });
+
+    it("keeps the grades on screen when there is no other term to choose", async () => {
+      const { transcript, saveConnection, emit } = await sync(
+        termPage("Fall 2026", true),
+        result("<p>No other terms</p>"),
+      );
+      expect(transcript).toMatchObject([{ termLabel: "Fall 2026", finalGrade: "A" }]);
+      expect(saveConnection).not.toHaveBeenCalled();
+      expect(emit).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          message: expect.stringContaining("other terms (Change Term listed none)"),
+        }),
+      );
+    });
+
+    it.each([
+      ["an error", result('<form name="win0"><p>This page is no longer available.</p></form>')],
+      ["the next term", termPage("Winter 2026", true)],
+    ])("stops and says so once Change Term shows %s instead of the list", async (_page, answer) => {
+      const { asked, saveConnection } = await sync(
+        termPage("Fall 2026", false),
+        termList(terms, 2),
+        answer,
+      );
+      expect(asked).toEqual(["Fall 2026"]);
+      expect(saveConnection).toHaveBeenCalledWith(
+        problem("Could not read your grades (the grades page was unreadable)."),
+      );
+    });
+
+    it("reports a failed Change Term, because the other terms were not read", async () => {
+      const { saveConnection } = await sync(termPage("Fall 2026", true), {
+        ...result(""),
+        status: 500,
+      });
+      expect(saveConnection).toHaveBeenCalledWith(
+        problem("Could not read your grades (HTTP 500)."),
+      );
+    });
+  });
 });

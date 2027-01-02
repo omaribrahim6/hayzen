@@ -795,7 +795,7 @@ export function emptyDegreeMessage(uni: UniversityProfile): string {
 }
 
 /** Schools with a student system whose audit does not report GPA or credit totals. */
-const NO_AUDIT_TOTALS: ReadonlySet<string> = new Set(["concordia", "sheridan", "tmu"]);
+const NO_AUDIT_TOTALS: ReadonlySet<string> = new Set(["concordia", "sheridan", "tmu", "ucalgary"]);
 
 /** Keep existing audit placeholders except where the school's audit does not report these totals. */
 export function showAuditStatistic(uni: UniversityProfile, value: number | undefined): boolean {
