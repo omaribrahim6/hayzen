@@ -524,6 +524,19 @@ describe("PeopleSoft terms and postbacks", () => {
     expect(parsePeopleSoftTerm("Session d'automne 2026")?.code).toBe("20269");
     expect(parsePeopleSoftTerm("Hiver 2027")?.code).toBe("20271");
     expect(parsePeopleSoftTerm("Undergraduate")).toBeNull();
+    expect(parsePeopleSoftTerm("Spring 2027")?.label).toBe("Spring/Summer 2027");
+  });
+
+  it("keeps Spring and Summer apart when the school runs both", () => {
+    const term = (raw: string) => parsePeopleSoftTerm(raw, true);
+    expect(term("Spring 2027")).toMatchObject({ code: "20275", label: "Spring 2027" });
+    expect(term("2027 Summer Term")).toMatchObject({ code: "20276", label: "Summer 2027" });
+    expect(term("Spring/Summer 2027")?.label).toBe("Spring/Summer 2027");
+    const listed = ["Fall 2027", "Summer 2027", "Spring 2027"].map((raw) => ({ term: term(raw) }));
+    const first = (today: string) =>
+      rankPeopleSoftTerms(listed, new Date(`${today}T12:00:00`))[0]?.term?.label;
+    expect(first("2027-05-20")).toBe("Spring 2027");
+    expect(first("2027-07-05")).toBe("Summer 2027");
   });
 
   it("reads the term grid and ranks the current term first, then upcoming, then past", () => {

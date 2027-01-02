@@ -114,7 +114,7 @@ To connect later, or to sign in again:
    - **My UCalgary** — weekly class timetable, official final grades from every term, your program, and the exam schedule when Student Centre posts one
    - **Academic Requirements** (My UCalgary) — requirement progress. The report lists no overall GPA or credit total, so Hayzen leaves those out
 
-   Holds do not sync, so check My UCalgary for them. Spring and Summer show as one term, and only one of their timetables syncs. UCalgary has no campus-wide percentage scale, so Hayzen shows percentages without converting them to a letter.
+   Holds do not sync, so check My UCalgary for them. UCalgary has no campus-wide percentage scale, so Hayzen shows percentages without converting them to a letter.
 
    At **Seneca Polytechnic**, sign in with your Seneca Microsoft account. Hayzen syncs:
    - **Learn@Seneca** (Blackboard Learn Ultra at `learn.senecapolytechnic.ca`) — active courses, gradebook deadlines, released grades, overall coursework totals, and announcements

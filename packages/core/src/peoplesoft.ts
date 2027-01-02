@@ -284,12 +284,12 @@ export function findPeopleSoftAction(html: string, suffix: string): string | nul
   return null;
 }
 
-export type PeopleSoftSeason = "winter" | "spring_summer" | "fall";
+export type PeopleSoftSeason = "winter" | "spring_summer" | "spring" | "summer" | "fall";
 
 export interface PeopleSoftTerm {
   readonly season: PeopleSoftSeason;
   readonly year: number;
-  /** Sortable `${year}${1|5|9}` code, e.g. `20269` for Fall 2026 (matches the suffix uOttawa puts on Brightspace shells). */
+  /** Sortable `${year}${1|5|6|9}` code, e.g. `20269` for Fall 2026 (matches the suffix uOttawa puts on Brightspace shells). */
   readonly code: string;
   /** "Fall 2026", "Winter 2027", "Spring/Summer 2026". */
   readonly label: string;
@@ -306,20 +306,34 @@ const SEASON_WORDS: ReadonlyArray<readonly [RegExp, PeopleSoftSeason]> = [
 const SEASON_DIGIT: Record<PeopleSoftSeason, string> = {
   winter: "1",
   spring_summer: "5",
+  spring: "5",
+  summer: "6",
   fall: "9",
 };
 const SEASON_LABEL: Record<PeopleSoftSeason, string> = {
   winter: "Winter",
   spring_summer: "Spring/Summer",
+  spring: "Spring",
+  summer: "Summer",
   fall: "Fall",
 };
 
-/** Parses "2026 Fall Term", "Fall 2026", "Session d'automne 2026" or "2026 Spring/Summer Term". */
-export function parsePeopleSoftTerm(raw: string): PeopleSoftTerm | null {
+/**
+ * Parses "2026 Fall Term", "Fall 2026", "Session d'automne 2026" or "2026 Spring/Summer Term".
+ * Spring and Summer are one term unless `separateSpringSummer` (see `hasSeparateSpringSummer`).
+ */
+export function parsePeopleSoftTerm(
+  raw: string,
+  separateSpringSummer = false,
+): PeopleSoftTerm | null {
   const yearM = /\b(20\d{2})\b/.exec(raw);
   if (!yearM) return null;
-  const season = SEASON_WORDS.find(([re]) => re.test(raw))?.[1];
+  let season = SEASON_WORDS.find(([re]) => re.test(raw))?.[1];
   if (!season) return null;
+  if (separateSpringSummer && season === "spring_summer") {
+    const spring = /spring/i.test(raw);
+    if (spring !== /summer/i.test(raw)) season = spring ? "spring" : "summer";
+  }
   const year = Number(yearM[1]);
   return {
     season,
@@ -342,7 +356,10 @@ export interface PeopleSoftTermOption {
 }
 
 /** Term-selection grid shown before My Class Schedule, Exam Schedule and View My Grades (Classic and Fluid). */
-export function parsePeopleSoftTermOptions(html: string): PeopleSoftTermOption[] {
+export function parsePeopleSoftTermOptions(
+  html: string,
+  separateSpringSummer = false,
+): PeopleSoftTermOption[] {
   const page = psPage(html);
   const out: PeopleSoftTermOption[] = [];
   // Concordia's second term grid numbers its rows from zero again.
@@ -364,7 +381,7 @@ export function parsePeopleSoftTermOptions(html: string): PeopleSoftTermOption[]
       page.text(`TERM_VAL${suffix}$${value}`) ||
       page.text(`TERM_DESCR${suffix}$${value}`);
     if (!label) continue;
-    out.push({ radioName, value, label, term: parsePeopleSoftTerm(label) });
+    out.push({ radioName, value, label, term: parsePeopleSoftTerm(label, separateSpringSummer) });
   }
   if (out.length > 0) return out;
   // PeopleSoft Fluid term selector (SSR_TERM_STA2_FL / SSR_TERM_STA3_FL / SSR_CSTRMPRV_VW):
@@ -373,7 +390,7 @@ export function parsePeopleSoftTermOptions(html: string): PeopleSoftTermOption[]
     /^(?:SSR_CSTRMPRV_VW\$0_row_\d+|SSR_TERM_STA[23]_FL_(?:TERM_)?DESCR\$\d+|TERM_GRID\$0_row_\d+)$/,
   )) {
     const label = page.text(id);
-    const term = parsePeopleSoftTerm(label);
+    const term = parsePeopleSoftTerm(label, separateSpringSummer);
     if (!term) continue;
     const row = /\d+$/.exec(id)?.[0] ?? "0";
     out.push({ radioName: "", value: row, action: id, label, term });
@@ -384,6 +401,8 @@ export function parsePeopleSoftTermOptions(html: string): PeopleSoftTermOption[]
 const TERM_MONTHS: Record<PeopleSoftSeason, readonly [number, number]> = {
   winter: [0, 3],
   spring_summer: [4, 7],
+  spring: [4, 5],
+  summer: [6, 7],
   fall: [8, 11],
 };
 
@@ -415,11 +434,11 @@ export function isUpcomingPeopleSoftTerm(term: PeopleSoftTerm, now = new Date())
 }
 
 /** Term shown in a component's header, e.g. "2026 Fall Term | Undergraduate | University of Ottawa". */
-function headerTerm(page: PsPage): PeopleSoftTerm | null {
-  const fluid = parsePeopleSoftTerm(page.text("TERM_VAL_TBL_DESCR"));
+function headerTerm(page: PsPage, separateSpringSummer = false): PeopleSoftTerm | null {
+  const fluid = parsePeopleSoftTerm(page.text("TERM_VAL_TBL_DESCR"), separateSpringSummer);
   if (fluid) return fluid;
   const id = page.idsMatching(/^DERIVED_REGFRM1_SSR_STDNTKEY_DESCR/)[0];
-  return id ? parsePeopleSoftTerm(page.text(id).split("|")[0] ?? "") : null;
+  return id ? parsePeopleSoftTerm(page.text(id).split("|")[0] ?? "", separateSpringSummer) : null;
 }
 
 // ── Dates, times, days ────────────────────────────────────────────────────────
@@ -670,9 +689,10 @@ function parseFluidClassSchedule(
 export function parsePeopleSoftClassSchedule(
   html: string,
   resolveCourseId: (courseCode: string) => CourseId,
+  separateSpringSummer = false,
 ): { readonly term: PeopleSoftTerm | null; readonly courses: PeopleSoftScheduledCourse[] } {
   const page = psPage(html);
-  const term = headerTerm(page);
+  const term = headerTerm(page, separateSpringSummer);
   const headers = groupDividerCells(html);
   if (headers.length === 0)
     return { term, courses: parseFluidClassSchedule(page, resolveCourseId) };
@@ -753,10 +773,11 @@ export function parsePeopleSoftExamSchedule(
   opts?: {
     readonly sourceId?: SourceId;
     readonly courseIdLookup?: (courseCode: string) => CourseId | undefined;
+    readonly separateSpringSummer?: boolean;
   },
 ): ExamEvent[] {
   const page = psPage(html);
-  const term = headerTerm(page);
+  const term = headerTerm(page, opts?.separateSpringSummer);
   const dateIds = new Map(page.idsMatching(/EXAM_DT\$\d+$/).map((id) => [rowOf(id), id] as const));
   const exams: ExamEvent[] = [];
   const byKey = new Map<string, { exam: ExamEvent; rooms: string[] }>();
@@ -1005,6 +1026,8 @@ export interface PeopleSoftGradingRules {
   readonly percentGrades?: UniversityProfile["percentGrades"];
   /** Subjects that View My Grades counts in neither the average nor the credits (the profile's `uncountedSubjects`). */
   readonly uncountedSubjects?: ReadonlyArray<string> | undefined;
+  /** View My Grades lists Spring and Summer as two terms (see `hasSeparateSpringSummer`). */
+  readonly separateSpringSummer?: boolean;
 }
 
 const PASS_NO_GPA = /^(?:S|P|CR|SAT|PASS)$/i;
@@ -1451,7 +1474,7 @@ export function parsePeopleSoftTermGrades(
   rules: PeopleSoftGradingRules,
 ): { readonly term: PeopleSoftTerm; readonly grades: TranscriptCourse[] } | null {
   const page = psPage(html);
-  const term = headerTerm(page);
+  const term = headerTerm(page, rules.separateSpringSummer);
   if (!term) return null;
   const zero = new Set(rules.zeroPointGrades.map((g) => g.toUpperCase()));
   const credit = new Set((rules.creditGrades ?? []).map((g) => g.toUpperCase()));

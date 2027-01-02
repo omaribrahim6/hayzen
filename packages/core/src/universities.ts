@@ -1401,6 +1401,13 @@ export function springStartsInMay(uni: UniversityProfile): boolean {
   );
 }
 
+/** Whether Spring (May to June) and Summer (July to August) are two terms, each with its own timetable. */
+export function hasSeparateSpringSummer({ semesters }: UniversityProfile): boolean {
+  return Boolean(
+    semesters?.includes("Winter") && semesters.includes("Spring") && semesters.includes("Summer"),
+  );
+}
+
 /** Letter for a percentage, or null when the school has no common percentage cutoffs. */
 export function universityLetterGrade(
   percent: number | null,

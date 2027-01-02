@@ -27,6 +27,7 @@ import {
   hasConcordiaAuditCareerSelector,
   hasCollapsedPeopleSoftAuditSections,
   findPeopleSoftAction,
+  hasSeparateSpringSummer,
   findTmuAuditViewAllActions,
   isPeopleSoftNotAuthorized,
   isPeopleSoftSessionExpired,
@@ -191,7 +192,11 @@ async function openTermPage<T>(
   component: string,
   parse: (html: string) => T,
   accept: (parsed: T) => boolean,
-  opts: { readonly preferredCode?: string | undefined; readonly maxTerms: number },
+  opts: {
+    readonly preferredCode?: string | undefined;
+    readonly maxTerms: number;
+    readonly separateSpringSummer: boolean;
+  },
 ): Promise<{
   parsed: T;
   option: PeopleSoftTermOption | null;
@@ -212,7 +217,7 @@ async function openTermPage<T>(
     return res;
   };
   let page = await open();
-  const options = parsePeopleSoftTermOptions(page.html);
+  const options = parsePeopleSoftTermOptions(page.html, opts.separateSpringSummer);
   // Students with a single term go straight to the results page.
   if (options.length === 0) {
     const parsed = parse(page.html);
@@ -324,25 +329,22 @@ const changeTermAction = (html: string): string | null =>
   )?.[1] ??
   null;
 
-/** Opens the term list, clicking "Change Term" if PeopleSoft landed on a remembered single term. */
+const hasTermList = (res: PortalFetchResult): boolean =>
+  res.status === 200 &&
+  !isPeopleSoftNotAuthorized(res.html) &&
+  parsePeopleSoftTermOptions(res.html).length > 0;
+
+/** The answer to "Change Term" when `page` shows one term's grades, or `page` itself when it has no such button. */
 async function openTermList(
   portal: Portal,
   component: string,
-  from?: PortalFetchResult,
+  page: PortalFetchResult,
 ): Promise<PortalFetchResult> {
-  const first = from ?? (await portal(component));
-  if (parsePeopleSoftTermOptions(first.html).length > 0) return first;
-  const action = changeTermAction(first.html);
-  const form = action ? parsePeopleSoftForm(first.html) : null;
-  if (!action || !form) return first;
-  const list = await portal(form.action ?? component, buildPeopleSoftPostback(form, action));
-  // A student with one term may have no list to open, so the grades already on screen are kept.
-  // A page that failed is returned, so the sync reports the terms it could not read.
-  const noList =
-    list.status === 200 &&
-    !isPeopleSoftNotAuthorized(list.html) &&
-    parsePeopleSoftTermOptions(list.html).length === 0;
-  return noList ? first : list;
+  if (hasTermList(page)) return page;
+  const action = changeTermAction(page.html);
+  const form = action ? parsePeopleSoftForm(page.html) : null;
+  if (!action || !form) return page;
+  return portal(form.action ?? component, buildPeopleSoftPostback(form, action));
 }
 
 /**
@@ -357,12 +359,15 @@ async function readTermGrades(
   const grades: TranscriptCourse[] = [];
   const unread: string[] = [];
   try {
-    let list = await openTermList(portal, component);
-    const options = parsePeopleSoftTermOptions(list.html);
+    const first = await portal(component);
+    let list = await openTermList(portal, component, first);
+    const options = parsePeopleSoftTermOptions(list.html, rules.separateSpringSummer);
     // Students with a single term go straight to its grades.
     if (options.length === 0) {
-      const only = parsePeopleSoftTermGrades(list.html, rules);
+      const failed = list.status !== 200 || isPeopleSoftNotAuthorized(list.html);
+      const only = failed ? null : parsePeopleSoftTermGrades(first.html, rules);
       if (!only) throw new Error(`Could not read your grades (${gradesProblem(list)}).`);
+      if (list !== first) unread.push("other terms (Change Term listed none)");
       return { grades: only.grades, unread };
     }
     const started = rankPeopleSoftTerms(
@@ -372,13 +377,15 @@ async function readTermGrades(
     let why = "";
     let prev: PortalFetchResult | undefined;
     for (const option of started.slice(0, MAX_GRADE_TERMS)) {
-      // Each postback needs a fresh term list (either via "Change Term" or a fresh GET).
+      // Each postback needs the state number of a fresh term list.
       if (tried > 0) {
         const reuse = prev?.status === 200 && changeTermAction(prev.html) ? prev : undefined;
-        list = await openTermList(portal, component, reuse);
+        list = await openTermList(portal, component, reuse ?? (await portal(component)));
       }
       tried++;
-      const posted = await postTerm(portal, component, list.html, option);
+      const posted = hasTermList(list)
+        ? await postTerm(portal, component, list.html, option)
+        : null;
       const res = posted ?? list;
       prev = res;
       const shown = parsePeopleSoftTermGrades(res.html, rules);
@@ -388,7 +395,7 @@ async function readTermGrades(
         why = shown ? "the page showed another term" : gradesProblem(res);
         unread.push(`${option.label} (${why})`);
       }
-      // Without an answer or a usable form, trying every other term would only delay the timetable.
+      // Without an answer or a usable term list, trying every other term would only delay the timetable.
       if (!posted || res.status === 0) break;
     }
     unread.push(...started.slice(tried).map((o) => o.label));
@@ -495,6 +502,7 @@ export async function syncPeopleSoftSis(
   /** A school whose Spring runs May to August calls it "Spring", as its LMS courses do. */
   const termName = (label: string) =>
     springStartsInMay(uni) ? label.replace(/^Spring\/Summer\b/, "Spring") : label;
+  const separateSpringSummer = hasSeparateSpringSummer(uni);
   let synced = { meetingsSynced: 0, examsSynced: 0, transcriptCoursesSynced: 0 };
   let examNote = "";
   let examProblem: { error: unknown } | undefined;
@@ -561,12 +569,12 @@ export async function syncPeopleSoftSis(
       openTermPage(
         schedulePortal,
         sis.classSchedule,
-        (html) => parsePeopleSoftClassSchedule(html, resolveCourseId),
+        (html) => parsePeopleSoftClassSchedule(html, resolveCourseId, separateSpringSummer),
         (p) =>
           timetableOnly || uni.timetableOmitsOnlineCourses
             ? p.courses.length > 0
             : p.courses.some((c) => c.meetings.length > 0),
-        opts,
+        { ...opts, separateSpringSummer },
       );
     type Schedule = NonNullable<Awaited<ReturnType<typeof openSchedule>>>;
     const readSchedule = ({ parsed: { courses, term }, option }: Schedule) => {
@@ -674,9 +682,10 @@ export async function syncPeopleSoftSis(
             parsePeopleSoftExamSchedule(html, {
               sourceId: examSourceId,
               courseIdLookup: ctx.lookupCourseId,
+              separateSpringSummer,
             }),
           (list) => list.length > 0,
-          { preferredCode: termCode, maxTerms: 1 },
+          { preferredCode: termCode, maxTerms: 1, separateSpringSummer },
         );
         exams = found?.parsed ?? [];
       }
@@ -751,6 +760,7 @@ export async function syncPeopleSoftSis(
       creditGrades: uni.creditGrades ?? [],
       percentGrades: uni.percentGrades,
       uncountedSubjects: uni.uncountedSubjects,
+      separateSpringSummer,
     };
     const firstSession =
       history && !sis.courseHistory

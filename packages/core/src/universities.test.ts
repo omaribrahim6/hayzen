@@ -7,6 +7,7 @@ import { parsePeopleSoftCourseHistory } from "./peoplesoft.js";
 import {
   auditEntryUrl,
   getUniversity,
+  hasSeparateSpringSummer,
   isBrightspaceHomeUrl,
   isPeopleSoftHomeUrl,
   isSessionLmsHomeUrl,
@@ -386,6 +387,9 @@ it("offers UCalgary D2L, PeopleSoft Student Centre and Academic Requirements", (
     },
   });
   const uni = getUniversity("ucalgary");
+  expect(hasSeparateSpringSummer(uni)).toBe(true);
+  expect(hasSeparateSpringSummer(getUniversity("waterloo"))).toBe(false);
+  expect(hasSeparateSpringSummer(getUniversity("uottawa"))).toBe(false);
   expect(() => registerUniversity(uni)).not.toThrow();
   expect(lmsHomeUrl(uni)).toBe("https://d2l.ucalgary.ca/d2l/home");
   expect(isBrightspaceHomeUrl("https://d2l.ucalgary.ca/d2l/home/123", uni.id)).toBe(true);
