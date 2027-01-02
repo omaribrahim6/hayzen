@@ -1478,6 +1478,8 @@ describe("TMU advisement report", () => {
     ["in a list", "<ul><li>Satisfied: Part 1</li><li>Not Satisfied - Part 2</li></ul>"],
     ["after a break", "<strong>Satisfied:</strong> Part 1<br><em>Not Satisfied</em> Part 2"],
     ["in other words", "<strong>Satisfied:</strong> Part 1<br>Incomplete"],
+    ["before a dash", "<ul><li>Satisfied: Part 1</li><li>Incomplete - Part 2</li></ul>"],
+    ["on the same line", "<strong>Satisfied:</strong> Part 1. Not Satisfied - Part 2"],
   ])("never calls a requirement complete with an unmet part %s", (_name, inner) => {
     expect(parse(year(true, line(inner)))).toBeNull();
     expect(parse(program(section(3, 3, "Year 1", true) + line(inner, "05$3")))).toBeNull();
@@ -1492,6 +1494,11 @@ describe("TMU advisement report", () => {
       "<span id='SAA_ACRSE_VW$hpage$1'>",
     ])
       expect(parse(year(true, grid(3, part.repeat(20_000))))).toBeNull();
+    const courses = Array.from(
+      { length: 6_000 },
+      (_, i) => `<span id='CRSE_NAME$span$${i}'>x</span><div id='win0divCRSE_STAT$${i}'>`,
+    ).join("");
+    expect(parse(year(true, grid(3, courses)))).toBeNull();
     expect(performance.now() - started).toBeLessThan(5_000);
   });
 
@@ -2020,8 +2027,40 @@ describe("audit notice page", () => {
       "<p>I also agree</p>--></title>",
       "Example Report Title<!--",
     ],
+    [
+      "words between brackets in the button's label",
+      `${text}<input type='button' id='EXAMPLE_BUTTON' value='View Example Report < AND PAY >'>`,
+    ],
+    ["words between brackets in a title", text + button("title='< I ALSO AGREE >'")],
+    [
+      "words between script tags inside attributes",
+      `${text}<p class="<script>"></p><p>I also agree</p><p class="</script>"></p>${button()}`,
+    ],
+    ["a link with brackets in its address", text.replace("/guide", "/guide<x>") + button()],
+    [
+      "words after a script start inside a comment",
+      `${text}<!--!><script>--><p>I also agree</p></script>${button()}`,
+    ],
+    [
+      "words in a tag whose name has a no-break space",
+      `${text}<script\u00a0x>I also agree</script>${button()}`,
+    ],
   ])("refuses the page with %s", (_name, inner, after = "", title = "") => {
     expect(auditNoticePage(wrap(inner, after, title), notice)).toBe("changed");
+  });
+
+  // A browser shows the words here. Reading `<!--` as a comment would hide them.
+  it.each([
+    ["a script that holds a longer end tag", "<script>'</script-x><!--'</script>"],
+    ["a style that holds a longer end tag", "<style></style.x><!--</style>"],
+    ["an end tag inside a script's attribute", '<script class="</script>"><!--</script>'],
+    ["a bracket inside a script's end tag", '<script></script class="><!--">'],
+    ["a script inside a script's comment", "<script><!--<script></script><!--</script>"],
+    ["an end tag without a name", "</ <!-- >"],
+    ["a declaration", "<!x <!-- >"],
+    ["a question mark tag", "<?x <!-- >"],
+  ])("refuses the page with words after %s", (_name, before) => {
+    expect(page(`${text}${before}<p>I also agree</p>-->${button()}`)).toBe("changed");
   });
 
   const whole = wrap(text + button(), "", "Example Report Title");
@@ -2149,6 +2188,19 @@ describe("audit notice page", () => {
     expect(at("http://www.example.edu/dates/2026-2027/")).toBe("same");
     expect(at("https://www.example.com/dates")).toBe("changed");
     expect(at("javascript:void(0)")).toBe("changed");
+  });
+
+  it("refuses words after a comment start inside the doctype", () => {
+    const html = wrap(text + button());
+    const withDoctype = (doctype: string) =>
+      auditNoticePage(html.replace("<!DOCTYPE html>", doctype), notice);
+    expect(withDoctype("<!DOCTYPE html <!-- ><p>I also agree</p>-->>")).toBe("changed");
+    expect(withDoctype("")).toBe("same");
+  });
+
+  it("is not changed by brackets inside a script or an attribute that is not shown", () => {
+    const script = "<script>if (a<b && c>d) x('<p>');</script>";
+    expect(page(script + text + button("onclick='if (a<b && c>d) x()'"))).toBe("same");
   });
 
   it("stays quick on nested and unclosed tags", () => {

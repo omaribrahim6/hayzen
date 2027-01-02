@@ -2194,8 +2194,10 @@ interface HtmlTag {
   closedBy?: number;
 }
 
-const ATTRIBUTE = /[\s/]*([^\s/>="'<]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|((?!["'])[^\s>]*)))?/y;
-const TAG_END = /[\s/]*>/y;
+// HTML's own white space. `\s` has more, such as a no-break space, which is part of a name in HTML.
+const ATTRIBUTE =
+  /[ \t\n\f\r/]*([^ \t\n\f\r/>="'<]+)(?:[ \t\n\f\r]*=[ \t\n\f\r]*(?:"([^"]*)"|'([^']*)'|((?!["'])[^ \t\n\f\r>]*)))?/y;
+const TAG_END = /[ \t\n\f\r/]*>/y;
 
 /** The attributes that start at `at` and where their tag ends, or null when it is malformed or never ends. */
 function readAttributes(html: string, at: number): Pick<HtmlTag, "attrs" | "end"> | null {
@@ -2217,7 +2219,7 @@ function scanTags(html: string): HtmlTag[] | null {
   const tags: HtmlTag[] = [];
   /** Per name, the tags that nothing has closed yet. */
   const unclosed = new Map<string, HtmlTag[]>();
-  const open = /<(\/?)([a-z][^\s/>]*)/gi;
+  const open = /<(\/?)([a-z][^ \t\n\f\r/>]*)/gi;
   let m: RegExpExecArray | null;
   while ((m = open.exec(html))) {
     const rest = readAttributes(html, open.lastIndex);
@@ -2243,35 +2245,61 @@ function closingTag(tags: ReadonlyArray<HtmlTag>, index: number): number {
   return VOID_TAGS.has(tag.name) ? index : (tag.closedBy ?? tags.length);
 }
 
+const RAW_TEXT_ENDS: Readonly<Record<string, RegExp>> = {
+  script: /<\/script(?=[ \t\n\f\r/>])/gi,
+  style: /<\/style(?=[ \t\n\f\r/>])/gi,
+  title: /<\/title(?=[ \t\n\f\r/>])/gi,
+};
+
+/** Where a script, style or title whose text starts at `from` ends, or null when that is not certain. */
+function rawTextEnd(html: string, name: string, from: number): number | null {
+  const close = RAW_TEXT_ENDS[name]!;
+  close.lastIndex = from;
+  const found = close.exec(html);
+  if (!found) return html.length;
+  // After `<!-- <script` a browser does not end the script at the first `</script>`.
+  if (name === "script") {
+    const text = html.slice(from, found.index);
+    const comment = text.indexOf("<!--");
+    if (comment !== -1 && /<script/i.test(text.slice(comment))) return null;
+  }
+  return readAttributes(html, close.lastIndex)?.end ?? null;
+}
+
 /**
  * The page without comments, scripts and styles, each ended where a browser ends it, so nothing the
- * student can see is lost. Also names its window win0: PeopleSoft numbers ids by browser window.
+ * student can see is lost. From the first place where that is not certain, everything is kept. Also
+ * names its window win0: PeopleSoft numbers ids by browser window.
  */
 function tmuPage(html: string): string {
-  const open = /<!--|<\/?([a-z][^\s/>]*)/gi;
+  const open = /<!--|<[!?]|<\/(?![a-z])|<(\/?)([a-z][^ \t\n\f\r/>]*)/gi;
   let out = "";
   let index = 0;
   let m: RegExpExecArray | null;
   while ((m = open.exec(html))) {
-    const tag = m[1]?.toLowerCase();
-    if (tag !== undefined && (html[m.index + 1] === "/" || !/^(?:script|style|title)$/.test(tag))) {
+    const tag = m[2]?.toLowerCase();
+    let end: number;
+    if (m[0] === "<!--") {
+      // `<!-->` and `<!--->` are whole comments.
+      const close = /^-?>/.test(html.slice(open.lastIndex, open.lastIndex + 2)) ? />/g : /--!?>/g;
+      close.lastIndex = open.lastIndex;
+      end = close.test(html) ? close.lastIndex : html.length;
+    } else if (tag === undefined) {
+      // Such as a doctype. It ends at the first `>`, whatever is in it.
+      const last = html.indexOf(">", m.index + 2);
+      if (last === -1) break;
+      open.lastIndex = last + 1;
+      continue;
+    } else {
       // `<!--` or `<script` inside an attribute starts nothing.
       const rest = readAttributes(html, open.lastIndex);
       if (!rest) break;
       open.lastIndex = rest.end;
-      continue;
+      if (m[1] || !Object.hasOwn(RAW_TEXT_ENDS, tag)) continue;
+      const last = rawTextEnd(html, tag, rest.end);
+      if (last === null) break;
+      end = last;
     }
-    const close =
-      tag === undefined
-        ? /--!?>/g
-        : tag === "script"
-          ? /<\/script\b[^>]*>/gi
-          : tag === "style"
-            ? /<\/style\b[^>]*>/gi
-            : /<\/title\b[^>]*>/gi;
-    // `<!-->` and `<!--->` are whole comments.
-    close.lastIndex = tag === undefined ? m.index + 2 : open.lastIndex;
-    const end = close.test(html) ? close.lastIndex : html.length;
     open.lastIndex = end;
     // A title is only text, so `<!--` starts no comment in it either.
     if (tag === "title") continue;
@@ -2344,12 +2372,16 @@ function plainWords(text: string): string {
     .trim();
 }
 
+/** The words of an attribute. In there `<` and `>` are text, so nothing between them is a tag. */
+const attributeWords = (value: string) => plainWords(value.replace(/[<>]/g, " "));
+
 /** Whether a link still goes where the manifest says. A label that is itself an address may lead deeper. */
 function isNoticeLink(href: string, label: string, links: AuditNotice["links"] = []): boolean {
   const known = links.find((l) => plainWords(l.label) === plainWords(label));
   if (!known) return false;
   try {
-    const [to, expected] = [new URL(stripHtml(href)), new URL(known.url)];
+    const address = stripHtml(href.replace(/[<>]/g, encodeURIComponent));
+    const [to, expected] = [new URL(address), new URL(known.url)];
     if (!/^https?:$/.test(to.protocol) || to.host !== expected.host) return false;
     const path = (url: URL) => url.pathname.replace(/\/$/, "");
     return path(to) === path(expected)
@@ -2423,17 +2455,18 @@ const isInputButton = (t: HtmlTag) =>
   t.name === "input" && /^(?:button|submit)$/i.test(t.attrs.get("type") ?? "");
 
 /**
- * `html` with a space for each `<` that starts no tag. A browser shows that as text, but
- * `stripHtml` takes `< any words >` out like a tag. The length stays the same.
+ * `html` with a space for each `<` and `>` that is not the start or end of a tag, in text and in
+ * attributes, so that `stripHtml` takes out the tags and nothing else. The length stays the same.
  */
-function withoutLooseBrackets(html: string, tags: ReadonlyArray<HtmlTag>): string {
+function onlyTagBrackets(html: string, tags: ReadonlyArray<HtmlTag>): string {
+  const clear = (from: number, to: number) => html.slice(from, to).replace(/[<>]/g, " ");
   let out = "";
   let index = 0;
   for (const t of tags) {
-    out += html.slice(index, t.start).replaceAll("<", " ") + html.slice(t.start, t.end);
+    out += `${clear(index, t.start)}<${clear(t.start + 1, t.end - 1)}>`;
     index = t.end;
   }
-  return out + html.slice(index).replaceAll("<", " ");
+  return out + clear(index, html.length);
 }
 
 /**
@@ -2446,14 +2479,14 @@ export function auditNoticePage(html: string, notice: AuditNotice): "same" | "ch
   const source = tmuPage(html).replace(/^\s*<!doctype[^<>]*>/i, "");
   const tags = scanTags(source);
   if (!tags) return source.includes(notice.button) ? "changed" : null;
-  const page = withoutLooseBrackets(source, tags);
+  const page = onlyTagBrackets(source, tags);
   const indexOf = (id: string) => tags.findIndex((t) => !t.closing && t.attrs.get("id") === id);
   const at = indexOf(notice.button);
   const button = tags[at];
   if (!button) return null;
   if (button.attrs.has("disabled") || button.attrs.get("aria-disabled") === "true") return null;
   const area = indexOf(notice.area);
-  if (area === -1 || /<[!?]/.test(source)) return "changed";
+  if (area === -1 || /<[!?]|<\/(?![a-z])/i.test(source)) return "changed";
   if (button.name !== "a" && !isInputButton(button)) return "changed";
 
   const inner = (i: number) => page.slice(tags[i]!.end, tags[closingTag(tags, i)]?.start);
@@ -2483,7 +2516,7 @@ export function auditNoticePage(html: string, notice: AuditNotice): "same" | "ch
     if (!NOTICE_TAGS.has(t.name) && !isNavigation) return "changed";
     if (t.closing) continue;
     for (const [name, value] of t.attrs)
-      if (!isNavigation && TEXT_ATTRS.test(name) && !labels.has(plainWords(value)))
+      if (!isNavigation && TEXT_ATTRS.test(name) && !labels.has(attributeWords(value)))
         return "changed";
     const id = t.attrs.get("id") || t.attrs.get("name") || "";
     const inArea = i > area && i < areaEnd;
@@ -2533,11 +2566,14 @@ export function auditNoticePage(html: string, notice: AuditNotice): "same" | "ch
     skipped.push([t.start, end]);
   }
   // Hayzen submits these, so check them as the form parser reads them too.
-  const posted = Object.keys(parsePeopleSoftForm(page)?.hiddenFields ?? {});
+  const posted = Object.keys(parsePeopleSoftForm(source)?.hiddenFields ?? {});
   if (posted.some((name) => !STATE_FIELDS.has(name) && !SCRIPT_CONSOLE.has(name))) return "changed";
 
-  const label = button.name === "input" ? (button.attrs.get("value") ?? "") : inner(at);
-  if (plainWords(label) !== plainWords(notice.buttonLabel)) return "changed";
+  const label =
+    button.name === "input"
+      ? attributeWords(button.attrs.get("value") ?? "")
+      : plainWords(inner(at));
+  if (label !== plainWords(notice.buttonLabel)) return "changed";
   if (plainWords(inner(area)) !== plainWords(notice.text)) return "changed";
   const rest = (notice.pageText ?? []).reduce(
     (text, k) => text.replace(` ${plainWords(k)} `, " | "),
@@ -2633,7 +2669,7 @@ const TMU_COUNTS =
   /\b(Courses|Units)\s*:\s*(\d+(?:\.\d+)?) required\s*, (\d+(?:\.\d+)?) taken\s*, (\d+(?:\.\d+)?) needed\b/gi;
 /** The start of a line that gives a status, though not in the two ways TMU is known to write it. */
 const TMU_STATUS_LIKE =
-  /^(?:not satisfied\b|(?:(?:status:?|not|yet|never|only|partially|partly|currently) )*(?:(?:un|dis)?satisfied|(?:un)?met|(?:in)?completed?|(?:un)?fulfilled|in progress)\s*(?::|$))/i;
+  /^(?:not satisfied\b|(?:(?:status:?|not|yet|never|only|partially|partly|currently) )*(?:(?:un|dis)?satisfied|(?:un)?met|(?:in)?completed?|(?:un)?fulfilled|in progress)\s*(?::|[-–—]\s|$))/i;
 /** What can come before a status: a bullet or other symbols, also as an entity, but no letter or digit. */
 const withoutBullet = (text: string) => text.replace(/^(?:&[a-z]+;|[^\p{L}\p{N}])+/iu, "");
 const TMU_LIST_TAGS = /^(?:br|div|dd|dl|dt|li|ol|p|table|td|tr|ul)$/;
@@ -2818,7 +2854,8 @@ function readTmuSections(html: string): TmuSection[] | null {
       items.some((item) => {
         const own = withoutBullet(item);
         const label = /^([^:]{1,60}):/.exec(own)?.[1]?.trim();
-        return !/^satisfied\s*:/i.test(own) && (isOdd(own) || (label && isOdd(label)));
+        if (/^satisfied\s*:/i.test(own)) return /\bNot Satisfied\b/.test(own);
+        return isOdd(own) || (label && isOdd(label));
       })
     )
       open.oddItem = true;
