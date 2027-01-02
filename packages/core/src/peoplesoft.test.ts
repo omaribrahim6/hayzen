@@ -1466,6 +1466,35 @@ describe("TMU advisement report", () => {
     expect(one(false, counts(5, 3))?.summary).toBe("First year");
   });
 
+  it("says a met unit count without a course list may rest on courses in progress", () => {
+    const [found] = parse(year(true, counts(5, 5, "Units")))!.requirements;
+    expect(found).toMatchObject({
+      status: "complete",
+      summary: "First year. May include courses still in progress.",
+    });
+  });
+
+  it.each([
+    ["in a list", "<ul><li>Satisfied: Part 1</li><li>Not Satisfied - Part 2</li></ul>"],
+    ["after a break", "<strong>Satisfied:</strong> Part 1<br><em>Not Satisfied</em> Part 2"],
+    ["in other words", "<strong>Satisfied:</strong> Part 1<br>Incomplete"],
+  ])("never calls a requirement complete with an unmet part %s", (_name, inner) => {
+    expect(parse(year(true, line(inner)))).toBeNull();
+    expect(parse(program(section(3, 3, "Year 1", true) + line(inner, "05$3")))).toBeNull();
+  });
+
+  it("stays quick on nested and unclosed tags", () => {
+    const started = performance.now();
+    for (const part of [
+      "<div id='win0divCRSE_STAT$1'>",
+      "<span id='CRSE_NAME$span$1'>",
+      "<a id='SAA_ACRSE_VW$hviewall$1'>",
+      "<span id='SAA_ACRSE_VW$hpage$1'>",
+    ])
+      expect(parse(year(true, grid(3, part.repeat(20_000))))).toBeNull();
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
   it("is not changed by PeopleSoft's hidden navigation around the report", () => {
     const navigation =
       "<table id='ACE_DERIVED_SSTSNAV_SSTS_MAIN_GOTO'><tr><td><label>go to ...</label><select id='DERIVED_SSTSNAV_SSTS_MAIN_GOTO$27$'><option>Example Billing</option><option></option></select><a id='DERIVED_SSTSNAV_GO'><img alt='Go' title='Go'></a></td></tr></table>" +
@@ -1971,6 +2000,26 @@ describe("audit notice page", () => {
     ["a comment that hides a script tag", `${text}<!--<script>--><p>I also agree</p>${button()}`],
     ["another form inside", `${text}${button()}<form name='x'></form><p>I also agree</p>`],
     ["a tag that never ends", `${text}${button()}<p title="I also agree`],
+    ["words between loose brackets", `${text}< I ALSO AGREE TO PAY $500 >${button()}`],
+    [
+      "words after a comment start inside an attribute",
+      `${text}<div class="<!--"><p>I also agree</p></div><p class="-->"></p>${button()}`,
+    ],
+    ["words in a tag named like a script", `${text}<script-x>I also agree</script-x>${button()}`],
+    [
+      "a box to tick with the id of a console button",
+      `${text}<input type='checkbox' id='COPYCONSOLE' value='Copy'>${button()}`,
+    ],
+    [
+      "a box to tick in place of the button",
+      `${text}<input type='checkbox' id='EXAMPLE_BUTTON' value='View Example Report'>`,
+    ],
+    [
+      "words after a comment start in its title",
+      text + button(),
+      "<p>I also agree</p>--></title>",
+      "Example Report Title<!--",
+    ],
   ])("refuses the page with %s", (_name, inner, after = "", title = "") => {
     expect(auditNoticePage(wrap(inner, after, title), notice)).toBe("changed");
   });
@@ -2100,6 +2149,15 @@ describe("audit notice page", () => {
     expect(at("http://www.example.edu/dates/2026-2027/")).toBe("same");
     expect(at("https://www.example.com/dates")).toBe("changed");
     expect(at("javascript:void(0)")).toBe("changed");
+  });
+
+  it("stays quick on nested and unclosed tags", () => {
+    const started = performance.now();
+    expect(page(text + button(), "<title>".repeat(20_000))).toBe("changed");
+    const links = `<a href="https://example.edu/guide">`.repeat(20_000);
+    const nested = `${links}Example guide${"</a>".repeat(20_000)}`;
+    expect(page(area(body.replace(guide(), nested)) + button())).toBe("changed");
+    expect(performance.now() - started).toBeLessThan(5_000);
   });
 
   it("refuses words outside the form", () => {

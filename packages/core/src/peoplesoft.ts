@@ -2190,51 +2190,57 @@ interface HtmlTag {
   readonly attrs: ReadonlyMap<string, string>;
   readonly start: number;
   readonly end: number;
+  /** Index of the tag that closes this one, when something does. */
+  closedBy?: number;
+}
+
+const ATTRIBUTE = /[\s/]*([^\s/>="'<]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|((?!["'])[^\s>]*)))?/y;
+const TAG_END = /[\s/]*>/y;
+
+/** The attributes that start at `at` and where their tag ends, or null when it is malformed or never ends. */
+function readAttributes(html: string, at: number): Pick<HtmlTag, "attrs" | "end"> | null {
+  const attrs = new Map<string, string>();
+  for (;;) {
+    TAG_END.lastIndex = at;
+    if (TAG_END.test(html)) return { attrs, end: TAG_END.lastIndex };
+    ATTRIBUTE.lastIndex = at;
+    const a = ATTRIBUTE.exec(html);
+    if (!a) return null;
+    const name = a[1]!.toLowerCase();
+    if (!attrs.has(name)) attrs.set(name, a[2] ?? a[3] ?? a[4] ?? "");
+    at = ATTRIBUTE.lastIndex;
+  }
 }
 
 /** Every tag in order, or null when one is malformed or never ends. Needs HTML without comments. */
 function scanTags(html: string): HtmlTag[] | null {
   const tags: HtmlTag[] = [];
+  /** Per name, the tags that nothing has closed yet. */
+  const unclosed = new Map<string, HtmlTag[]>();
   const open = /<(\/?)([a-z][^\s/>]*)/gi;
-  const attr = /[\s/]*([^\s/>="'<]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|((?!["'])[^\s>]*)))?/y;
-  const close = /[\s/]*>/y;
   let m: RegExpExecArray | null;
   while ((m = open.exec(html))) {
-    const attrs = new Map<string, string>();
-    let at = open.lastIndex;
-    for (;;) {
-      close.lastIndex = at;
-      if (close.test(html)) break;
-      attr.lastIndex = at;
-      const a = attr.exec(html);
-      if (!a) return null;
-      const name = a[1]!.toLowerCase();
-      if (!attrs.has(name)) attrs.set(name, a[2] ?? a[3] ?? a[4] ?? "");
-      at = attr.lastIndex;
-    }
-    open.lastIndex = close.lastIndex;
-    tags.push({
-      name: m[2]!.toLowerCase(),
-      closing: m[1] !== "",
-      attrs,
-      start: m.index,
-      end: close.lastIndex,
-    });
+    const rest = readAttributes(html, open.lastIndex);
+    if (!rest) return null;
+    open.lastIndex = rest.end;
+    const name = m[2]!.toLowerCase();
+    const closing = m[1] !== "";
+    const tag: HtmlTag = { name, closing, start: m.index, ...rest };
+    const waiting = unclosed.get(name) ?? [];
+    if (closing) {
+      const opened = waiting.pop();
+      if (opened) opened.closedBy = tags.length;
+    } else waiting.push(tag);
+    unclosed.set(name, waiting);
+    tags.push(tag);
   }
   return tags;
 }
 
 /** Index of the tag that closes `tags[index]`, or `tags.length` when nothing does. */
 function closingTag(tags: ReadonlyArray<HtmlTag>, index: number): number {
-  const name = tags[index]!.name;
-  if (VOID_TAGS.has(name)) return index;
-  let depth = 1;
-  for (let i = index + 1; i < tags.length; i++) {
-    if (tags[i]!.name !== name) continue;
-    depth += tags[i]!.closing ? -1 : 1;
-    if (depth === 0) return i;
-  }
-  return tags.length;
+  const tag = tags[index]!;
+  return VOID_TAGS.has(tag.name) ? index : (tag.closedBy ?? tags.length);
 }
 
 /**
@@ -2242,23 +2248,35 @@ function closingTag(tags: ReadonlyArray<HtmlTag>, index: number): number {
  * student can see is lost. Also names its window win0: PeopleSoft numbers ids by browser window.
  */
 function tmuPage(html: string): string {
-  const open = /<!--|<(script|style)\b/gi;
+  const open = /<!--|<\/?([a-z][^\s/>]*)/gi;
   let out = "";
   let index = 0;
   let m: RegExpExecArray | null;
   while ((m = open.exec(html))) {
-    out += html.slice(index, m.index) + " ";
     const tag = m[1]?.toLowerCase();
+    if (tag !== undefined && (html[m.index + 1] === "/" || !/^(?:script|style|title)$/.test(tag))) {
+      // `<!--` or `<script` inside an attribute starts nothing.
+      const rest = readAttributes(html, open.lastIndex);
+      if (!rest) break;
+      open.lastIndex = rest.end;
+      continue;
+    }
     const close =
       tag === undefined
         ? /--!?>/g
         : tag === "script"
           ? /<\/script\b[^>]*>/gi
-          : /<\/style\b[^>]*>/gi;
+          : tag === "style"
+            ? /<\/style\b[^>]*>/gi
+            : /<\/title\b[^>]*>/gi;
     // `<!-->` and `<!--->` are whole comments.
     close.lastIndex = tag === undefined ? m.index + 2 : open.lastIndex;
-    index = close.test(html) ? close.lastIndex : html.length;
-    open.lastIndex = index;
+    const end = close.test(html) ? close.lastIndex : html.length;
+    open.lastIndex = end;
+    // A title is only text, so `<!--` starts no comment in it either.
+    if (tag === "title") continue;
+    out += html.slice(index, m.index) + " ";
+    index = end;
   }
   return (out + html.slice(index)).replace(
     /(["'=\s]|_)win\d{1,3}(?=(?:MO)?div|["'\s>])/g,
@@ -2400,6 +2418,24 @@ function readNavigation(
   return { known, text };
 }
 
+/** An input that is only a button. A box to tick with the same id or label is not. */
+const isInputButton = (t: HtmlTag) =>
+  t.name === "input" && /^(?:button|submit)$/i.test(t.attrs.get("type") ?? "");
+
+/**
+ * `html` with a space for each `<` that starts no tag. A browser shows that as text, but
+ * `stripHtml` takes `< any words >` out like a tag. The length stays the same.
+ */
+function withoutLooseBrackets(html: string, tags: ReadonlyArray<HtmlTag>): string {
+  let out = "";
+  let index = 0;
+  for (const t of tags) {
+    out += html.slice(index, t.start).replaceAll("<", " ") + html.slice(t.start, t.end);
+    index = t.end;
+  }
+  return out + html.slice(index).replaceAll("<", " ");
+}
+
 /**
  * Whether `html` is the page that asks for `notice`, and if so, whether it still says the same thing.
  * Takes the whole page, not only its form. Any text, control or field that is not known counts as a
@@ -2407,17 +2443,18 @@ function readNavigation(
  * parts are allowed but not required.
  */
 export function auditNoticePage(html: string, notice: AuditNotice): "same" | "changed" | null {
-  const page = tmuPage(html).replace(/^\s*<!doctype[^<>]*>/i, "");
-  const tags = scanTags(page);
-  if (!tags) return page.includes(notice.button) ? "changed" : null;
+  const source = tmuPage(html).replace(/^\s*<!doctype[^<>]*>/i, "");
+  const tags = scanTags(source);
+  if (!tags) return source.includes(notice.button) ? "changed" : null;
+  const page = withoutLooseBrackets(source, tags);
   const indexOf = (id: string) => tags.findIndex((t) => !t.closing && t.attrs.get("id") === id);
   const at = indexOf(notice.button);
   const button = tags[at];
   if (!button) return null;
   if (button.attrs.has("disabled") || button.attrs.get("aria-disabled") === "true") return null;
   const area = indexOf(notice.area);
-  if (area === -1 || /<[!?]/.test(page)) return "changed";
-  if (button.name !== "input" && button.name !== "a") return "changed";
+  if (area === -1 || /<[!?]/.test(source)) return "changed";
+  if (button.name !== "a" && !isInputButton(button)) return "changed";
 
   const inner = (i: number) => page.slice(tags[i]!.end, tags[closingTag(tags, i)]?.start);
   const areaEnd = closingTag(tags, area);
@@ -2440,6 +2477,7 @@ export function auditNoticePage(html: string, notice: AuditNotice): "same" | "ch
   skipped.push(...navigation.text);
   const ids = new Set<string>();
   let forms = 0;
+  let linkEnd = -1;
   for (const [i, t] of tags.entries()) {
     const isNavigation = navigation.known.has(t);
     if (!NOTICE_TAGS.has(t.name) && !isNavigation) return "changed";
@@ -2455,9 +2493,13 @@ export function auditNoticePage(html: string, notice: AuditNotice): "same" | "ch
     } else if (t.name === "img") {
       if (inArea || (i > at && i < buttonEnd)) return "changed";
     } else if (t.name === "title") {
-      if (!labels.has(plainWords(inner(i)))) return "changed";
-      skipped.push([t.start, tags[closingTag(tags, i)]?.end ?? page.length]);
+      const end = closingTag(tags, i);
+      if (end !== i + 1 || end === tags.length || !labels.has(plainWords(inner(i))))
+        return "changed";
+      skipped.push([t.start, tags[end]!.end]);
     } else if (t.name === "a" && t !== button) {
+      if (inArea && i < linkEnd) return "changed";
+      linkEnd = closingTag(tags, i);
       const isOwn = EMPTY_ANCHORS.test(id) && !inArea;
       if (!isOwn && !(inArea && isNoticeLink(t.attrs.get("href") ?? "", inner(i), notice.links)))
         return "changed";
@@ -2465,8 +2507,11 @@ export function auditNoticePage(html: string, notice: AuditNotice): "same" | "ch
       const name = t.attrs.get("name");
       const isState =
         t.attrs.get("type")?.toLowerCase() === "hidden" && (!name || STATE_FIELDS.has(name));
-      if (!isState && (!SCRIPT_CONSOLE.has(id) || SCRIPT_CONSOLE.get(id) !== t.attrs.get("value")))
-        return "changed";
+      const isConsole =
+        isInputButton(t) &&
+        SCRIPT_CONSOLE.has(id) &&
+        SCRIPT_CONSOLE.get(id) === t.attrs.get("value");
+      if (!isState && !isConsole) return "changed";
     }
     if (id === PERSON_NAME || HELP_BOXES.has(id) || id === notice.area || id === notice.button) {
       if (ids.has(id)) return "changed";
@@ -2525,10 +2570,12 @@ export function findTmuAuditViewAllActions(html: string): string[] {
   const page = tmuAdvisementPage(html);
   const tags = scanTags(page) ?? [];
   const actions = new Set<string>();
+  let last = -1;
   tags.forEach((t, i) => {
     const id = t.attrs.get("id") ?? "";
-    if (t.closing || t.name !== "a" || !TMU_VIEW_ALL.test(id)) return;
-    const end = tags[closingTag(tags, i)]?.start ?? t.end;
+    if (t.closing || t.name !== "a" || !TMU_VIEW_ALL.test(id) || i < last) return;
+    last = closingTag(tags, i);
+    const end = tags[last]?.start ?? t.end;
     if (/^View All$/i.test(stripHtml(page.slice(t.end, end)))) actions.add(id);
   });
   return [...actions];
@@ -2609,6 +2656,21 @@ function readTmuSections(html: string): TmuSection[] | null {
   if (!tags) return null;
   const inner = (i: number) => report.slice(tags[i]!.end, tags[closingTag(tags, i)]?.start);
 
+  /** Whether each of these ends before the next starts. Reading nested ones would take very long. */
+  const apart = (found: ReadonlyArray<number>) =>
+    found.every((i, n) => closingTag(tags, i) < (found[n + 1] ?? tags.length));
+  const withId = (pattern: RegExp) =>
+    tags.flatMap((t, i) => (!t.closing && pattern.test(t.attrs.get("id") ?? "") ? [i] : []));
+  if (
+    ![
+      /^SAA_ACRSE_VW\$hpage\$\d+$/,
+      TMU_VIEW_ALL,
+      /^CRSE_NAME\$span\$\d+$/,
+      /^win0divCRSE_STAT\$\d+$/,
+    ].every((pattern) => apart(withId(pattern)))
+  )
+    return null;
+
   const pagers = new Map<string, number | null>();
   const unopened = new Set<string>();
   tags.forEach((t, i) => {
@@ -2680,6 +2742,7 @@ function readTmuSections(html: string): TmuSection[] | null {
   const lists = new Map<string, TmuCourseList | null>();
   let open: TmuSection | undefined;
   let inHeading = false;
+  let dividerEnd = -1;
   let index = 0;
   /** Adds the text up to `to` to the open section and goes on from `from`. */
   const take = (to: number, from = to) => {
@@ -2753,8 +2816,9 @@ function readTmuSections(html: string): TmuSection[] | null {
     if (
       open &&
       items.some((item) => {
-        const label = /^([^:]{1,60}):/.exec(withoutBullet(item))?.[1]?.trim();
-        return label && !/^satisfied$/i.test(label) && isOdd(label);
+        const own = withoutBullet(item);
+        const label = /^([^:]{1,60}):/.exec(own)?.[1]?.trim();
+        return !/^satisfied\s*:/i.test(own) && (isOdd(own) || (label && isOdd(label)));
       })
     )
       open.oddItem = true;
@@ -2807,6 +2871,8 @@ function readTmuSections(html: string): TmuSection[] | null {
       if (!title || !start(Number(level) as 1 | 3, title, box)) return null;
     } else if (t.name === "td" && /\bPAGROUPDIVIDER\b/i.test(t.attrs.get("class") ?? "")) {
       if (!inHeading && open) return null;
+      if (i < dividerEnd || closingTag(tags, i) === tags.length) return null;
+      dividerEnd = closingTag(tags, i);
       if (inHeading) {
         take(t.start);
         if (!start(2, inner(i))) return null;
@@ -2944,7 +3010,10 @@ export function parseTmuAdvisementReport(
       const notes = [
         enrolled && "Includes courses still in progress.",
         // TMU counts enrolled courses as taken, and without a list nothing shows which they are.
-        status === "complete" && courses && !s.list && "May include courses still in progress.",
+        status === "complete" &&
+          counts.length > 0 &&
+          !s.list &&
+          "May include courses still in progress.",
         mismatch && "Marked Satisfied, but its counts do not match; check MyServiceHub.",
         (cutOff || candidates.length > 12) &&
           "The listed courses may be incomplete; check MyServiceHub for all of them.",
