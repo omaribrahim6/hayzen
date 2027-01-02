@@ -529,8 +529,8 @@ describe("PeopleSoft terms and postbacks", () => {
 
   it("keeps Spring and Summer apart when the school runs both", () => {
     const term = (raw: string) => parsePeopleSoftTerm(raw, true);
-    expect(term("Spring 2027")).toMatchObject({ code: "20275", label: "Spring 2027" });
-    expect(term("2027 Summer Term")).toMatchObject({ code: "20276", label: "Summer 2027" });
+    expect(term("Spring 2027")).toMatchObject({ code: "20274", label: "Spring 2027" });
+    expect(term("2027 Summer Term")).toMatchObject({ code: "20275", label: "Summer 2027" });
     expect(term("Spring/Summer 2027")?.label).toBe("Spring/Summer 2027");
     const listed = ["Fall 2027", "Summer 2027", "Spring 2027"].map((raw) => ({ term: term(raw) }));
     const first = (today: string) =>

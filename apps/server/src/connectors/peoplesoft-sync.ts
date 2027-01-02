@@ -390,9 +390,9 @@ async function readTermGrades(
       prev = res;
       const shown = parsePeopleSoftTermGrades(res.html, rules);
       // Never file one term's grades under another.
-      if (shown && shown.term.code === option.term?.code) grades.push(...shown.grades);
+      if (posted && shown && shown.term.code === option.term?.code) grades.push(...shown.grades);
       else {
-        why = shown ? "the page showed another term" : gradesProblem(res);
+        why = posted && shown ? "the page showed another term" : gradesProblem(res);
         unread.push(`${option.label} (${why})`);
       }
       // Without an answer or a usable term list, trying every other term would only delay the timetable.

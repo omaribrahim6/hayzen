@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { selectToday, selectCurrentTermCourses } from "@hayzen/core";
+import { parsePeopleSoftTerm, selectToday, selectCurrentTermCourses } from "@hayzen/core";
 import { createDemoSemester } from "@hayzen/core/demo";
 import type {
   AssessmentId,
@@ -15,6 +15,7 @@ import type {
 } from "@hayzen/contracts";
 import { cleanupTempDirs, makeTempDir } from "../test-support.js";
 import { SqliteEngine } from "./sqlite-engine.js";
+import { isExamBeforeTerm } from "./term-archive.js";
 import { createSqliteSemesterStore } from "../store/sqlite-store.js";
 import { searchToolCatalog } from "../tools/exposure.js";
 import { HAYZEN_TOOLS } from "../tools/registry.js";
@@ -1217,4 +1218,15 @@ describe("Moodle semesters", () => {
       engine.close();
     }
   });
+});
+
+it("keeps UCalgary's Spring exams while Summer is held", () => {
+  const held = {
+    label: "Summer 2027",
+    firstClassDate: "2027-07-05",
+    switchDate: "2027-06-28",
+  };
+  const code = (term: string) => parsePeopleSoftTerm(term, true)!.code;
+  expect(isExamBeforeTerm({ termCode: code("Spring 2027"), date: "2027-06-22" }, held)).toBe(true);
+  expect(isExamBeforeTerm({ termCode: code("Summer 2027"), date: "2027-08-20" }, held)).toBe(false);
 });

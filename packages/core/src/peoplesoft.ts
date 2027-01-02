@@ -289,7 +289,7 @@ export type PeopleSoftSeason = "winter" | "spring_summer" | "spring" | "summer" 
 export interface PeopleSoftTerm {
   readonly season: PeopleSoftSeason;
   readonly year: number;
-  /** Sortable `${year}${1|5|6|9}` code, e.g. `20269` for Fall 2026 (matches the suffix uOttawa puts on Brightspace shells). */
+  /** Sortable `${year}${1|4|5|9}` code, e.g. `20269` for Fall 2026 (matches the suffix uOttawa puts on Brightspace shells). */
   readonly code: string;
   /** "Fall 2026", "Winter 2027", "Spring/Summer 2026". */
   readonly label: string;
@@ -306,8 +306,9 @@ const SEASON_WORDS: ReadonlyArray<readonly [RegExp, PeopleSoftSeason]> = [
 const SEASON_DIGIT: Record<PeopleSoftSeason, string> = {
   winter: "1",
   spring_summer: "5",
-  spring: "5",
-  summer: "6",
+  // `parseAcademicTerm` reads 5 as Summer, so Spring needs its own digit.
+  spring: "4",
+  summer: "5",
   fall: "9",
 };
 const SEASON_LABEL: Record<PeopleSoftSeason, string> = {

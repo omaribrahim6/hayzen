@@ -260,7 +260,7 @@ describe("UCalgary Spring and Summer", () => {
     expect(saved.termLabel).toBe("Spring 2027");
     expect(saved.nextTerm?.label).toBe("Summer 2027");
     expect(saved.transcript.map((c) => [c.termCode, c.termLabel])).toEqual([
-      ["20275", "Spring 2027"],
+      ["20274", "Spring 2027"],
       ["20271", "Winter 2027"],
     ]);
   });
@@ -489,11 +489,14 @@ describe("Waterloo grades sync", () => {
       );
     });
 
-    it("stops asking for terms once Change Term no longer lists them", async () => {
+    it.each([
+      ["an error", result('<form name="win0"><p>This page is no longer available.</p></form>')],
+      ["the next term", termPage("Winter 2026", true)],
+    ])("stops and says so once Change Term shows %s instead of the list", async (_page, answer) => {
       const { asked, saveConnection } = await sync(
         termPage("Fall 2026", false),
         termList(terms, 2),
-        result('<form name="win0"><p>This page is no longer available.</p></form>'),
+        answer,
       );
       expect(asked).toEqual(["Fall 2026"]);
       expect(saveConnection).toHaveBeenCalledWith(
