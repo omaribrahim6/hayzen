@@ -9,7 +9,7 @@ import {
 import { syncPin, downloadPin } from "./offline-pins";
 
 import { CompanionFlashcards, useDeck } from "./CompanionFlashcards";
-import { type Companion, OfflineBanner } from "./useCompanion";
+import { type Companion, OfflineBanner, WifiNotice } from "./useCompanion";
 import { OfflineNotebookDesk } from "./OfflineNotebookDesk";
 import type {
   ChatContextItem,
@@ -788,6 +788,7 @@ export function Workspace({
   return (
     <div className="relative flex h-full flex-col bg-background text-foreground">
       <header className="hz-safe-top relative z-30 flex-none border-b-[1.5px] border-border bg-card">
+        <WifiNotice />
         <div className="flex h-[52px] items-center gap-1.5 px-2.5">
           <HayzenMark className="mr-1.5 ml-1 h-[19px] w-[22px] text-foreground" />
           <span className="relative flex-none">

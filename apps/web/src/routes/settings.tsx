@@ -1601,10 +1601,28 @@ interface TailscaleView {
   tailscaleIp: string | null;
   certReady: boolean;
   saved: boolean;
+  outdated: boolean;
   active: boolean;
   externalTls: boolean;
   error?: string;
 }
+/**
+ * What has to happen before a QR code can be shown. "ask" opens the dialog: a certificate makes the
+ * computer's name public, so only a name that was approved or already has one goes ahead.
+ */
+export function qrStep(
+  current: TailscaleView | "wifi",
+  approved: boolean,
+  lanEnabled: boolean,
+): "ask" | "tailscale" | "lan" | null {
+  if (current === "wifi" || current.externalTls) return lanEnabled ? null : "lan";
+  const { saved, outdated, loggedIn, dnsName, tailscaleIp } = current;
+  const settled = saved && !outdated && loggedIn && dnsName && tailscaleIp;
+  if (!settled) return approved ? "tailscale" : "ask";
+  // Going through setup again also replaces a saved certificate that no longer loads.
+  return current.active ? null : "tailscale";
+}
+
 interface LanStatusView {
   readonly lanEnabled: boolean;
   readonly lanTransport?: "https" | "http";
@@ -1657,7 +1675,7 @@ function DevicesGroup() {
   const [justPairedDevice, setJustPairedDevice] = useState<PairedDeviceView | null>(null);
   const [busy, setBusy] = useState(false);
   const [lanBusy, setLanBusy] = useState(false);
-  const [lanConfirmOpen, setLanConfirmOpen] = useState(false);
+  const [setup, setSetup] = useState<TailscaleView | "wifi">();
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(() => Date.now());
@@ -1713,7 +1731,7 @@ function DevicesGroup() {
     loadLanStatus();
   }, [loadDevices, loadLanStatus]);
 
-  const changeHttps = async (enable: boolean) => {
+  const forgetHttps = async () => {
     if (!transport.httpJson) return;
     setLanBusy(true);
     setError(null);
@@ -1721,7 +1739,7 @@ function DevicesGroup() {
     setSelectedAddress(null);
     try {
       const result = await transport.httpJson<LanStatusView & { tailscale: TailscaleView }>(
-        "/pair/tailscale/" + (enable ? "enable" : "disable"),
+        "/pair/tailscale/disable",
         { method: "POST" },
       );
       setLanStatus(result);
@@ -1765,18 +1783,38 @@ function DevicesGroup() {
     };
   }, [grant, mode, transport]);
 
-  const showQrCode = async () => {
-    if (!transport.httpJson) return;
+  const showQrCode = async (approved?: TailscaleView | "wifi") => {
+    if (!transport.httpJson || !lanStatus || busy || lanBusy) return;
     setBusy(true);
     setError(null);
+    setGrant(null);
     setJustPairedDevice(null);
     try {
-      if (!lanStatus?.lanEnabled) {
-        const nextLan = await transport.httpJson<LanStatusView>("/pair/lan", {
+      // Use this response even if the initial Settings probe hasn't finished yet.
+      const current = approved ?? (await transport.httpJson<TailscaleView>("/pair/tailscale"));
+      if (!aliveRef.current) return;
+      if (current !== "wifi") setTailscale(current);
+      const step = qrStep(current, approved !== undefined, lanStatus.lanEnabled);
+      if (step === "ask") {
+        setSetup(current);
+        return;
+      }
+      if (step === "tailscale" && current !== "wifi") {
+        const next = await transport.httpJson<LanStatusView & { tailscale: TailscaleView }>(
+          "/pair/tailscale/enable",
+          { method: "POST", body: { hostname: current.dnsName } },
+        );
+        setLanStatus(next);
+        setTailscale(next.tailscale);
+      } else if (step === "lan") {
+        const next = await transport.httpJson<LanStatusView>("/pair/lan", {
           method: "POST",
-          body: { enabled: true },
+          body: { enabled: true, requireHttps: current !== "wifi" },
         });
-        if (aliveRef.current) setLanStatus(nextLan);
+        setLanStatus(next);
+      } else {
+        // Pairing may have come up by itself since Settings last looked.
+        setLanStatus(await transport.httpJson<LanStatusView>("/pair/status"));
       }
       // Ask again: a device that paired since the last look would close the new code right away.
       const known = (await transport.httpJson<{ devices: PairedDeviceView[] }>("/devices")).devices;
@@ -1791,33 +1829,31 @@ function DevicesGroup() {
       if (aliveRef.current) {
         setError(errorMessage(e));
         loadLanStatus();
+        checkTailscale();
       }
     } finally {
       if (aliveRef.current) setBusy(false);
     }
   };
 
-  const requestQrCode = () => {
-    if (!lanStatus) return;
-    if (!lanStatus.lanEnabled && lanStatus.lanTransport !== "https") {
-      setLanConfirmOpen(true);
-      return;
-    }
-    void showQrCode();
-  };
+  const requestQrCode = () => void showQrCode();
+  const canUseWifi = lanStatus?.lanTransport === "http";
+  // New QR code also retries an empty address list. Keep the transport the user chose.
+  const refreshQrCode = () => void showQrCode(canUseWifi ? "wifi" : undefined);
+  const ready = setup && setup !== "wifi" && setup.loggedIn && setup.dnsName && setup.tailscaleIp;
 
-  const toggleLan = async (enabled: boolean, requireHttps = false) => {
+  const turnOff = async () => {
     if (!transport.httpJson) return;
     setLanBusy(true);
     setError(null);
     try {
       const next = await transport.httpJson<LanStatusView>("/pair/lan", {
         method: "POST",
-        body: { enabled, requireHttps },
+        body: { enabled: false },
       });
       if (!aliveRef.current) return;
       setLanStatus(next);
-      if (!enabled) setGrant(null);
+      setGrant(null);
     } catch (e) {
       if (aliveRef.current) {
         setError(errorMessage(e));
@@ -1870,20 +1906,37 @@ function DevicesGroup() {
       <SettingsGroup>
         <SettingsRow
           title="Pair a phone, iPad, or tablet"
-          description="Scan a QR code with your phone or tablet camera, then add Hayzen to the Home Screen. Phones get Today, Courses, Cards and Ask. Tablets also get full-screen notebooks with Apple Pencil support. No App Store or cloud needed."
+          description="Use HTTPS with Tailscale on both devices or your own certificate. Scan the QR code with your camera, then add Hayzen to the Home Screen."
           control={
             <Button
               ref={showQrButtonRef}
               size="sm"
               variant="outline"
               disabled={busy || lanBusy || !lanStatus}
-              onClick={requestQrCode}
+              onClick={grant ? refreshQrCode : requestQrCode}
             >
               {busy ? <Spinner /> : <QrCodeIcon />}
               {grant ? "New QR code" : "Show QR code"}
             </Button>
           }
         />
+
+        {canUseWifi && (
+          <SettingsRow
+            title="Local Wi-Fi without HTTPS"
+            description="Others on the network can read your pairing code and study data. Use only a trusted private network. Sync drafts on every device before switching to HTTPS."
+            control={
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={busy || lanBusy}
+                onClick={() => setSetup("wifi")}
+              >
+                Use Wi-Fi instead
+              </Button>
+            }
+          />
+        )}
 
         {justPairedDevice && !grant && (
           <div className="flex items-center gap-2 bg-success/10 px-4 py-2.5 text-xs text-success-foreground">
@@ -1921,8 +1974,8 @@ function DevicesGroup() {
                       <Button
                         size="xs"
                         variant="default"
-                        disabled={busy}
-                        onClick={() => void showQrCode()}
+                        disabled={busy || lanBusy}
+                        onClick={refreshQrCode}
                       >
                         <RefreshCw /> Refresh QR
                       </Button>
@@ -2024,10 +2077,10 @@ function DevicesGroup() {
                       <Button
                         size="xs"
                         variant="ghost"
-                        disabled={lanBusy}
-                        onClick={() => void toggleLan(false)}
+                        disabled={lanBusy || busy || !lanStatus}
+                        onClick={() => void turnOff()}
                       >
-                        Turn off Wi-Fi
+                        Turn off pairing
                       </Button>
                     )}
                     <span className="ml-auto text-[0.68rem] text-muted-foreground">
@@ -2060,7 +2113,7 @@ function DevicesGroup() {
         )}
 
         <SettingsRow
-          title="Allow mobile & iPad over local Wi-Fi"
+          title="Allow phone and tablet pairing"
           description={
             lanStatus?.lanEnabled
               ? lanStatus.lanTransport === "https"
@@ -2068,14 +2121,14 @@ function DevicesGroup() {
                 : "On · Unencrypted HTTP. Use only on a trusted private network or encrypted overlay."
               : lanStatus?.lanTransport === "https"
                 ? "Off · HTTPS required. No unencrypted fallback."
-                : "Off (loopback only). Turn this on or confirm when showing a QR code to pair over unencrypted HTTP."
+                : "Off. Choose Show QR code to set up HTTPS."
           }
           control={
             <Switch
               checked={lanStatus?.lanEnabled ?? false}
-              disabled={lanBusy}
-              onCheckedChange={(checked) => void toggleLan(checked)}
-              aria-label="Allow mobile & iPad over local Wi-Fi"
+              disabled={lanBusy || busy || !lanStatus}
+              onCheckedChange={(checked) => (checked ? requestQrCode() : void turnOff())}
+              aria-label="Allow phone and tablet pairing"
             />
           }
         />
@@ -2102,81 +2155,20 @@ function DevicesGroup() {
           }
         />
 
-        {tailscale && !tailscale.externalTls && (
+        {tailscale?.saved && !tailscale.externalTls && !lanStatus?.lanTransportError && (
           <SettingsRow
-            title="Offline & off-campus mode (HTTPS)"
+            title="Tailscale HTTPS"
             description={
-              <>
-                {tailscale.saved && lanStatus?.lanEnabled ? (
-                  <span className="rounded border border-border px-1.5 py-0.5 text-foreground">
-                    {lanStatus.lanUrls[0]}
-                  </span>
-                ) : (
-                  <>
-                    Reopen Hayzen offline and connect away from home Wi-Fi with Tailscale on both
-                    devices.{" "}
-                    {!tailscale.loggedIn && (
-                      <button
-                        className="underline"
-                        onClick={() =>
-                          void window.hayzen?.openExternal("https://tailscale.com/download")
-                        }
-                      >
-                        {tailscale.available ? "Sign in to Tailscale" : "Get Tailscale"}
-                      </button>
-                    )}
-                    {tailscale.error && " " + tailscale.error}
-                  </>
-                )}
-              </>
+              tailscale.outdated
+                ? "Your Tailscale address changed. Choose Show QR code to confirm the new name."
+                : (lanStatus?.lanUrls[0] ?? "Your certificate is saved.")
             }
             control={
-              <>
-                {tailscale.saved ? (
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={lanBusy}
-                    onClick={() => void changeHttps(false)}
-                  >
-                    Turn off HTTPS
-                  </Button>
-                ) : null}
-                {(!tailscale.saved || !lanStatus?.lanEnabled) &&
-                  (tailscale.loggedIn && tailscale.dnsName && tailscale.tailscaleIp ? (
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      disabled={lanBusy || busy}
-                      onClick={() => void changeHttps(true)}
-                    >
-                      Enable offline &amp; off-campus HTTPS
-                    </Button>
-                  ) : (
-                    <Button size="xs" variant="ghost" disabled={lanBusy} onClick={checkTailscale}>
-                      Check again
-                    </Button>
-                  ))}
-              </>
+              <Button size="xs" variant="outline" disabled={lanBusy || busy} onClick={forgetHttps}>
+                Turn off HTTPS
+              </Button>
             }
-          >
-            {tailscale.loggedIn && !tailscale.saved && (
-              <p className="mt-2 text-xs text-muted-foreground">
-                The certificate makes your computer’s Tailscale name public. Scan a new QR code
-                after switching.{" "}
-                {!tailscale.certReady && (
-                  <button
-                    className="underline"
-                    onClick={() =>
-                      void window.hayzen?.openExternal("https://login.tailscale.com/admin/dns")
-                    }
-                  >
-                    Open Tailscale DNS settings to allow HTTPS certificates
-                  </button>
-                )}
-              </p>
-            )}
-          </SettingsRow>
+          />
         )}
         {lanStatus?.lanTransportError && !lanStatus.lanEnabled && (
           <SettingsRow
@@ -2187,21 +2179,16 @@ function DevicesGroup() {
                 <Button
                   size="xs"
                   variant="outline"
-                  disabled={lanBusy}
-                  onClick={() =>
-                    // Until the first setup succeeds there is no saved HTTPS to restart, so set it up again.
-                    void (tailscale && !tailscale.saved && !tailscale.externalTls
-                      ? changeHttps(true)
-                      : toggleLan(true, true))
-                  }
+                  disabled={lanBusy || busy || !lanStatus}
+                  onClick={requestQrCode}
                 >
                   Retry HTTPS
                 </Button>
                 <Button
                   size="xs"
                   variant="ghost"
-                  disabled={lanBusy}
-                  onClick={() => void (tailscale?.saved ? changeHttps(false) : toggleLan(false))}
+                  disabled={lanBusy || busy || !tailscale}
+                  onClick={() => void (tailscale?.saved ? forgetHttps() : turnOff())}
                 >
                   Forget saved HTTPS preference
                 </Button>
@@ -2246,28 +2233,62 @@ function DevicesGroup() {
         </Alert>
       )}
 
-      <Dialog open={lanConfirmOpen} onOpenChange={setLanConfirmOpen}>
+      <Dialog open={!!setup} onOpenChange={(open) => !open && setSetup(undefined)}>
         <DialogPopup className="max-w-md" finalFocus={showQrButtonRef}>
           <DialogHeader>
-            <DialogTitle>Allow mobile &amp; iPad over local Wi-Fi?</DialogTitle>
+            <DialogTitle>
+              {setup === "wifi" ? "Use unencrypted Wi-Fi?" : "Pair securely with Tailscale"}
+            </DialogTitle>
             <DialogDescription>
-              Hayzen will listen on your local Wi-Fi over unencrypted HTTP so your phone, iPad, or
-              tablet can pair and read study data. Use this only on a trusted private network or
-              encrypted overlay, never public Wi-Fi.
+              {setup === "wifi" ? (
+                "Others on this network can read the pairing code and your study data. Only continue on a trusted private network."
+              ) : ready ? (
+                <>
+                  {setup?.outdated && "Your Tailscale address changed. "}
+                  Requesting a certificate makes <strong>{setup?.dnsName}</strong> public. Sync
+                  drafts on all paired devices before switching, then scan a new code.
+                  {!setup?.certReady && " Allow HTTPS certificates in Tailscale DNS settings."}
+                </>
+              ) : (
+                (setup?.error ?? "Install Tailscale on both devices, sign in and turn it on.")
+              )}
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setLanConfirmOpen(false)}>
+          <DialogFooter className="flex-wrap">
+            <Button variant="ghost" onClick={() => setSetup(undefined)}>
               Cancel
             </Button>
+            {setup !== "wifi" && canUseWifi && (
+              <Button variant="ghost" onClick={() => setSetup("wifi")}>
+                Use Wi-Fi instead
+              </Button>
+            )}
+            {setup && setup !== "wifi" && !setup.certReady && (
+              <Button
+                variant="outline"
+                onClick={() =>
+                  void window.hayzen?.openExternal(
+                    setup.loggedIn
+                      ? "https://login.tailscale.com/admin/dns"
+                      : "https://tailscale.com/download",
+                  )
+                }
+              >
+                {setup.loggedIn ? "DNS settings" : "Get Tailscale"}
+              </Button>
+            )}
             <Button
-              disabled={busy}
+              disabled={busy || lanBusy}
               onClick={() => {
-                setLanConfirmOpen(false);
-                void showQrCode();
+                setSetup(undefined);
+                void showQrCode(setup === "wifi" || ready ? setup : undefined);
               }}
             >
-              Turn on Wi-Fi &amp; show QR
+              {setup === "wifi"
+                ? "Use Wi-Fi & show QR"
+                : ready
+                  ? "Set up HTTPS & show QR"
+                  : "Check again"}
             </Button>
           </DialogFooter>
         </DialogPopup>

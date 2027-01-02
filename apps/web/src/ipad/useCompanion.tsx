@@ -125,3 +125,13 @@ export function OfflineBanner({
     </div>
   );
 }
+
+export function WifiNotice() {
+  if (typeof window === "undefined" || window.location.protocol !== "http:") return null;
+  return (
+    <p role="status" className="flex-none border-b border-border bg-muted px-4 py-2 text-xs">
+      Others on this network can read your data. Sync drafts here before switching, then pair again
+      over HTTPS from Settings on your computer.
+    </p>
+  );
+}

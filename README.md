@@ -46,7 +46,7 @@ Then:
 
 1. **Connect your university.** Open **Settings → University**, pick your school and click **Sign in & sync**.
 2. **Ask something.** Connect an AI provider in **Settings → AI providers**, then try "What's due this week?"
-3. **Pair an iPad (optional).** Open **Settings → iPad & Mobile**, click **Show QR code**, scan it with the iPad's Camera, and tap **Share → Add to Home Screen** in Safari. The default link isn't encrypted, so pair on a network you trust. Advanced setups can [configure verified HTTPS](docs/operations/02_companion-tls.md).
+3. **Pair an iPad (optional).** In **Settings → iPad & Mobile**, choose **Show QR code** for [HTTPS with Tailscale or your own certificate](docs/operations/02_companion-tls.md). If you choose **Use Wi-Fi instead**, others on that network can read your code and study data. Use only a trusted private network. Scan the code with the iPad’s Camera and tap **Share → Add to Home Screen** in Safari.
 
 The [User guide](./docs/user/README.md) walks through each step.
 

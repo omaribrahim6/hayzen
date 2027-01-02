@@ -622,17 +622,28 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     };
   };
 
-  const tailscaleStatus = async () => ({
-    ...(await detectTailscale()),
-    saved: !!tlsConfig?.managed,
-    active: !!tlsConfig?.managed && !!tlsTarget,
-    externalTls,
-  });
-  const switchTailscale = (enable: boolean) =>
+  const tailscaleStatus = async () => {
+    const status = await detectTailscale(10000);
+    return {
+      ...status,
+      saved: !!tlsConfig?.managed,
+      active: !!tlsConfig?.managed && !!tlsTarget,
+      outdated: !!(
+        tlsConfig?.managed &&
+        status.loggedIn &&
+        status.dnsName &&
+        (status.dnsName !== tlsConfig.hostname || status.tailscaleIp !== tlsConfig.bindAddress)
+      ),
+      externalTls,
+    };
+  };
+  const switchTailscale = (enable: boolean, hostname: unknown) =>
     transition(async () => {
       const dir = deps.dataDir;
       if (!dir || externalTls)
         throw new HayzenRpcError("Conflict", "This computer manages HTTPS separately.");
+      if (enable && (typeof hostname !== "string" || !hostname))
+        throw new HayzenRpcError("Invalid", "Confirm the Tailscale name first.");
       await stopLanListener();
       if (!enable) {
         try {
@@ -649,7 +660,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       tlsRequired = true;
       try {
         saveLanMarker(TLS_PAIRING_MARKER);
-        tlsConfig = await provisionTailscaleCert(dir);
+        tlsConfig = await provisionTailscaleCert(dir, String(hostname));
       } catch (err) {
         // Setup problems are worded for the student; anything else could include file paths.
         lanTransportError =
@@ -738,7 +749,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
         case "POST /pair/tailscale/enable":
         case "POST /pair/tailscale/disable":
           requireDesktop();
-          await switchTailscale(path.endsWith("/enable"));
+          await switchTailscale(path.endsWith("/enable"), (await readSmallJsonBody(req)).hostname);
           return { ...lanStatusPayload(), tailscale: await tailscaleStatus() };
         case "GET /pair/status":
           requireDesktop();

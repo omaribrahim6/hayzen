@@ -9,10 +9,11 @@ import type {
 import { parseDueAt } from "@hayzen/core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EntryBody, PHONE_QUERY, PhoneApp } from "./Phone";
 import { ChangeRow } from "./TodayList";
 import { detectCompanionDevice } from "./session";
+import { WifiNotice } from "./useCompanion";
 
 describe("detectCompanionDevice", () => {
   it("identifies iPhone, iPad, Android phone, Android tablet, and generic devices accurately", () => {
@@ -144,4 +145,17 @@ it("offers Unpair before the first semester loads, even offline", () => {
     }),
   );
   expect(html).toContain("Unpair");
+});
+
+it("warns about the network only on a page opened over HTTP", () => {
+  const notice = (protocol: string) => {
+    vi.stubGlobal("window", { location: { protocol } });
+    return renderToStaticMarkup(createElement(WifiNotice));
+  };
+  try {
+    expect(notice("http:")).toContain("Sync drafts here before switching");
+    expect(notice("https:")).toBe("");
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

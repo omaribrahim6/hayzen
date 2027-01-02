@@ -1,5 +1,5 @@
 import { CompanionFlashcards, useDeck } from "./CompanionFlashcards";
-import { type Companion, OfflineBanner } from "./useCompanion";
+import { type Companion, OfflineBanner, WifiNotice } from "./useCompanion";
 import type { SemesterView } from "@hayzen/contracts";
 import {
   addCalendarDays,
@@ -92,6 +92,7 @@ export function PhoneApp({
 
   return (
     <div className="hz-safe-top flex h-full flex-col bg-background text-foreground">
+      <WifiNotice />
       {status.kind !== "open" && (
         <OfflineBanner cachedAt={cachedAt} retry={() => transport.retryNow()} />
       )}

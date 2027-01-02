@@ -163,14 +163,14 @@ Open a handwritten notebook and expand **Notebook pages** on the desktop or iPad
 
 Use **Save notebook PDF** for the visible pages, with vector handwriting and PDF notes. It stays on your device. This feature does not modify or export annotations onto imported PDFs. If ink from an older offline session cannot safely be matched to a page after a reorder, the iPad keeps it off the page and offers **Save recovery copy** rather than placing it on the wrong page.
 
-## 3. Pair an iPad, Tablet, or Phone over Local Wi-Fi (Zero App Store Needed)
+## 3. Pair an iPad, Tablet, or Phone with HTTPS or Local Wi-Fi
 
 Use your iPad or tablet as a fullscreen **Apple Pencil** companion — or your phone for **Today, Courses, Cards, and Ask** — synced live over your local Wi-Fi with no App Store, Mac, or Apple Developer account required.
 
 For security, Hayzen stays loopback-only (`127.0.0.1`) until you turn on pairing. To connect your phone or iPad:
 
-1. Make sure your computer and device are on the same local Wi-Fi (or Tailscale) network. The default Hayzen link is unencrypted HTTP, so use a trusted private network or an encrypted overlay, not public Wi-Fi. Advanced setups can [configure verified HTTPS](../operations/02_companion-tls.md).
-2. On your computer, open **Settings → iPad & Mobile** and click **Show QR code** (this automatically enables local Wi-Fi access for paired devices; if your OS firewall prompts, allow Hayzen on private networks).
+1. Sign in to Tailscale on both devices or [configure your own certificate](../operations/02_companion-tls.md). If you already use Wi-Fi pairing, your link keeps working. Sync drafts on every device before switching to HTTPS, then pair again.
+2. Open **Settings → iPad & Mobile → Show QR code** on your computer. Confirm the Tailscale name that will appear in public certificate logs. If you cannot use Tailscale, choose **Use Wi-Fi instead** on a trusted private network. Others on that network can read your code and data over HTTP. If your computer’s firewall asks, allow Hayzen on private networks.
 3. Point your phone or iPad's **Camera** app at the QR code and open the link — it pairs automatically with a 5-minute single-use code.
 4. On iPhone or iPad, Safari asks you to tap **Share → Add to Home Screen** (on Android, use your browser menu → **Add to Home screen**). Open Hayzen from your Home Screen: it runs full screen and stays paired.
 5. On phones, use **Today**, **Courses**, **Cards**, and **Ask** (pending Inbox approvals stay desktop-only). On iPads and tablets, write on lecture PDFs with **Apple Pencil** (a finger scrolls and pinches to zoom; tap the hand button to write with a finger instead).
@@ -189,7 +189,7 @@ Open the companion once while connected. Today, grades, deadlines, the iPad cale
 
 On iPad, tap the pin beside a notebook or PDF in **Library**. Open it under **Available offline** to read or write. Each PDF can be up to 20 MiB, with 150 MiB for all pins. **New notebook** lets you choose a class and paper even offline. Reconnect to send your ink. If pages changed, use **Save recovery copy** to export the draft. Keep that file for reference. Anyone using this browser profile can read saved work. Sync first, then choose **Forget this device** to clear it.
 
-On ordinary Wi-Fi, leave the tab open. To reopen offline or connect off campus, sign in to [Tailscale](https://tailscale.com/download) on both devices and enable [HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) for your network. On Linux, also run `sudo tailscale set --operator=$USER` once so Hayzen can request the certificate. It lets your account change Tailscale’s settings without a password. Your computer’s Tailscale name becomes public in certificate logs. In **Settings → iPad & Mobile**, select **Enable offline & off-campus HTTPS**, then scan a fresh QR code. Open the new shortcut once while connected. The old Wi-Fi address has separate storage, so sync any drafts there before switching. Browser storage may be cleared if the device runs low on space.
+On ordinary Wi-Fi, leave the tab open. To reopen offline or connect off campus, sign in to [Tailscale](https://tailscale.com/download) on both devices and enable [HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) for your network. On Linux, also run `sudo tailscale set --operator=$USER` once so Hayzen can request the certificate. It lets your account change Tailscale’s settings without a password. Your computer’s Tailscale name becomes public in certificate logs. In **Settings → iPad & Mobile**, select **Show QR code → Set up HTTPS & show QR**, then scan a fresh QR code. Open the new shortcut once while connected. The old Wi-Fi address has separate storage, so sync any drafts there before switching. Browser storage may be cleared if the device runs low on space.
 
 ## 4. Choose an AI Provider
 

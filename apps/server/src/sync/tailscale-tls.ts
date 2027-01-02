@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomUUID, X509Certificate } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { isIPv4 } from "node:net";
 import { join } from "node:path";
 import { HayzenRpcError } from "@hayzen/contracts";
@@ -21,12 +21,32 @@ const empty = {
   tailscaleIp: null,
   certReady: false,
 };
+/** Where it's installed when that isn't on PATH: the Mac app, or Windows until Hayzen restarts. */
+const INSTALLED: Partial<Record<NodeJS.Platform, readonly string[]>> = {
+  darwin: [
+    "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+    "/usr/local/bin/tailscale",
+    "/opt/homebrew/bin/tailscale",
+  ],
+  win32: ["C:\\Program Files\\Tailscale\\tailscale.exe"],
+};
+export function tailscaleCommand(platform = process.platform, exists = existsSync): string {
+  return INSTALLED[platform]?.find((path) => exists(path)) ?? "tailscale";
+}
 function run(args: string[], timeout: number) {
   return new Promise<string>((resolve, reject) => {
     execFile(
-      "tailscale",
+      tailscaleCommand(),
       args,
-      { timeout, windowsHide: true, shell: false, maxBuffer: 4 * 1024 * 1024, encoding: "utf8" },
+      {
+        timeout,
+        windowsHide: true,
+        shell: false,
+        maxBuffer: 4 * 1024 * 1024,
+        encoding: "utf8",
+        // The Mac app and its command are the same file. This asks for the command.
+        env: { ...process.env, TAILSCALE_BE_CLI: "1" },
+      },
       (err, stdout, stderr) => (err ? reject(Object.assign(err, { stderr })) : resolve(stdout)),
     );
   });
@@ -59,9 +79,9 @@ function validIp(ip: unknown): ip is string {
     typeof ip === "string" && isIPv4(ip) && /^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ip)
   );
 }
-export async function detectTailscale(): Promise<TailscaleStatus> {
+export async function detectTailscale(timeout = 3500): Promise<TailscaleStatus> {
   try {
-    const status = JSON.parse(await run(["status", "--json"], 3500));
+    const status = JSON.parse(await run(["status", "--json"], timeout));
     const name = String(status.Self?.DNSName ?? "")
       .toLowerCase()
       .replace(/\.$/, "");
@@ -135,14 +155,20 @@ function renewalDue(path: string) {
   return expires - Date.now() <= 14 * 86400000;
 }
 
-export async function provisionTailscaleCert(dir: string, expected?: CompanionTlsConfig) {
-  const status = await detectTailscale();
+export async function provisionTailscaleCert(dir: string, expected: string | CompanionTlsConfig) {
+  const status = await detectTailscale(10000);
   const { dnsName: hostname, tailscaleIp: bindAddress } = status;
+  const approvedName = typeof expected === "string" ? expected : expected.hostname;
+  if (hostname && hostname !== approvedName)
+    throw new HayzenRpcError(
+      "Conflict",
+      "Tailscale name changed. Check the new name and try again.",
+    );
   if (
     !status.loggedIn ||
     !hostname ||
     !bindAddress ||
-    (expected && (expected.hostname !== hostname || expected.bindAddress !== bindAddress))
+    (typeof expected !== "string" && expected.bindAddress !== bindAddress)
   )
     throw new HayzenRpcError(
       "Unavailable",
@@ -177,11 +203,12 @@ export async function provisionTailscaleCert(dir: string, expected?: CompanionTl
   const temp = configFile(dir) + "." + id + ".tmp";
   try {
     mkdirSync(join(dir, "companion-tls"), { recursive: true, mode: 0o700 });
-    await run(
-      ["cert", "--cert-file", config.certPath, "--key-file", config.keyPath, hostname],
-      30000,
-    );
-    chmodSync(config.keyPath, 0o600);
+    // Read the pair from the command: the Mac app is sandboxed and can't write to this folder.
+    const pem = await run(["cert", "--cert-file", "-", "--key-file", "-", hostname], 30000);
+    const key = pem.search(/-----BEGIN [A-Z ]*PRIVATE KEY-----/);
+    if (key < 0) throw new Error("Tailscale sent no private key.");
+    writeFileSync(config.certPath, pem.slice(0, key), { flag: "wx", mode: 0o600 });
+    writeFileSync(config.keyPath, pem.slice(key), { flag: "wx", mode: 0o600 });
     loadCompanionTls(config);
     writeFileSync(temp, JSON.stringify({ id, hostname, bindAddress }), { flag: "wx", mode: 0o600 });
     renameSync(temp, configFile(dir));

@@ -169,15 +169,16 @@ export function DownloadsPage() {
               </div>
               <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">
                 No App Store download or developer account required. Install Hayzen on your desktop
-                first, open{" "}
-                <strong className="text-foreground">Settings → iPad &amp; Mobile</strong>, scan the
-                5-minute QR code with your camera, and tap{" "}
+                and open <strong className="text-foreground">Settings → iPad &amp; Mobile</strong>.
+                Choose <strong>Show QR code</strong> for HTTPS or <strong>Use Wi-Fi instead</strong>{" "}
+                on a trusted private network. With this Wi-Fi option, others on the network can read
+                your pairing code and study data. Scan the code with your camera and tap{" "}
                 <strong className="text-foreground">Share → Add to Home Screen</strong>.
               </p>
               <ul className="mt-5 space-y-2 border-t border-border pt-4 text-[14px] text-muted-foreground">
                 <li>· Apple Pencil ink on lecture PDFs and ruled/grid/dotted notebooks</li>
                 <li>· Pin PDFs and review FSRS flashcards offline with your computer off</li>
-                <li>· Optional 1-click Tailscale HTTPS pairing for off-campus access</li>
+                <li>· Tailscale HTTPS pairing for off-campus access</li>
               </ul>
             </div>
 

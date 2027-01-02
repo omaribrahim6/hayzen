@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { isPhoneDevice, pickActiveSettingsSection, providerModelSubtitle } from "./settings";
+import {
+  isPhoneDevice,
+  pickActiveSettingsSection,
+  providerModelSubtitle,
+  qrStep,
+} from "./settings";
 
 const SECTIONS = [
   { id: "appearance", top: 100 },
@@ -74,5 +79,44 @@ describe("isPhoneDevice", () => {
     expect(isPhoneDevice({ platform: "ipados", deviceName: "iPad" })).toBe(false);
     expect(isPhoneDevice({ platform: "android", deviceName: "Android tablet" })).toBe(false);
     expect(isPhoneDevice({ platform: "web", deviceName: "Tablet" })).toBe(false);
+  });
+});
+
+describe("qrStep", () => {
+  const ready = {
+    available: true,
+    loggedIn: true,
+    dnsName: "computer.synthetic.ts.net",
+    tailscaleIp: "100.64.12.1",
+    certReady: true,
+    saved: false,
+    outdated: false,
+    active: false,
+    externalTls: false,
+  };
+  const saved = { ...ready, saved: true, active: true };
+  const silent = { ...saved, loggedIn: false, dnsName: null, tailscaleIp: null };
+
+  it("asks before a certificate makes a name public", () => {
+    expect(qrStep(ready, false, false)).toBe("ask");
+    expect(qrStep(ready, false, true)).toBe("ask");
+    expect(qrStep({ ...saved, outdated: true }, false, true)).toBe("ask");
+    expect(qrStep(silent, false, true)).toBe("ask");
+    expect(qrStep(ready, true, false)).toBe("tailscale");
+    expect(qrStep({ ...saved, outdated: true }, true, true)).toBe("tailscale");
+  });
+
+  it("shows a code right away when HTTPS is on, and sets it up again when it isn't", () => {
+    expect(qrStep(saved, false, true)).toBeNull();
+    // The daily check can stop HTTPS after Settings last looked, so go by the fresh answer.
+    expect(qrStep({ ...saved, active: false }, false, true)).toBe("tailscale");
+  });
+
+  it("keeps your own certificate and Wi-Fi away from Tailscale", () => {
+    const own = { ...silent, saved: false, externalTls: true };
+    expect(qrStep(own, false, false)).toBe("lan");
+    expect(qrStep(own, false, true)).toBeNull();
+    expect(qrStep("wifi", true, false)).toBe("lan");
+    expect(qrStep("wifi", true, true)).toBeNull();
   });
 });

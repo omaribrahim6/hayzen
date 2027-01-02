@@ -14,7 +14,13 @@ If Codex receives the printed text but not the picture from a lasso selection, u
 
 ## My iPad or phone can't connect
 
-Your computer and device must be on the same Wi-Fi network. With HTTPS on, they need Tailscale instead: install it on your iPad or phone, sign in to the same account as your computer and switch it on. Being on the same Wi-Fi isn't enough then. If your computer's firewall asked about Hayzen, allow it on private networks. Then click **Show QR code** again in **Settings → iPad & Mobile**: each code works once and expires after 5 minutes. If you see **Secure pairing unavailable** there, do the step it names, then choose **Retry HTTPS**.
+Open **Settings → iPad & Mobile** on your computer. If your computer’s firewall asked about Hayzen, allow it on private networks. Check how you paired before requesting another code.
+
+- **Tailscale HTTPS** requires Tailscale to be on and signed in to the same account on both devices. They can use different networks. If you see **Secure pairing unavailable**, follow the step shown and choose **Retry HTTPS**.
+- **Your own certificate** requires the phone or tablet to reach the [configured hostname](../operations/02_companion-tls.md#manual-certificate-setup) and trust its certificate. Stop if the browser warns about the certificate.
+- **Use Wi-Fi instead** requires the same trusted private network. Others on that network can read your code and data. If Hayzen cannot find an address, check the computer’s connection, wait five seconds and click **New QR code**. Sync drafts on the old device before switching to HTTPS.
+
+Each code works once and expires after five minutes. Choose **Refresh QR** on an expired code or **Show QR code** to start again.
 
 ## Windows or macOS warns about the installer
 
