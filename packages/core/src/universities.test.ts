@@ -408,6 +408,18 @@ it("offers UCalgary D2L, PeopleSoft Student Centre and Academic Requirements", (
       uni.id,
     ),
   ).toBe(true);
+  expect(
+    isSisHomeUrl(
+      "https://csprd.my.ucalgary.ca/psp/csprd/EMPLOYEE/SA/c/SA_LEARNER_SERVICES.SSS_STUDENT_CENTER.GBL",
+      uni.id,
+    ),
+  ).toBe(true);
+  expect(
+    isSisHomeUrl(
+      "https://csprd.my.ucalgary.ca/psp/csprd/?cmd=login&languageCd=ENG&MFA=yes",
+      uni.id,
+    ),
+  ).toBe(false);
   expect(isSisHomeUrl("https://csprd.my.ucalgary.ca/psp/csprd/?cmd=login", uni.id)).toBe(false);
   expect(auditEntryUrl(uni)).toBe(
     "https://csprd.my.ucalgary.ca/psc/csprd/EMPLOYEE/SA/c/SA_LEARNER_SERVICES.SAA_SS_DPR_ADB.GBL",

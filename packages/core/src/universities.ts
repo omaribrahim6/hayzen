@@ -1527,6 +1527,12 @@ export function isSisHomeUrl(url: string, universityId: UniversityId): boolean {
     new URL(url).pathname === "/psp/SHCOCP1D/EMPLOYEE/SA/c/NUI_FRAMEWORK.PT_LANDINGPAGE.GBL"
   )
     return true;
+  if (
+    uni.id === "ucalgary" &&
+    uni.sis?.origin === "https://csprd.my.ucalgary.ca" &&
+    isPeopleSoftHomeUrl(url, uni.sis.origin, "/psp/csprd/EMPLOYEE/SA/")
+  )
+    return true;
   if (uni.sis?.driver === "peoplesoft_cs")
     return isPeopleSoftHomeUrl(url, uni.sis.origin, uni.sis.componentBase);
   return isBannerHomeUrl(url, universityId);

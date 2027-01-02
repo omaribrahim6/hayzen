@@ -189,6 +189,7 @@ export function isPlatformSignInCompleteUrl(
     }
     case "uachieve_audit":
       if (!uni.audit) return false;
+      if (uni.id === "ucalgary" && isSisHomeUrl(url, universityId)) return true;
       if (
         uni.audit.driver === "peoplesoft_cs" &&
         uni.sis?.driver === "peoplesoft_cs" &&
