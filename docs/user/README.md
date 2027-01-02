@@ -46,7 +46,11 @@ To connect later, or to sign in again:
    - **D2L Brightspace** — active courses, assignments, quizzes, live gradebook, announcements, and course content files
    - **MyServiceHub** — weekly class timetable (rooms, instructors, class numbers), the official exam schedule once it is posted, official final grades & CGPA from your course history, and holds
 
-   Your Advisement Report does not sync yet. Letter grades and GPA use TMU's 4.33 scale.
+   - **Advisement Report** (MyServiceHub) — requirement progress, counted in courses, and the courses that would satisfy what is left
+
+   TMU makes you accept a notice before it opens the Advisement Report. Hayzen shows you the whole notice first, with the links TMU asks you to read: choose **Review notice** on the Degree Audit row, then **Agree & sync**. Until you agree, Hayzen does not open the report; everything else still syncs. After that, Hayzen presses "View Advisement Report" for you each time it syncs. **Turn off** on the same row stops this, and so does disconnecting.
+
+   Letter grades and GPA use TMU's 4.33 scale.
 
    At the **University of Toronto**, sign in with your UTORid and UTORMFA. Hayzen syncs:
    - **Quercus** (Canvas) — active courses, assignment deadlines, your submissions and released grades, and announcements. Sites in Quercus's "Default Term" (programs, communities) are left out

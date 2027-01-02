@@ -9,6 +9,7 @@ import { moodleCoursesCall } from "@hayzen/core/moodle";
 import {
   HayzenRpcError,
   SemesterViewSchema,
+  type AppSettings,
   type ConnectionProvider,
   type RpcServerFrame,
   type SyncProgressEvent,
@@ -2784,6 +2785,395 @@ it("keeps Concordia's Moodle work while importing next term's schedule and offic
     await store.close();
     vi.useRealTimers();
   }
+});
+
+describe("TMU Advisement Report sync", () => {
+  const uni = getUniversity("tmu");
+  const audit = uni.audit!;
+  if (audit.driver !== "peoplesoft_cs" || !audit.notice) throw new Error("Expected a TMU notice");
+  const notice = audit.notice;
+  const component = `${audit.origin}${audit.componentBase}${audit.academicRequirements}`;
+  const page = (state: string, inner: string) =>
+    `<html><body><form name='win0' action="${component}"><input type='hidden' name='ICStateNum' value='${state}'>${inner}</form></body></html>`;
+  const ok = (html: string, status = 200, redirectedToSso = false): PortalFetchResult => ({
+    html,
+    status,
+    redirectedToSso,
+    finalUrl: component,
+  });
+  const box = (n: number, title: string, open = true, level = 1) =>
+    `<a title='${open ? "Collapse" : "Expand"} section ${title}' name='DERIVED_SAA_DPR_GROUPBOX${level}$${n}'></a>`;
+  const expand = `<input type='button' id='DERIVED_SAA_DPR_SSS_EXPAND_ALL' value='Expand All'><input type='button' id='DERIVED_SAA_DPR_SSS_COLLAPSE_ALL' value='Collapse All'>`;
+  /** TMU's own layout, with an invented student. */
+  const noticePage = (text = notice.text) => {
+    const linked = (notice.links ?? []).reduce(
+      (html, { label, url }) => html.replace(label, `<a href="${url}"><u>${label}</u></a>`),
+      text.replace(" LINK ", "<br>LINK&nbsp;"),
+    );
+    const hidden = ["TA_SkipFldNms", "EnableSmartPrompt", "ICBcDomData"]
+      .map((name) => `<input type='hidden' name='${name}' value=''>`)
+      .join("");
+    const goTo = "DERIVED_SSTSNAV_SSTS_MAIN_GOTO$27$";
+    const menu = `<table id='ACE_DERIVED_SSTSNAV_SSTS_MAIN_GOTO'><tr><td><label id='${goTo}_LBL'>go to ...</label><select name='${goTo}' id='${goTo}'><option value=''></option><option value='1'>Example Billing</option></select><div id='win0divDERIVED_SSTSNAV_GO'><a name='DERIVED_SSTSNAV_GO' id='DERIVED_SSTSNAV_GO' href="javascript:submitAction_win0(document.win0,'DERIVED_SSTSNAV_GO');"><img id='DERIVED_SSTSNAV_GO$IMG' alt='Go' title='Go'></a></div></td></tr></table>`;
+    const tabs = `<div id='PSTAB'><table><tr><td class='PT_CP_PAGETABTD'><a role='tab' href='/psc/demo_18/EMPLOYEE/SA/c/EXAMPLE.GBL?Page=EXAMPLE&amp;Action=U'><span>Example Ta<abbr class='PTUNDERLINE'>b</abbr></span></a></td></tr></table></div>`;
+    const crumb = `<div id='pt_fakeBC'><ul><li><a href='${component}'>My Academic Requirements</a></li></ul></div>`;
+    const footer = `<div id='win0divDERIVED_SSTSNAV_SSS_FOOTER_LINKS'><div><img alt='Go to top icon'><a class='PSHYPERLINK' href='#'><span>Go to top</span></a></div></div>`;
+    return page(
+      "1",
+      `${crumb}${menu}${tabs}${hidden}<a id='ICFirstAnchor_win0'></a><input type='button' id='COPYCONSOLE' value='Copy' alt='copy to clipboard'><span id='DERIVED_SSTSNAV_PERSON_NAME'>Synthetic Person</span><span id='app_label'>My Academic Requirements</span><div id='win0divRU_DERIVED_SR_COMMENTS'><p>${linked.replaceAll("\n", "</p><p>")}</p></div><span id='${notice.button}$span' title='Next set of data'><a id='${notice.button}' href="javascript:submitAction_win0(document.win0,'${notice.button}');">View Advisement Report</a></span>${footer}`,
+    );
+  };
+  const rows = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, i) => from + i)
+      .map(
+        (n) =>
+          psSpan(`CRSE_NAME$span$${n}`, `SYN ${100 + n}`) +
+          psSpan(`CRSE_UNITS$${n}`, "1.00") +
+          `<div id='win0divCRSE_STAT$${n}'>${n < 4 ? "<img alt='Taken'>" : ""}</div>`,
+      )
+      .join("");
+  const viewAll = (label: string) =>
+    `<a id='SAA_ACRSE_VW$hviewall$0' href='javascript:void(0)'>${label}</a>`;
+  const statusLine = (status: string, text: string, id: string) =>
+    `<div id='win0divDERIVED_SAA_DPR_SAA_DESCRLONG_${id}'><p><strong>${status}:</strong> ${text}</p></div>`;
+  const report = (state: string, range: string, label: string, last: number) =>
+    page(
+      state,
+      expand +
+        box(0, "Example Information") +
+        box(1, "Example Program") +
+        statusLine("Not Satisfied", "Complete everything", "01$1") +
+        box(0, "Core", true, 3) +
+        statusLine("Not Satisfied", "Complete the courses", "05$0") +
+        "<ul><li>Courses:  11 required, 4 taken, 7 needed</li></ul>" +
+        `<table id='SAA_ACRSE_VW$scroll$0'><tr><td><select id='SAA_ACRSE_VW$hpage$0'><option>${range}</option></select>${viewAll(label)}${rows(0, last)}</td></tr></table>`,
+    );
+  const collapsed = page(
+    "2",
+    expand + box(0, "Example Information", false) + box(1, "Example Program", false),
+  );
+  const paged = report("3", "1-10 of 11", "View All", 9);
+  const full = report("4", "1-11 of 11", "View 10", 10);
+  const agreed = {
+    universityId: "tmu" as const,
+    text: notice.text,
+    acceptedAt: "2026-12-30T12:00:00.000Z",
+  };
+  const savedAudit = {
+    runDate: "2026-12-22",
+    requirements: [
+      { title: "Saved synthetic requirement", status: "complete" as const, remainingCourses: [] },
+    ],
+  };
+  const run = async (
+    pages: ReadonlyArray<PortalFetchResult>,
+    acceptedAuditNotice: AppSettings["acceptedAuditNotice"] = agreed,
+    withdrawDuring?: number,
+  ) => {
+    const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+    const syncedAt = "2026-12-30T15:00:00.000Z";
+    const actions: Array<string | null> = [];
+    const states: Array<string | null> = [];
+    const requests: Array<{ readonly path: string; readonly fields: ReadonlyArray<string> }> = [];
+    try {
+      await store.updateSettings({ universityId: "tmu", acceptedAuditNotice });
+      await store.applyAuditSync({
+        universityId: "tmu",
+        degreeAudit: savedAudit,
+        sources: [],
+        syncedAt: "2026-12-22T15:00:00.000Z",
+      });
+      const audits = async () =>
+        (await store.getSemester()).connections.find((c) => c.provider === "uachieve_audit");
+      await syncPeopleSoftAudit(
+        {
+          store,
+          universityId: "tmu",
+          uni,
+          syncedAt,
+          emit: () => {},
+          lookupCourseId: () => undefined,
+          normCode: (code) => code,
+          fetchPortalPage: async (_, o) => {
+            const post = new URLSearchParams(o.body);
+            actions.push(post.get("ICAction"));
+            states.push(post.get("ICStateNum"));
+            requests.push({ path: o.path, fields: [...post.keys()] });
+            if (actions.length === withdrawDuring)
+              await store.updateSettings({ acceptedAuditNotice: null });
+            return pages[actions.length - 1] ?? ok("", 500);
+          },
+        },
+        audit,
+        await audits(),
+      );
+      const sem = await store.getSemester();
+      return { actions, states, requests, summary: sem.degreeAudit, connection: await audits() };
+    } finally {
+      await store.close();
+    }
+  };
+  const EXPAND = "DERIVED_SAA_DPR_SSS_EXPAND_ALL";
+  const VIEW_ALL = "SAA_ACRSE_VW$hviewall$0";
+
+  it.each([
+    ["never agreed", null],
+    ["agreed to other wording", { ...agreed, text: "An older notice" }],
+    ["agreed to only its last sentence", { ...agreed, text: notice.text.split("\n").at(-1)! }],
+    ["agreed for another school", { ...agreed, universityId: "uottawa" as const }],
+  ])("opens nothing when the student has %s", async (_name, accepted) => {
+    const { actions, summary, connection } = await run([ok(noticePage())], accepted);
+    expect(actions).toEqual([]);
+    expect(summary).toEqual(savedAudit);
+    expect(connection).toMatchObject({
+      state: "disconnected",
+      lastSuccessAt: "2026-12-22T15:00:00.000Z",
+    });
+    expect(connection?.error).toBeUndefined();
+  });
+
+  it("does not press the button when the agreement is withdrawn while the notice loads", async () => {
+    const { actions, summary, connection } = await run(
+      [ok(noticePage()), ok(collapsed), ok(full)],
+      agreed,
+      1,
+    );
+    expect(actions).toEqual([null]);
+    expect(summary).toEqual(savedAudit);
+    expect(connection).toMatchObject({
+      state: "disconnected",
+      lastSuccessAt: "2026-12-22T15:00:00.000Z",
+    });
+  });
+
+  it("opens the report, expands it, loads paged courses, and saves course counts", async () => {
+    const { actions, states, requests, summary, connection } = await run([
+      ok(noticePage()),
+      ok(collapsed),
+      ok(paged),
+      ok(full),
+    ]);
+    expect(actions).toEqual([null, notice.button, EXPAND, VIEW_ALL]);
+    expect(states).toEqual([null, "1", "2", "3"]);
+    // The page's own menu and tabs are never followed or sent back.
+    for (const { path, fields } of requests) {
+      expect(path).toContain(audit.academicRequirements);
+      expect(fields.filter((name) => name.includes("SSTSNAV"))).toEqual([]);
+    }
+    expect(connection?.state).toBe("connected");
+    expect(summary?.requirements).toEqual([
+      {
+        title: "Example Program · Core",
+        status: "incomplete",
+        requiredCourses: 11,
+        earnedCourses: 4,
+        summary: "Complete the courses",
+        remainingCourses: [
+          "SYN 104",
+          "SYN 105",
+          "SYN 106",
+          "SYN 107",
+          "SYN 108",
+          "SYN 109",
+          "SYN 110",
+        ],
+      },
+    ]);
+  });
+
+  it("keeps the whole list when loading it completes a requirement", async () => {
+    const met = (html: string) =>
+      html
+        .replaceAll("Not Satisfied:", "Satisfied:")
+        .replace("11 required, 4 taken, 7 needed", "4 required, 4 taken, 0 needed")
+        .replace(
+          "</form>",
+          `${box(2, "Part A", true, 3)}${statusLine("Satisfied", "Done", "05$2")}</form>`,
+        );
+    const { actions, summary } = await run([
+      ok(noticePage()),
+      ok(collapsed),
+      ok(met(paged)),
+      ok(met(full)),
+    ]);
+    expect(actions).toEqual([null, notice.button, EXPAND, VIEW_ALL]);
+    expect(summary?.requirements.map((r) => [r.title, r.status])).toEqual([
+      ["Example Program · Core", "complete"],
+      ["Example Program · Part A", "complete"],
+    ]);
+  });
+
+  it("says what to do about an unknown notice page without repeating the page", async () => {
+    const { connection, actions } = await run([
+      ok(noticePage().replace("<p>", "<p>Synthetic Person, please pay</p><p>")),
+    ]);
+    expect(actions).toEqual([null]);
+    expect(connection?.error).toContain("Open the report in MyServiceHub");
+    expect(connection?.error).toContain("did not accept");
+    expect(connection?.error).not.toContain("Synthetic Person");
+    expect(connection?.unreadable).toBe(true);
+  });
+
+  it("offers a new sign-in unless the page itself is what Hayzen cannot read", async () => {
+    const odd = full.replaceAll("<strong>Not Satisfied:</strong>", "<em>Incomplete:</em>");
+    const unread = await run([ok(noticePage()), ok(collapsed), ok(odd)]);
+    expect(unread.connection).toMatchObject({ state: "error", unreadable: true });
+    const failed = await run([ok("", 503)]);
+    expect(failed.connection?.state).toBe("error");
+    expect(failed.connection?.unreadable).toBeUndefined();
+  });
+
+  it("opens the report in a window numbered other than 0", async () => {
+    const { actions, connection } = await run(
+      [noticePage(), collapsed, paged, full].map((html) => ok(html.replaceAll("win0", "win6"))),
+    );
+    expect(actions).toEqual([null, notice.button, EXPAND, VIEW_ALL]);
+    expect(connection?.state).toBe("connected");
+  });
+
+  it.each([
+    ["the request fails", ok("", 500)],
+    ["the report comes back collapsed", ok(collapsed)],
+    ["the answer lost a group", ok(full.replace(box(0, "Example Information"), ""))],
+    ["the answer is cut off", ok(full.replace("</form></body></html>", ""))],
+  ])("marks the requirement partial when %s while loading more courses", async (_name, answer) => {
+    const { summary, connection } = await run([ok(noticePage()), ok(collapsed), ok(paged), answer]);
+    expect(connection?.state).toBe("connected");
+    expect(summary?.requirements).toHaveLength(1);
+    expect(summary?.requirements[0]?.summary).toContain("may be incomplete");
+    expect(summary?.requirements[0]?.remainingCourses).not.toContain("SYN 110");
+  });
+
+  it.each<[string, ReadonlyArray<PortalFetchResult>, number, "error" | "needs_reauth"]>([
+    [
+      "only the last sentence of the notice",
+      [ok(noticePage(notice.text.split("\n").at(-1)))],
+      1,
+      "error",
+    ],
+    ["changed notice wording", [ok(noticePage("BY CLICKING, I AGREE TO PAY."))], 1, "error"],
+    [
+      "extra notice wording",
+      [ok(noticePage(`${notice.text} I ALSO AGREE TO SOMETHING ELSE.`))],
+      1,
+      "error",
+    ],
+    [
+      "notice wording outside the form",
+      [ok(noticePage().replace("</form>", "</form><p>I ALSO AGREE TO PAY.</p>"))],
+      1,
+      "error",
+    ],
+    [
+      "an unknown hidden field on the notice page",
+      [ok(noticePage().replace("</form>", "<input type='hidden' name='FLAG' value='Y'></form>"))],
+      1,
+      "error",
+    ],
+    [
+      "an expanded report that lost a group",
+      [
+        ok(noticePage()),
+        ok(collapsed.replace("</form>", `${box(2, "Example Minor", false)}</form>`)),
+        ok(full),
+      ],
+      3,
+      "error",
+    ],
+    [
+      "a requirement written in an unknown way",
+      [
+        ok(noticePage()),
+        ok(collapsed),
+        ok(full.replaceAll("<strong>Not Satisfied:</strong>", "<em>Incomplete:</em>")),
+      ],
+      3,
+      "error",
+    ],
+    ["an unfamiliar page without the button", [ok(page("1", "<p>Maintenance</p>"))], 1, "error"],
+    [
+      "a form that posts to another component",
+      [ok(noticePage().replace("SAA_SS_DPR_ADB", "SSR_SSENRL_ADD"))],
+      1,
+      "error",
+    ],
+    ["a button that leads back to the notice", [ok(noticePage()), ok(noticePage())], 2, "error"],
+    ["a failed button press", [ok(noticePage()), ok("", 503)], 2, "error"],
+    ["a lost session", [ok(noticePage()), ok("", 200, true)], 2, "needs_reauth"],
+    [
+      "one section left collapsed",
+      [
+        ok(noticePage()),
+        ok(collapsed),
+        ok(full.replace("</form>", `${box(2, "Example Minor", false)}</form>`)),
+      ],
+      3,
+      "error",
+    ],
+    [
+      "a cut-off report",
+      [ok(noticePage()), ok(collapsed), ok(paged.replace("</form></body></html>", ""))],
+      3,
+      "error",
+    ],
+  ])("keeps the saved audit after %s", async (_name, pages, requests, state) => {
+    const { actions, summary, connection } = await run(pages);
+    expect(actions).toHaveLength(requests);
+    expect(connection?.state).toBe(state);
+    expect(summary).toEqual(savedAudit);
+  });
+
+  it("forgets the agreement on disconnect, even when clearing the session fails", async () => {
+    const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+    try {
+      await store.updateSettings({ universityId: "tmu", acceptedAuditNotice: agreed });
+      const bridge = {
+        clearSession: async () => {
+          throw new Error("synthetic failure");
+        },
+      } as unknown as BrightspaceBridge;
+      await expect(createBrightspaceService({ store, bridge }).disconnect()).rejects.toThrow();
+      expect((await store.getSettings()).acceptedAuditNotice).toBeNull();
+    } finally {
+      await store.close();
+    }
+  });
+
+  it.each([
+    ["does not open", null, 0, 0, "disconnected"],
+    ["opens", agreed, 1, 1, "connected"],
+  ])(
+    "a sign-in %s a window and the audit page for this agreement",
+    async (_name, acceptedAuditNotice, windows, requests, state) => {
+      const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+      let opened = 0;
+      const posts: Array<string | undefined> = [];
+      try {
+        await store.updateSettings({ universityId: "tmu", acceptedAuditNotice });
+        const bridge: BrightspaceBridge = {
+          openSignInWindow: async () => {
+            opened += 1;
+          },
+          checkSession: async () => true,
+          clearSession: async () => undefined,
+          fetchJson: makeWorkingBrightspaceJsonHandler(),
+          fetchPortalPage: async (_, o) => {
+            posts.push(o.body);
+            return ok(noticePage());
+          },
+        };
+        const conn = await createBrightspaceService({ store, bridge }).connect(
+          "tmu",
+          "uachieve_audit",
+        );
+        expect(opened).toBe(windows);
+        expect(posts).toEqual(Array.from({ length: requests }, () => undefined));
+        expect(conn).toMatchObject({ provider: "uachieve_audit", state });
+      } finally {
+        await store.close();
+      }
+    },
+  );
 });
 
 describe("Concordia audit state validation", () => {

@@ -17,7 +17,7 @@ import {
   RefreshCw,
   Unplug,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -33,6 +33,7 @@ import {
 import { Separator } from "~/components/ui/separator";
 import { Spinner } from "~/components/ui/spinner";
 import {
+  awaitsNotice,
   CONNECTION_WORD,
   connectionOf,
   partialSyncDetail,
@@ -45,6 +46,7 @@ import {
 import { cx, relativeTime } from "~/lib/format";
 import { errorMessage } from "~/rpc/client";
 import { useHayzen, useNow, useSyncProgress, useUi } from "~/state/store";
+import { AuditNoticeControl } from "./AuditNotice";
 import { Progress } from "./bits";
 import { Mascot } from "./Mascot";
 import { FieldLabel, Select } from "./controls";
@@ -114,6 +116,10 @@ function PlatformRow(props: {
   readonly isActivelySyncing: boolean;
   readonly isSigningIn: boolean;
   readonly disabled: boolean;
+  /** The school's notice still needs the student's agreement. */
+  readonly needsNotice: boolean;
+  /** Agree to the school's notice, or take that back. */
+  readonly noticeControl: ReactNode;
   readonly onSignIn: (provider: ConnectionProvider) => void;
 }) {
   const {
@@ -125,10 +131,12 @@ function PlatformRow(props: {
     isActivelySyncing,
     isSigningIn,
     disabled,
+    needsNotice,
+    noticeControl,
     onSignIn,
   } = props;
   const now = useNow();
-  const rawState = conn?.state ?? "disconnected";
+  const rawState = needsNotice ? "disconnected" : (conn?.state ?? "disconnected");
   const effectiveState = isSigningIn
     ? "waiting_for_signin"
     : isActivelySyncing
@@ -139,11 +147,12 @@ function PlatformRow(props: {
 
   const canSignInDirectly =
     supported &&
+    !needsNotice &&
     !isActivelySyncing &&
     !isSigningIn &&
     (effectiveState === "needs_reauth" ||
       effectiveState === "disconnected" ||
-      effectiveState === "error");
+      (effectiveState === "error" && !conn?.unreadable));
 
   const statusTone =
     effectiveState === "connected"
@@ -168,7 +177,11 @@ function PlatformRow(props: {
           <p className="text-sm font-medium text-foreground">{providerLabel}</p>
           {supported && (
             <span className={cx("text-xs font-medium", statusTone)}>
-              {isSigningIn ? "Waiting for sign-in…" : CONNECTION_WORD[effectiveState]}
+              {isSigningIn
+                ? "Waiting for sign-in…"
+                : needsNotice
+                  ? "Needs your OK"
+                  : CONNECTION_WORD[effectiveState]}
             </span>
           )}
           {supported && conn?.lastSuccessAt && effectiveState === "connected" && (
@@ -201,6 +214,7 @@ function PlatformRow(props: {
           {effectiveState === "needs_reauth" ? "Sign in again" : "Sign in"}
         </Button>
       )}
+      {supported && !isActivelySyncing && !isSigningIn && noticeControl}
       {isSigningIn && <Spinner size="xs" className="mt-1 text-muted-foreground" />}
     </li>
   );
@@ -315,6 +329,8 @@ export function ConnectSheet() {
     setError(null);
     setOutcome(null);
     try {
+      // The server drops this too, but only a settings update shows it here.
+      if (settings?.acceptedAuditNotice) await updateSettings({ acceptedAuditNotice: null });
       setFreshBs(await transport.call("brightspace.disconnect"));
     } catch (e) {
       setError(errorMessage(e));
@@ -446,6 +462,10 @@ export function ConnectSheet() {
                   signingInPlatform === p || (signingInPlatform === "all" && p === "brightspace")
                 }
                 disabled={busy || syncing || mode === "offline"}
+                needsNotice={awaitsNotice(p, profile, settings)}
+                noticeControl={
+                  p === "uachieve_audit" ? <AuditNoticeControl universityId={university} /> : null
+                }
                 onSignIn={(prov) => void connect(prov)}
               />
             ))}

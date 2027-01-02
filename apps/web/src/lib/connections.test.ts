@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Connection, ConnectionProvider, ConnectionState } from "@hayzen/contracts";
 import { getUniversity } from "@hayzen/core";
 import {
+  awaitsNotice,
   partialSyncDetail,
   platformName,
   signInRequest,
@@ -21,6 +22,29 @@ describe("platformName", () => {
     expect(platformName("brightspace", getUniversity("uiuc"))).toBe("Canvas");
     expect(platformName("brightspace", getUniversity("carleton"))).toBe("Brightspace");
     expect(platformName("uachieve_audit", getUniversity("uiuc"))).toBe("Degree Audit");
+  });
+});
+
+describe("awaitsNotice", () => {
+  const tmu = getUniversity("tmu");
+  const text = tmu.audit?.driver === "peoplesoft_cs" ? tmu.audit.notice!.text : "";
+  const accepted = (universityId: string, words: string) => ({
+    acceptedAuditNotice: {
+      universityId: universityId as never,
+      text: words,
+      acceptedAt: "2026-12-30T12:00:00.000Z",
+    },
+  });
+
+  it("holds only the audit, until the student agrees to the current wording at this school", () => {
+    expect(awaitsNotice("uachieve_audit", tmu, { acceptedAuditNotice: null })).toBe(true);
+    expect(awaitsNotice("uachieve_audit", tmu, accepted("tmu", "An older notice"))).toBe(true);
+    expect(awaitsNotice("uachieve_audit", tmu, accepted("uottawa", text))).toBe(true);
+    expect(awaitsNotice("uachieve_audit", tmu, accepted("tmu", text))).toBe(false);
+    expect(awaitsNotice("banner_sis", tmu, { acceptedAuditNotice: null })).toBe(false);
+    expect(
+      awaitsNotice("uachieve_audit", getUniversity("uottawa"), { acceptedAuditNotice: null }),
+    ).toBe(false);
   });
 });
 

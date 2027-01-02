@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { CourseId } from "@hayzen/contracts";
+import { AppSettingsSchema, type CourseId } from "@hayzen/contracts";
 import { computeCgpaSummary } from "./cgpa.js";
 import {
+  auditNoticePage,
   buildPeopleSoftPostback,
   findFluidTargetPath,
   findPeopleSoftAction,
@@ -28,6 +29,7 @@ import {
   parsePeopleSoftTermGrades,
   parsePeopleSoftTermOptions,
   parseSheridanProgramGrades,
+  parseTmuAdvisementReport,
   parseSheridanCourseHistory,
   sheridanRegistrations,
   rankPeopleSoftTerms,
@@ -1362,6 +1364,749 @@ describe("PeopleSoft academic requirements", () => {
   });
 });
 
+describe("TMU advisement report", () => {
+  const labelCell = (text: string) =>
+    `<td class='PAGROUPBOXLABELINVISIBLE' align='left'>${text}</td>`;
+  /** PeopleSoft's group box around every 06 line, with a label that a browser does not show. */
+  const box06 = (inner: string, labels = labelCell("Example label")) =>
+    `<div id='win0divDERIVED_SAA_DPR_SAA_DESCRLONG_06$9'><table class='PABACKGROUNDINVISIBLE'><tr>${labels}</tr><tr><td><div id='win0divDERIVED_SAA_DPR_SAA_DESCRLONG_06$9$$1'><div><p><span class=PSLONGEDITBOX>${inner}</span></p></div></div></td></tr></table></div>`;
+  const counts = (req: number, taken: number, kind = "Courses") =>
+    box06(`<ul><li>${kind}:  ${req} required, ${taken} taken, ${req - taken} needed</ul>`);
+  const heading = (n: number, title: string) =>
+    `<div id='win0divDERIVED_SAA_DPR_GROUPBOX2$${n}'><table><tr><td class='PAGROUPDIVIDER' align='left'>${title}</td></tr></table></div>`;
+  const line = (inner: string, id?: string) =>
+    !id
+      ? box06(`<!-- Area -->${inner}`)
+      : `<div id='win0divDERIVED_SAA_DPR_SAA_DESCRLONG_${id}'><div><!-- Area --><p><span class=PSLONGEDITBOX>${inner}</span></p></div></div>`;
+  const st = (met: boolean, text: string, id?: string) =>
+    line(`<strong>${met ? "Satisfied" : "Not Satisfied"}: &nbsp;</strong>${text}`, id);
+  const row = (r: number, alt = "") => reqCourse(r, `SYN ${100 + r}`, "1.00", alt);
+  const many = (from: number, count: number, alt = "Taken") =>
+    Array.from({ length: count }, (_, i) => row(from + i, alt)).join("");
+  const pager = (n: number, text: string) =>
+    `<select id='SAA_ACRSE_VW$hpage$${n}'><option selected>${text}</option></select>`;
+  const viewAll = (n: number, text = "View All") =>
+    `<a id='SAA_ACRSE_VW$hviewall$${n}' href="javascript:void(0)">${text}</a>`;
+  const grid = (n: number, inner: string) =>
+    `<div id='win0divDERIVED_SAA_DPR_GROUPBOX4$${n}'><table><tr><td class='PSGROUPBOXLABEL'>The following courses were used to satisfy this requirement:</td></tr></table></div>` +
+    `<table id='SAA_ACRSE_VW$scroll$${n}'><tr><td><table>${inner}</table></td></tr></table>`;
+  const raw = (inner: string) => form("SAA_SS_DPR_ADB", inner);
+  const parse = (inner: string) => parseTmuAdvisementReport(raw(inner), "src_audit" as never);
+  const program = (inner: string, met = true) =>
+    section(1, 0, "Example Program", true) + st(met, "Everything", "01$0") + inner;
+  const outcome = (inner: string) =>
+    parse(inner)?.requirements.map((r) => [r.title.replace("Example Program · ", ""), r.status]) ??
+    null;
+  /** One level 3 requirement, number 3, in a program. */
+  const year = (met: boolean, inner: string) =>
+    program(section(3, 3, "Year 1", true) + st(met, "First year", "05$3") + inner, met);
+
+  it("reads course counts as courses, never as credits", () => {
+    const audit = parse(
+      program(
+        section(3, 0, "Required Courses", true) +
+          st(false, "Complete the listed courses") +
+          counts(10, 4) +
+          grid(0, row(0, "Taken") + row(1)) +
+          section(3, 1, "Electives", true) +
+          st(true, "Complete one course") +
+          counts(1, 1),
+        false,
+      ),
+    );
+    expect(audit?.sourceId).toBe("src_audit");
+    expect(audit?.requirements).toEqual([
+      {
+        title: "Example Program · Required Courses",
+        status: "incomplete",
+        requiredCourses: 10,
+        earnedCourses: 4,
+        summary: "Complete the listed courses",
+        remainingCourses: ["SYN 101"],
+      },
+      {
+        title: "Example Program · Electives",
+        status: "complete",
+        requiredCourses: 1,
+        earnedCourses: 1,
+        summary: "Complete one course. May include courses still in progress.",
+        remainingCourses: [],
+      },
+    ]);
+    expect(audit?.earnedCredits).toBeUndefined();
+    expect(audit?.requiredCredits).toBeUndefined();
+  });
+
+  it("never calls a requirement complete while it rests on courses still in progress", () => {
+    const one = (met: boolean, rows: string) =>
+      parse(year(met, counts(2, met ? 2 : 1) + grid(3, rows)))?.requirements[0];
+    const note = "First year. Includes courses still in progress.";
+    const enrolled = row(0, "Taken") + row(1, "In Progress");
+    expect(one(true, enrolled)).toMatchObject({ status: "in_progress", summary: note });
+    // TMU already counts enrolled courses as taken, so what is still needed is not on the way.
+    expect(one(false, enrolled)).toMatchObject({ status: "incomplete", summary: note });
+    expect(one(true, many(0, 2))).toMatchObject({ status: "complete", summary: "First year" });
+  });
+
+  it("is complete only when the status and every count agree", () => {
+    for (const unmet of [counts(5, 3), counts(5, 5) + counts(6, 3, "Units")]) {
+      const [found] = parse(year(true, unmet))!.requirements;
+      expect(found?.status).toBe("in_progress");
+      expect(found?.summary).toContain("counts do not match");
+    }
+    expect(outcome(year(true, counts(5, 5)))).toEqual([["Year 1", "complete"]]);
+  });
+
+  it("says a met course count without a course list may rest on courses in progress", () => {
+    const note = "First year. May include courses still in progress.";
+    const one = (met: boolean, inner: string) => parse(year(met, inner))?.requirements[0];
+    expect(one(true, counts(5, 5))).toMatchObject({ status: "complete", summary: note });
+    expect(one(true, counts(1, 1) + grid(3, row(0, "Taken")))?.summary).toBe("First year");
+    expect(one(true, "")?.summary).toBe("First year");
+    expect(one(false, counts(5, 3))?.summary).toBe("First year");
+  });
+
+  it("is not changed by PeopleSoft's hidden navigation around the report", () => {
+    const navigation =
+      "<table id='ACE_DERIVED_SSTSNAV_SSTS_MAIN_GOTO'><tr><td><label>go to ...</label><select id='DERIVED_SSTSNAV_SSTS_MAIN_GOTO$27$'><option>Example Billing</option><option></option></select><a id='DERIVED_SSTSNAV_GO'><img alt='Go' title='Go'></a></td></tr></table>" +
+      "<div id='PSTAB'><table><tr><td class='PT_CP_PAGETABTD'><a href='/x'><span>Fin<abbr class='PTUNDERLINE'>d</abbr></span></a></td></tr></table></div>" +
+      "<div id='win0divDERIVED_SSTSNAV_SSS_FOOTER_LINKS'><div><img alt='Go to top icon'><a href='#'>Go to top</a></div></div>";
+    const report = year(false, counts(2, 1) + grid(3, pager(3, "1-2 of 2") + many(0, 2)));
+    const plain = parse(report);
+    expect(plain?.requirements).toHaveLength(1);
+    expect(parse(navigation + report + navigation)).toEqual(plain);
+  });
+
+  it("leaves out information groups, whatever they list or explain", () => {
+    expect(
+      outcome(
+        section(1, 0, "Information for Students", true) +
+          heading(0, "EXAMPLE RULES") +
+          line("A section marked Not Satisfied: needs more courses. Incomplete courses differ.") +
+          section(3, 0, "Incomplete courses", true) +
+          grid(0, row(0, "Incomplete")) +
+          section(1, 1, "EXAMPLE UNUSED COURSES", true) +
+          heading(1, "EXAMPLE NOTE") +
+          line("These courses do not count. <b>Satisfied:</b> means done.") +
+          row(1, "In Progress") +
+          section(1, 2, "Example Program", true) +
+          st(false, "Complete the program", "01$2") +
+          section(3, 1, "Notes", true),
+      ),
+    ).toEqual([["Example Program", "incomplete"]]);
+  });
+
+  it("takes a status only from status lines, not from text about statuses", () => {
+    expect(
+      outcome(
+        year(
+          true,
+          "<p>A part marked Not Satisfied: needs more courses. Choose 1-2 of 5 options.</p>" +
+            line("Anything marked Not Satisfied: needs more courses.") +
+            counts(1, 1) +
+            grid(3, row(0, "Taken")),
+        ),
+      ),
+    ).toEqual([["Year 1", "complete"]]);
+  });
+
+  it("does not let a met heading hide an unmet line below it", () => {
+    const [cgpa] = parse(
+      program(heading(0, "EXAMPLE AVERAGE") + st(true, "Heading") + st(false, "Average not met")),
+    )!.requirements;
+    expect(cgpa).toMatchObject({ status: "incomplete", summary: "Average not met" });
+  });
+
+  /** A program whose only level 3 section has one CGPA line (06) and nothing else. */
+  const average = (inner: string, met = true) =>
+    program(
+      heading(0, "EXAMPLE AVERAGE") +
+        st(met, "Part text", "03$0") +
+        section(3, 0, "Minimum average", true) +
+        line(inner),
+      met,
+    );
+
+  it.each(["•", "• ", "&bull; ", "&#8226;", "&middot;&nbsp;", "- ", "\uf0b7 ", "<li>• "])(
+    "reads a status after the bullet %j",
+    (bullet) => {
+      const met = parse(average(`${bullet}Satisfied: Example average must be 1.11 or more`));
+      expect(met?.requirements).toMatchObject([
+        { status: "complete", summary: "Example average must be 1.11 or more" },
+      ]);
+      const unmet = `${bullet}Not Satisfied: Average too low`;
+      for (const inner of [average(unmet), average(unmet, false), year(true, line(unmet))])
+        expect(parse(inner)?.requirements).toMatchObject([
+          { status: "incomplete", summary: "Average too low" },
+        ]);
+    },
+  );
+
+  it.each([
+    ["inside bold text", "<b>• Not&nbsp;Satisfied:</b> Average too low"],
+    ["before bold text", "•<strong>Not Satisfied:</strong> Average too low"],
+    ["in bold, after a met one", "Satisfied: First <b>• Not Satisfied</b> Average too low"],
+    ["in the next list item", "<ul><li>Satisfied: First<li>Not Satisfied: Average too low</ul>"],
+    ["after an inline bullet", "• Satisfied: First • Not Satisfied: Average too low"],
+    ["straight after a met one", "Satisfied: First Not Satisfied: Average too low"],
+  ])("never hides an unmet status %s", (_name, inner) => {
+    for (const report of [average(inner), year(true, line(inner))]) {
+      const found = parse(report)?.requirements;
+      expect(found?.map((r) => r.status)).toEqual(["incomplete"]);
+      expect(found?.[0]?.summary).toContain("Average too low");
+    }
+  });
+
+  it("leaves the group box's hidden label out of a line, whatever it says", () => {
+    const shape = (label: string, second = "Satisfied: Example average must be 1.11 or more") =>
+      parse(
+        ["First notice", "Second notice", "Third notice"]
+          .map(
+            (title, i) =>
+              section(1, i, title, true) +
+              line("About this report", `01$${i}`) +
+              heading(i, `${title} rules`) +
+              line("About the rules", `03$${i}`) +
+              section(3, i, `${title} courses`, true) +
+              line("About the courses", `05$${i}`) +
+              (i === 1 ? grid(i, row(90, "In Progress")) : ""),
+          )
+          .join("") +
+          section(1, 3, "Example Program", true) +
+          st(false, "Everything", "01$3") +
+          heading(3, "AVERAGE") +
+          st(true, "Average part", "03$3") +
+          section(3, 3, "Minimum average", true) +
+          box06(second, labelCell(label)) +
+          heading(4, "COURSES") +
+          st(false, "Course part", "03$4") +
+          section(3, 4, "Year 1", true) +
+          st(true, "First year", "05$4") +
+          box06("<ul><li>Courses: 2 required, 2 taken, 0 needed</ul>", labelCell(label)) +
+          grid(4, many(0, 2)) +
+          section(3, 5, "Year 2", true) +
+          st(false, "Second year", "05$5") +
+          box06("<ul><li>Courses: 3 required, 1 taken, 2 needed</ul>", labelCell(label)),
+      );
+    const plain = shape("Example label");
+    expect(plain?.requirements).toMatchObject([
+      {
+        title: "Example Program · AVERAGE · Minimum average",
+        status: "complete",
+        summary: "Example average must be 1.11 or more",
+      },
+      { title: "Example Program · COURSES · Year 1", status: "complete", requiredCourses: 2 },
+      { title: "Example Program · COURSES · Year 2", status: "incomplete", earnedCourses: 1 },
+    ]);
+    for (const label of ["Changed words", "", "&nbsp;", "<span>Part 7:</span>"])
+      expect(shape(label)).toEqual(plain);
+    expect(shape("Example label", "Not Satisfied: Too low")?.requirements[0]).toMatchObject({
+      status: "incomplete",
+      summary: "Too low",
+    });
+  });
+
+  it.each([
+    ["an unmet status", labelCell("Not Satisfied")],
+    ["an unmet status after a word", labelCell("Example Not Satisfied: Text")],
+    ["a met status", labelCell("Satisfied:")],
+    ["another status", labelCell("• Incomplete")],
+    ["a count", labelCell("Courses: 5 required, 3 taken, 2 needed")],
+    ["a count it cannot read", labelCell("Units: five")],
+    ["an image", labelCell("Example <img src='x.gif'>")],
+    ["another table", labelCell("Example <table><tr><td>Text</td></tr></table>")],
+    ["a second label", labelCell("Example") + labelCell("Example")],
+    ["no end", "<td class='PAGROUPBOXLABELINVISIBLE'>Example"],
+    ["text before it", "<td>Text</td>" + labelCell("Example")],
+  ])("reads nothing when a requirement's hidden label has %s", (_name, labels) => {
+    for (const text of ["Satisfied: Text", "Not Satisfied: Text"])
+      expect(parse(year(true, box06(text, labels)))).toBeNull();
+    expect(
+      parse(year(true, box06("<ul><li>Courses: 1 required, 1 taken, 0 needed</ul>", labels))),
+    ).toBeNull();
+  });
+
+  it("leaves out an information group that lists what each status means", () => {
+    const legend = line(
+      "How to read this:<ul><li>Satisfied: done<li>Not Satisfied: needs more<li>Incomplete: open</ul>",
+    );
+    expect(
+      outcome(
+        section(1, 0, "Information", true) +
+          legend +
+          section(1, 1, "Example Program", true) +
+          st(true, "Everything", "01$1"),
+      ),
+    ).toEqual([["Example Program", "complete"]]);
+  });
+
+  it("reads requirements under plain headings", () => {
+    expect(
+      outcome(
+        program(
+          heading(0, "First Year") +
+            st(true, "Complete first year", "03$0") +
+            heading(1, "Second Year") +
+            st(false, "Complete second year", "03$1") +
+            section(3, 0, "Table A", true) +
+            st(false, "Choose from Table A", "05$0") +
+            counts(2, 0) +
+            section(1, 1, "Example Minor", true) +
+            st(false, "Complete the minor", "01$1"),
+          false,
+        ),
+      ),
+    ).toEqual([
+      ["First Year", "complete"],
+      ["Second Year · Table A", "incomplete"],
+      ["Example Minor", "incomplete"],
+    ]);
+  });
+
+  it("keeps an unmet parent when every part of it is met", () => {
+    const parts = (second: boolean) =>
+      program(
+        heading(0, "Part A") + st(true, "Done") + heading(1, "Part B") + st(second, "Part B text"),
+        false,
+      );
+    expect(outcome(parts(true))).toEqual([
+      ["Example Program", "incomplete"],
+      ["Part A", "complete"],
+      ["Part B", "complete"],
+    ]);
+    expect(outcome(parts(false))).toEqual([
+      ["Part A", "complete"],
+      ["Part B", "incomplete"],
+    ]);
+  });
+
+  it("keeps a requirement that comes before a heading without a status", () => {
+    expect(
+      outcome(
+        program(
+          heading(0, "Part A") +
+            st(true, "Done") +
+            heading(1, "Part B") +
+            section(3, 0, "Table A", true) +
+            st(false, "Choose"),
+          false,
+        ),
+      ),
+    ).toEqual([
+      ["Part A", "complete"],
+      ["Part B · Table A", "incomplete"],
+    ]);
+  });
+
+  it("reads attributes written without quotes", () => {
+    const loose = "<a href=/help?topic=1&x=2 target=>Help</a>";
+    expect(outcome(year(true, loose))).toEqual([["Year 1", "complete"]]);
+  });
+
+  it("reads a list's total from its own pager, wherever the pager is", () => {
+    const eleven = many(0, 11);
+    const full = pager(3, "1-11 of 11");
+    for (const inner of [
+      grid(3, full + viewAll(3, "View 10") + eleven),
+      grid(3, eleven + full),
+      grid(3, full + eleven + full),
+      full + grid(3, eleven),
+    ])
+      expect(outcome(year(true, inner))).toEqual([["Year 1", "complete"]]);
+  });
+
+  it.each([
+    ["a pager with a higher total", pager(3, "1-10 of 11")],
+    ["a total with other spacing", pager(3, "1-10&nbsp;of&nbsp;11")],
+    ["a total split across tags", pager(3, "1-10 <b>of</b> 11")],
+    ["a leftover View All link", viewAll(3)],
+    ["a View All link without text", viewAll(3, "<img src='x.gif'>")],
+  ])("never calls a requirement complete when its list is cut off: %s", (_name, control) => {
+    const [cut] = parse(year(true, grid(3, control + many(0, 10))))!.requirements;
+    expect(cut?.status).toBe("in_progress");
+    expect(cut?.summary).toContain("may be incomplete; check MyServiceHub");
+  });
+
+  it("lists what it knows of an unmet requirement's cut-off list", () => {
+    const [cut] = parse(
+      year(false, grid(3, pager(3, "1-10 of 11") + many(0, 10, ""))),
+    )!.requirements;
+    expect(cut?.remainingCourses).toHaveLength(10);
+    expect(cut?.summary).toBe(
+      "First year. The listed courses may be incomplete; check MyServiceHub for all of them.",
+    );
+  });
+
+  it("gives a course list to the requirement with the same number", () => {
+    expect(
+      outcome(
+        program(
+          section(3, 6, "Year 1", true) +
+            st(true, "First year") +
+            section(3, 7, "Year 2", true) +
+            st(true, "Second year") +
+            grid(6, row(0, "In Progress")) +
+            grid(7, pager(7, "1-1 of 1") + row(1, "Taken")),
+        ),
+      ),
+    ).toEqual([
+      ["Year 1", "in_progress"],
+      ["Year 2", "complete"],
+    ]);
+  });
+
+  const icon = (attrs: string) =>
+    grid(3, row(0).replace("</DIV></td></tr>", `<img src='x.gif' ${attrs}></DIV></td></tr>`));
+  it.each([
+    ["a status without its colon", year(true, line("<em>Not Satisfied</em> Text"))],
+    ["a status in other words", year(true, line("<strong>Incomplete:</strong> Text"))],
+    ["an unmet word it does not know", year(true, line("<strong>Unsatisfied:</strong> Text"))],
+    ["a status with an extra word", year(true, line("Not yet satisfied: Text"))],
+    ["a bulleted status in other words", year(true, line("• Incomplete: Text"))],
+    ["a bulleted bold status", year(true, "<b>• Not Satisfied:</b> Text")],
+    [
+      "a later list item with another status",
+      year(true, line("<ul><li>Satisfied: A<li>Incomplete: B</ul>")),
+    ],
+    [
+      "an unmet list item after an explanation",
+      year(true, line("Parts:<ul><li>Not Satisfied: B</ul>")),
+    ],
+    ["a word before the only status", average("Example Satisfied: Text")],
+    [
+      "a shown label before the only status",
+      program(section(3, 0, "Average", true) + box06("Satisfied: Text", "<td>Example</td>")),
+    ],
+    ["a bold status without its colon after the label", year(true, line("<b>Incomplete</b> Text"))],
+    ["a bullet and a word before the only status", average("• Example Satisfied: Text")],
+    ["a number before the only status", average("1. Satisfied: Text")],
+    ["a status given as an image", year(true, line("<img src='x.gif' alt='Not Satisfied'>"))],
+    ["a status image without a name", year(true, line("<img src='x.gif'>"))],
+    ["a status outside the status lines", year(true, "<strong>Not Satisfied:</strong> Text")],
+    [
+      "a requirement with counts but no status",
+      program(section(3, 0, "Year 1", true) + "<p>Courses: 5 required, 3 taken, 2 needed</p>"),
+    ],
+    ["counts it cannot read", year(true, counts(5, 5).replace("5 taken", "five taken"))],
+    [
+      "a program with only an unknown status",
+      program("") + section(1, 1, "Example Minor", true) + line("<b>Incomplete:</b> Text", "01$1"),
+    ],
+    ["a pager it cannot read", year(true, grid(3, pager(3, "1 to 10 of 11") + many(0, 10)))],
+    ["a total outside a pager", year(true, grid(3, "<span>1 to 10 of 11</span>" + many(0, 10)))],
+    ["a course status only in an image title", year(true, icon("title='In Progress'"))],
+    ["an unknown course status", year(true, icon("alt='Enrolled'"))],
+    ["a course status that contradicts itself", year(true, icon("alt='Taken' title='Enrolled'"))],
+    [
+      "a status line that never closes",
+      year(true, "") +
+        st(true, "Text").replace(/<\/div>$/, "") +
+        section(3, 4, "Year 2", true) +
+        st(false, "Second year"),
+    ],
+    [
+      "a list that swallows the next requirement",
+      year(true, grid(3, row(0, "Taken") + section(3, 4, "Year 2", true) + st(false, "Second"))),
+    ],
+    ["a course outside any list", year(true, row(0, "In Progress"))],
+    [
+      "unused courses inside a program",
+      year(true, section(3, 4, "Courses not used", true) + grid(4, row(0, "In Progress"))),
+    ],
+    [
+      "a heading without a known id",
+      year(true, "<table><tr><td class='PAGROUPDIVIDER'>Courses not used</td></tr></table>"),
+    ],
+    [
+      "a level 3 status under a level 2 heading",
+      program(heading(0, "Part") + st(true, "", "05$0")),
+    ],
+  ])("reads nothing from a report with %s", (_name, inner) => {
+    expect(parse(inner)).toBeNull();
+  });
+
+  it("reads past comments the way a browser does", () => {
+    expect(
+      outcome(
+        year(true, "<!-- old --!><!-->" + st(false, "Shown to the student") + "<!-- <script> -->"),
+      ),
+    ).toEqual([["Year 1", "incomplete"]]);
+    expect(
+      outcome(year(true, `<!-- <strong>Not Satisfied:</strong>Old copy${counts(9, 1)} -->`)),
+    ).toEqual([["Year 1", "complete"]]);
+  });
+
+  it("reads a report from a window numbered other than 0", () => {
+    const report = raw(year(true, grid(3, row(0, "In Progress")))).replaceAll("win0", "win18");
+    expect(parseTmuAdvisementReport(report)?.requirements.map((r) => r.status)).toEqual([
+      "in_progress",
+    ]);
+  });
+
+  it("keeps every requirement of a long report and reads nothing from a cut-off one", () => {
+    const body = Array.from(
+      { length: 70 },
+      (_, i) => section(1, i, `Requirement ${i}`, true) + st(false, "Open", `01$${i}`),
+    ).join("");
+    expect(parse(body)?.requirements).toHaveLength(70);
+    expect(parseTmuAdvisementReport(raw(body).replace("</form>", ""))).toBeNull();
+  });
+});
+
+describe("audit notice page", () => {
+  const notice = {
+    button: "EXAMPLE_BUTTON",
+    buttonLabel: "View Example Report",
+    area: "win0divEXAMPLE_AREA",
+    text: "Read the Example guide first.\nI UNDERSTAND THE LIMITS OF THIS REPORT.",
+    links: [{ label: "Example guide", url: "https://example.edu/guide/" }],
+    pageText: ["Example Report Title"],
+  };
+  /** PeopleSoft's own navigation: in the HTML of every page, but hidden in a browser. */
+  const GO = "DERIVED_SSTSNAV_GO";
+  const GO_TO = "DERIVED_SSTSNAV_SSTS_MAIN_GOTO$27$";
+  const menu =
+    `<table id='ACE_DERIVED_SSTSNAV_SSTS_MAIN_GOTO'><tr><td><label id='${GO_TO}_LBL' for='${GO_TO}'>go to ...</label>` +
+    `<select name='${GO_TO}' id='${GO_TO}' class='PSDROPDOWNLIST'><option value='A'>Example Billing</option><option value='B'>Example Home</option><option value='' selected='selected'>&nbsp;</option></select></td>` +
+    `<td><div id='win0div${GO}'><a name='${GO}' id='${GO}' onclick='x()' href="javascript:submitAction_win0(document.win0,'${GO}');"><img src='go.gif' id='${GO}$IMG' alt='Go' title='Go'></a></div></td></tr></table>`;
+  const tabs =
+    "<div id='PSTAB'><table><tr>" +
+    `<td class='PT_CP_PAGETABTD'><a onclick='x()' role='tab' href='/psc/demo/EMPLOYEE/SA/c/EXAMPLE_MENU.EXAMPLE_FIND.GBL?Page=EXAMPLE_FIND&amp;Action=U' tabindex='1' accesskey='d'><span>Fin<abbr class='PTUNDERLINE'>d</abbr></span></a></td>` +
+    `<td class='PT_CP_PAGETABTD selectedtab'><a onclick='x()' role='tab' href='/psc/demo_18/EMPLOYEE/SA/c/EXAMPLE_MENU.EXAMPLE_BASKET.GBL?Page=EXAMPLE_BASKET&amp;Action=A' tabindex='2' aria-selected='true' style='x'><span>Example Basket</span></a></td>` +
+    "</tr></table></div>";
+  const crumbs =
+    "<div id='pt_fakeBC'><ul><li id='pthnavbccref_PT_FAKE_EXAMPLE_REPORT_GBL'><a id='pthnavbccrefanc_EXAMPLE_REPORT_GBL' class='abnanchor' href='https://sis.example.edu/psc/demo/EMPLOYEE/SA/c/EXAMPLE_MENU.EXAMPLE_REPORT.GBL'>Example Report Title</a></li></ul></div>";
+  const footer =
+    "<div id='win0divDERIVED_SSTSNAV_SSS_FOOTER_LINKS'><div><img src='top.gif' alt='Go to top icon'><a class='PSHYPERLINK' href='#'><span>Go to top</span></a></div></div>";
+  const button = (attrs = "", label = notice.buttonLabel) =>
+    `<a id="EXAMPLE_BUTTON" class="PSHYPERLINK" href="javascript:void(0)" ${attrs}><span>${label}</span></a>`;
+  const guide = (href = "https://example.edu/guide", label = "Example guide") =>
+    `<a href="${href}"><u>${label}</u></a>`;
+  const area = (inner: string) => `<div id='win0divEXAMPLE_AREA'>${inner}</div>`;
+  const body = `<p>Read the ${guide()} first.</p><p>I understand the limits<br>of this report.</p>`;
+  const text = `<h1>Example&nbsp;Report Title</h1>${area(body)}`;
+  const person = (name = "Synthetic Person") =>
+    `<span id='DERIVED_SSTSNAV_PERSON_NAME'>${name}</span>`;
+  const wrap = (inner: string, after = "", title = "") =>
+    `<!DOCTYPE html><html><head><style>p{}</style><script>var a = "<b>";</script>${title ? `<title>${title}</title>` : ""}</head><body><form name='win0' method='post' action="/SAA_SS_DPR_ADB.GBL"><input type='hidden' name='ICSID' value='abc'><input type='hidden' name='ICStateNum' value='1'>${crumbs}${person()}${menu}${tabs}${inner}${footer}</form>${after}</body></html>`;
+  const page = (inner: string, after?: string) => auditNoticePage(wrap(inner, after), notice);
+
+  it("accepts only the agreed wording, whatever the layout or kind of button", () => {
+    expect(page(text + button())).toBe("same");
+    expect(
+      page(`${text}<input type='button' id='EXAMPLE_BUTTON' value='View Example Report'>`),
+    ).toBe("same");
+    expect(page(text)).toBeNull();
+    expect(page(text + button("disabled"))).toBeNull();
+  });
+
+  it("ignores PeopleSoft's own script console and empty anchors, in any window", () => {
+    const own = (copy = "Copy") =>
+      "<a id='ICFirstAnchor_win0'></a><a id='ptcphelppopupclosediv'></a>" +
+      [
+        ["COPYCONSOLE", copy],
+        ["CLEARCONSOLE", "Clear"],
+        ["HIDECONSOLE", "Hide"],
+        ["CLOSECONSOLE", "Close"],
+      ]
+        .map(([id, value]) => `<input type='button' id='${id}' value='${value}'>`)
+        .join("");
+    expect(page(own() + text + button())).toBe("same");
+    expect(page(own("I also agree") + text + button())).toBe("changed");
+    const other = wrap(own() + text + button()).replaceAll("win0", "win6");
+    expect(auditNoticePage(other, notice)).toBe("same");
+  });
+
+  it("ignores the student's name and PeopleSoft's own hidden help and images", () => {
+    const hidden =
+      "<div id='HelppopupDiv_win0'>t<table><tr><td id='HelppopupTitle_win0'>Help</td><td><a id='ptcphelppopupclosediv'><img src='x.gif' alt='Close' title='Close'></a></td></tr></table><div id='HelpdivpopupFrame_win0'>test</div></div>" +
+      "<img id='processing' src='x.gif' alt='Processing... please wait' title='Processing... please wait'><img src='x.gif' alt=''>";
+    const inner = hidden + text + button("title='Next set of data'");
+    const after = "<div id='win0MOdivpopupFrame'>test</div>";
+    const full = wrap(inner, after, "Example Report Title");
+    expect(auditNoticePage(full, notice)).toBe("same");
+    expect(auditNoticePage(full.replaceAll("win0", "win11"), notice)).toBe("same");
+  });
+
+  it.each<[string, string, string?, string?]>([
+    ["words after it", `${text}<p>I also agree to something else.</p>${button()}`],
+    ["words before it", `<p>No longer:</p>${text}${button()}`],
+    ["another button label", text + button("", "Pay Now")],
+    ["no notice at all", `<h1>Example Report Title</h1>${button()}`],
+    ["part of the notice missing", text.replace("the limits", "") + button()],
+    ["the notice twice", text + text + button()],
+    ["a second copy of the button", text + button() + button()],
+    ["another button", text + button() + "<input type='submit' value='I also agree'>"],
+    ["a box to tick", text + button() + "<input type='checkbox' id='EXAMPLE_BOX'>"],
+    ["words in another alphabet", `${text}<p>Я согласен</p>${button()}`],
+    ["words in the button's title", text + button("title='I also agree to pay'")],
+    ["words in the button's aria-label", text + button("aria-label=Pay")],
+    ["words in an image", `${text}<img src='x.gif' alt='I also agree'>${button()}`],
+    ["an unnamed image in the notice", area(`${body}<img src='x.gif'>`) + button()],
+    ["an image on the button", text + button("", "View Example Report<img src='x.gif'>")],
+    ["the notice outside its usual place", body + button()],
+    ["a link to another page", text.replace("example.edu/guide", "example.edu/pay") + button()],
+    ["a link to another site", text.replace("example.edu", "example.com") + button()],
+    ["a second name", `${person()}${text}${button()}`],
+    ["a help box with other words", `<div id='HelpdivpopupFrame_win0'>Pay</div>${text}${button()}`],
+    ["another page title", text + button(), "", "Pay Now"],
+    ["an empty list", `${text}<select id='X'></select>${button()}`],
+    ["an empty text box", `${text}<textarea name='X'></textarea>${button()}`],
+    ["an empty button", `${text}<button id='X'></button>${button()}`],
+    ["an empty link", `${text}<a id='X' href='#'></a>${button()}`],
+    ["a frame", `${text}<iframe src='/x'></iframe>${button()}`],
+    [
+      "an unknown hidden field",
+      `${text}<input type='hidden' name='CONSENT_FLAG' value='Y'>${button()}`,
+    ],
+    [
+      "a hidden field under two names",
+      `${text}<input type='hidden' data-name='CONSENT_FLAG' name='ICType' value='Y'>${button()}`,
+    ],
+    [
+      "words after an odd comment end",
+      `${text}<!-- x --!><p>I also agree</p><!-- y -->${button()}`,
+    ],
+    ["words after an empty comment", `${text}<!--><p>I also agree</p><!-- y -->${button()}`],
+    ["a comment that hides a script tag", `${text}<!--<script>--><p>I also agree</p>${button()}`],
+    ["another form inside", `${text}${button()}<form name='x'></form><p>I also agree</p>`],
+    ["a tag that never ends", `${text}${button()}<p title="I also agree`],
+  ])("refuses the page with %s", (_name, inner, after = "", title = "") => {
+    expect(auditNoticePage(wrap(inner, after, title), notice)).toBe("changed");
+  });
+
+  const whole = wrap(text + button(), "", "Example Report Title");
+
+  it("accepts PeopleSoft's own navigation, in any window, and does not need it", () => {
+    expect(auditNoticePage(whole, notice)).toBe("same");
+    expect(auditNoticePage(whole.replaceAll("win0", "win18"), notice)).toBe("same");
+    for (const part of [menu, tabs, crumbs, footer])
+      expect(auditNoticePage(whole.replace(part, ""), notice)).toBe("same");
+  });
+
+  const option = "<option value='A'>Example Billing</option>";
+  const last = "</tr></table></div><h1>";
+  const swap = (from: string, to: string) => {
+    const changed = whole.replace(from, () => to);
+    expect(changed).not.toBe(whole);
+    return auditNoticePage(changed, notice);
+  };
+
+  it.each<[string, string, string]>([
+    ["a renamed menu item", "Example Billing", "Example Payments"],
+    ["a new menu item", option, `${option}<option value='C'>Example Extra</option>`],
+    ["a removed menu item", option, ""],
+    ["an unclosed menu item", "Example Billing</option>", "Example Billing"],
+    ["a renamed menu", "go to ...", "Jump to"],
+    ["a renamed tab", "<span>Example Basket", "<span>Example Cart"],
+    ["a new tab", last, `<td><a href='/x'><span>Example Extra</span></a></td>${last}`],
+    ["a tab to another page", "EXAMPLE_MENU.EXAMPLE_BASKET.GBL", "EXAMPLE_MENU.EXAMPLE_X.GBL"],
+    ["a tip on a tab", "<a onclick='x()' role='tab'", "<a title='Example tip' role='tab'"],
+    ["a renamed image", "alt='Go' title='Go'", "alt='Open' title='Open this page'"],
+    ["a renamed footer link", "Go to top</span>", "Back to top</span>"],
+    ["a renamed breadcrumb", "'>Example Report Title</a>", "'>Example Report</a>"],
+    ["another breadcrumb", "</li></ul>", "</li><li><a href='/x'>Example Home</a></li></ul>"],
+  ])("accepts the navigation with %s", (_name, from, to) => {
+    expect(swap(from, to)).toBe("same");
+  });
+
+  const inTabs = "<div id='PSTAB'>";
+  it.each<[string, string, string]>([
+    ["a name that holds other elements", "Synthetic Person", "<b>I also agree</b>"],
+    ["loose words beside the tabs", inTabs, `${inTabs}I also agree`],
+    ["loose words in a paragraph", inTabs, `${inTabs}<p>I also agree</p>`],
+    ["loose words in the menu", "<select name=", "I also agree<select name="],
+    ["loose words before the options", option, `I also agree${option}`],
+    ["loose words between the options", option, `${option}I also agree`],
+    ["loose words in the footer", "<div><img src='top.gif'", "<div>I also agree<img src='top.gif'"],
+    ["loose words in the breadcrumb", "</li></ul>", "</li><li>I also agree</li></ul>"],
+    ["a tip outside a link", inTabs, `${inTabs}<div title='I also agree'></div>`],
+    ["loose words after a link inside a link", inTabs, `${inTabs}<a>x<a>y</a>I also agree</a>`],
+    [
+      "a link spread over two cells",
+      inTabs,
+      `${inTabs}<table><tr><td><a>x</td><td>I also agree</a></td></tr></table>`,
+    ],
+    ["a link that never ends", last, `<td><a href='/x'>I also agree</td>${last}`],
+    ["an option outside the menu", inTabs, `${inTabs}<option>I also agree</option>`],
+    ["a group of options", option, `<optgroup label='I also agree'>${option}</optgroup>`],
+    ["a menu that never ends", "</select>", ""],
+    ["a box to tick", inTabs, `${inTabs}<input type='checkbox'>`],
+    ["a box to tick in a label", "go to ...", "<input type='checkbox'>I also agree"],
+    ["an unknown hidden field", inTabs, `${inTabs}<input type='hidden' name='CONSENT_FLAG'>`],
+    ["a text box", inTabs, `${inTabs}<textarea></textarea>`],
+    ["a button", inTabs, `${inTabs}<button>Pay</button>`],
+    ["a frame", inTabs, `${inTabs}<iframe src='/x'></iframe>`],
+    ["an embedded object", inTabs, `${inTabs}<object data='/x'></object>`],
+    ["a noscript part", inTabs, `${inTabs}<noscript>Pay</noscript>`],
+    ["a form", inTabs, `${inTabs}<form></form>`],
+    ["a second copy of the button", inTabs, `${inTabs}${button()}`],
+    ["a container that never ends", last, "</tr></table><h1>"],
+    ["the tabs under another id", "'PSTAB'", "'X'"],
+    ["the tabs in another element", inTabs, "<span id='PSTAB'></span><div>"],
+    ["the menu under another id", "'ACE_DERIVED_SSTSNAV_SSTS_MAIN_GOTO'", "'X'"],
+    ["the footer under another id", "'win0divDERIVED_SSTSNAV_SSS_FOOTER_LINKS'", "'X'"],
+    ["the breadcrumb under another id", "'pt_fakeBC'", "'X'"],
+  ])("refuses the navigation with %s", (_name, from, to) => {
+    expect(swap(from, to)).toBe("changed");
+  });
+
+  it("keeps the notice and its button word for word, apart from any navigation", () => {
+    expect(swap("I understand the limits", "I accept the limits")).toBe("changed");
+    expect(swap("https://example.edu/guide", "https://example.edu/pay")).toBe("changed");
+    expect(swap("View Example Report", "View Example Bill")).toBe("changed");
+    expect(swap(text, `<div id='PSTAB'>${text}</div>`)).toBe("changed");
+    const bare = whole.replace(tabs, "");
+    for (const part of [area(body), button()])
+      expect(
+        auditNoticePage(
+          bare.replace(part, () => `<div id='PSTAB'>${part}</div>`),
+          notice,
+        ),
+      ).toBe("changed");
+  });
+
+  it.each([
+    ["menu", menu],
+    ["tabs", tabs],
+    ["breadcrumb", crumbs],
+    ["footer", footer],
+  ])("refuses the %s a second time, in the notice, or outside its container", (_name, part) => {
+    const moved = (from: string, to: string) =>
+      auditNoticePage(
+        whole.replace(part, "").replace(from, () => to),
+        notice,
+      );
+    const bare = part.replace(/ id='(?:ACE_|PSTAB|pt_fakeBC|win0div)[^']*'/g, "");
+    expect(swap("<h1>", `${part}<h1>`)).toBe("changed");
+    expect(moved("<h1>", `${part}<h1>`)).toBe("same");
+    expect(moved("<h1>", `${bare}<h1>`)).toBe("changed");
+    expect(moved(body, body + part)).toBe("changed");
+    const empty = part.replace(/^(<\w+ id='[^']*'>)[^]*(<\/\w+>)$/, "$1$2");
+    expect(swap("<h1>", `${empty}<h1>`)).toBe("changed");
+  });
+
+  it("accepts any page of a site whose address is the link's own text", () => {
+    const own = {
+      ...notice,
+      text: "See www.example.edu/dates now.",
+      links: [{ label: "www.example.edu/dates", url: "https://www.example.edu/dates" }],
+    };
+    const at = (href: string) =>
+      auditNoticePage(
+        wrap(area(`See ${guide(href, "www.example.edu/dates")} now.`) + button()),
+        own,
+      );
+    expect(at("http://www.example.edu/dates/2026-2027/")).toBe("same");
+    expect(at("https://www.example.com/dates")).toBe("changed");
+    expect(at("javascript:void(0)")).toBe("changed");
+  });
+
+  it("refuses words outside the form", () => {
+    expect(page(text + button(), "<p>By continuing I also agree to pay.</p>")).toBe("changed");
+  });
+});
+
 describe("PeopleSoft manifest validation", () => {
   it("rejects component names that could leave the component base", () => {
     const uo = getUniversity("uottawa");
@@ -1896,4 +2641,26 @@ describe("PeopleSoft Fluid multi-window and Academic Records", () => {
       ]);
     },
   );
+});
+
+describe("TMU audit notice", () => {
+  const { audit } = getUniversity("tmu");
+  const notice = audit?.driver === "peoplesoft_cs" ? audit.notice : undefined;
+
+  it("fits in the student's saved agreement", () => {
+    const agreement = {
+      universityId: "tmu" as const,
+      text: notice!.text,
+      acceptedAt: "2026-12-30T12:00:00.000Z",
+    };
+    expect(AppSettingsSchema.parse({ acceptedAuditNotice: agreement }).acceptedAuditNotice).toEqual(
+      agreement,
+    );
+  });
+
+  it("tells the student what to read first, with its links", () => {
+    expect(notice!.text).toContain("BEFORE PROCEEDING");
+    expect(notice!.links).toHaveLength(2);
+    for (const { label } of notice!.links!) expect(notice!.text).toContain(label);
+  });
 });

@@ -1,10 +1,16 @@
 import type {
+  AppSettings,
   Connection,
   ConnectionProvider,
   ConnectionState,
   UniversityId,
 } from "@hayzen/contracts";
-import { lmsName, universityCapabilities, type UniversityProfile } from "@hayzen/core";
+import {
+  auditNoticeStatus,
+  lmsName,
+  universityCapabilities,
+  type UniversityProfile,
+} from "@hayzen/core";
 
 export const CONNECTION_WORD: Readonly<Record<ConnectionState, string>> = {
   disconnected: "Not connected",
@@ -103,6 +109,18 @@ export function connectionOf(
   provider: ConnectionProvider,
 ): Connection | undefined {
   return connections?.find((c) => c.provider === provider);
+}
+
+/** True while this platform waits for the student to agree to the school's notice. Signing in cannot help. */
+export function awaitsNotice(
+  provider: ConnectionProvider,
+  uni: UniversityProfile,
+  settings: Pick<AppSettings, "acceptedAuditNotice"> | null | undefined,
+): boolean {
+  return (
+    provider === "uachieve_audit" &&
+    auditNoticeStatus(uni, settings?.acceptedAuditNotice)?.agreed === false
+  );
 }
 
 /** Dot colour class for a connection state. Always shown next to a word. */

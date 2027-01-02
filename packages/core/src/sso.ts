@@ -273,7 +273,13 @@ export function classifySsoPageState(snapshot: SsoPageSnapshot): SsoPageClassifi
 export type PlatformSyncOutcome =
   | { readonly kind: "connected"; readonly syncedAt: string; readonly courseCount: number }
   | { readonly kind: "needs_reauth"; readonly attemptAt: string; readonly error: string }
-  | { readonly kind: "error"; readonly attemptAt: string; readonly error: string }
+  | {
+      readonly kind: "error";
+      readonly attemptAt: string;
+      readonly error: string;
+      /** See `Connection.unreadable`. */
+      readonly unreadable?: boolean;
+    }
   | { readonly kind: "not_configured" };
 
 /** Returns all platforms configured in a university's manifest. */
@@ -344,6 +350,7 @@ export function transitionConnection(
         ...(prev?.lastSuccessAt ? { lastSuccessAt: prev.lastSuccessAt } : {}),
         lastAttemptAt: outcome.attemptAt,
         error: outcome.error,
+        ...(outcome.unreadable ? { unreadable: true as const } : {}),
         courseCount: prev?.courseCount ?? 0,
       };
   }

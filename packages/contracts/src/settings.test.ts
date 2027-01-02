@@ -23,6 +23,18 @@ describe("AppSettingsPatchSchema", () => {
   });
 });
 
+describe("accepted audit notice", () => {
+  it("reads missing or damaged agreement as no agreement", () => {
+    expect(AppSettingsSchema.parse({}).acceptedAuditNotice).toBeNull();
+    expect(
+      AppSettingsSchema.parse({ acceptedAuditNotice: { universityId: "tmu" } }).acceptedAuditNotice,
+    ).toBeNull();
+    expect(AppSettingsPatchSchema.parse({ acceptedAuditNotice: null })).toEqual({
+      acceptedAuditNotice: null,
+    });
+  });
+});
+
 describe("installed themes in settings", () => {
   it("defaults to none and the stock palette", () => {
     const s = AppSettingsSchema.parse({});

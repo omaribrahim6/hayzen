@@ -37,11 +37,12 @@ import {
   Trash2,
 } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
+import { AuditNoticeControl } from "~/components/AuditNotice";
 import { EmptyNote, PageHeader, Progress, Section, SourceChip, Stat } from "~/components/bits";
 import { GraduationPlanner } from "~/components/GraduationPlanner";
 import { Select } from "~/components/controls";
 import { Button, buttonVariants } from "~/components/ui/button";
-import { connectionOf } from "~/lib/connections";
+import { awaitsNotice, connectionOf } from "~/lib/connections";
 import { openExternal } from "~/lib/external";
 import { cx, formatDay } from "~/lib/format";
 import { cgpaOf } from "~/lib/schedule";
@@ -698,13 +699,34 @@ const REQ_STATUS: Readonly<
   },
 };
 
+/** Published progress of a requirement. With both counts, the bar follows the one further behind. */
+export function requirementProgress(
+  r: DegreeAuditRequirement,
+): { readonly label: string; readonly ratio: number } | null {
+  const labels: string[] = [];
+  const ratios: number[] = [];
+  const add = (earned: number, required: number, label: string) => {
+    labels.push(label);
+    ratios.push(required > 0 ? earned / required : r.status === "complete" ? 1 : 0);
+  };
+  if (r.requiredCredits !== undefined) {
+    const earned = r.earnedCredits ?? 0;
+    add(earned, r.requiredCredits, `${fmtCredits(earned)} / ${fmtCredits(r.requiredCredits)} cr`);
+  }
+  if (r.requiredCourses !== undefined) {
+    const earned = r.earnedCourses ?? 0;
+    add(
+      earned,
+      r.requiredCourses,
+      `${earned} / ${r.requiredCourses} course${r.requiredCourses === 1 ? "" : "s"}`,
+    );
+  }
+  return labels.length > 0 ? { label: labels.join(" · "), ratio: Math.min(...ratios) } : null;
+}
+
 function RequirementRow({ r }: { readonly r: DegreeAuditRequirement }) {
   const st = REQ_STATUS[r.status];
-  const ratio = r.requiredCredits
-    ? (r.earnedCredits ?? 0) / r.requiredCredits
-    : r.status === "complete"
-      ? 1
-      : 0;
+  const progress = requirementProgress(r);
   return (
     <li className="px-4 py-3">
       <div className="flex items-start gap-2.5">
@@ -713,15 +735,11 @@ function RequirementRow({ r }: { readonly r: DegreeAuditRequirement }) {
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[0.8125rem] font-medium">{r.title}</span>
             <span className={cx("chip", st.cls)}>{st.label}</span>
-            {r.requiredCredits !== undefined && (
-              <span className="nums ml-auto text-[0.72rem] text-fg-muted">
-                {fmtCredits(r.earnedCredits ?? 0)} / {fmtCredits(r.requiredCredits)} cr
-              </span>
+            {progress && (
+              <span className="nums ml-auto text-[0.72rem] text-fg-muted">{progress.label}</span>
             )}
           </div>
-          {r.requiredCredits !== undefined && (
-            <Progress value={ratio} tone={st.tone} className="mt-2 h-1" />
-          )}
+          {progress && <Progress value={progress.ratio} tone={st.tone} className="mt-2 h-1" />}
           {r.summary && (
             <p className="mt-1.5 font-mono text-[0.68rem] text-fg-subtle">{r.summary}</p>
           )}
@@ -776,15 +794,17 @@ export function emptyDegreeMessage(uni: UniversityProfile): string {
     : `Hayzen can't sync your program or transcript from ${uni.shortName} yet.`;
 }
 
-/** Keep existing audit placeholders except where Concordia and Sheridan do not report these totals. */
+/** Schools with a student system whose audit does not report GPA or credit totals. */
+const NO_AUDIT_TOTALS: ReadonlySet<string> = new Set(["concordia", "sheridan", "tmu"]);
+
+/** Keep existing audit placeholders except where the school's audit does not report these totals. */
 export function showAuditStatistic(uni: UniversityProfile, value: number | undefined): boolean {
-  return (
-    value !== undefined || (uni.id !== "concordia" && uni.id !== "sheridan" && Boolean(uni.sis))
-  );
+  return value !== undefined || (!NO_AUDIT_TOTALS.has(uni.id) && Boolean(uni.sis));
 }
 
 function DegreeAudit() {
   const semester = useSemester();
+  const { settings, mode } = useHayzen();
   const audit = semester.degreeAudit;
   const [filter, setFilter] = useState<"all" | DegreeAuditRequirement["status"]>("all");
   const [query, setQuery] = useState("");
@@ -793,23 +813,28 @@ function DegreeAudit() {
     const auditConn = connectionOf(semester.connections, "uachieve_audit");
     const uni = getUniversity(semester.universityId);
     const auditUrl = auditEntryUrl(uni);
+    const needsNotice = mode === "live" && awaitsNotice("uachieve_audit", uni, settings);
     return (
       <Section title="Degree audit" icon={<ListChecks size={13} />}>
         <EmptyNote
           action={
-            auditConn?.state === "connected" && auditUrl ? (
+            needsNotice ? (
+              <AuditNoticeControl universityId={uni.id} />
+            ) : auditConn?.state === "connected" && auditUrl ? (
               <Button size="sm" variant="outline" onClick={() => openExternal(auditUrl)}>
                 <ExternalLink size={12} /> Open degree audit
               </Button>
             ) : undefined
           }
         >
-          {emptyAuditMessage(uni, auditConn?.state === "connected")}
+          {needsNotice
+            ? `${uni.shortName} shows a notice before it opens your degree audit. Hayzen needs your OK before it syncs it.`
+            : emptyAuditMessage(uni, auditConn?.state === "connected")}
         </EmptyNote>
       </Section>
     );
   }
-  // Concordia, Sheridan and UIUC do not reliably publish the aggregate figures in their audit reports.
+  // Concordia, Sheridan, TMU and UIUC do not reliably publish the aggregate figures in their audit reports.
   const uni = getUniversity(semester.universityId);
   const expects = (value: number | undefined) => showAuditStatistic(uni, value);
   const counts = {

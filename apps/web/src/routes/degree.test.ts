@@ -7,6 +7,7 @@ import {
   gradeTone,
   plannedGrade,
   recordDate,
+  requirementProgress,
   showAuditStatistic,
 } from "./degree";
 
@@ -76,8 +77,37 @@ describe("showAuditStatistic", () => {
     expect(showAuditStatistic(getUniversity("carleton"), undefined)).toBe(true);
     expect(showAuditStatistic(getUniversity("mcmaster"), undefined)).toBe(true);
     expect(showAuditStatistic(getUniversity("sheridan"), undefined)).toBe(false);
+    expect(showAuditStatistic(getUniversity("tmu"), undefined)).toBe(false);
     expect(showAuditStatistic(getUniversity("uiuc"), undefined)).toBe(false);
     expect(showAuditStatistic(getUniversity("uiuc"), 0)).toBe(true);
+  });
+});
+
+describe("requirementProgress", () => {
+  const base = { title: "Synthetic", status: "incomplete" as const, remainingCourses: [] };
+
+  it("labels course counts as courses, never as credits", () => {
+    expect(requirementProgress({ ...base, earnedCourses: 4, requiredCourses: 10 })).toEqual({
+      label: "4 / 10 courses",
+      ratio: 0.4,
+    });
+    expect(requirementProgress({ ...base, earnedCredits: 3, requiredCredits: 6 })).toEqual({
+      label: "3.0 / 6.0 cr",
+      ratio: 0.5,
+    });
+    expect(requirementProgress(base)).toBeNull();
+  });
+
+  it("shows both counts when a requirement has both", () => {
+    expect(
+      requirementProgress({
+        ...base,
+        earnedCredits: 6,
+        requiredCredits: 6,
+        earnedCourses: 1,
+        requiredCourses: 2,
+      }),
+    ).toEqual({ label: "6.0 / 6.0 cr · 1 / 2 courses", ratio: 0.5 });
   });
 });
 

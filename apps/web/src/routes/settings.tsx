@@ -35,6 +35,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { AuditNoticeControl } from "~/components/AuditNotice";
 import { PageHeader } from "~/components/bits";
 import { CampusExportPreview } from "~/components/CampusExportPreview";
 import { CapabilityChips, useUniversities } from "~/components/ConnectSheet";
@@ -63,6 +64,7 @@ import { Privacy } from "~/components/Privacy";
 import { Switch } from "~/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import {
+  awaitsNotice,
   CONNECTION_WORD,
   connectionOf,
   platformName,
@@ -877,17 +879,21 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
           const c = connectionOf(semester?.connections, p);
           const isThisSyncing = syncing && syncProgress?.platform === p;
           const isThisSigningIn = signingInPlatform === p;
+          const needsNotice = awaitsNotice(p, profile, settings);
           const effectiveState = isThisSigningIn
             ? "waiting_for_signin"
             : isThisSyncing
               ? "syncing"
-              : (c?.state ?? "disconnected");
+              : needsNotice
+                ? "disconnected"
+                : (c?.state ?? "disconnected");
           const needsAction =
+            !needsNotice &&
             !isThisSyncing &&
             !isThisSigningIn &&
             (effectiveState === "needs_reauth" ||
               effectiveState === "disconnected" ||
-              effectiveState === "error");
+              (effectiveState === "error" && !c?.unreadable));
 
           return (
             <div key={p} className="flex flex-wrap items-center gap-3 px-4 py-3">
@@ -913,7 +919,9 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
                       ? "Waiting for sign-in…"
                       : isThisSyncing
                         ? "Syncing…"
-                        : CONNECTION_WORD[effectiveState]}
+                        : needsNotice
+                          ? "Needs your OK"
+                          : CONNECTION_WORD[effectiveState]}
                   </span>
                   {c?.lastSuccessAt && !isThisSyncing && !isThisSigningIn && (
                     <span className="text-[0.7rem] tabular-nums text-muted-foreground">
@@ -921,7 +929,7 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
                     </span>
                   )}
                 </div>
-                {c?.error && !isThisSyncing && !isThisSigningIn && (
+                {c?.error && !needsNotice && !isThisSyncing && !isThisSigningIn && (
                   <p className="mt-0.5 text-xs text-destructive-foreground">{c.error}</p>
                 )}
                 {c?.notice && effectiveState === "connected" && (
@@ -938,6 +946,9 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
                   <LogIn />
                   {effectiveState === "needs_reauth" ? "Sign in again" : "Sign in"}
                 </Button>
+              )}
+              {p === "uachieve_audit" && !isThisSyncing && !isThisSigningIn && (
+                <AuditNoticeControl universityId={current} />
               )}
               {(isThisSyncing || isThisSigningIn) && <Spinner className="size-3.5 text-primary" />}
             </div>

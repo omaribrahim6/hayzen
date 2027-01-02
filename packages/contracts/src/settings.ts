@@ -114,6 +114,19 @@ export const AppSettingsSchema = z.object({
   universityId: UniversityIdSchema.default("carleton"),
   mcpEnabled: z.boolean().default(false),
   shareUsage: z.boolean().nullable().default(null),
+  /**
+   * The notice a school shows before its degree audit opens, exactly as the student agreed to it.
+   * Null means they have not agreed, so Hayzen never opens that audit.
+   */
+  acceptedAuditNotice: z
+    .object({
+      universityId: UniversityIdSchema,
+      text: z.string().min(1).max(8_000),
+      acceptedAt: z.string().datetime({ offset: true }),
+    })
+    .nullable()
+    .catch(null)
+    .default(null),
   /** Set when the student finishes or skips first-run setup; null means setup has not been seen. */
   onboardingCompletedAt: z.string().datetime({ offset: true }).nullable().default(null),
 });

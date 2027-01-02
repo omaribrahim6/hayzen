@@ -153,6 +153,20 @@ describe("academic backup projection and preview", () => {
     expect(source.data).not.toHaveProperty("sources");
     expect(source.data).not.toHaveProperty("connections");
   });
+  it("keeps the course counts of degree requirements", () => {
+    const requirement = {
+      title: "Synthetic course requirement",
+      status: "incomplete",
+      earnedCourses: 2,
+      requiredCourses: 5,
+    };
+    const snapshot = projectAcademicSnapshot({
+      ...synthetic,
+      degreeAudit: { requirements: [requirement] },
+    });
+    expect(snapshot.data?.degreeAudit?.requirements).toEqual([requirement]);
+  });
+
   it("round-trips selected active and archived records but excludes retired configuration, source URLs, and embedded metadata", async () => {
     const archived = {
       ...active,

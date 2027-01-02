@@ -194,11 +194,24 @@ describe("degree planning", () => {
           remainingCourses: ["EXAM 300"],
         },
         { title: "Complete", status: "complete", remainingCourses: [] },
+        {
+          title: "Counted in courses",
+          status: "incomplete",
+          earnedCourses: 4,
+          requiredCourses: 10,
+          remainingCourses: [],
+        },
       ],
     });
     expect(gaps).toEqual([
       { title: "Electives", remainingCredits: 0.75, possibleCourses: ["EXAM 200"] },
       { title: "Major requirement", remainingCredits: null, possibleCourses: ["EXAM 300"] },
+      {
+        title: "Counted in courses",
+        remainingCredits: null,
+        remainingCourseCount: 6,
+        possibleCourses: [],
+      },
     ]);
   });
 });

@@ -54,6 +54,7 @@ import type {
 import { syncMoodleLms } from "../connectors/moodle-sync.js";
 import { syncCanvasLms } from "../connectors/canvas-sync.js";
 import { syncBlackboardLms } from "../connectors/blackboard-sync.js";
+import { holdAuditForNotice } from "../connectors/peoplesoft-sync.js";
 import { syncWesternExams } from "../connectors/western-exams-sync.js";
 import { incomingCourseTerm, singleAcademicTerm } from "../db/term-archive.js";
 import { parseBrightspaceContentToc } from "../materials/service.js";
@@ -252,6 +253,12 @@ export function createBrightspaceService(deps: {
         );
         const prevTarget = prevByProvider.get(targetPlatform);
 
+        // Before the sign-in window, which opens the audit page itself.
+        if (targetPlatform === "uachieve_audit") {
+          const held = await holdAuditForNotice(deps.store, uni, prevTarget);
+          if (held) return held;
+        }
+
         const waiting: Connection = {
           provider: targetPlatform,
           universityId,
@@ -393,7 +400,13 @@ export function createBrightspaceService(deps: {
                 }
               }
 
-              if (uni.audit && targetPlatform === "uachieve_audit") {
+              // Again, because the student can turn it off while the window is open.
+              const heldAudit =
+                targetPlatform === "uachieve_audit"
+                  ? await holdAuditForNotice(deps.store, uni, auditConn)
+                  : null;
+              if (heldAudit) auditConn = heldAudit;
+              if (uni.audit && targetPlatform === "uachieve_audit" && !heldAudit) {
                 const audit = uni.audit;
                 const prevAudit = prevByProvider.get("uachieve_audit");
                 const auditUrl = auditEntryUrl(uni)!;
@@ -1131,6 +1144,8 @@ export function createBrightspaceService(deps: {
 
     async disconnect() {
       return lock.run("university-sync", async () => {
+        // First, because clearing the session can fail and the agreement must not outlive it.
+        await deps.store.updateSettings({ acceptedAuditNotice: null });
         const prev = await deps.store.getConnection();
         const sem = await deps.store.getSemester();
         if (deps.bridge) {

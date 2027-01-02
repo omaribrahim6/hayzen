@@ -95,6 +95,7 @@ export class OfflinePreviewTransport implements RpcTransport {
     universityId: "carleton",
     mcpEnabled: false,
     shareUsage: null,
+    acceptedAuditNotice: null,
     onboardingCompletedAt: null,
     ...readOfflineLook(readStorage(OFFLINE_LOOK_KEY)),
   };

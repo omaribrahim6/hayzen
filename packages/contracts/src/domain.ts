@@ -566,6 +566,9 @@ export const DegreeAuditRequirementSchema = z.object({
   status: z.enum(["complete", "in_progress", "incomplete"]),
   earnedCredits: z.number().min(0).optional(),
   requiredCredits: z.number().min(0).optional(),
+  /** For a requirement the school counts in courses, not credits. */
+  earnedCourses: z.number().min(0).optional(),
+  requiredCourses: z.number().min(0).optional(),
   gpa: z.number().min(0).max(100).optional(),
   summary: z.string().max(500).optional(),
   remainingCourses: z.array(z.string().max(80)).default([]),
@@ -762,6 +765,8 @@ export const ConnectionSchema = z.object({
   lastSuccessAt: z.string().datetime({ offset: true }).optional(),
   lastAttemptAt: z.string().datetime({ offset: true }).optional(),
   error: z.string().max(500).optional(),
+  /** The error is that Hayzen cannot read the school's page, so signing in again cannot fix it. */
+  unreadable: z.literal(true).optional(),
   /** What a successful sync could not update, e.g. an exam page that is offline. */
   notice: z.string().max(500).optional(),
   courseCount: z.number().int().min(0).default(0),

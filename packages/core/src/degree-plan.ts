@@ -213,6 +213,9 @@ export function auditCreditGaps(audit?: DegreeAuditSummary) {
         r.requiredCredits === undefined || r.earnedCredits === undefined
           ? null
           : deficit(r.requiredCredits, r.earnedCredits),
+      ...(r.requiredCourses === undefined || r.earnedCourses === undefined
+        ? {}
+        : { remainingCourseCount: deficit(r.requiredCourses, r.earnedCourses) }),
       possibleCourses: [...new Set(r.remainingCourses)],
       ...(r.summary ? { portalSummary: r.summary } : {}),
     }));

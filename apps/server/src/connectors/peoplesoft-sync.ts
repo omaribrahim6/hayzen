@@ -15,6 +15,9 @@ import {
 import {
   addMcMasterExam,
   auditEntryUrl,
+  auditNoticePage,
+  countTmuAuditStatuses,
+  auditNoticeStatus,
   buildPeopleSoftPostback,
   computeCgpaSummary,
   concordiaStudentCentrePage,
@@ -24,6 +27,7 @@ import {
   hasConcordiaAuditCareerSelector,
   hasCollapsedPeopleSoftAuditSections,
   findPeopleSoftAction,
+  findTmuAuditViewAllActions,
   isPeopleSoftNotAuthorized,
   isPeopleSoftSessionExpired,
   isSsoLogoutUrl,
@@ -49,6 +53,7 @@ import {
   parsePeopleSoftTermOptions,
   parseSheridanProgramGrades,
   parseSheridanCourseHistory,
+  parseTmuAdvisementReport,
   sheridanRegistrations,
   PEOPLESOFT_SESSION_ACTION,
   PEOPLESOFT_SESSION_FIELD,
@@ -59,6 +64,8 @@ import {
   type PeopleSoftAdvisementDriverConfig,
   type PeopleSoftCsDriverConfig,
   type PeopleSoftTermOption,
+  tmuAdvisementPage,
+  tmuAuditOutline,
   type UniversityProfile,
 } from "@hayzen/core";
 import type {
@@ -119,6 +126,13 @@ export function peopleSoftPath(cfg: Origin, target: string): string | null {
 const SIS_STEPS = 5;
 
 class SessionLost extends Error {}
+
+/** The school's page is not one Hayzen knows, which signing in again cannot change. */
+class UnreadablePage extends HayzenRpcError {
+  constructor(message: string) {
+    super("Unavailable", message);
+  }
+}
 
 function makePortal(ctx: PeopleSoftSyncContext, cfg: Origin, entryComponent: string) {
   const entryUrl = cfg.ssoEntryUrl ?? `${cfg.origin}${cfg.componentBase}${entryComponent}`;
@@ -936,6 +950,62 @@ export async function syncPeopleSoftSis(
   }
 }
 
+/** More paged course lists than any report should have, so an odd page cannot cause endless requests. */
+const MAX_COURSE_LISTS = 30;
+
+/**
+ * Opens every paged course list ("1-10 of 11") in full, one request each. Stops at the first answer
+ * that is not the whole report and returns the last good page; the parser marks lists still cut off.
+ */
+async function loadWholeCourseLists(
+  portal: Portal,
+  component: string,
+  html: string,
+  readPage: (page: string) => string,
+): Promise<string> {
+  const shape = (page: string) =>
+    [countTmuAuditStatuses(page), ...tmuAuditOutline(page).sort()].join("\n");
+  const expected = shape(html);
+  const tried = new Set<string>();
+  while (tried.size < MAX_COURSE_LISTS) {
+    const action = findTmuAuditViewAllActions(html).find((id) => !tried.has(id));
+    const form = parsePeopleSoftForm(html);
+    if (!action || !form) break;
+    tried.add(action);
+    const res = await portal(form.action ?? component, buildPeopleSoftPostback(form, action));
+    if (res.status !== 200 || isPeopleSoftNotAuthorized(res.html)) break;
+    const page = readPage(res.html);
+    if (
+      hasCollapsedPeopleSoftAuditSections(page) ||
+      shape(page) !== expected ||
+      !parseTmuAdvisementReport(page)
+    )
+      break;
+    html = page;
+  }
+  return html;
+}
+
+/**
+ * The school's button accepts a notice in the student's name, so without their agreement open nothing.
+ * Returns the connection saved instead, or null when the audit may be opened.
+ */
+export async function holdAuditForNotice(
+  store: PeopleSoftSyncContext["store"],
+  uni: UniversityProfile,
+  prevAudit: Connection | undefined,
+): Promise<Connection | null> {
+  if (!auditNoticeStatus(uni, null)) return null;
+  if (auditNoticeStatus(uni, (await store.getSettings()).acceptedAuditNotice)?.agreed) return null;
+  return store.saveConnection({
+    provider: "uachieve_audit",
+    universityId: uni.id,
+    state: "disconnected",
+    ...(prevAudit?.lastSuccessAt ? { lastSuccessAt: prevAudit.lastSuccessAt } : {}),
+    courseCount: prevAudit?.courseCount ?? 0,
+  });
+}
+
 /** Degree audit from PeopleSoft Academic Advisement ("My Academic Requirements"). */
 export async function syncPeopleSoftAudit(
   ctx: PeopleSoftSyncContext,
@@ -943,6 +1013,19 @@ export async function syncPeopleSoftAudit(
   prevAudit: Connection | undefined,
 ): Promise<void> {
   const { uni, universityId, syncedAt, emit, store } = ctx;
+  const notice = audit.notice;
+  const skipWithoutAgreement = async (): Promise<boolean> => {
+    if (!(await holdAuditForNotice(store, uni, prevAudit))) return false;
+    emit({
+      platform: "uachieve_audit",
+      phase: "done",
+      message: `Skipped the degree audit until you agree to ${uni.shortName}'s notice.`,
+      done: 2,
+      total: 2,
+    });
+    return true;
+  };
+  if (await skipWithoutAgreement()) return;
   const portal = makePortal(
     ctx,
     { ...audit, ssoEntryUrl: auditEntryUrl(uni)! },
@@ -976,9 +1059,10 @@ export async function syncPeopleSoftAudit(
     }
     // Satisfied groups arrive collapsed without a status; "Expand All" shows every one.
     const concordia = universityId === "concordia";
+    const tmu = universityId === "tmu";
     const readPage = (page: string) => {
-      if (!concordia) return page;
-      const report = concordiaStudentCentrePage(page);
+      if (!concordia && !tmu) return page;
+      const report = tmu ? tmuAdvisementPage(page) : concordiaStudentCentrePage(page);
       const target = parsePeopleSoftForm(report)?.action;
       if (
         target &&
@@ -990,6 +1074,27 @@ export async function syncPeopleSoftAudit(
       return report;
     };
     let html = readPage(first.html);
+    const asked = notice && auditNoticePage(first.html, notice);
+    if (notice && asked) {
+      const noticeForm = parsePeopleSoftForm(html);
+      if (asked === "changed" || !noticeForm)
+        throw new UnreadablePage(
+          `${uni.shortName}'s page before the degree audit shows something Hayzen does not recognize, so Hayzen did not accept its notice. Open the report in ${uni.portalName} yourself, and check for a Hayzen update.`,
+        );
+      // Again, because the student can withdraw it while the page loads.
+      if (await skipWithoutAgreement()) return;
+      const opened = await portal(
+        noticeForm.action ?? audit.academicRequirements,
+        buildPeopleSoftPostback(noticeForm, notice.button),
+      );
+      html = readPage(opened.html);
+      if (
+        opened.status !== 200 ||
+        isPeopleSoftNotAuthorized(opened.html) ||
+        auditNoticePage(opened.html, notice)
+      )
+        throw new HayzenRpcError("Unavailable", `${uni.portalName} did not open the degree audit.`);
+    }
     let expectedCareerValue: string | undefined;
     if (concordia && hasConcordiaAuditCareerSelector(html)) {
       const ambiguous = () =>
@@ -1080,7 +1185,15 @@ export async function syncPeopleSoftAudit(
               : "no answer";
         throw new HayzenRpcError("Unavailable", `Expanding academic requirements returned ${why}.`);
       }
+      const before = tmu ? tmuAuditOutline(html) : [];
       html = readPage(expanded.html);
+      const after = tmu ? tmuAuditOutline(html) : [];
+      for (const title of before) {
+        const at = after.indexOf(title);
+        if (at === -1)
+          throw new HayzenRpcError("Unavailable", "The expanded report is missing requirements.");
+        after.splice(at, 1);
+      }
     }
     const finalCareer =
       concordia && hasConcordiaAuditCareerSelector(html)
@@ -1095,7 +1208,7 @@ export async function syncPeopleSoftAudit(
         "Unavailable",
         "Could not confirm the degree-bearing academic career of the report.",
       );
-    if (concordia && hasCollapsedPeopleSoftAuditSections(html))
+    if ((concordia || tmu) && hasCollapsedPeopleSoftAuditSections(html))
       throw new HayzenRpcError(
         "Unavailable",
         "Academic requirements report still contains collapsed sections.",
@@ -1103,9 +1216,18 @@ export async function syncPeopleSoftAudit(
     if (universityId === "sheridan" && isCutOff(html))
       throw new HayzenRpcError("Unavailable", "Academic Progress arrived incomplete.");
     const sourceId = "src_ps_audit" as SourceId;
-    const summary = parsePeopleSoftAcademicRequirements(html, sourceId, {
-      inferStatusFromCreditProgress: concordia,
-    });
+    const summary = tmu
+      ? parseTmuAdvisementReport(
+          await loadWholeCourseLists(portal, audit.academicRequirements, html, readPage),
+          sourceId,
+        )
+      : parsePeopleSoftAcademicRequirements(html, sourceId, {
+          inferStatusFromCreditProgress: concordia,
+        });
+    if (!summary)
+      throw new UnreadablePage(
+        `${uni.shortName}'s report is written in a way Hayzen does not recognize, so it kept your saved audit. Open the report in ${uni.portalName}, and check for a Hayzen update.`,
+      );
     if (summary.requirements.length === 0) {
       if (universityId === "sheridan")
         throw new HayzenRpcError(
@@ -1116,6 +1238,11 @@ export async function syncPeopleSoftAudit(
         throw new HayzenRpcError(
           "Unavailable",
           "No readable requirements were found in the Concordia audit.",
+        );
+      if (tmu)
+        throw new HayzenRpcError(
+          "Unavailable",
+          "No readable requirements were found in the Advisement Report.",
         );
       return await save(
         { kind: "connected", syncedAt, courseCount: 0 },
@@ -1170,7 +1297,8 @@ export async function syncPeopleSoftAudit(
       await save({ kind: "needs_reauth", attemptAt: syncedAt, error: msg }, msg, "needs_reauth", 0);
     } else {
       const msg = err instanceof Error ? err.message : "Degree audit sync failed.";
-      await save({ kind: "error", attemptAt: syncedAt, error: msg }, msg, "error", 0);
+      const unreadable = err instanceof UnreadablePage;
+      await save({ kind: "error", attemptAt: syncedAt, error: msg, unreadable }, msg, "error", 0);
     }
   }
 }

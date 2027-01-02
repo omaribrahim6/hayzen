@@ -119,6 +119,8 @@ export const AcademicSnapshotSchema = z.object({
             status: z.enum(["complete", "in_progress", "incomplete"]),
             earnedCredits: credit.optional(),
             requiredCredits: credit.optional(),
+            earnedCourses: credit.optional(),
+            requiredCourses: credit.optional(),
             gpa: gpa.optional(),
           }),
         )

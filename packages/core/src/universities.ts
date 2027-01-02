@@ -127,6 +127,23 @@ export interface PeopleSoftAdvisementDriverConfig {
   readonly origin: string;
   readonly componentBase: string;
   readonly academicRequirements: string;
+  /** A page that makes the student accept a notice before the report opens. Needs their agreement in Hayzen first. */
+  readonly notice?: AuditNotice;
+}
+
+export interface AuditNotice {
+  /** Id of the school's button that accepts the notice. */
+  readonly button: string;
+  /** What that button says. */
+  readonly buttonLabel: string;
+  /** Id of the element that holds the notice, in window win0. */
+  readonly area: string;
+  /** The whole notice, word for word, one paragraph per line. Changing it asks every student again. */
+  readonly text: string;
+  /** Links inside the notice, by their text. The student needs them to read what they agree to. */
+  readonly links?: ReadonlyArray<{ readonly label: string; readonly url: string }>;
+  /** Other text the page is known to show, such as its title. Anything not listed counts as a change. */
+  readonly pageText?: ReadonlyArray<string>;
 }
 
 export type SisDriverConfig = BannerSsbDriverConfig | PeopleSoftCsDriverConfig;
@@ -575,8 +592,34 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
         ssoEntryUrl:
           "https://cas.torontomu.ca/login?service=https%3A%2F%2Fsis.torontomu.ca%2Fpsp%2Fcsprd%2FEMPLOYEE%2FSA%2Fs%2FWEBLIB_RYERSON.FUNCLIB_01.FieldFormula.IScript_LaunchPage",
       },
-      // No `audit`: My Academic Requirements opens on a TMU page with a "View Advisement Report"
-      // button, a step the PeopleSoft audit sync does not take yet.
+      audit: {
+        driver: "peoplesoft_cs",
+        origin: "https://sis.torontomu.ca",
+        componentBase: "/psc/csprd/EMPLOYEE/SA/c/",
+        academicRequirements: "SA_LEARNER_SERVICES.SAA_SS_DPR_ADB.GBL",
+        notice: {
+          button: "RU_DERIVED_SR_BUTTON_FORWARD",
+          buttonLabel: "View Advisement Report",
+          area: "win0divRU_DERIVED_SR_COMMENTS",
+          text: [
+            "IMPORTANT INFORMATION about 'My Academic Requirements'",
+            "Toronto Metropolitan University has transitioned to a new curriculum structure to include Open Electives and you may see changes in the advisement report and/or curriculum requirements. If you have any questions or concerns, please contact your program department.",
+            "Complete information regarding the uses, limitations and interpretation of the information in 'My Academic Requirements' is available at: How to View My Advisement Report Information",
+            "YOU SHOULD READ AND UNDERSTAND ALL THE INFORMATION AT THE ABOVE WEBSITE BEFORE PROCEEDING.",
+            "OFFICIAL TMU CALENDARS are available at www.torontomu.ca/calendar",
+            "PROBLEMS? Use the Help link(s) on the Advisement Report page for general guidance and troubleshooting. If you believe your Advisement Report requires an update or correction, see your program department for advice and guidance.",
+            "BY CLICKING ON THE LINK BELOW, I ACKNOWLEDGE THAT I AM AWARE OF AND UNDERSTAND THE USES AND LIMITATIONS OF THIS REPORT.",
+          ].join("\n"),
+          links: [
+            {
+              label: "How to View My Advisement Report Information",
+              url: "https://www.torontomu.ca/myservicehub-support/students/academics/advisement-report/",
+            },
+            { label: "www.torontomu.ca/calendar", url: "https://www.torontomu.ca/calendar/" },
+          ],
+          pageText: ["My Academic Requirements"],
+        },
+      },
     },
     utoronto: {
       id: "utoronto",
@@ -1438,6 +1481,16 @@ export function auditEntryUrl(uni: UniversityProfile): string | null {
   return uni.audit.driver === "uachieve_audit"
     ? `${uni.audit.origin}${uni.audit.entryPath ?? uni.audit.listPath}`
     : `${uni.audit.origin}${uni.audit.componentBase}${uni.audit.academicRequirements}`;
+}
+
+/** The notice this school's audit opens with, and whether the student has agreed to its current wording. */
+export function auditNoticeStatus(
+  uni: UniversityProfile,
+  accepted: { readonly universityId: UniversityId; readonly text: string } | null | undefined,
+): { readonly notice: AuditNotice; readonly agreed: boolean } | null {
+  const notice = uni.audit?.driver === "peoplesoft_cs" ? uni.audit.notice : undefined;
+  if (!notice) return null;
+  return { notice, agreed: accepted?.universityId === uni.id && accepted.text === notice.text };
 }
 
 /** True when the SIS sign-in window has reached an authenticated page of this university's SIS. */
