@@ -1945,12 +1945,16 @@ export function parsePeopleSoftAcademicRequirements(
     });
   } else {
     push(
-      /<strong>\s*(?:<font\b[^>]*>\s*)?((?:Not(?:\s|&nbsp;)+)?Satisfied|Non(?:\s|&nbsp;)+satisfait|Satisfait)\s*(?::[\s\S]{0,40}?)?(?:<\/font>\s*)?<\/strong>([^<]{0,300})/i,
-      (m) => ({
-        at: m.index,
-        kind: "status",
-        text: `${/not|non/i.test(m[1]!) ? "no" : "yes"}|${stripHtml(m[2]!)}`,
-      }),
+      /<strong>\s*(<font\b[^<>]*>\s*)?((?:Not(?:\s|&nbsp;)+)?Satisfied|Non(?:\s|&nbsp;)+satisfait|Satisfait)\s*(:[\s\S]{0,40}?)?(?:<\/font>\s*)?<\/strong>([^<]{0,300})/i,
+      // Without a colon, only UCalgary's colored label is a status. Bold text alone can be a legend.
+      (m) =>
+        m[1] || m[3]
+          ? {
+              at: m.index,
+              kind: "status",
+              text: `${/not|non/i.test(m[2]!) ? "no" : "yes"}|${stripHtml(m[4]!)}`,
+            }
+          : null,
     );
     push(/<li>\s*(?:Units|Unités)\s*:([^<]{0,160})/i, (m) => ({
       at: m.index,

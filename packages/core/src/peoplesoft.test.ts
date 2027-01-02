@@ -979,6 +979,16 @@ describe("Concordia My Academics program", () => {
     ]);
   });
 
+  it("does not read bold text without a colon as a status", () => {
+    const audit = parsePeopleSoftAcademicRequirements(
+      section(1, 0, "Example Requirement Group", false) +
+        "<p>Shows <strong>Satisfied</strong> once grades post.</p>" +
+        "<p><strong>Not Satisfied: &nbsp;</strong>Complete remaining courses</p>",
+      "src_audit" as never,
+    );
+    expect(audit.requirements).toMatchObject([{ status: "incomplete" }]);
+  });
+
   it("reads UCalgary My Academics program from (Major) prefix", () => {
     const ucalgary =
       '<span id="app_label">My Academics</span><div id="win0divDERIVED_SSSACAD_HTMLAREA1">' +

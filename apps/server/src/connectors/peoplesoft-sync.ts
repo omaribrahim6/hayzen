@@ -319,7 +319,9 @@ async function readPostedGradeSessions(
 
 const changeTermAction = (html: string): string | null =>
   findPeopleSoftAction(html, "SSS_TERM_LINK") ??
-  /<(?:a|button|input)\b[^>]*\bid\s*=\s*["'](DERIVED_SSS_SCT_SSS_TERM_LINK)["']/i.exec(html)?.[1] ??
+  /<(?:a|button|input)\b[^<>]*\bid\s*=\s*["'](DERIVED_SSS_SCT_SSS_TERM_LINK)["']/i.exec(
+    html,
+  )?.[1] ??
   null;
 
 /** Opens the term list, clicking "Change Term" if PeopleSoft landed on a remembered single term. */
@@ -334,7 +336,13 @@ async function openTermList(
   const form = action ? parsePeopleSoftForm(first.html) : null;
   if (!action || !form) return first;
   const list = await portal(form.action ?? component, buildPeopleSoftPostback(form, action));
-  return list.status === 200 && !isPeopleSoftNotAuthorized(list.html) ? list : first;
+  // A student with one term may have no list to open, so the grades already on screen are kept.
+  // A page that failed is returned, so the sync reports the terms it could not read.
+  const noList =
+    list.status === 200 &&
+    !isPeopleSoftNotAuthorized(list.html) &&
+    parsePeopleSoftTermOptions(list.html).length === 0;
+  return noList ? first : list;
 }
 
 /**

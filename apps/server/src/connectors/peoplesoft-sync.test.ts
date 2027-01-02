@@ -390,7 +390,7 @@ describe("Waterloo grades sync", () => {
     },
   );
 
-  it("clicks Change Term when View My Grades opens on a remembered single term", async () => {
+  describe("when View My Grades opens on a remembered term", () => {
     const terms = ["Fall 2026", "Winter 2026"];
     const termPage = (term: string, posted: boolean) =>
       result(
@@ -403,23 +403,48 @@ describe("Waterloo grades sync", () => {
           `<span id="STDNT_ENRL_SSV1_CRSE_GRADE_OFF$0">${posted ? "A" : "&nbsp;"}</span>` +
           "</form>",
       );
-    const { ctx, sis, applySisSync } = quest(() => undefined);
-    const asked: string[] = [];
-    const fetchPortalPage: PeopleSoftSyncContext["fetchPortalPage"] = vi.fn(async (_uni, req) => {
-      if (req.path === gradesPath && req.method === "GET") return termPage("Fall 2026", false);
-      if (req.path === gradesPath && req.method === "POST") {
+    /** Syncs with `remembered` on screen first and `changeTerm` as the answer to Change Term. */
+    const sync = async (remembered: PortalFetchResult, changeTerm: PortalFetchResult) => {
+      const { ctx, sis, applySisSync, saveConnection } = quest(() => undefined);
+      const asked: string[] = [];
+      const fetchPortalPage: PeopleSoftSyncContext["fetchPortalPage"] = async (_uni, req) => {
+        if (req.path !== gradesPath) return result("");
+        if (req.method === "GET") return remembered;
         const body = new URLSearchParams(req.body);
-        if (body.get("ICAction") === "DERIVED_SSS_SCT_SSS_TERM_LINK") return termList(terms, 2);
+        if (body.get("ICAction") === "DERIVED_SSS_SCT_SSS_TERM_LINK") return changeTerm;
         const term = terms[Number(body.get("SSR_DUMMY_RECV1$sels$0"))]!;
         asked.push(term);
         return termPage(term, term === "Winter 2026");
-      }
-      return result("");
+      };
+      await syncPeopleSoftSis({ ...ctx, fetchPortalPage }, sis, undefined);
+      return { asked, saveConnection, transcript: applySisSync.mock.calls[0]![0].transcript };
+    };
+
+    it("clicks Change Term to read every term", async () => {
+      const { asked, transcript } = await sync(termPage("Fall 2026", false), termList(terms, 2));
+      expect(asked).toEqual(terms);
+      expect(transcript).toMatchObject([
+        { termLabel: "Winter 2026", courseCode: "SYN 101", finalGrade: "A" },
+      ]);
     });
-    await syncPeopleSoftSis({ ...ctx, fetchPortalPage }, sis, undefined);
-    expect(asked).toEqual(["Fall 2026", "Winter 2026"]);
-    expect(applySisSync.mock.calls[0]![0].transcript).toMatchObject([
-      { termLabel: "Winter 2026", courseCode: "SYN 101", finalGrade: "A" },
-    ]);
+
+    it("keeps the grades on screen when there is no other term to choose", async () => {
+      const { transcript, saveConnection } = await sync(
+        termPage("Fall 2026", true),
+        result("<p>No other terms</p>"),
+      );
+      expect(transcript).toMatchObject([{ termLabel: "Fall 2026", finalGrade: "A" }]);
+      expect(saveConnection).not.toHaveBeenCalled();
+    });
+
+    it("reports a failed Change Term, because the other terms were not read", async () => {
+      const { saveConnection } = await sync(termPage("Fall 2026", true), {
+        ...result(""),
+        status: 500,
+      });
+      expect(saveConnection).toHaveBeenCalledWith(
+        problem("Could not read your grades (HTTP 500)."),
+      );
+    });
   });
 });
