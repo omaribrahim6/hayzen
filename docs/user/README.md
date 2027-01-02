@@ -109,7 +109,7 @@ To connect later, or to sign in again:
 
    At the **University of Saskatchewan**, sign in through Canvas with your USask NSID. Hayzen syncs active courses, assignment deadlines, your submissions and released grades, and announcements from `canvas.usask.ca`. Your PAWS timetable, exams, official grades, and Degree Works audit do not sync.
 
-   At the **University of Calgary**, sign in with your UCalgary account. Hayzen syncs:
+   At the **University of Calgary**, sign in to D2L with your UCalgary account. If the SIS Portal or Degree Audit row does not connect by itself, choose **Sign in** on that row. Hayzen syncs:
    - **D2L** (Brightspace at `d2l.ucalgary.ca`) — active courses, assignments, quizzes, live gradebook, announcements, and course content files
    - **My UCalgary** — weekly class timetable, official final grades from every term, your program, and the exam schedule when Student Centre posts one
    - **Academic Requirements** (My UCalgary) — requirement progress. The report lists no overall GPA or credit total, so Hayzen leaves those out
