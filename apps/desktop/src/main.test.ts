@@ -10,6 +10,7 @@ const requestSingleInstanceLock = vi.fn(() => true);
 let install: { beforeInstall: () => Promise<void>; afterInstallFailed: () => Promise<void> };
 
 class FakeWindow extends EventEmitter {
+  static last: FakeWindow | undefined;
   static getAllWindows = () => [];
   webContents = Object.assign(new EventEmitter(), {
     session: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn() },
@@ -17,6 +18,10 @@ class FakeWindow extends EventEmitter {
   });
   loadURL = async () => undefined;
   isDestroyed = () => false;
+  constructor() {
+    super();
+    FakeWindow.last = this;
+  }
 }
 
 vi.mock("electron", () => ({
@@ -120,4 +125,24 @@ it("waits for the old copy to close when an AppImage update opens the new one", 
   await import("./main.js");
   await vi.waitFor(() => expect(handlers.has("hayzen:bootstrap")).toBe(true));
   await expect(bootstrap()).resolves.toMatchObject({ token: "t" });
+});
+
+it("lets our own page copy text, but not read the clipboard", async () => {
+  createServer.mockResolvedValue(server());
+  FakeWindow.last = undefined;
+  await import("./main.js");
+  await vi.waitFor(() => expect(FakeWindow.last).toBeDefined());
+  const { webContents } = FakeWindow.last!;
+  const { setPermissionRequestHandler, setPermissionCheckHandler } = webContents.session;
+  const request = setPermissionRequestHandler.mock.lastCall![0];
+  const check = setPermissionCheckHandler.mock.lastCall![0];
+  const allowed = (permission: string, url = "app://hayzen/", isMainFrame = true) => {
+    const reply = vi.fn();
+    request(webContents, permission, reply, { requestingUrl: url, isMainFrame });
+    return [reply.mock.lastCall![0], check(webContents, permission, url, { isMainFrame })];
+  };
+  expect(allowed("clipboard-sanitized-write")).toEqual([true, true]);
+  expect(allowed("clipboard-read")).toEqual([false, false]);
+  expect(allowed("clipboard-sanitized-write", "https://example.com/")).toEqual([false, false]);
+  expect(allowed("clipboard-sanitized-write", "app://hayzen/", false)).toEqual([false, false]);
 });

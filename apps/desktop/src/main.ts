@@ -298,23 +298,23 @@ async function createMainWindow(): Promise<BrowserWindow> {
   const isTrustedRendererUrl = (candidate: string): boolean =>
     isTrustedRendererOrigin(candidate, devUrl);
 
-  // Allow opted-in microphone use strictly for our own renderer origin; deny everything else.
-  // Notifications come from the main process (showNotice), so the renderer never needs that permission.
-  const allowAudio = (
+  // Our own page may use the microphone (opt-in dictation) and copy text when a button is clicked.
+  // Deny everything else, reading the clipboard included. Notifications come from the main process
+  // (showNotice), so the renderer never needs that permission.
+  const isAllowed = (
     wc: Electron.WebContents | null,
     permission: string,
     url: string,
     types: readonly string[],
   ) =>
     wc === win.webContents &&
-    permission === "media" &&
     isTrustedRendererUrl(url) &&
-    types.length === 1 &&
-    types[0] === "audio";
+    (permission === "clipboard-sanitized-write" ||
+      (permission === "media" && types.length === 1 && types[0] === "audio"));
   win.webContents.session.setPermissionRequestHandler((wc, permission, callback, details) => {
     callback(
       details.isMainFrame &&
-        allowAudio(
+        isAllowed(
           wc,
           permission,
           details.requestingUrl,
@@ -324,7 +324,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
   });
   win.webContents.session.setPermissionCheckHandler(
     (wc, permission, origin, details) =>
-      details.isMainFrame && allowAudio(wc, permission, origin, [details.mediaType ?? "unknown"]),
+      details.isMainFrame && isAllowed(wc, permission, origin, [details.mediaType ?? "unknown"]),
   );
 
   win.webContents.on("render-process-gone", (_event, { reason }) => {
