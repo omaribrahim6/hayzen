@@ -512,12 +512,22 @@ function classifyLanInterface(
   return { kind: "other", label: cleanName || "LAN", rank };
 }
 
+function availableInterfaces() {
+  try {
+    return networkInterfaces();
+  } catch {
+    // Some sandboxed hosts deny interface enumeration. Keep the pairing controls usable
+    // and let Settings show its existing no-address message until the next lookup.
+    return {};
+  }
+}
+
 /**
  * Private-LAN IPv4 addresses ranked so real Wi-Fi / Ethernet adapters come before VPNs
  * and virtual interfaces (WSL, Hyper-V, Docker, VirtualBox). Used to pick the default QR URL.
  */
 export function listRankedLanAddresses(
-  interfaces: NodeJS.Dict<ReadonlyArray<NetworkInterfaceInfo>> = networkInterfaces(),
+  interfaces: NodeJS.Dict<ReadonlyArray<NetworkInterfaceInfo>> = availableInterfaces(),
 ): RankedLanAddress[] {
   const bestByIp = new Map<string, { entry: RankedLanAddress; rank: number }>();
   for (const [name, entries] of Object.entries(interfaces)) {
@@ -544,7 +554,7 @@ export function listRankedLanAddresses(
  * Excludes loopback, internal adapters, and link-local `169.254.*` (APIPA) addresses.
  */
 export function listLanAddresses(
-  interfaces: NodeJS.Dict<ReadonlyArray<NetworkInterfaceInfo>> = networkInterfaces(),
+  interfaces?: NodeJS.Dict<ReadonlyArray<NetworkInterfaceInfo>>,
 ): string[] {
   return listRankedLanAddresses(interfaces)
     .map((x) => x.address)

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DeskView, MaterialId } from "@hayzen/contracts";
@@ -21,6 +22,11 @@ import {
   listLanAddresses,
   listRankedLanAddresses,
 } from "./pairing.js";
+
+vi.mock("node:os", async (importOriginal) => {
+  const os = await importOriginal<typeof import("node:os")>();
+  return { ...os, networkInterfaces: vi.fn(os.networkInterfaces) };
+});
 
 afterEach(() => cleanupTempDirs());
 
@@ -207,6 +213,15 @@ describe("paired device tokens", () => {
 });
 
 describe("listLanAddresses", () => {
+  it("reports no QR addresses when the OS refuses to list network interfaces", () => {
+    const denied = () => {
+      throw new Error("uv_interface_addresses failed");
+    };
+    vi.mocked(networkInterfaces).mockImplementationOnce(denied).mockImplementationOnce(denied);
+    expect(listRankedLanAddresses()).toEqual([]);
+    expect(listLanAddresses()).toEqual([]);
+  });
+
   it("keeps private IPv4 LAN addresses and drops loopback, link-local, internal, and IPv6", () => {
     const iface = (address: string, family: string | number, internal = false) =>
       ({
